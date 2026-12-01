@@ -13,8 +13,8 @@ No task is marked complete without evidence. Changes to user data, migrations, d
 - [x] Add root workspace and shared TypeScript configuration.
 - [x] Establish application/service folder boundaries.
 - [x] Record architecture, UI preservation and integration decisions.
-- [ ] Add CI workflow and repository quality gates.
-- [ ] Validate workspace configuration and initial CI.
+- [x] Add initial CI foundation-validation workflow.
+- [ ] Validate workspace configuration and confirm initial CI run.
 
 ## Phase 2 — Backend integration
 
