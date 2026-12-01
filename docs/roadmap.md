@@ -14,14 +14,22 @@ No task is marked complete without evidence. Changes to user data, migrations, d
 - [x] Establish application/service folder boundaries.
 - [x] Record architecture, UI preservation and integration decisions.
 - [x] Add initial CI foundation-validation workflow.
-- [ ] Validate workspace configuration and confirm initial CI run.
+- [x] Validate foundation workflow on the Phase 1 branch.
 
 ## Phase 2 — Backend integration
 
-- [ ] Port/adapt Yimsta API and shared packages.
-- [ ] Port/adapt Worker and Audio Engine.
-- [ ] Validate database migrations and service contracts.
-- [ ] Implement integration and cancellation regression tests.
+- [x] Port Yimsta NestJS API, Socket.IO gateway and runtime modules.
+- [x] Port config, contracts, PostgreSQL/Drizzle, domain and shared packages.
+- [x] Port Yimsta database migrations 0000–0013.
+- [x] Port worker download, replacement, artwork and GPU coordination code.
+- [x] Port Python audio engine and its test suite.
+- [x] Port backend unit and integration regression tests.
+- [x] Port PostgreSQL bootstrap and backup/restore scripts.
+- [ ] Reconcile the Yimzo client with the shared API/auth/realtime contracts.
+- [ ] Generate and commit the combined workspace lockfile.
+- [ ] Run and resolve full workspace build, typecheck and regression CI.
+- [ ] Audit migrations, environment configuration and service contracts in the unified architecture.
+- [ ] Adapt deployment and routing for Yimly, Yimsta and Yimzo on one shared API.
 
 ## Phase 3 — Yimly client integration
 
@@ -41,7 +49,7 @@ No task is marked complete without evidence. Changes to user data, migrations, d
 
 - [ ] Implement approved artist-folder media layout.
 - [ ] Validate artwork and lyrics sidecars.
-- [ ] Build unified first-run/update entry point.
+- [ ] Build unified first-run/update entry point with separate Yimly, Yimsta and Yimzo URLs.
 - [ ] Implement backup/restore and recovery.
 - [ ] Validate Docker Compose, Caddy and all health checks.
 
