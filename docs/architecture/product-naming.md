@@ -10,7 +10,7 @@ Yimzo is the unified platform. It provides shared identity, catalogue, PostgreSQ
 
 ## Headless backend
 
-The shared backend is called **Yimzo Core** internally. It has no user-facing UI of its own. It consists of the NestJS API and Socket.IO gateway, PostgreSQL/Drizzle, Redis/BullMQ coordination, background worker, Python audio engine, media storage, and deployment infrastructure.
+The shared backend is called **Yimzo Core** internally. It has no user-facing UI of its own. It consists of the NestJS API and Socket.IO gateway, PostgreSQL/Drizzle, Redis/BullMQ, background worker, Python audio engine, media storage, and deployment infrastructure.
 
 There is one shared API, not a separate API per experience and not an extra API application in front of the backend. The API is modular internally and exposes the contracts needed by all three clients.
 
@@ -31,5 +31,7 @@ Each URL accepts a bare hostname or a value beginning with http:// or https://. 
 - All three experiences use the same authoritative catalogue, users, PostgreSQL database, media library, API, and supporting services.
 - Browser clients communicate with Yimzo Core through the shared API and Socket.IO. They never connect directly to PostgreSQL, Redis, or the host filesystem.
 - Keep each experience visually distinct and preserve the established Yimly UI/UX where it belongs. Rebrand and integrate; do not gratuitously redesign established workflows.
+- Each app owns its settings interface for its domain. Shared settings are centrally persisted and validated by Yimzo Core through the shared API; there are no per-app settings databases.
+- Yimly owns jukebox settings; Yimsta owns karaoke and lyrics settings; Yimzo Management owns administration, library, processing and deployment settings.
 - Do not create separate databases, catalogues, identities, or media stores for the three experiences.
 - Use explicit product names in navigation, page titles, manifests, documentation, service descriptions, and deployment labels.

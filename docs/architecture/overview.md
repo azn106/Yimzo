@@ -4,9 +4,9 @@
 
 Yimzo is one platform with three separate user-facing experiences:
 
-1. **Karaoke** — Yimly's existing karaoke workflow and visual experience.
-2. **Jukebox** — Yimly's existing music browsing and playback workflow.
-3. **Management** — administration of users, downloads, pipelines, library content and settings.
+1. **Yimsta — Karaoke** — Yimly's existing karaoke workflow and visual experience.
+2. **Yimly — Jukebox** — Yimly's existing music browsing and playback workflow.
+3. **Yimzo — Management** — administration of users, downloads, pipelines, library content and settings.
 
 They share one identity system, catalogue, PostgreSQL database and media library. They are not separate products with separate databases.
 
@@ -38,12 +38,29 @@ The client must never connect directly to PostgreSQL, Redis, worker queues or ho
 
 Safe staging, atomic replacement, version history, path traversal protection and crash recovery must be retained around this user-facing layout. The final storage migration design must be approved before any existing data migration is run.
 
-## Karaoke playback ownership
+## Karaoke playback and lyrics
 
 - TV Stage is the authoritative playback owner for a karaoke session.
 - Host and guest devices control the session through the API/realtime gateway.
 - Mobile guests do not independently become playback authorities.
 - Room state and playback events must be recoverable after reconnects.
+- Lyrics use one shared playback/synchronisation engine for LRC and eLRC. Visual styles are separate built-in renderers layered over that engine.
+- Style 1 preserves the current Yimly lyrics presentation and is the default. Additional fixed, professionally designed styles can be added in later releases.
+- Users select an available built-in style; they do not freely rearrange or redesign its layout, animation, positioning or rendering behaviour.
+- Shared appearance settings apply across styles: one font-family setting and one font-size setting, plus configurable highlighted and unhighlighted lyric colours. The same font size must apply to both highlighted and unhighlighted text; highlighting must not independently resize text.
+- Optional supported appearance controls may include outline, shadow and lyric-panel/background opacity. A style may define how these settings are rendered, but unsupported controls should be clearly disabled or omitted rather than silently ignored.
+- Style selection and appearance preferences persist through the shared Yimzo API. Settings must not alter lyric timestamps, offsets, playback position or synchronisation.
+- Provide a live preview in Yimsta Settings. Changing style or appearance must not interrupt active playback.
+
+## Settings ownership
+
+Each experience has its own settings interface and domain-specific controls:
+
+- **Yimly Settings:** jukebox playback and queue behaviour, background music, display/theme and audio defaults.
+- **Yimsta Settings:** lyric style and appearance, LRC/eLRC preferences, lyric calibration/synchronisation, TV Stage, session/guest controls and karaoke playback/audio.
+- **Yimzo Management Settings:** users and permissions, library/media storage, download and processing configuration, health/diagnostics, backups/updates and the three app URLs/deployment configuration.
+
+Shared platform settings are owned centrally by Yimzo Core and exposed through the shared API. These include authentication/security, shared users and permissions, media-library configuration, server/API configuration and global branding/platform preferences. Each app presents the relevant settings in its own UI; there are no separate settings databases. The API owns persistence, validation, authorisation and defaults.
 
 ## Job and cancellation model
 
@@ -75,6 +92,6 @@ One `update-yimzo.bat` is the supported Windows entry point:
 - Type checking and production builds for all applications.
 - API/worker integration tests against PostgreSQL and Redis.
 - Audio-engine process/cancellation tests.
-- Frontend regression tests for the preserved Yimly workflows.
+- Frontend regression tests for the preserved Yimly workflows and every supported lyrics renderer.
 - Migration, Docker Compose and installation/update validation.
 - Diff audit and explicit acceptance before merge.
