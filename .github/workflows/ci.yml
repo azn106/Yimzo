@@ -1,0 +1,24 @@
+name: Yimzo CI
+
+on:
+  push:
+    branches: [main, "develop/**"]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  foundation:
+    name: Foundation validation
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate repository foundation
+        run: node scripts/validate-foundation.mjs
