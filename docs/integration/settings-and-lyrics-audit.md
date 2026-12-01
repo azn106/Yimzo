@@ -41,8 +41,6 @@ The current imported client has one `AutoResponsiveLyrics` renderer and no built
 
 The architecture defines the target: preserve the existing Yimly renderer as Style 1/default, then add separately versioned fixed renderers over the shared lyrics timing engine. A selected style identifier must be validated against the renderers shipped in the client. Renderer layout and animation remain fixed; shared appearance controls are applied only where the renderer declares support.
 
-The selected style and its shared appearance settings are global installation-wide Yimsta preferences. All rooms, hosts, guests and TV Stage clients must render the same style and appearance. There are no per-user, per-room, per-session or per-device overrides. Session state must not shadow the global visual settings.
-
 ## 4. Existing Yimsta API and persistence
 
 Yimsta currently provides:
@@ -51,11 +49,20 @@ Yimsta currently provides:
 - `GET/PUT /api/settings` for shared platform settings.
 - `GET/POST/DELETE /api/fonts` and font-serving routes for custom font files.
 
-The default lyrics appearance is persisted through the shared settings store. Room-specific lyrics settings are stored with the karaoke session. The room update route requires the host or an administrator; the default appearance update route currently requires an authenticated user.
+The default lyrics appearance is persisted through the shared settings store. Room-specific lyrics settings are stored with the karaoke session. The room update route requires the host or an administrator. The default appearance update route currently requires an authenticated user.
 
-The current `LyricsAppearancePayloadSchema` validates the request envelope (`settings` as a record of unknown values), not the full appearance model, renderer ID or single-font-size invariant. The shared resolver supplies defaults but currently preserves separate highlighted/unhighlighted font and size values. Therefore the server does not yet enforce the new renderer and typography rules.
+The current `LyricsAppearancePayloadSchema` validates the request envelope (`settings` as a record of unknown values), not the full appearance model, renderer ID or single-font-size invariant. The shared resolver supplies defaults but currently preserves separate highlighted/unhighlighted font and size values. Therefore the server does not yet enforce the renderer and typography rules.
 
-The global endpoint is the intended sole source of truth for visual appearance. The legacy room-level lyrics-appearance write route must be removed or deprecated with a clear compatibility response; room/session state must not accept or persist visual overrides. Keep calibration and playback timing separate from appearance preferences. Font upload/installation should be managed centrally, while Yimsta Settings selects from the fonts made available to the installation.
+**Required ownership change:**
+- Replace installation-wide default appearance as the signed-in user's preference source with a user-owned preference record/API contract. Authenticated users may read and update their own preferences; one user's write must never modify another user's values.
+- Retain an installation-level default only as a fallback for unauthenticated or guest-only sessions and for users who have not configured preferences. It is not an override of a signed-in user's saved preferences.
+- At session start, resolve the authenticated host's preferences and publish them as the room's active appearance.
+- The host's active appearance is authoritative for every guest and TV Stage client in that room. Guests cannot write appearance settings into the room.
+- If the host updates preferences during a session, broadcast the new appearance to the room without changing playback position, lyric offsets/calibration or audio state.
+- A new session uses its new host's preferences. Preserve a room's current host appearance until that session ends or host ownership changes according to the session's explicit host-transfer rules.
+- Remove or deprecate the legacy room-level appearance write route as a guest-editable setting path. If retained internally for the resolved host snapshot, it must only be writable by trusted server-side session orchestration, not arbitrary guest clients.
+- Keep calibration and playback timing separate from appearance preferences.
+- Font upload/installation should be managed centrally, while Yimsta Settings selects from the fonts made available to the installation.
 
 ## 5. Remaining implementation detail
 
@@ -63,12 +70,13 @@ The following are not yet decided and must be confirmed before implementation:
 1. Which legacy controls to retain beyond font family, one shared font size, highlighted/unhighlighted colours and fixed-style selection. The legacy page also has opacity, text case, alignment, vertical alignment, line counts, letter spacing and line spacing.
 2. Whether custom font upload remains an administrator-only Management capability while Yimsta Settings only selects from installed fonts. The architecture direction is central font installation, but the exact role/permission workflow needs definition.
 
-The preference scope and override policy are decided: lyrics style and appearance are global installation-wide Yimsta settings, with no per-user, per-room, per-session or per-device overrides.
+The preference scope is now decided: lyrics style and appearance are **user-based**. Each user's preferences follow them across devices. During a shared karaoke session, the **host's** preferences determine the appearance for all guests and TV Stage clients; guests cannot override it. An installation default remains only as a fallback for unauthenticated/guest-only sessions or users without saved preferences.
 
 ## 6. Current status
 
 - Architecture requirements documented in `docs/architecture/settings-and-lyrics.md`.
 - Existing Yimzo Settings page and lyrics settings model inspected.
 - Existing Yimsta shared lyrics settings model, API routes and session persistence inspected.
-- No implementation changes made to the Settings page, lyrics settings model, renderer or API.
+- User preference ownership and host-controlled room presentation requirements confirmed and documented.
+- No application implementation changes made to the Settings page, lyrics settings model, renderer or API.
 - No build, typecheck, runtime test or migration has been executed.
