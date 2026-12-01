@@ -1,21 +1,35 @@
 # Yimzo product and experience naming
 
-Yimzo is the umbrella platform. It provides the shared identity, catalogue, PostgreSQL data model, media library, API, realtime services, processing workers, and deployment infrastructure.
+Yimzo is the unified platform. It provides shared identity, catalogue, PostgreSQL data, media library, API, realtime services, processing workers, and deployment infrastructure.
 
-The platform presents distinct user experiences:
+## User-facing experiences
 
-- **Yimly** — the jukebox experience. Use the Yimly name and brand for browsing music, playlists, background music, and jukebox playback.
-- **Yimsta** — the karaoke experience. Use the Yimsta name and brand for karaoke sessions, rooms, queueing, lyrics, TV Stage, and guest controllers.
-- **Yimzo** — the overall platform name. Use it for platform-level administration, installation, infrastructure, and shared services where a single umbrella name is needed.
+- **Yimly — Jukebox.** Music browsing, artist/album/song discovery, playlists, background music, queue management, and jukebox playback.
+- **Yimsta — Karaoke.** Karaoke rooms and sessions, song queueing, synchronised LRC/eLRC lyrics, TV Stage playback, and mobile guest controllers.
+- **Yimzo — Management.** The platform administration interface for users, library administration, downloads, processing pipelines, settings, and installation status.
+
+## Headless backend
+
+The shared backend is called **Yimzo Core** internally. It has no user-facing UI of its own. It consists of the NestJS API and Socket.IO gateway, PostgreSQL/Drizzle, Redis/BullMQ coordination, background worker, Python audio engine, media storage, and deployment infrastructure.
+
+There is one shared API, not a separate API per experience and not an extra API application in front of the backend. The API is modular internally and exposes the contracts needed by all three clients.
+
+## First-run public URLs
+
+First-run setup asks for one public URL for each user-facing app:
+
+- Yimly (Jukebox)
+- Yimsta (Karaoke)
+- Yimzo (Management)
+
+Yimzo Core does not require a separate public website or public API hostname by default. Caddy routes the three app hostnames to their respective frontend services and routes API/realtime requests to the shared API. A dedicated public API hostname may be configured later if a deployment specifically needs one.
+
+Each URL accepts a bare hostname or a value beginning with http:// or https://. Normalisation always saves https://, removes any supplied scheme and trailing slash, validates the hostname, and rejects unexpected paths, credentials, query strings, and fragments. HTTP requests are redirected to HTTPS when the deployment's TLS configuration is ready.
 
 ## Shared platform rules
 
-- Yimly and Yimsta are experiences within one Yimzo platform, not separate installations or isolated products.
-- Both experiences use the same authoritative catalogue, users, PostgreSQL database, media library, API, and supporting services.
-- The browser clients communicate with the backend through the Yimzo API and Socket.IO. They do not connect directly to PostgreSQL, Redis, or the host filesystem.
-- Preserve the established Yimly jukebox and Yimly Karaoke UI/UX where appropriate; apply the experience name and brand consistently without redesigning the workflows.
-- Management and infrastructure are platform-level capabilities. Do not mislabel the jukebox experience as Yimzo or the karaoke experience as Yimly.
-
-## Naming in code and deployment
-
-Use explicit names in user-facing navigation, page titles, manifests, documentation, and service descriptions. Internal package, container, and service identifiers may use stable technical names, but should make the role clear (for example, jukebox and karaoke) and must not create duplicate databases or media stores.
+- All three experiences use the same authoritative catalogue, users, PostgreSQL database, media library, API, and supporting services.
+- Browser clients communicate with Yimzo Core through the shared API and Socket.IO. They never connect directly to PostgreSQL, Redis, or the host filesystem.
+- Keep each experience visually distinct and preserve the established Yimly UI/UX where it belongs. Rebrand and integrate; do not gratuitously redesign established workflows.
+- Do not create separate databases, catalogues, identities, or media stores for the three experiences.
+- Use explicit product names in navigation, page titles, manifests, documentation, service descriptions, and deployment labels.
