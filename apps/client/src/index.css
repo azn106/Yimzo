@@ -1,13 +1,13 @@
 @import "tailwindcss";
+@import "@fontsource/dongle/300.css";
+@import "@fontsource/dongle/400.css";
+@import "@fontsource/dongle/700.css";
 
 @font-face{font-family:'LTKaraoke';src:url('./components/font/LTKaraoke-Light.ttf') format('truetype');font-weight:300;font-style:normal;font-display:swap}
 @font-face{font-family:'LTKaraoke';src:url('./components/font/LTKaraoke-Regular.ttf') format('truetype');font-weight:400;font-style:normal;font-display:swap}
 @font-face{font-family:'LTKaraoke';src:url('./components/font/LTKaraoke-Medium.ttf') format('truetype');font-weight:500;font-style:normal;font-display:swap}
 @font-face{font-family:'LTKaraoke';src:url('./components/font/LTKaraoke-SemiBold.ttf') format('truetype');font-weight:600;font-style:normal;font-display:swap}
 @font-face{font-family:'LTKaraoke';src:url('./components/font/LTKaraoke-Bold.ttf') format('truetype');font-weight:700;font-style:normal;font-display:swap}
-@font-face{font-family:'Dongle';src:url('./components/font/Dongle-Light.ttf') format('truetype');font-weight:300;font-style:normal;font-display:swap}
-@font-face{font-family:'Dongle';src:url('./components/font/Dongle-Regular.ttf') format('truetype');font-weight:400;font-style:normal;font-display:swap}
-@font-face{font-family:'Dongle';src:url('./components/font/Dongle-Bold.ttf') format('truetype');font-weight:700;font-style:normal;font-display:swap}
 @font-face{font-family:'Lobster';src:url('./components/font/Lobster.ttf') format('truetype');font-weight:400;font-style:normal;font-display:swap}
 @font-face{font-family:'Super Sale';src:url('./components/font/Super Sale.otf') format('opentype');font-weight:400;font-style:normal;font-display:swap}
 
