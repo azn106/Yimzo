@@ -23,13 +23,14 @@ The lyrics system has two independent layers:
 
 - Preserve the current Yimly lyrics presentation as **Style 1**, the default and compatibility baseline.
 - Additional styles are fixed, versioned, built-in renderers introduced by product releases.
+- The selected style is a **global Yimsta installation setting**. All karaoke rooms, hosts, guests and TV Stage clients use the same active style.
 - Users may select among the styles installed in that release. They cannot freely customise renderer layout, positioning, animation or internal typography rules.
 - A style must declare its supported capabilities (for example LRC line highlighting, eLRC word highlighting, TV Stage/fullscreen support and appearance-control support).
 - If a style cannot support a format or setting, the UI must communicate that limitation; never silently change timing or fall back to a different font size.
 
 ### Shared appearance controls
 
-Yimsta Settings provides shared appearance controls, applied consistently wherever supported:
+Yimsta Settings provides global installation-wide appearance controls, applied consistently wherever supported:
 
 - **Font family:** one selected family for highlighted and unhighlighted lyrics.
 - **Font size:** one value for all lyric text. Highlighted and unhighlighted text must always use the same size; no per-state scaling or independent highlighted-size control.
@@ -39,10 +40,18 @@ Yimsta Settings provides shared appearance controls, applied consistently wherev
 
 Styles may use their own fixed effects and transitions, but must respect the shared font family and single font size. Highlighting may change colour or use a style-defined effect; it must not resize the text independently.
 
+### Global ownership and propagation
+
+- Persist the selected style and all shared lyric appearance values once as installation-wide Yimsta settings through Yimzo Core.
+- Do not create per-user, per-room, per-session or per-device overrides for style or appearance.
+- Hosts and guests cannot override the global style, font family, font size or colours.
+- The active setting is delivered consistently to all connected karaoke clients, including TV Stage, and refreshed on reconnect.
+- Room/session state may retain playback timing, lyric calibration and other session-specific operational data, but must not shadow or override the global visual preferences.
+- Remove or deprecate any legacy room-level lyrics-appearance write path; clients must not use it to store visual preferences.
+
 ### Preview and persistence
 
 - Provide a live preview of the selected renderer and appearance settings in Yimsta Settings.
-- Persist selected style and appearance preferences through the shared Yimzo API.
 - Changing style or appearance must not alter LRC/eLRC source data, timestamps, calibration offsets, playback position or session queue state.
 - Applying settings during an active session must not pause or restart audio. Renderer changes should transition safely without resetting the lyrics engine.
 - Store a stable renderer identifier, not a display label or implementation-specific component path, so labels can evolve without invalidating saved preferences.
@@ -54,4 +63,5 @@ Styles may use their own fixed effects and transitions, but must respect the sha
 - Shared font family and colour preferences are applied consistently.
 - Unsupported style capabilities are represented accurately in the settings UI.
 - Switching style or appearance during playback does not interrupt audio or reset lyric timing/offsets.
-- Saved preferences survive reload/reconnect and are validated against installed renderer identifiers.
+- Saved installation-wide preferences survive reload/reconnect and are identical across rooms, hosts, guests and TV Stage clients.
+- No session/user/device request can persist a visual override.

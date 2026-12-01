@@ -27,7 +27,7 @@ Yimsta's `packages/shared/src/lyrics-settings.ts` has the same split highlighted
 
 The lyrics renderer `apps/client/src/components/AutoResponsiveLyrics.tsx` currently uses the highlighted style's font size and line spacing for its layout calculations and sets the diagnostic unhighlighted size to the same base size. Its active word rendering also uses the highlighted style for the shared text metrics. This is useful existing behaviour to preserve, but it does not remove the conflicting legacy fields from persisted settings or the API contract.
 
-**Required eventual correction (not implemented):**
+**Required correction:**
 - Define one canonical `fontFamily` and one canonical `fontSize` for all lyric text.
 - Keep highlighted and unhighlighted colour separate.
 - Keep any genuinely independent effects (such as opacity) only if still desired and supported by the selected renderer.
@@ -39,9 +39,9 @@ The lyrics renderer `apps/client/src/components/AutoResponsiveLyrics.tsx` curren
 
 The current imported client has one `AutoResponsiveLyrics` renderer and no built-in renderer registry or persisted renderer/style identifier. There is no current style selector or capability declaration.
 
-The new architecture document defines the target: preserve the existing Yimly renderer as Style 1/default, then add separately versioned fixed renderers over the shared lyrics timing engine. A selected style identifier must be validated against the renderers shipped in the client. Renderer layout and animation remain fixed; shared appearance controls are applied only where the renderer declares support.
+The architecture defines the target: preserve the existing Yimly renderer as Style 1/default, then add separately versioned fixed renderers over the shared lyrics timing engine. A selected style identifier must be validated against the renderers shipped in the client. Renderer layout and animation remain fixed; shared appearance controls are applied only where the renderer declares support.
 
-Do not implement additional styles by adding arbitrary per-style CSS knobs to the settings object. Add renderers as separate implementations behind a common renderer contract.
+The selected style and its shared appearance settings are global installation-wide Yimsta preferences. All rooms, hosts, guests and TV Stage clients must render the same style and appearance. There are no per-user, per-room, per-session or per-device overrides. Session state must not shadow the global visual settings.
 
 ## 4. Existing Yimsta API and persistence
 
@@ -55,16 +55,15 @@ The default lyrics appearance is persisted through the shared settings store. Ro
 
 The current `LyricsAppearancePayloadSchema` validates the request envelope (`settings` as a record of unknown values), not the full appearance model, renderer ID or single-font-size invariant. The shared resolver supplies defaults but currently preserves separate highlighted/unhighlighted font and size values. Therefore the server does not yet enforce the new renderer and typography rules.
 
-The API also has separate settings for background music and karaoke defaults. This supports keeping Yimly and Yimsta settings interfaces separate while retaining one shared API and persistence layer.
+The global endpoint is the intended sole source of truth for visual appearance. The legacy room-level lyrics-appearance write route must be removed or deprecated with a clear compatibility response; room/session state must not accept or persist visual overrides. Keep calibration and playback timing separate from appearance preferences. Font upload/installation should be managed centrally, while Yimsta Settings selects from the fonts made available to the installation.
 
-## 5. Decisions required before implementation
+## 5. Remaining implementation detail
 
-1. **Preference scope:** decide whether selected lyrics style and appearance are installation-wide Yimsta defaults, user preferences, or both with an explicit precedence rule. Existing Yimsta has a global default plus per-session settings; it does not currently model per-user lyrics appearance preferences.
-2. **Session override:** decide whether a room host may override the app default for that session, and whether guests can ever change appearance. The existing room endpoint is host/admin-only.
-3. **Font upload ownership:** decide whether custom font upload remains an administrator-only Management capability while Yimsta Settings only selects from installed fonts, or whether trusted users may upload fonts.
-4. **Control parity:** confirm which existing controls to retain beyond font family, one shared font size, highlighted/unhighlighted colours and the fixed-style selector. The legacy page also has opacity, text case, alignment, vertical alignment, line counts, letter spacing and line spacing.
+The following are not yet decided and must be confirmed before implementation:
+1. Which legacy controls to retain beyond font family, one shared font size, highlighted/unhighlighted colours and fixed-style selection. The legacy page also has opacity, text case, alignment, vertical alignment, line counts, letter spacing and line spacing.
+2. Whether custom font upload remains an administrator-only Management capability while Yimsta Settings only selects from installed fonts. The architecture direction is central font installation, but the exact role/permission workflow needs definition.
 
-These decisions should be resolved before changing API schemas or migrating saved settings.
+The preference scope and override policy are decided: lyrics style and appearance are global installation-wide Yimsta settings, with no per-user, per-room, per-session or per-device overrides.
 
 ## 6. Current status
 
