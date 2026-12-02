@@ -309,7 +309,7 @@ export default function Library() {
 
     try {
       refreshReplacements();
-      const res = await fetch(`/api/songs/${replaceSourceModal.songId}/replace-source`, {
+      const res = await fetch(`/api/songs/${replaceSourceModal.songId}/replace-audio`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ youtubeUrl: replaceSourceModal.youtubeUrl.trim() }),
@@ -554,16 +554,7 @@ export default function Library() {
     };
 
     try {
-      // 1. Fetch stats
-      try {
-        const statsRes = await fetchWithRetry('/api/libraries/stats', 1, 300);
-        if (statsRes.ok && statsRes.headers.get('content-type')?.includes('application/json')) {
-          const statsData = await statsRes.json();
-          setStats(prev => ({ ...prev, ...statsData }));
-        }
-      } catch (e) {
-        console.warn('Failed to load library stats:', e);
-      }
+      // Core exposes catalogue data rather than a separate statistics route.
 
       // 2. Fetch tab data
       if (tab === 'home') {
@@ -1163,13 +1154,14 @@ export default function Library() {
 
   const addToQueue = async (songId: number) => {
     try {
-      const activeRoomsRes = await fetch('/api/karaoke/active-sessions');
+      const activeRoomsRes = await fetch('/api/karaoke/sessions');
       if (!activeRoomsRes.ok || !activeRoomsRes.headers.get('content-type')?.includes('application/json')) {
         alert("No active karaoke rooms found. Please host or join a room first from Karaoke Rooms.");
         return;
       }
-      const rooms = await activeRoomsRes.json();
-      if (!Array.isArray(rooms) || rooms.length === 0) {
+      const roomsPayload = await activeRoomsRes.json();
+      const rooms = Array.isArray(roomsPayload?.sessions) ? roomsPayload.sessions : [];
+      if (rooms.length === 0) {
         alert("No active karaoke rooms found. Please host or join a room first from Karaoke Rooms.");
         return;
       }
@@ -1195,14 +1187,15 @@ export default function Library() {
   const handlePlayAll = async (playlist: Playlist) => {
     try {
       setPlayingAll(true);
-      const activeRoomsRes = await fetch('/api/karaoke/active-sessions');
+      const activeRoomsRes = await fetch('/api/karaoke/sessions');
       if (!activeRoomsRes.ok || !activeRoomsRes.headers.get('content-type')?.includes('application/json')) {
         alert("No active karaoke rooms found. Please host or join a room first from Karaoke Rooms.");
         setPlayingAll(false);
         return;
       }
-      const rooms = await activeRoomsRes.json();
-      if (!Array.isArray(rooms) || rooms.length === 0) {
+      const roomsPayload = await activeRoomsRes.json();
+      const rooms = Array.isArray(roomsPayload?.sessions) ? roomsPayload.sessions : [];
+      if (rooms.length === 0) {
         alert("No active karaoke rooms found. Please host or join a room first from Karaoke Rooms.");
         setPlayingAll(false);
         return;

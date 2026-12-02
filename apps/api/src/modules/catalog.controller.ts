@@ -391,6 +391,14 @@ export class CatalogController {
     res.sendFile(resolved);
   }
 
+  @Get('songs/:id/verified-source')
+  async getVerifiedSource(@Req() req: Request, @Param('id', ParseIntPipe) id: number) {
+    await requireAdmin(this.ctx, req);
+    const song = await this.ctx.catalogRepo.findSongById(id);
+    if (!song) throw new NotFoundException(`Song ${id} not found`);
+    return { verifiedSource: await this.ctx.pipelineRepo.getSongVerifiedSource(id) };
+  }
+
   @Get('artists')
   async listArtists(@Req() req: Request) {
     await requireUser(this.ctx, req);

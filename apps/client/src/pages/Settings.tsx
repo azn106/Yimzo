@@ -501,11 +501,12 @@ export default function Settings() {
                             type="button"
                             onClick={async () => {
                               try {
-                                const res = await fetch('/api/karaoke/settings/lyrics/custom-font', {
-                                  method: 'DELETE'
-                                });
-                                if (!res.ok) {
-                                  console.warn('Server returned error on font deletion, proceeding locally anyway.');
+                                const filename = lyricsSettings.customFontFileName;
+                                const res = filename
+                                  ? await fetch(`/api/fonts/${encodeURIComponent(filename)}`, { method: 'DELETE', credentials: 'include' })
+                                  : null;
+                                if (res && !res.ok) {
+                                  throw new Error('Server rejected custom font deletion');
                                 }
                               } catch (e) {
                                 console.error('Failed to delete custom font:', e);
@@ -535,13 +536,12 @@ export default function Settings() {
                           const file = e.target.files?.[0];
                           if (!file) return;
                           try {
-                            const res = await fetch('/api/karaoke/settings/lyrics/custom-font?filename=' + encodeURIComponent(file.name), {
+                            const formData = new FormData();
+                            formData.append('font', file, file.name);
+                            const res = await fetch('/api/fonts', {
                               method: 'POST',
-                              headers: {
-                                'x-font-filename': encodeURIComponent(file.name),
-                                'Content-Type': file.type || 'application/octet-stream'
-                              },
-                              body: file
+                              credentials: 'include',
+                              body: formData
                             });
                             
                             if (!res.ok) {
@@ -550,11 +550,20 @@ export default function Settings() {
                             }
                             
                             const data = await res.json();
-                            if (data && data.settings) {
-                              const canonical = resolveLyricsSettings(data.settings);
-                              setLyricsSettings(canonical);
-                              saveLyricsSettings(canonical);
+                            if (!data?.font?.filename || !data?.font?.url) {
+                              throw new Error('The API did not return the uploaded font details');
                             }
+                            updateSetting((prev) => ({
+                              ...prev,
+                              customFontName: data.font.family,
+                              customFontFileName: data.font.filename,
+                              customFontId: data.font.filename,
+                              customFontUrl: data.font.url,
+                              customFontMime: file.type || null,
+                              customFontUpdatedAt: new Date().toISOString(),
+                              highlighted: { ...prev.highlighted, font: 'custom' },
+                              unhighlighted: { ...prev.unhighlighted, font: 'custom' }
+                            }));
                           } catch (err: any) {
                             console.error('Failed to upload custom font:', err);
                             alert(err.message || 'Failed to upload custom font file. Please ensure it is a valid TTF, OTF, WOFF, or WOFF2 file.');

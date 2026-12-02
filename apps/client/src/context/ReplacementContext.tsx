@@ -49,7 +49,7 @@ export const ReplacementProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
     isPollingRef.current = true;
     try {
-      const res = await fetch('/api/songs/replace-status/active', {
+      const res = await fetch('/api/replacement-jobs/active', {
         headers: {
           'Cache-Control': 'no-cache',
         },

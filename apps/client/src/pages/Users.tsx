@@ -128,10 +128,7 @@ export default function Users() {
       const res = await fetch(`/api/users/${selectedUser.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          username: formUsername.trim(),
-          role: formRole,
-        }),
+        body: JSON.stringify({ role: formRole }),
       });
 
       const data = await res.json();
@@ -142,7 +139,7 @@ export default function Users() {
 
       setShowEditModal(false);
       resetForm();
-      setSuccessMsg(`User ${data.user?.username || formUsername.trim()} updated successfully.`);
+      setSuccessMsg(`User ${data.user?.username || selectedUser.username} updated successfully.`);
       setTimeout(() => setSuccessMsg(null), 4000);
       fetchUsers();
     } catch (err: any) {
@@ -165,13 +162,9 @@ export default function Users() {
     try {
       setIsSubmitting(true);
       const res = await fetch(`/api/users/${selectedUser.id}`, {
-        method: 'PUT',
+        method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          username: selectedUser.username,
-          role: selectedUser.role,
-          password: formPassword,
-        }),
+        body: JSON.stringify({ password: formPassword }),
       });
 
       const data = await res.json();

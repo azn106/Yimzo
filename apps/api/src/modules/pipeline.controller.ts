@@ -191,6 +191,26 @@ export class PipelineController {
     return { jobs: await this.ctx.pipelineRepo.listReplacementJobs(id) };
   }
 
+  @Get('replacement-jobs/active')
+  async listActiveReplacementJobs(@Req() req: Request) {
+    await requireUser(this.ctx, req);
+    const activeStatuses = new Set(['queued', 'downloading', 'processing', 'separating', 'finalising', 'cancelling']);
+    const jobs = (await this.ctx.pipelineRepo.listReplacementJobs())
+      .filter((job) => activeStatuses.has(job.status))
+      .map((job) => ({
+        jobId: job.id,
+        songId: job.songId,
+        type: job.type,
+        status: job.status === 'processing' ? 'separating' : job.status === 'cancelling' ? 'downloading' : job.status,
+        progress: job.progress ?? 0,
+        message: job.message ?? '',
+        error: job.error ?? undefined,
+        startedAt: job.createdAt,
+        updatedAt: job.updatedAt,
+      }));
+    return { jobs };
+  }
+
   @Get('replacement-jobs/:jobId')
   async getReplacementJob(@Req() req: Request, @Param('jobId') jobId: string) {
     await requireAdmin(this.ctx, req);
