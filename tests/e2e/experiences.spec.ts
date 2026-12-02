@@ -57,10 +57,11 @@ const experienceCases: Array<{
   experience: Experience;
   brand: string;
   landmark: RegExp;
+  mobileLandmark: RegExp;
 }> = [
-  { experience: 'yimly', brand: 'Yimly', landmark: /Jukebox/ },
-  { experience: 'yimsta', brand: 'Yimsta', landmark: /Start Session/ },
-  { experience: 'yimzo', brand: 'Yimzo', landmark: /Dashboard/ },
+  { experience: 'yimly', brand: 'Yimly', landmark: /Jukebox/, mobileLandmark: /All Songs/ },
+  { experience: 'yimsta', brand: 'Yimsta', landmark: /Start Session/, mobileLandmark: /Start Session/ },
+  { experience: 'yimzo', brand: 'Yimzo', landmark: /Dashboard/, mobileLandmark: /Dashboard/ },
 ];
 
 for (const item of experienceCases) {
@@ -76,8 +77,7 @@ for (const item of experienceCases) {
     await page.setViewportSize({ width: 390, height: 844 });
     await mockCore(page, item.experience);
     await page.goto('/');
-    await expect(page.getByText(item.brand, { exact: true }).first()).toBeVisible();
-    await expect(page.locator('body')).toBeVisible();
+    await expect(page.getByText(item.mobileLandmark).first()).toBeVisible();
   });
 }
 
@@ -96,7 +96,7 @@ test('Yimzo management navigation exposes Dashboard, Library, Pipelines and User
   await mockCore(page, 'yimzo');
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Library' })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Pipelines' })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Users' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Library', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Pipelines', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Users', exact: true })).toBeVisible();
 });
