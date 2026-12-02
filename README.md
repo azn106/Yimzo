@@ -1,41 +1,54 @@
 # Yimzo
 
-Yimzo is a unified, self-hosted music entertainment platform with three user-facing experiences backed by one shared backend.
+Yimzo is the shared platform for three separate user-facing experiences:
 
-## Products
+- **Yimly** — Jukebox
+- **Yimsta** — Karaoke
+- **Yimzo** — Management
 
-- **Yimly — Jukebox:** music browsing, playlists, background music, queue management, and jukebox playback.
-- **Yimsta — Karaoke:** karaoke rooms and sessions, synchronised lyrics, TV Stage playback, and mobile guest controllers.
-- **Yimzo — Management:** users, library administration, downloads, processing pipelines, settings, and platform administration.
+All three browser experiences use one shared Yimzo Core API, Socket.IO gateway, PostgreSQL/Drizzle database, Redis coordination, BullMQ workers and Python audio engine. Browser clients never connect directly to PostgreSQL, Redis or the host filesystem.
 
-## Yimzo Core
+## First deployment (Windows / Docker Desktop)
 
-Yimzo Core is the headless backend; it has no separate user-facing UI. It contains the shared NestJS API and Socket.IO gateway, PostgreSQL/Drizzle, Redis/BullMQ coordination, background worker, Python audio engine, media storage, and deployment infrastructure.
+1. Clone the private Yimzo repository.
+2. Run `deploy-yimzo.bat`.
+3. The script creates `.env` with unique database, user-JWT and guest-JWT secrets. Existing `.env` files are never overwritten.
+4. Wait for the seven services to become healthy.
+5. Open the Management app and complete first-run setup. Enter a separate public URL for Yimly, Yimsta and Yimzo. Bare domains and HTTP(S) URLs are accepted; Yimzo Core validates and stores each as HTTPS.
+6. Create the first administrator account. The initial media library defaults to `/media`.
 
-There is one modular shared API for all three apps. The browser clients use the API and Socket.IO only; they must never connect directly to PostgreSQL, Redis, or the media filesystem.
+The public URLs identify the three app experiences. They do not create three APIs: API and Socket.IO requests are routed to the one shared Core service.
 
-## First-run URLs
+## Services
 
-First-run setup asks for three public app URLs: Yimly, Yimsta, and Yimzo Management. Each accepts a bare hostname or an http:// / https:// URL, but is always normalised and saved as https://. Yimzo Core does not need its own public website or API hostname by default; Caddy routes app and API traffic to the correct internal services.
+- `web` — React/Vite client built from `apps/client`
+- `api` — NestJS REST API and Socket.IO gateway
+- `worker` — BullMQ download, replacement, artwork and separation orchestration
+- `audio-engine` — Python / FFmpeg / Demucs processing
+- `postgres` — authoritative application state
+- `redis` — leases, fencing and queue coordination
+- `caddy` — reverse proxy; `/api/*` and `/socket.io/*` go to Core, browser routes go to the client
 
-## Product principles
+Caddy listens on the internal HTTP port. In the recommended Cloudflare Tunnel deployment, Cloudflare terminates public HTTPS and forwards to Caddy. The optional `docker-compose.cloudflare.yml` overlay attaches only Caddy to the existing `cloudflared_bridge` network.
 
-1. Preserve the established Yimly jukebox and karaoke UI/UX where appropriate. Rebrand and integrate; do not gratuitously redesign.
-2. Use Yimsta's backend architecture as the foundation: NestJS API, Socket.IO realtime, PostgreSQL/Drizzle, Redis/BullMQ workers, and the Python audio engine.
-3. The browser communicates with the platform through the API and realtime gateway only.
-4. Keep Yimly, Yimsta, and Yimzo Management as distinct experiences backed by shared services.
-5. TV Stage owns karaoke session playback; mobile guests are controllers.
-6. Store media in artist folders, with song audio, instrumental audio, artwork, and lyric sidecars together; do not create per-song folders. PostgreSQL owns permanent song IDs.
-7. Provide one `update-yimzo.bat` entry point for first installation and subsequent updates.
-8. Protect user data. Backups, migrations, updates, and recovery must be designed before destructive operations are permitted.
+## Persistent storage
 
-## Repository status
+Default host folders are `Yimzo Data` and `Yimzo Media`, mounted as `/data` and `/media` in the containers. Override `YIMZO_DATA_PATH` and `YIMZO_MEDIA_PATH` in the private `.env` to use dedicated drives. Optional additional media drives can be configured by copying `docker-compose.drives.yml.example` to the gitignored `docker-compose.drives.yml`.
 
-This repository is being established from the approved Yimly + Yimsta audit. Implementation is staged and reported task by task. Do not assume a feature is complete until its code, tests, and diff have been verified.
+The database and Redis use named Docker volumes. Update scripts never prune or delete persistent volumes and never overwrite `.env`.
 
-## Source projects
+## Updating
 
-- [Yimly Karaoke](https://github.com/azn106/Yimly-Karaoke) — reference for the user experience and established workflows.
-- [Yimsta](https://github.com/azn106/Yimsta) — reference for backend services, data integrity, and processing architecture.
+Run `update-yimzo.bat` from a clean checkout on `main`. It verifies Git and Docker, fast-forwards from origin, validates Compose, builds images before replacing running containers, deploys, and waits for health checks.
 
-Both source repositories remain independent; Yimzo is the integrated product.
+## Development
+
+- Node.js 22+
+- pnpm 12.21.0
+- Python 3.11+
+- PostgreSQL 16
+- Redis 7
+- FFmpeg
+- NVIDIA Container Toolkit for CUDA Demucs processing
+
+Install dependencies with `pnpm install`, then use `pnpm build`, `pnpm typecheck` and `pnpm test`. CI also validates the Python audio engine.

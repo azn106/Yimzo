@@ -1,47 +1,22 @@
-# Dependencies and build output
 node_modules/
-.pnpm-store/
+**/node_modules/
 dist/
-build/
-coverage/
+**/dist/
 *.tsbuildinfo
-
-# Local configuration and secrets
+coverage/
+playwright-report/
+test-results/
+sample/
 .env
 .env.*
 !.env.example
-*.local
-*.pem
-*.key
-*.p12
-*.pfx
-*_token
-*_token.*
-secrets/
-
-# Local databases and runtime state
+docker-compose.drives.yml
+Yimzo Data/
+Yimzo Media/
 data/
-media/
+storage/
+storage-preview/
 backups/
-logs/
-*.sqlite
-*.sqlite3
-*.db
-
-# Python
-.venv/
-__pycache__/
-*.py[cod]
-.pytest_cache/
-.mypy_cache/
-
-# Editors and operating systems
-.vscode/
-.idea/
+*.log
 .DS_Store
 Thumbs.db
-desktop.ini
-
-# Test artefacts
-test-results/
-playwright-report/

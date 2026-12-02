@@ -1,0 +1,14 @@
+# Optional Cloudflare Tunnel overlay.
+# Only the Caddy edge proxy joins the external tunnel network; API, worker,
+# database, Redis and audio engine remain on the private Compose network.
+services:
+  caddy:
+    networks:
+      default: {}
+      cloudflared_bridge:
+        aliases:
+          - yimzo-caddy
+
+networks:
+  cloudflared_bridge:
+    external: true
