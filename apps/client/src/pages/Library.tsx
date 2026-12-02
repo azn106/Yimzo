@@ -1077,18 +1077,25 @@ export default function Library() {
 
   const openArtist = async (artistId: number) => {
     try {
-      const [artistResponse, songsResponse] = await Promise.all([
+      const [artistResponse, albumsResponse, songsResponse] = await Promise.all([
         fetch('/api/artists', { credentials: 'same-origin' }),
+        fetch('/api/albums', { credentials: 'same-origin' }),
         fetch(`/api/songs?artistId=${artistId}&limit=500&sort=title`, { credentials: 'same-origin' }),
       ]);
-      if (!artistResponse.ok || !songsResponse.ok) throw new Error('Failed to load artist catalogue');
-      const [artistPayload, songsPayload] = await Promise.all([artistResponse.json(), songsResponse.json()]);
+      if (!artistResponse.ok || !albumsResponse.ok || !songsResponse.ok) throw new Error('Failed to load artist catalogue');
+      const [artistPayload, albumsPayload, songsPayload] = await Promise.all([
+        artistResponse.json(),
+        albumsResponse.json(),
+        songsResponse.json(),
+      ]);
       const artistList = Array.isArray(artistPayload?.artists) ? artistPayload.artists : [];
       const artist = artistList.find((item: any) => item.id === artistId);
       if (!artist) throw new Error('Artist not found');
       const artistSongs = Array.isArray(songsPayload?.items) ? songsPayload.items : [];
+      const albumList = Array.isArray(albumsPayload?.albums) ? albumsPayload.albums : [];
+      setAlbums(albumList);
       const albumIds = new Set(artistSongs.map((song: any) => song.albumId).filter((id: any) => Number.isInteger(id)));
-      const artistAlbums = albums.filter((album: any) => albumIds.has(album.id));
+      const artistAlbums = albumList.filter((album: any) => albumIds.has(album.id));
       setArtistArtworkErrors(prev => ({ ...prev, [artistId]: false }));
       setSelectedArtist({ ...artist, songs: artistSongs, albums: artistAlbums });
       setSelectedAlbum(null);
@@ -1096,38 +1103,6 @@ export default function Library() {
     } catch (e: any) {
       console.error(e);
       alert(e.message || 'Could not load artist details');
-    }
-  };
-
-  const handleRefreshArtwork = async (artistId: number) => {
-    if (refreshingArtistId === artistId) return;
-    setRefreshingArtistId(artistId);
-    try {
-      const res = await fetch(`/api/artists/${artistId}/refresh-artwork`, {
-        method: 'POST',
-      });
-      const data = await res.json().catch(() => null);
-      if (res.ok && data) {
-        const nextVersion = typeof data.version === 'number' ? data.version : Date.now();
-        setArtistArtworkErrors(prev => ({ ...prev, [artistId]: false }));
-        setArtistArtworkVersions(prev => ({ ...prev, [artistId]: nextVersion }));
-        if (selectedArtist && selectedArtist.id === artistId) {
-          setSelectedArtist((prev: any) => prev ? { ...prev, hasArtwork: !!data.hasArtwork } : null);
-        }
-        setArtists(prev => prev.map(a => a.id === artistId ? { ...a, hasArtwork: !!data.hasArtwork } : a));
-      } else if (res.status === 404) {
-        setArtistArtworkErrors(prev => ({ ...prev, [artistId]: true }));
-        if (selectedArtist && selectedArtist.id === artistId) {
-          setSelectedArtist((prev: any) => prev ? { ...prev, hasArtwork: false } : null);
-        }
-        setArtists(prev => prev.map(a => a.id === artistId ? { ...a, hasArtwork: false } : a));
-      } else {
-        console.error('Failed to refresh artist artwork:', data?.error || res.statusText);
-      }
-    } catch (err) {
-      console.error('Error refreshing artist artwork:', err);
-    } finally {
-      setRefreshingArtistId(null);
     }
   };
 
@@ -1143,7 +1118,12 @@ export default function Library() {
       const album = albumList.find((item: any) => item.id === albumId);
       if (!album) throw new Error('Album not found');
       const albumSongs = Array.isArray(songsPayload?.items) ? songsPayload.items : [];
-      setSelectedAlbum({ ...album, songs: albumSongs, artist: album.artist || albumSongs[0]?.artist || 'Unknown Artist' });
+      setSelectedAlbum({
+        ...album,
+        songs: albumSongs,
+        artist: album.artist || albumSongs[0]?.artist || 'Unknown Artist',
+        artworkUrl: album.artworkUrl || albumSongs.find((song: any) => song.artworkUrl)?.artworkUrl || null,
+      });
       setSelectedArtist(null);
       setSelectedPlaylist(null);
     } catch (e: any) {
