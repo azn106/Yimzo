@@ -33,18 +33,36 @@ No task is marked complete without evidence. Changes to user data, migrations, d
 - [x] Audit migration, environment and service contracts in the unified architecture.
 - [x] Adapt deployment routing so Yimly, Yimsta and Yimzo hostnames serve their selected experience through one client and shared API/realtime gateway.
 
-**Phase 2 verification:** CI run [#105](https://github.com/azn106/Yimzo/actions/runs/46788805727) passed on 2026-12-02. The final implementation is committed on `develop/phase-2-backend-integration` at `7731b13`. The combined lockfile was already current during CI. No merge to `main` has occurred.
+**Phase 2 verification:** CI run [#105](https://github.com/azn106/Yimzo/actions/runs/46788805727) passed on 2026-12-02. No merge to `main` has occurred.
 
-Phase 2 closes the shared backend and transport foundation; it does not claim that the three user-facing applications are visually complete. Remaining legacy Yimly Library actions that need additional UI/backend work are tracked in Phases 3 and 4, including song deletion, artist/album drill-down, artwork refresh, and advanced playlist operations.
+Phase 2 closes the shared backend and transport foundation; it does not claim that the three user-facing applications are visually complete. Remaining management workflows and approved media-layout work are tracked in Phases 4 and 5.
 
-## Phase 3 — Yimly client integration
+## Phase 3 — Yimly and Yimsta client integration
 
-- [ ] Inventory and map all Yimly screens/components.
-- [ ] Port Karaoke and Jukebox UI with visual/interaction parity.
-- [ ] Complete remaining Library browsing and playlist UI/API gaps.
-- [ ] Implement API/auth/realtime compatibility adapters for every integrated screen.
-- [ ] Validate TV Stage, guest controls, queues, lyrics and playback recovery.
-- [ ] Run desktop, mobile and TV Stage visual/interaction audits.
+### Implemented; automated verification in progress
+
+- [x] Integrate the shared React/Vite client shell with separate Yimly, Yimsta and Yimzo experiences.
+- [x] Add experience-specific routing and navigation, including the Yimsta Home and Library routes.
+- [x] Connect integrated client flows to shared cookie authentication and Core API contracts.
+- [x] Integrate the Yimly catalogue browsing and baseline playlist operations.
+- [x] Integrate Yimsta song library selection and queueing into a selected active room.
+- [x] Integrate karaoke host/guest room routes, RoomSession, TV Stage and lyric rendering/reconnect paths.
+- [x] Add album artwork streaming and client rendering.
+- [x] Simplify Yimsta Home to the agreed Start Session focus.
+
+### Still required for Phase 3 acceptance
+
+- [ ] Run browser-level interaction tests against a running API/client stack.
+- [ ] Compare Yimly screens and interactions against the original Yimly experience; fix parity gaps.
+- [ ] Audit desktop and tablet layouts, navigation, library browsing and playback controls.
+- [ ] Audit mobile navigation, library, room joining and guest controller flows.
+- [ ] Audit TV Stage fullscreen, lyrics readability, responsive layout and playback continuity.
+- [ ] Verify end-to-end queue, playback, lyric timing, calibration and reconnect behaviour in a running session.
+- [ ] Complete the visual/interaction diff audit and record acceptance evidence.
+
+**Latest client change:** Yimsta Home was reduced to the Start Session-focused screen in commit `aeb50757a6a6b5967a7e971a4beb8d9ab8dfe909`. CI run [#131](https://github.com/azn106/Yimzo/actions/runs/46803624908) is running. The previous full CI run [#130](https://github.com/azn106/Yimzo/actions/runs/46797639053) passed builds, type-checks, regression tests, PostgreSQL/Redis checks, Python audio-engine validation and deployment configuration checks.
+
+**Acceptance limitation:** No running preview URL or browser-accessible test environment has been identified in the project context. Source review and CI are not substitutes for visual acceptance. Phase 3 remains open until the browser-level checks above are completed.
 
 ## Phase 4 — Management
 
