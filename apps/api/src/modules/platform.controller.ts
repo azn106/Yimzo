@@ -57,6 +57,13 @@ function validateFontMagicBytes(buf: Buffer): { valid: boolean; ext: string; mim
 export class PlatformController {
   constructor(@Inject(YIMSTA_CONTEXT) private readonly ctx: YimstaContext) {}
 
+  /** Public, non-secret bootstrap config used to select the app experience by hostname. */
+  @Get('app-config')
+  async getPublicAppConfig() {
+    const settings = await this.ctx.settingsStore.getAll();
+    return { appUrls: settings.app_urls ?? null };
+  }
+
   @Get('health')
   async getHealth() {
     let dbOk = true;
