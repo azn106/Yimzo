@@ -1681,23 +1681,13 @@ export default function RoomSession() {
 
   const handleSkip = async () => {
     if (!isHost) return;
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      sendPlaybackCommand({ command: 'SKIP' });
-    } else if (sessionId) {
-      try {
-        await fetch(`/api/karaoke/sessions/${sessionId}/skip`, { method: 'POST' });
-      } catch (e) {
-        console.error('Failed to skip track via REST:', e);
-      }
-    }
+    sendPlaybackCommand({ command: 'SKIP' });
     fetchState();
   };
 
   const handleRestart = () => {
     if (!isHost) return;
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      sendPlaybackCommand({ command: 'RESTART' });
-    }
+    sendPlaybackCommand({ command: 'RESTART' });
     if (audioRef.current) {
       audioRef.current.currentTime = 0;
       setCurrentTime(0);
@@ -1722,14 +1712,7 @@ export default function RoomSession() {
     
     restorePositionRef.current = { time: currentPos, playing: wasPlaying };
     
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      sendPlaybackCommand({
-        command: 'SET_VARIANT',
-        variant: newVariant,
-        positionSeconds: currentPos,
-        playing: wasPlaying,
-      });
-    }
+    sendPlaybackCommand({ command: 'SET_VARIANT', variant: newVariant, positionSeconds: currentPos, playing: wasPlaying });
   };
 
   useEffect(() => {
@@ -1755,14 +1738,7 @@ export default function RoomSession() {
     const nextLrcOffset = currentFormat === 'lrc' ? newOffset : lrcOffset;
     const nextElrcOffset = currentFormat === 'elrc' ? newOffset : elrcOffset;
 
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      sendPlaybackCommand({
-        command: 'SET_OFFSET',
-        offsetMs: newOffset,
-        format: currentFormat,
-        songId: currentSongId,
-      });
-    }
+    sendPlaybackCommand({ command: 'SET_OFFSET', offsetMs: newOffset, format: currentFormat, songId: currentSongId });
     if (currentSongId) {
       fetch(`/api/songs/${currentSongId}/lyrics/offset`, {
         method: 'PUT',
@@ -1797,15 +1773,7 @@ export default function RoomSession() {
 
   const handleSongEnded = async () => {
     if (!isHost) return;
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      sendPlaybackCommand({ command: 'SONG_FINISHED' });
-    } else if (sessionId) {
-      try {
-        await fetch(`/api/karaoke/sessions/${sessionId}/skip`, { method: 'POST' });
-      } catch (e) {
-        console.error('Failed to finish song via REST:', e);
-      }
-    }
+    sendPlaybackCommand({ command: 'SONG_FINISHED' });
     fetchState();
   };
 
