@@ -75,9 +75,26 @@ if errorlevel 1 (
     echo [ERROR] Staged local changes were found. Commit or unstage them first.
     goto FAILED
 )
+git status --porcelain --untracked-files=all | findstr /r /c:"^??" >nul
+if not errorlevel 1 (
+    echo [ERROR] Untracked local files were found. Review or safely move them before updating.
+    goto FAILED
+)
 
 echo.
-echo [4/6] Pulling latest main...
+echo [4/7] Creating a pre-update database, data and media backup...
+if not exist "infrastructure\database\backup.ps1" (
+    echo [ERROR] Backup script is missing. Refusing to update without a backup.
+    goto FAILED
+)
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%~dp0infrastructure\database\backup.ps1" -BackupDir "%~dp0backups"
+if errorlevel 1 (
+    echo [ERROR] Pre-update backup failed. The update has been cancelled.
+    goto FAILED
+)
+
+echo.
+echo [5/7] Pulling latest main...
 git pull --ff-only origin main
 if errorlevel 1 (
     echo [ERROR] Could not update from origin/main.
@@ -85,7 +102,7 @@ if errorlevel 1 (
 )
 
 echo.
-echo [5/6] Validating Compose configuration and building...
+echo [6/7] Validating Compose configuration and building...
 docker compose -p %COMPOSE_PROJECT% -f "%COMPOSE_FILE%" %COMPOSE_OVERLAY% config --quiet
 if errorlevel 1 (
     echo [ERROR] Docker Compose configuration is invalid.
@@ -98,7 +115,7 @@ if errorlevel 1 (
 )
 
 echo.
-echo [6/6] Deploying Yimzo services...
+echo [7/7] Deploying Yimzo services...
 docker compose -p %COMPOSE_PROJECT% -f "%COMPOSE_FILE%" %COMPOSE_OVERLAY% up -d
 if errorlevel 1 (
     echo [ERROR] Yimzo deployment failed. Recent logs:

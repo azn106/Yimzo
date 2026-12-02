@@ -92,9 +92,6 @@ if errorlevel 1 (
 
 echo.
 echo [5/6] Preparing persistent data and media folders and starting services...
-if not exist "Yimzo Data" mkdir "Yimzo Data"
-if not exist "Yimzo Media" mkdir "Yimzo Media"
-
 docker compose -p %COMPOSE_PROJECT% -f "%COMPOSE_FILE%" %COMPOSE_OVERLAY% up -d
 if errorlevel 1 (
     echo [ERROR] Deployment failed. Recent Yimzo logs:
