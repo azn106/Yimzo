@@ -1708,11 +1708,11 @@ export default function Library() {
 
         <div className="flex flex-col sm:flex-row items-center sm:items-start gap-6 bg-[#141622] p-8 rounded-3xl border border-white/5 shadow-xl">
           <div className="w-32 h-32 rounded-2xl bg-gradient-to-br from-[#1E2033] to-[#12131F] flex items-center justify-center shrink-0 border border-white/10 shadow-lg shadow-[#F472B6]/10 overflow-hidden">
-            {selectedAlbum.hasArtwork ? (
+            {selectedAlbum.artworkUrl ? (
               <img
-                src={`/api/albums/${selectedAlbum.id}/artwork`}
+                src={selectedAlbum.artworkUrl}
                 alt={selectedAlbum.title}
-                className="w-full h-full object-cover yk-artwork-image yk-artwork-image"
+                className="w-full h-full object-cover yk-artwork-image"
                 onError={(e) => {
                   (e.target as HTMLElement).style.display = 'none';
                 }}
