@@ -59,7 +59,7 @@ const experienceCases: Array<{
   landmark: RegExp;
   mobileLandmark: RegExp;
 }> = [
-  { experience: 'yimly', brand: 'Yimly', landmark: /Jukebox/, mobileLandmark: /All Songs/ },
+  { experience: 'yimly', brand: 'Yimly', landmark: /Jukebox/, mobileLandmark: /Recently Added/ },
   { experience: 'yimsta', brand: 'Yimsta', landmark: /Start Session/, mobileLandmark: /Start Session/ },
   { experience: 'yimzo', brand: 'Yimzo', landmark: /Dashboard/, mobileLandmark: /Dashboard/ },
 ];
