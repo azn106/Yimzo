@@ -62,7 +62,9 @@ export default function CreatePlaylistModal({ isOpen, onClose, onCreated }: Crea
         throw new Error(data.error || 'Failed to create playlist');
       }
 
-      const created: Playlist = await res.json();
+      const createdPayload = await res.json();
+      const created: Playlist = createdPayload?.playlist;
+      if (!created?.id) throw new Error('API returned an invalid playlist response');
 
       // 2. Upload cover if selected
       if (coverFile) {
