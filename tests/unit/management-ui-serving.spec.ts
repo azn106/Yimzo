@@ -14,7 +14,7 @@ function extractAuthCookieToken(setCookie: string[] | string | undefined): strin
   return decodeURIComponent(match[1]);
 }
 
-describe('Management UI static serving & SPA fallback', () => {
+describe('Headless shared API routing', () => {
   let tmpRoot: string;
   let libDir: string;
   let handle: YimstaNestHandle;
@@ -62,39 +62,28 @@ describe('Management UI static serving & SPA fallback', () => {
     await fs.rm(tmpRoot, { recursive: true, force: true });
   });
 
-  it('serves the Management UI at GET / and GET /index.html with security headers', async () => {
-    const rootRes = await request(httpServer).get('/').expect(200);
-    expect(rootRes.headers['content-type']).toMatch(/text\/html/);
-    expect(rootRes.headers['x-content-type-options']).toBe('nosniff');
-    expect(rootRes.text).toContain('<title>Yimsta · Management</title>');
-    expect(rootRes.text).toContain('/app.js');
-
-    const indexRes = await request(httpServer).get('/index.html').expect(200);
-    expect(indexRes.headers['content-type']).toMatch(/text\/html/);
-    expect(indexRes.text).toContain('<title>Yimsta · Management</title>');
+  it('keeps the shared API headless at the root path', async () => {
+    const rootRes = await request(httpServer).get('/').expect(404);
+    expect(rootRes.headers['content-type']).toMatch(/application\\/json/);
+    expect(rootRes.body).toMatchObject({
+      message: 'Cannot GET /',
+      error: 'Not Found',
+      statusCode: 404,
+    });
   });
 
-  it('serves frontend JavaScript and CSS assets with proper MIME types', async () => {
-    const jsRes = await request(httpServer).get('/app.js').expect(200);
-    expect(jsRes.headers['content-type']).toMatch(/javascript/);
-    expect(jsRes.headers['x-content-type-options']).toBe('nosniff');
-    expect(jsRes.text).toContain("'/api'");
-
-    const cssRes = await request(httpServer).get('/styles.css').expect(200);
-    expect(cssRes.headers['content-type']).toMatch(/text\/css/);
-  });
-
-  it('falls back to index.html for client-side SPA routes without swallowing missing asset extensions', async () => {
-    const spaRes = await request(httpServer).get('/library').expect(200);
-    expect(spaRes.headers['content-type']).toMatch(/text\/html/);
-    expect(spaRes.text).toContain('<title>Yimsta · Management</title>');
-
-    const nestedSpaRes = await request(httpServer).get('/downloads/active').expect(200);
-    expect(nestedSpaRes.headers['content-type']).toMatch(/text\/html/);
-    expect(nestedSpaRes.text).toContain('<title>Yimsta · Management</title>');
-
-    await request(httpServer).get('/nonexistent-bundle.js').expect(404);
+  it('does not expose a bundled frontend from the API origin', async () => {
+    await request(httpServer).get('/index.html').expect(404);
+    await request(httpServer).get('/app.js').expect(404);
+    await request(httpServer).get('/styles.css').expect(404);
     await request(httpServer).get('/node_modules/react/package.json').expect(404);
+  });
+
+  it('does not provide a frontend SPA fallback for app routes', async () => {
+    const libraryRes = await request(httpServer).get('/library').expect(404);
+    expect(libraryRes.body).toMatchObject({ error: 'Not Found', statusCode: 404 });
+    const downloadsRes = await request(httpServer).get('/downloads/active').expect(404);
+    expect(downloadsRes.body).toMatchObject({ error: 'Not Found', statusCode: 404 });
   });
 
   it('keeps /api/* routing, NestJS 404 JSON for unknown API paths, and CSRF origin protection intact', async () => {

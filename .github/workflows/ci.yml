@@ -67,6 +67,8 @@ jobs:
         run: pnpm build
       - name: Type-check all workspaces
         run: pnpm typecheck
+      - name: Generate synthetic, non-copyrighted media fixtures
+        run: pnpm test:fixtures
       - name: Run unit and integration regression tests
         run: pnpm test
       - name: Validate Python audio engine
