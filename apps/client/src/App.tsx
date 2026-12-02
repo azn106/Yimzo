@@ -13,6 +13,7 @@ import Layout from './components/Layout.tsx';
 import Settings from './pages/Settings.tsx';
 import Users from './pages/Users.tsx';
 import Library from './pages/Library.tsx';
+import KaraokeLibrary from './pages/KaraokeLibrary.tsx';
 import Rooms from './pages/Rooms.tsx';
 import RoomSession from './pages/RoomSession.tsx';
 import Join from './pages/Join.tsx';
@@ -134,7 +135,7 @@ export default function App() {
                       ? <Library />
                       : appExperience === 'yimzo'
                         ? <ManagementLibrary />
-                        : <Navigate to="/" replace />
+                        : <KaraokeLibrary />
                   } />
                   <Route path="pipelines" element={appExperience === 'yimzo' ? <Pipelines /> : <Navigate to="/" replace />} />
                   <Route path="download" element={appExperience === 'yimzo' ? <Download /> : <Navigate to="/" replace />} />
