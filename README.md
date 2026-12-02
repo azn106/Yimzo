@@ -35,11 +35,11 @@ Caddy listens on the internal HTTP port. In the recommended Cloudflare Tunnel de
 
 Default host folders are `Yimzo Data` and `Yimzo Media`, mounted as `/data` and `/media` in the containers. Override `YIMZO_DATA_PATH` and `YIMZO_MEDIA_PATH` in the private `.env` to use dedicated drives. Optional additional media drives can be configured by copying `docker-compose.drives.yml.example` to the gitignored `docker-compose.drives.yml`.
 
-The database and Redis use named Docker volumes. Update scripts never prune or delete persistent volumes and never overwrite `.env`.
+The database and Redis use named Docker volumes. `infrastructure/database/backup.ps1` (Windows) and `backup.sh` create a PostgreSQL dump plus separate `/data` and `/media` archives; configured extra media-drive mounts are included. Restore scripts require the operator to type `RESTORE`, replace PostgreSQL contents, and overlay selected file archives without deleting files that are not present in the archive. Update scripts never prune or delete persistent volumes and never overwrite `.env`.
 
 ## Updating
 
-Run `update-yimzo.bat` from a clean checkout on `main`. It verifies Git and Docker, fast-forwards from origin, validates Compose, builds images before replacing running containers, deploys, and waits for health checks.
+Run `update-yimzo.bat` from a clean checkout on `main`. It verifies Git and Docker, rejects tracked/staged/untracked source changes, creates a pre-update PostgreSQL + `/data` + `/media` backup, fast-forwards from origin, validates Compose, builds images before replacing running containers, deploys, and waits for health checks.
 
 ## Development
 
