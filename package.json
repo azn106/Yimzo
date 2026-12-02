@@ -19,7 +19,8 @@
     "test:watch": "vitest",
     "db:migrate": "corepack pnpm --filter @yimsta/db migrate",
     "db:import-sqlite": "corepack pnpm --filter @yimsta/db import-sqlite",
-    "validate:foundation": "node scripts/validate-foundation.mjs"
+    "validate:foundation": "node scripts/validate-foundation.mjs",
+    "test:fixtures": "node scripts/create-test-media-fixtures.mjs"
   },
   "devDependencies": {
     "@types/jsdom": "^30.0.0",
