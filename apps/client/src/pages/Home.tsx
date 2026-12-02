@@ -134,11 +134,11 @@ export default function Home() {
             </div>
 
             <h1 className="text-3xl md:text-4xl font-extrabold text-white tracking-tight mb-3">
-              Yimly
+              Yimsta
             </h1>
 
             <p className="text-zinc-400 text-sm md:text-base leading-relaxed mb-8 max-w-sm">
-              Welcome back{user?.username ? `, ${user.username}` : ''}! Launch your karaoke hosting session instantly.
+              Welcome back{user?.username ? `, ${user.username}` : ''}! Start a karaoke session and sing with friends.
             </p>
 
             <button
@@ -147,7 +147,7 @@ export default function Home() {
               className="w-full sm:w-auto px-8 py-4 bg-[#F472B6] hover:bg-[#DB2777] text-white font-bold text-base rounded-2xl transition-all shadow-xl shadow-[#F472B6]/30 flex items-center justify-center gap-3 hover:scale-[1.02] active:scale-[0.98] focus:outline-none focus:ring-4 focus:ring-[#F472B6] focus:ring-offset-2 focus:ring-offset-[#171827] focus:scale-105"
             >
               <Mic className="w-5 h-5" />
-              <span>Host Karaoke</span>
+              <span>Start Session</span>
             </button>
           </div>
         </div>
@@ -174,7 +174,7 @@ export default function Home() {
           </h1>
 
           <p className="text-zinc-400 text-sm md:text-base leading-relaxed mb-8">
-            Welcome back{user?.username ? `, ${user.username}` : ''}! Launch a live karaoke session with real-time synchronized lyrics, or explore your high-fidelity music collection.
+            Welcome back{user?.username ? `, ${user.username}` : ''}! Start a live karaoke session with synchronized lyrics and your shared music library.
           </p>
 
           <div className="flex flex-wrap items-center gap-4">
@@ -183,23 +183,15 @@ export default function Home() {
               className="px-6 py-3.5 bg-[#F472B6] hover:bg-[#DB2777] text-white font-semibold rounded-xl transition-all shadow-lg shadow-[#F472B6]/25 flex items-center gap-2 hover:scale-[1.02] active:scale-[0.98]"
             >
               <Mic className="w-5 h-5" />
-              <span>Host Karaoke Room</span>
+              <span>Start Session</span>
             </button>
-
-            <Link
-              to="/download"
-              className="px-6 py-3.5 bg-[#F472B6]/15 hover:bg-[#F472B6]/25 text-[#F472B6] font-semibold rounded-xl border border-[#F472B6]/30 transition-all flex items-center gap-2"
-            >
-              <Download className="w-5 h-5" />
-              <span>Download Music</span>
-            </Link>
 
             <Link
               to="/library"
               className="px-6 py-3.5 bg-[#1C1E2D] hover:bg-[#25283C] text-zinc-200 hover:text-white font-medium rounded-xl border border-white/10 transition-all flex items-center gap-2"
             >
               <Music className="w-5 h-5 text-zinc-400" />
-              <span>Jukebox</span>
+              <span>Choose Songs</span>
             </Link>
           </div>
         </div>
