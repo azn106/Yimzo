@@ -84,14 +84,26 @@ jobs:
           docker compose -p yimzo-ci -f docker-compose.yml config --quiet
           bash -n infrastructure/database/backup.sh infrastructure/database/restore.sh
           if command -v pwsh >/dev/null 2>&1; then
-            pwsh -NoProfile -Command '$files = @("infrastructure/database/backup.ps1", "infrastructure/database/restore.ps1", "setup-yimzo.ps1"); foreach ($file in $files) { $tokens = $null; $errors = $null; [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $file), [ref]$tokens, [ref]$errors) | Out-Null; if ($errors.Count -gt 0) { $errors | ForEach-Object { Write-Error $_ }; exit 1 } }'
+            pwsh -NoProfile -Command '$files = @("infrastructure/database/backup.ps1", "infrastructure/database/restore.ps1", "setup-yimzo.ps1", "install-yimzo.ps1"); foreach ($file in $files) { $tokens = $null; $errors = $null; [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $file), [ref]$tokens, [ref]$errors) | Out-Null; if ($errors.Count -gt 0) { $errors | ForEach-Object { Write-Error $_ }; exit 1 } }'
           fi
           docker run --rm -v "$PWD/infrastructure/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile
           docker build -f infrastructure/docker/web.Dockerfile -t yimzo-web-ci .
+          docker run -d --name yimzo-web-ci -p 127.0.0.1:8088:80 yimzo-web-ci
+          for attempt in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:8088/ -o /tmp/yimzo-index.html; then break; fi
+            sleep 1
+          done
+          grep -q 'id="root"' /tmp/yimzo-index.html
+          curl -fsS http://127.0.0.1:8088/health
+          docker rm -f yimzo-web-ci
       - name: Build all workspaces
         run: pnpm build
       - name: Type-check all workspaces
         run: pnpm typecheck
+      - name: Install Chromium for frontend browser smoke tests
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Run frontend browser smoke tests
+        run: pnpm test:e2e
       - name: Generate synthetic, non-copyrighted media fixtures
         run: pnpm test:fixtures
       - name: Run unit and integration regression tests
