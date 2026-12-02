@@ -91,7 +91,7 @@ if errorlevel 1 (
 )
 
 echo.
-echo [5/6] Preparing persistent data and media folders and starting services...
+echo [5/6] Starting services (Compose creates configured bind folders if absent)...
 docker compose -p %COMPOSE_PROJECT% -f "%COMPOSE_FILE%" %COMPOSE_OVERLAY% up -d
 if errorlevel 1 (
     echo [ERROR] Deployment failed. Recent Yimzo logs:

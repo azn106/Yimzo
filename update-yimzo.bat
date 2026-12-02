@@ -12,14 +12,14 @@ echo             YIMZO UPDATE
 echo ========================================
 echo.
 
-echo [1/6] Checking Git...
+echo [1/7] Checking Git...
 where git >nul 2>&1
 if errorlevel 1 (
     echo [ERROR] Git is not installed or not in PATH.
     goto FAILED
 )
 
-echo [2/6] Checking Docker and Compose...
+echo [2/7] Checking Docker and Compose...
 where docker >nul 2>&1
 if errorlevel 1 (
     echo [ERROR] Docker is not installed or not in PATH.
@@ -58,7 +58,7 @@ if not errorlevel 1 (
 )
 
 echo.
-echo [3/6] Checking Git branch and local changes...
+echo [3/7] Checking Git branch and local changes...
 for /f "delims=" %%B in ('git branch --show-current') do set "CURRENT_BRANCH=%%B"
 if not "%CURRENT_BRANCH%"=="main" (
     echo [ERROR] This checkout is on branch "%CURRENT_BRANCH%", not "main".
