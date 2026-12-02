@@ -26,7 +26,7 @@ export default function SharePlaylistModal({
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [allUsers, setAllUsers] = useState<any[]>([]);
 
-  const isAdmin = currentUser?.role === 'administrator';
+  const isAdmin = currentUser?.role === 'admin';
 
   useEffect(() => {
     if (playlist && isOpen) {
