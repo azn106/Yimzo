@@ -86,7 +86,9 @@ export default function EditPlaylistModal({
         throw new Error(data.error || 'Failed to update playlist');
       }
 
-      const updated = await res.json();
+      const payload = await res.json();
+      const updated = payload?.playlist;
+      if (!updated?.id) throw new Error('API returned an invalid playlist response');
       onUpdated({ ...playlist, ...updated });
       onClose();
     } catch (err: any) {
