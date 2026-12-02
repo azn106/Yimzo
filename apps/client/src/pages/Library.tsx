@@ -400,7 +400,7 @@ export default function Library() {
       const res = await fetch(`/api/playlists/${playlistId}/songs`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ songId: addToPlaylistModal.song.id }),
+        body: JSON.stringify({ songIds: [addToPlaylistModal.song.id] }),
       });
 
       if (!res.ok) {
@@ -482,8 +482,8 @@ export default function Library() {
       if (!playlistSongs) {
         const response = await fetch('/api/playlists/' + playlist.id);
         if (!response.ok) throw new Error('Could not load playlist songs.');
-        const details: Playlist = await response.json();
-        playlistSongs = details.songs;
+        const details = await response.json();
+        playlistSongs = Array.isArray(details?.songs) ? details.songs : [];
       }
 
       if (!playlistSongs?.length) {
@@ -574,15 +574,25 @@ export default function Library() {
           fetchWithRetry('/api/playlists', 1, 300),
           fetchWithRetry('/api/favorites', 1, 300).catch(() => null),
         ]);
-        if (songsRes.ok) setSongs(await songsRes.json().catch(() => []));
-        if (artistsRes.ok) setArtists(await artistsRes.json().catch(() => []));
-        if (albumsRes.ok) setAlbums(await albumsRes.json().catch(() => []));
-        if (playlistsRes.ok) setPlaylists(await playlistsRes.json().catch(() => []));
+        if (songsRes.ok) {
+          const payload = await songsRes.json().catch(() => ({}));
+          setSongs(Array.isArray(payload?.items) ? payload.items : []);
+        }
+        if (artistsRes.ok) {
+          const payload = await artistsRes.json().catch(() => ({}));
+          setArtists(Array.isArray(payload?.artists) ? payload.artists : []);
+        }
+        if (albumsRes.ok) {
+          const payload = await albumsRes.json().catch(() => ({}));
+          setAlbums(Array.isArray(payload?.albums) ? payload.albums : []);
+        }
+        if (playlistsRes.ok) {
+          const payload = await playlistsRes.json().catch(() => ({}));
+          setPlaylists(Array.isArray(payload?.playlists) ? payload.playlists : []);
+        }
         if (favsRes && favsRes.ok) {
-          const favs = await favsRes.json().catch(() => []);
-          if (Array.isArray(favs)) {
-            setFavoriteIds(new Set(favs.map((f: any) => f.id)));
-          }
+          const payload = await favsRes.json().catch(() => ({}));
+          if (Array.isArray(payload?.songIds)) setFavoriteIds(new Set(payload.songIds));
         }
       } else {
         const endpoint = 
@@ -626,17 +636,15 @@ export default function Library() {
           albumsRequestOffsetRef.current = firstPage.length;
         }
         else if (tab === 'songs') {
-          const firstPage = Array.isArray(data) ? data : (Array.isArray(data?.songs) ? data.songs : []);
+          const firstPage = Array.isArray(data?.items) ? data.items : [];
           setSongs(firstPage);
-          setHasMoreSongs(Boolean(data?.hasMore));
+          setHasMoreSongs(Number(data?.total) > firstPage.length);
           songsRequestOffsetRef.current = firstPage.length;
           try {
             const favsRes = await fetchWithRetry('/api/favorites', 1, 300);
             if (favsRes.ok) {
-              const favs = await favsRes.json().catch(() => []);
-              if (Array.isArray(favs)) {
-                setFavoriteIds(new Set(favs.map((f: any) => f.id)));
-              }
+              const favs = await favsRes.json().catch(() => ({}));
+              if (Array.isArray(favs?.songIds)) setFavoriteIds(new Set(favs.songIds));
             }
           } catch (e) {}
         }
@@ -971,9 +979,9 @@ export default function Library() {
     fetch(`/api/songs?limit=${SONGS_PAGE_SIZE}&offset=0&sort=${songsSort}`)
       .then(res => res.json())
       .then(data => {
-        const firstPage = Array.isArray(data) ? data : (Array.isArray(data?.songs) ? data.songs : []);
+        const firstPage = Array.isArray(data?.items) ? data.items : [];
         setSongs(firstPage);
-        setHasMoreSongs(Boolean(data?.hasMore));
+        setHasMoreSongs(Number(data?.total) > firstPage.length);
         songsRequestOffsetRef.current = firstPage.length;
       })
       .catch(() => {});
@@ -989,10 +997,13 @@ export default function Library() {
     let cancelled = false;
     const loadSearchResults = async () => {
       try {
-        const searchRequest = fetch(`/api/search?q=${encodeURIComponent(query)}`)
+        const searchRequest = fetch(`/api/songs?query=${encodeURIComponent(query)}&limit=100`)
           .then(async res => {
             if (res.ok && res.headers.get('content-type')?.includes('application/json')) {
-              return await res.json();
+              const payload = await res.json();
+              return Array.isArray(payload?.items)
+                ? payload.items.map((song: any) => ({ ...song, type: 'song' }))
+                : [];
             }
             return [];
           });
@@ -1044,7 +1055,8 @@ export default function Library() {
       if (!libsRes.ok || !libsRes.headers.get('content-type')?.includes('application/json')) {
         throw new Error('Failed to fetch libraries');
       }
-      const libs = await libsRes.json();
+      const librariesPayload = await libsRes.json();
+      const libs = Array.isArray(librariesPayload?.libraries) ? librariesPayload.libraries : [];
       if (libs.length === 0) {
         alert('No libraries configured. Please add a library in Settings first.');
         setScanning(false);
@@ -1138,8 +1150,9 @@ export default function Library() {
       if (!res.ok || !res.headers.get('content-type')?.includes('application/json')) {
         throw new Error('Failed to fetch playlist details');
       }
-      const data: Playlist = await res.json();
-      setSelectedPlaylist(data);
+      const data = await res.json();
+      if (!data?.playlist) throw new Error('API returned an invalid playlist response');
+      setSelectedPlaylist({ ...data.playlist, songs: Array.isArray(data.songs) ? data.songs : [] });
       setSelectedArtist(null);
       setSelectedAlbum(null);
     } catch (e: any) {
@@ -1202,7 +1215,7 @@ export default function Library() {
         const pRes = await fetch(`/api/playlists/${playlist.id}`);
         if (pRes.ok) {
           const pData = await pRes.json();
-          targetSongs = pData.songs;
+          targetSongs = Array.isArray(pData?.songs) ? pData.songs : [];
         }
       }
 
