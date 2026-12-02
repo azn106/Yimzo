@@ -560,7 +560,7 @@ export default function Settings() {
                               customFontId: data.font.filename,
                               customFontUrl: data.font.url,
                               customFontMime: file.type || null,
-                              customFontUpdatedAt: new Date().toISOString(),
+                              customFontUpdatedAt: Date.now(),
                               highlighted: { ...prev.highlighted, font: 'custom' },
                               unhighlighted: { ...prev.unhighlighted, font: 'custom' }
                             }));
