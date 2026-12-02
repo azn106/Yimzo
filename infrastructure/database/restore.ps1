@@ -13,6 +13,15 @@ param(
   [string]$MediaArchive = ""
 )
 
+$ComposeArgs = @('-f', 'docker-compose.yml')
+if (Test-Path -LiteralPath 'docker-compose.drives.yml') {
+  $ComposeArgs += @('-f', 'docker-compose.drives.yml')
+}
+$ComposePrefix = 'docker compose -f "docker-compose.yml"'
+if (Test-Path -LiteralPath 'docker-compose.drives.yml') {
+  $ComposePrefix += ' -f "docker-compose.drives.yml"'
+}
+
 $ErrorActionPreference = "Stop"
 if (-not (Test-Path -LiteralPath $DumpFile)) { throw "Database dump not found: $DumpFile" }
 if ($DataArchive -and -not (Test-Path -LiteralPath $DataArchive)) { throw "Data archive not found: $DataArchive" }
@@ -38,20 +47,20 @@ try {
   if ($LASTEXITCODE -ne 0) { throw "Unable to pause media-writing services" }
 
   Write-Host "[Yimzo Restore] Restoring PostgreSQL from $DumpFile..."
-  $DbCommand = 'type "' + $DumpFile + '" | docker compose -f docker-compose.yml exec -T postgres sh -c "pg_restore -U $POSTGRES_USER -d $POSTGRES_DB --clean --if-exists --no-owner --no-privileges --exit-on-error --single-transaction"'
+  $DbCommand = 'type "' + $DumpFile + '" | ' + $ComposePrefix + ' exec -T postgres sh -c "pg_restore -U $POSTGRES_USER -d $POSTGRES_DB --clean --if-exists --no-owner --no-privileges --exit-on-error --single-transaction"'
   cmd /c $DbCommand
   if ($LASTEXITCODE -ne 0) { throw "PostgreSQL restore failed with exit code $LASTEXITCODE" }
 
   if ($DataArchive) {
     Write-Host "[Yimzo Restore] Overlaying persistent /data from $DataArchive..."
-    $DataCommand = 'type "' + $DataArchive + '" | docker compose -f docker-compose.yml run --rm -T --no-deps --entrypoint tar api -xzf - -C /data'
+    $DataCommand = 'type "' + $DataArchive + '" | ' + $ComposePrefix + ' run --rm -T --no-deps --entrypoint tar api -xzf - -C /data'
     cmd /c $DataCommand
     if ($LASTEXITCODE -ne 0) { throw "Yimzo Data restore failed" }
   }
 
   if ($MediaArchive) {
     Write-Host "[Yimzo Restore] Overlaying media library /media from $MediaArchive..."
-    $MediaCommand = 'type "' + $MediaArchive + '" | docker compose -f docker-compose.yml run --rm -T --no-deps --entrypoint tar api -xzf - -C /media'
+    $MediaCommand = 'type "' + $MediaArchive + '" | ' + $ComposePrefix + ' run --rm -T --no-deps --entrypoint tar api -xzf - -C /media'
     cmd /c $MediaCommand
     if ($LASTEXITCODE -ne 0) { throw "Yimzo Media restore failed" }
   }

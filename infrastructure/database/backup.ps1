@@ -11,6 +11,15 @@ param(
   [string]$BackupDir = ".\backups"
 )
 
+$ComposeArgs = @('-f', 'docker-compose.yml')
+if (Test-Path -LiteralPath 'docker-compose.drives.yml') {
+  $ComposeArgs += @('-f', 'docker-compose.drives.yml')
+}
+$ComposePrefix = 'docker compose -f "docker-compose.yml"'
+if (Test-Path -LiteralPath 'docker-compose.drives.yml') {
+  $ComposePrefix += ' -f "docker-compose.drives.yml"'
+}
+
 $ErrorActionPreference = "Stop"
 $Timestamp = Get-Date -Format "yyyyMMdd_HHmmss"
 New-Item -ItemType Directory -Force -Path $BackupDir | Out-Null

@@ -1,11 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
 COMPOSE_ARGS=(-f docker-compose.yml)
 if [[ -f docker-compose.drives.yml ]]; then
   COMPOSE_ARGS+=(-f docker-compose.drives.yml)
 fi
 compose() { docker compose "${COMPOSE_ARGS[@]}" "$@"; }
 
-#!/usr/bin/env bash
-set -euo pipefail
 
 DUMP_FILE="${1:?Usage: restore.sh <database.dump> [data.tar.gz] [media.tar.gz]}"
 DATA_ARCHIVE="${2:-}"
