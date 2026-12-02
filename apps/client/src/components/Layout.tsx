@@ -388,7 +388,7 @@ function NavigationSections({
             {expandedSection === 'settings' ? <ChevronUp className={iconSize} /> : <ChevronDown className={iconSize} />}
           </button>
         </div>
-        {expandedSection === 'settings' && user?.role === 'administrator' && (
+        {expandedSection === 'settings' && user?.role === 'admin' && (
           <div className="pl-4 space-y-1">
             <NavItem to="/download" icon={<Download className={iconSize} />} label="Download Music" onNavigate={onNavigate} />
             <NavItem to="/users" icon={<Users className={iconSize} />} label="Users" onNavigate={onNavigate} />

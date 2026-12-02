@@ -17,7 +17,7 @@ import {
 interface UserItem {
   id: number;
   username: string;
-  role: 'administrator' | 'user';
+  role: 'admin' | 'user';
   createdAt: string;
 }
 
@@ -38,12 +38,12 @@ export default function Users() {
   // Form states
   const [formUsername, setFormUsername] = useState('');
   const [formPassword, setFormPassword] = useState('');
-  const [formRole, setFormRole] = useState<'administrator' | 'user'>('user');
+  const [formRole, setFormRole] = useState<'admin' | 'user'>('user');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
   const fetchUsers = async () => {
-    if (user?.role !== 'administrator') return;
+    if (user?.role !== 'admin') return;
     try {
       setLoading(true);
       const res = await fetch('/api/users');
@@ -219,7 +219,7 @@ export default function Users() {
     }
   };
 
-  if (user?.role !== 'administrator') {
+  if (user?.role !== 'admin') {
     return (
       <div className="p-10 flex flex-col items-center justify-center min-h-[50vh] text-center">
         <Shield className="w-12 h-12 text-rose-500 mb-3" />
@@ -305,11 +305,11 @@ export default function Users() {
 
                     <td className="px-6 py-4">
                       <span className={`px-2.5 py-1 rounded-full text-xs font-semibold capitalize inline-flex items-center gap-1.5 ${
-                        u.role === 'administrator' 
+                        u.role === 'admin' 
                           ? 'bg-[#F472B6]/15 text-[#F472B6] border border-[#F472B6]/30' 
                           : 'bg-white/5 text-zinc-300 border border-white/10'
                       }`}>
-                        {u.role === 'administrator' && <ShieldCheck className="w-3.5 h-3.5" />}
+                        {u.role === 'admin' && <ShieldCheck className="w-3.5 h-3.5" />}
                         <span>{u.role}</span>
                       </span>
                     </td>
@@ -439,7 +439,7 @@ export default function Users() {
                   className="w-full px-3.5 py-2.5 rounded-xl bg-[#0E0F17] border border-white/10 text-white text-sm focus:outline-none focus:border-[#F472B6]"
                 >
                   <option value="user">User (Standard Access)</option>
-                  <option value="administrator">Administrator (Full Access)</option>
+                  <option value="admin">Administrator (Full Access)</option>
                 </select>
               </div>
 
@@ -510,7 +510,7 @@ export default function Users() {
                   className="w-full px-3.5 py-2.5 rounded-xl bg-[#0E0F17] border border-white/10 text-white text-sm focus:outline-none focus:border-[#F472B6] disabled:opacity-50"
                 >
                   <option value="user">User (Standard Access)</option>
-                  <option value="administrator">Administrator (Full Access)</option>
+                  <option value="admin">Administrator (Full Access)</option>
                 </select>
                 {selectedUser.id === user.id && (
                   <p className="text-[11px] text-zinc-500 mt-1">You cannot remove your own administrator role.</p>

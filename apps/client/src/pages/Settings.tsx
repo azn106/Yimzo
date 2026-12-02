@@ -297,7 +297,7 @@ export default function Settings() {
     saveLyricsSettings(DEFAULT_LYRICS_SETTINGS);
   };
 
-  if (user?.role !== 'administrator') {
+  if (user?.role !== 'admin') {
     return (
       <div className="p-10 flex flex-col items-center justify-center min-h-[50vh] text-center">
         <Shield className="w-12 h-12 text-rose-500 mb-3" />
@@ -1666,7 +1666,7 @@ export default function Settings() {
       {/* ========================================================= */}
       {/* SECTION: SYSTEM ADMINISTRATION (ADMINISTRATORS ONLY)      */}
       {/* ========================================================= */}
-      {user?.role === 'administrator' && (
+      {user?.role === 'admin' && (
         <section className="space-y-4 pt-6 border-t border-white/10">
           <div className="flex items-center gap-2">
             <ShieldCheck className="w-4 h-4 text-[#F472B6]" />

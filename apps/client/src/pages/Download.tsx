@@ -78,7 +78,7 @@ export default function DownloadMusic() {
 
   // Fetch libraries & default settings on mount
   useEffect(() => {
-    if (user?.role === 'administrator') {
+    if (user?.role === 'admin') {
       fetchLibraries();
       fetchDownloaderSettings();
     }
@@ -310,7 +310,7 @@ export default function DownloadMusic() {
     }
   };
 
-  if (user?.role !== 'administrator') {
+  if (user?.role !== 'admin') {
     return (
       <div className="p-10 flex flex-col items-center justify-center min-h-[50vh] text-center">
         <Shield className="w-12 h-12 text-rose-500 mb-3" />

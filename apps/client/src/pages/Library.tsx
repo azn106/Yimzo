@@ -1796,7 +1796,7 @@ export default function Library() {
               className="w-full pl-10 pr-4 py-2.5 bg-[#141622] border border-white/10 rounded-full text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-[#F472B6] focus:ring-1 focus:ring-[#F472B6] transition-all"
             />
           </div>
-          {user?.role === 'administrator' && (
+          {user?.role === 'admin' && (
             <button 
               onClick={triggerScan}
               disabled={scanning}
