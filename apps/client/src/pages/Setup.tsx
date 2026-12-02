@@ -21,9 +21,10 @@ export default function Setup({ onComplete }: { onComplete: () => void }) {
     setLoading(true);
     try {
       const res = await fetch('/api/setup', {
+        credentials: 'include',
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, password }),
+        body: JSON.stringify({ username, password, libraryName: 'Main Karaoke Library', libraryPath: '/media' }),
       });
 
       if (!res.ok) {
@@ -39,7 +40,7 @@ export default function Setup({ onComplete }: { onComplete: () => void }) {
       }
 
       onComplete();
-      navigate('/login');
+      navigate('/');
     } catch (err: any) {
       setError(err.message);
       setLoading(false);
@@ -57,7 +58,7 @@ export default function Setup({ onComplete }: { onComplete: () => void }) {
           <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#F472B6] to-[#DB2777] flex items-center justify-center text-white shadow-xl shadow-[#F472B6]/25 mb-4">
             <ShieldCheck className="w-7 h-7" />
           </div>
-          <h1 className="text-2xl font-extrabold text-white tracking-tight">Welcome to Yimly</h1>
+          <h1 className="text-2xl font-extrabold text-white tracking-tight">Welcome to Yimzo</h1>
           <p className="text-xs text-zinc-400 mt-1">Create the primary administrator account</p>
         </div>
 

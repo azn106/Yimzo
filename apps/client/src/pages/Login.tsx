@@ -1,7 +1,6 @@
 import { useState, FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Mic, ArrowRight, Lock, User, AlertCircle } from 'lucide-react';
-import { setAuthToken } from '../lib/auth';
 
 export default function Login() {
   const [username, setUsername] = useState('');
@@ -17,6 +16,7 @@ export default function Login() {
 
     try {
       const res = await fetch('/api/auth/login', {
+        credentials: 'include',
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username, password }),
@@ -33,10 +33,6 @@ export default function Login() {
 
       if (!res.ok) {
         throw new Error(data.error || 'Login failed');
-      }
-
-      if (data.token) {
-        setAuthToken(data.token);
       }
 
       navigate('/');
@@ -58,8 +54,8 @@ export default function Login() {
           <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#F472B6] to-[#DB2777] flex items-center justify-center text-white shadow-xl shadow-[#F472B6]/25 mb-4">
             <Mic className="w-7 h-7" />
           </div>
-          <h1 className="text-2xl font-extrabold text-white tracking-tight">Sign in to Yimly</h1>
-          <p className="text-xs text-zinc-400 mt-1">Karaoke media server & playback studio</p>
+          <h1 className="text-2xl font-extrabold text-white tracking-tight">Sign in to Yimzo</h1>
+          <p className="text-xs text-zinc-400 mt-1">Shared music platform</p>
         </div>
 
         {error && (

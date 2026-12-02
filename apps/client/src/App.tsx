@@ -6,7 +6,6 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 
-// Placeholders for Phase 1
 import Setup from './pages/Setup.tsx';
 import Login from './pages/Login.tsx';
 import Home from './pages/Home.tsx';
@@ -24,21 +23,48 @@ import { ReplacementProvider } from './context/ReplacementContext.tsx';
 
 export default function App() {
   const [setupStatus, setSetupStatus] = useState<boolean | null>(null);
+  const [setupError, setSetupError] = useState<string | null>(null);
+
+  const checkSetupStatus = async () => {
+    setSetupStatus(null);
+    setSetupError(null);
+    try {
+      const response = await fetch('/api/setup/status', { credentials: 'include' });
+      if (!response.ok) {
+        throw new Error(`Yimzo Core API returned HTTP ${response.status}`);
+      }
+      const data = await response.json();
+      if (typeof data?.setupCompleted !== 'boolean') {
+        throw new Error('The API returned an invalid setup status response');
+      }
+      setSetupStatus(data.setupCompleted);
+    } catch (error) {
+      setSetupError(error instanceof Error ? error.message : 'Unable to contact Yimzo Core API');
+    }
+  };
 
   useEffect(() => {
-    fetch('/api/setup/status')
-      .then(async res => {
-        if (res.ok && res.headers.get('content-type')?.includes('application/json')) {
-          return await res.json();
-        }
-        return { isSetup: true };
-      })
-      .then(data => setSetupStatus(data?.isSetup ?? true))
-      .catch(() => setSetupStatus(true));
+    void checkSetupStatus();
   }, []);
 
+  if (setupError) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-zinc-950 px-6 text-center text-white">
+        <h1 className="text-xl font-semibold">Unable to connect to Yimzo Core</h1>
+        <p className="max-w-lg text-sm text-zinc-400">{setupError}</p>
+        <button
+          type="button"
+          onClick={() => void checkSetupStatus()}
+          className="rounded-xl bg-pink-500 px-5 py-2.5 text-sm font-semibold text-white hover:bg-pink-600"
+        >
+          Retry connection
+        </button>
+      </div>
+    );
+  }
+
   if (setupStatus === null) {
-    return <div className="flex h-screen items-center justify-center bg-zinc-950 text-white">Loading...</div>;
+    return <div className="flex h-screen items-center justify-center bg-zinc-950 text-white">Connecting to Yimzo Core...</div>;
   }
 
   return (
@@ -46,32 +72,29 @@ export default function App() {
       <PlaybackProvider>
         <ReplacementProvider>
           <Routes>
-          {!setupStatus ? (
-            <>
-              <Route path="/setup" element={<Setup onComplete={() => setSetupStatus(true)} />} />
-              <Route path="*" element={<Navigate to="/setup" replace />} />
-            </>
-          ) : (
-            <>
-              <Route path="/setup" element={<Navigate to="/login" replace />} />
-              <Route path="/login" element={<Login />} />
-              
-              {/* Dedicated Guest Join Route & Public Karaoke Room */}
-              <Route path="/join" element={<Join />} />
-              <Route path="/rooms/:sessionId" element={<RoomSession />} />
-
-              <Route path="/" element={<Layout />}>
-                <Route index element={<Home />} />
-                <Route path="settings" element={<Settings />} />
-                <Route path="users" element={<Users />} />
-                <Route path="library" element={<Library />} />
-                <Route path="download" element={<Download />} />
-                <Route path="rooms" element={<Rooms />} />
-              </Route>
-              <Route path="*" element={<Navigate to="/" replace />} />
-            </>
-          )}
-        </Routes>
+            {!setupStatus ? (
+              <>
+                <Route path="/setup" element={<Setup onComplete={() => setSetupStatus(true)} />} />
+                <Route path="*" element={<Navigate to="/setup" replace />} />
+              </>
+            ) : (
+              <>
+                <Route path="/setup" element={<Navigate to="/login" replace />} />
+                <Route path="/login" element={<Login />} />
+                <Route path="/join" element={<Join />} />
+                <Route path="/rooms/:sessionId" element={<RoomSession />} />
+                <Route path="/" element={<Layout />}>
+                  <Route index element={<Home />} />
+                  <Route path="settings" element={<Settings />} />
+                  <Route path="users" element={<Users />} />
+                  <Route path="library" element={<Library />} />
+                  <Route path="download" element={<Download />} />
+                  <Route path="rooms" element={<Rooms />} />
+                </Route>
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </>
+            )}
+          </Routes>
         </ReplacementProvider>
       </PlaybackProvider>
     </BrowserRouter>
