@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [string]$InstallRoot = 'G:\Yimzo',
-    [string]$Branch = 'develop/phase-2-backend-integration'
+    [string]$Branch = 'main'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -30,7 +30,7 @@ if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
 Write-Host ''
 Write-Host 'YIMZO BETA INSTALLER' -ForegroundColor Cyan
 Write-Host "Install location: $InstallRoot"
-Write-Host "Development branch: $Branch"
+Write-Host "Release branch: $Branch"
 Write-Host 'This installer does not delete existing folders, Docker volumes or media.'
 Write-Host ''
 
