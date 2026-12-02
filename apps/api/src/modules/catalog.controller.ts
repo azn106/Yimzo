@@ -391,6 +391,26 @@ export class CatalogController {
     res.sendFile(resolved);
   }
 
+  @Get('albums/:id/artwork')
+  async getAlbumArtwork(@Param('id', ParseIntPipe) id: number, @Res() res: Response) {
+    const album = (await this.ctx.catalogRepo.listAlbums()).find((entry) => entry.id === id);
+    if (!album || !album.artworkPath) {
+      res.status(404).json({ error: 'Album artwork not found', code: 'ALBUM_ARTWORK_NOT_FOUND' });
+      return;
+    }
+    const resolved = await this.ctx.catalogService.resolveArtworkFile(album.artworkPath);
+    if (!resolved) {
+      res.status(404).json({ error: 'Album artwork file missing', code: 'ALBUM_ARTWORK_MISSING' });
+      return;
+    }
+    const ext = path.extname(resolved).toLowerCase();
+    const mime = ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg';
+    res.setHeader('Content-Type', mime);
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.sendFile(resolved);
+  }
+
   @Get('songs/:id/verified-source')
   async getVerifiedSource(@Req() req: Request, @Param('id', ParseIntPipe) id: number) {
     await requireAdmin(this.ctx, req);
