@@ -1050,8 +1050,14 @@ export default function RoomSession() {
         }
         if (playback.variant) setVariant(playback.variant);
         if (playback.lyricsFormat) {
-          setLyricsFormat(playback.lyricsFormat);
-          preferredLyricsFormatRef.current = playback.lyricsFormat;
+          const format = playback.lyricsFormat as 'lrc' | 'elrc';
+          setLyricsFormat(format);
+          preferredLyricsFormatRef.current = format;
+          const raw = rawLyricsByFormatRef.current[format];
+          if (raw) {
+            rawLyricsRef.current = raw;
+            setLyrics(parseLrc(raw, format));
+          }
         }
         if (typeof playback.lrcOffsetMs === 'number') setLrcOffset(playback.lrcOffsetMs);
         if (typeof playback.elrcOffsetMs === 'number') setElrcOffset(playback.elrcOffsetMs);
