@@ -6,35 +6,49 @@ $ErrorActionPreference = "Stop"
 $Timestamp = Get-Date -Format "yyyyMMdd_HHmmss"
 New-Item -ItemType Directory -Force -Path $BackupDir | Out-Null
 
-$PgUser = if ($env:POSTGRES_USER) { $env:POSTGRES_USER } else { "yimsta" }
-$PgDb = if ($env:POSTGRES_DB) { $env:POSTGRES_DB } else { "yimsta" }
 $RunningServices = @(docker compose ps --status running --services)
 if ($LASTEXITCODE -ne 0) { throw "Unable to inspect running Compose services" }
-$ApiWasRunning = $RunningServices -contains "api"
-$WorkerWasRunning = $RunningServices -contains "worker"
+$ServicesToPause = @("api", "worker", "audio-engine")
+$WasRunning = @{}
+foreach ($service in $ServicesToPause) { $WasRunning[$service] = $RunningServices -contains $service }
 
 try {
-  Write-Host "[Yimsta Backup] Stopping API and worker for a consistent database/media snapshot..."
-  docker compose stop --timeout 1800 worker api
-  if ($LASTEXITCODE -ne 0) { throw "Unable to stop API and worker" }
+  Write-Host "[Yimzo Backup] Pausing API, worker and audio engine for a consistent database/media snapshot..."
+  docker compose stop --timeout 1800 api worker audio-engine
+  if ($LASTEXITCODE -ne 0) { throw "Unable to pause media-writing services" }
 
-  Write-Host "[Yimsta Backup] Dumping PostgreSQL database..."
-  cmd /c "docker compose exec -T postgres pg_dump -U $PgUser -d $PgDb -Fc > `"$BackupDir\yimsta_$Timestamp.dump`""
-  if ($LASTEXITCODE -ne 0) { throw "PostgreSQL backup failed with exit code $LASTEXITCODE" }
+  $DumpPath = Join-Path $BackupDir "yimzo_db_$Timestamp.dump"
+  $DataPath = Join-Path $BackupDir "yimzo_data_$Timestamp.tar.gz"
+  $MediaPath = Join-Path $BackupDir "yimzo_media_$Timestamp.tar.gz"
 
-  Write-Host "[Yimsta Backup] Archiving media storage volume..."
-  cmd /c "docker compose run --rm -T --no-deps --entrypoint tar api -czf - -C /data . > `"$BackupDir\yimsta_media_$Timestamp.tar.gz`""
-  if ($LASTEXITCODE -ne 0) { throw "Media backup failed with exit code $LASTEXITCODE" }
+  Write-Host "[Yimzo Backup] Dumping PostgreSQL database..."
+  $DumpCommand = 'docker compose exec -T postgres sh -c "pg_dump -U $POSTGRES_USER -d $POSTGRES_DB -Fc" > "' + $DumpPath + '"'
+  cmd /c $DumpCommand
+  if ($LASTEXITCODE -ne 0 -or -not (Test-Path $DumpPath) -or (Get-Item $DumpPath).Length -eq 0) {
+    throw "PostgreSQL backup failed"
+  }
 
-  Write-Host "[Yimsta Backup] Completed in $BackupDir"
+  Write-Host "[Yimzo Backup] Archiving persistent /data..."
+  $DataCommand = 'docker compose run --rm -T --no-deps --entrypoint tar api -czf - -C /data . > "' + $DataPath + '"'
+  cmd /c $DataCommand
+  if ($LASTEXITCODE -ne 0 -or -not (Test-Path $DataPath) -or (Get-Item $DataPath).Length -eq 0) {
+    throw "Yimzo Data backup failed"
+  }
+
+  Write-Host "[Yimzo Backup] Archiving media library /media..."
+  $MediaCommand = 'docker compose run --rm -T --no-deps --entrypoint tar api -czf - -C /media . > "' + $MediaPath + '"'
+  cmd /c $MediaCommand
+  if ($LASTEXITCODE -ne 0 -or -not (Test-Path $MediaPath) -or (Get-Item $MediaPath).Length -eq 0) {
+    throw "Yimzo Media backup failed"
+  }
+
+  Write-Host "[Yimzo Backup] Database, data and media archives completed in $BackupDir" -ForegroundColor Green
 }
 finally {
-  if ($ApiWasRunning) {
-    docker compose start api
-    if ($LASTEXITCODE -ne 0) { Write-Warning "Could not restart API after backup." }
-  }
-  if ($WorkerWasRunning) {
-    docker compose start worker
-    if ($LASTEXITCODE -ne 0) { Write-Warning "Could not restart worker after backup." }
+  foreach ($service in @("api", "worker", "audio-engine")) {
+    if ($WasRunning[$service]) {
+      docker compose start $service
+      if ($LASTEXITCODE -ne 0) { Write-Warning "Could not restart $service after backup." }
+    }
   }
 }
