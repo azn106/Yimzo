@@ -87,7 +87,6 @@ export default function DownloadMusic() {
   useEffect(() => {
     if (user?.role === 'admin') {
       fetchLibraries();
-      fetchDownloaderSettings();
     }
   }, [user]);
 
@@ -157,17 +156,6 @@ export default function DownloadMusic() {
     } as ActiveJob;
   };
 
-  const fetchDownloaderSettings = async () => {
-    try {
-      const res = await fetch('/api/settings', { credentials: 'include' });
-      if (res.ok && res.headers.get('content-type')?.includes('application/json')) {
-        const allSettings = await res.json();
-        const settings = allSettings.downloader || {};
-      }
-    } catch (e) {
-      console.error('Error fetching downloader settings', e);
-    }
-  };
 
   const handleResolve = async (e?: FormEvent) => {
     if (e) e.preventDefault();
