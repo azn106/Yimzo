@@ -2,16 +2,17 @@ FROM node:22-bookworm-slim AS builder
 RUN corepack enable && corepack prepare pnpm@12.21.0 --activate
 WORKDIR /app
 
-COPY pnpm-workspace.yaml package.json tsconfig.base.json ./
+COPY pnpm-workspace.yaml pnpm-lock.yaml package.json tsconfig.base.json ./
 COPY packages/config/package.json packages/config/
 COPY packages/shared/package.json packages/shared/
 COPY packages/contracts/package.json packages/contracts/
 COPY packages/db/package.json packages/db/
 COPY packages/domain/package.json packages/domain/
 COPY apps/api/package.json apps/api/
+COPY apps/client/package.json apps/client/
 COPY apps/worker/package.json apps/worker/
 
-RUN pnpm install --filter @yimsta/worker... --no-frozen-lockfile
+RUN pnpm install --filter @yimsta/worker... --frozen-lockfile
 
 COPY packages/config packages/config
 COPY packages/shared packages/shared

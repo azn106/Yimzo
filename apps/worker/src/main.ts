@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { Queue, QueueEvents, Worker } from 'bullmq';
 import { Redis } from 'ioredis';
 import { assertPreviewModeSafety, createLogger, loadConfig } from '@yimsta/config';
-import { createPgDbHandle } from '@yimsta/db';
+import { createPgDbHandle, runInitialSqlMigration } from '@yimsta/db';
 import {
   CatalogService,
   KugouProviderAdapter,
@@ -317,208 +317,294 @@ async function bootstrap(): Promise<void> {
   const logger = createLogger({ service: 'yimsta-worker', level: config.logLevel });
 
   const dbHandle = createPgDbHandle(config.databaseUrl);
-  const redis = new Redis(config.redisUrl, { maxRetriesPerRequest: null });
-
-  const catalogRepo = new PgCatalogRepository(dbHandle);
-  const pipelineRepo = new PgPipelineRepository(dbHandle);
-  const mediaRepo = new PgMediaAssetRepository(dbHandle);
-
-  const catalogService = new CatalogService(catalogRepo, config.storage.artworkDir);
-  const artistArtworkQueue = new Queue('yimsta-artist-artwork', { connection: redis });
-  await artistArtworkQueue.setGlobalConcurrency(1);
-  const artistArtworkProviders = new ArtistArtworkProviders({
-    fanartTvApiKey: config.fanartTvApiKey,
-    fanartTvClientKey: config.fanartTvClientKey,
-    audioDbApiKey: config.audioDbApiKey,
-    musicBrainzRateLimitStore: redis,
-  });
-  const artistArtworkWorker = new Worker(
-    'yimsta-artist-artwork',
-    async (job) => processArtistArtworkJob({
-      artistId: Number(job.data.artistId),
-      catalogRepo,
-      providers: artistArtworkProviders,
-    }),
-    {
-      connection: redis,
-      concurrency: 1,
-      // BullMQ applies this limiter globally across workers sharing the queue.
-      // Global concurrency alone prevents overlap but does not enforce a 1 req/sec interval.
-      limiter: { max: 1, duration: 1_100 },
-    },
-  );
-
-  const enqueueStaleArtistArtwork = async () => {
-    if (!config.fanartTvApiKey && !config.audioDbApiKey) return;
-    const artists = await catalogRepo.listArtists();
-    const now = new Date();
-    for (const artist of artists) {
-      if (artist.songCount < 1) continue;
-      const existingArtwork = await catalogService.resolveArtistArtworkFile(artist);
-      if (!shouldEnqueueArtistArtwork(artist, Boolean(existingArtwork), now)) continue;
-      await artistArtworkQueue.add(
-        'refresh-artist-artwork',
-        { artistId: artist.id },
-        {
-          jobId: `artist-${artist.id}`,
-          attempts: 3,
-          backoff: { type: 'exponential', delay: 5_000 },
-          removeOnComplete: true,
-          removeOnFail: true,
-        },
-      );
-    }
-  };
-  await enqueueStaleArtistArtwork();
-  const artistArtworkRefreshInterval = setInterval(() => {
-    void enqueueStaleArtistArtwork().catch((err) => {
-      logger.warn({ err }, 'Artist artwork refresh scheduling failed');
-    });
-  }, 6 * 60 * 60 * 1000);
-  const mediaStorage = new MediaAssetStorage(
-    config.storage.mediaRoot,
-    config.storage.stagingRoot,
-    mediaRepo,
-  );
-
-  const recon = await mediaStorage.reconcileOnStartup();
-  logger.info({ recon }, 'Media storage startup reconciliation complete');
-
-  const lyricsService = new LyricsService(
-    [
-      new NetEaseProviderAdapter(),
-      new QQMusicProviderAdapter(),
-      new KugouProviderAdapter(),
-      new MusixmatchProviderAdapter(config.storage.musixmatchTokenPath),
-      new LrcLibProviderAdapter(),
-    ],
-    config.storage.musixmatchTokenPath,
-  );
-  const audioEngine = new AudioEngineClient(config.audioEngineUrl, config.audioEngineTimeoutMs);
-
-  const libs = await catalogRepo.listLibraries();
-  const defaultLibraryId = libs[0]?.id ?? 1;
-
-  const separationQueue = new Queue('yimsta-separation', { connection: redis });
-  await separationQueue.setGlobalConcurrency(config.separationWorkerConcurrency);
-  const separationQueueEvents = new QueueEvents('yimsta-separation', { connection: redis });
-  await separationQueueEvents.waitUntilReady();
-
-  const trackProcessor = new TrackPipelineProcessor({
-    pipelineRepo,
-    catalogRepo,
-    catalogService,
-    mediaStorage,
-    lyricsService,
-    audioEngine,
-    executor: new YtDlpTrackExecutor(config.storage.ytdlpBinPath, config.previewMode),
-    downloadsDir: config.storage.downloadsDir,
-    defaultLibraryId,
-    logger,
-    previewMode: config.previewMode,
-    notifyOutbox: async (channel, eventId) => {
-      await redis.publish(channel, eventId);
-    },
-    withGpuLock: (fn, options) => withGlobalGpuLock(redis, config.audioEngineTimeoutMs, fn, options),
-    separationQueue: new BullMqSeparationQueue(separationQueue, separationQueueEvents),
-  });
-
-  const startupJobRecon = await trackProcessor.reconcileInterruptedJobsOnStartup();
-  logger.info({ startupJobRecon }, 'Interrupted download/replacement job reconciliation complete');
-
-  const downloadQueue = new Queue('yimsta-download', { connection: redis });
-  await downloadQueue.setGlobalConcurrency(config.downloadWorkerConcurrency);
-  await reEnqueueQueuedJobs({ pipelineRepo, downloadQueue, logger });
-
-  let recoveryRunning = false;
-  const recoveryInterval = setInterval(async () => {
-    if (recoveryRunning) return;
-    recoveryRunning = true;
-    try {
-      await reEnqueueQueuedJobs({ pipelineRepo, downloadQueue, logger });
-    } catch (err) {
-      logger.error({ err }, 'Periodic queued job live recovery error');
-    } finally {
-      recoveryRunning = false;
-    }
-  }, 15_000);
-
+  let redis: Redis | null = null;
+  let artistArtworkQueue: Queue | null = null;
+  let artistArtworkWorker: Worker | null = null;
+  let separationQueue: Queue | null = null;
+  let separationQueueEvents: QueueEvents | null = null;
+  let downloadQueue: Queue | null = null;
+  let downloadWorker: Worker | null = null;
+  let separationWorker: Worker | null = null;
+  let scanWorker: Worker | null = null;
+  let artistArtworkRefreshInterval: ReturnType<typeof setInterval> | null = null;
+  let recoveryInterval: ReturnType<typeof setInterval> | null = null;
+  let watcher: LibraryWatcher | null = null;
   const workerShutdownController = new AbortController();
 
-  // Strict BullMQ workers — sequential download/replacement processing (concurrency: 1)
-  const downloadWorker = new Worker(
-    'yimsta-download',
-    async (job) => {
-      await dispatchDownloadWorkerJob(
-        trackProcessor,
-        {
-          name: job.name,
-          data: (job.data ?? {}) as Record<string, unknown>,
-          attemptsMade: job.attemptsMade,
-        },
-        { signal: workerShutdownController.signal },
-      );
-    },
-    { connection: redis, concurrency: config.downloadWorkerConcurrency },
-  );
-
-  const separationWorker = new Worker(
-    'yimsta-separation',
-    async (job) => {
-      return processSeparationWorkerJob({
-        job: {
-          id: job.id,
-          name: job.name,
-          data: (job.data ?? {}) as Record<string, unknown>,
-          attemptsMade: job.attemptsMade,
-        },
-        audioEngine,
-        withGpuLock: (fn, options) => withGlobalGpuLock(redis, config.audioEngineTimeoutMs, fn, options),
-        pipelineRepo,
-        signal: workerShutdownController.signal,
-      });
-    },
-    { connection: redis, concurrency: config.separationWorkerConcurrency },
-  );
-
-  const scanWorker = new Worker(
-    'yimsta-library-scan',
-    async (job) => {
-      await catalogService.scanLibrary(Number(job.data.libraryId));
-    },
-    { connection: redis, concurrency: 1 },
-  );
-
-  const watcher = new LibraryWatcher(catalogService, logger);
-  watcher.start(async () => {
-    const all = await catalogRepo.listLibraries();
-    return all.map((l) => ({ id: l.id, path: l.path }));
-  });
-
-  logger.info('Yimsta Worker service started');
-
-  const shutdown = async () => {
-    logger.info('Shutting down Yimsta Worker...');
-    clearInterval(recoveryInterval);
-    clearInterval(artistArtworkRefreshInterval);
+  const cleanupResources = async () => {
+    if (recoveryInterval) clearInterval(recoveryInterval);
+    if (artistArtworkRefreshInterval) clearInterval(artistArtworkRefreshInterval);
     workerShutdownController.abort();
-    trackProcessor.abortAllActiveJobs();
-    watcher.stop();
-    await downloadWorker.close();
-    await separationWorker.close();
-    await scanWorker.close();
-    await artistArtworkWorker.close();
-    await artistArtworkQueue.close();
-    await separationQueueEvents.close();
-    await separationQueue.close();
-    await downloadQueue.close();
-    await redis.quit();
-    await dbHandle.close();
-    process.exit(0);
+    watcher?.stop();
+    await Promise.allSettled([
+      downloadWorker?.close(),
+      separationWorker?.close(),
+      scanWorker?.close(),
+      artistArtworkWorker?.close(),
+      artistArtworkQueue?.close(),
+      separationQueueEvents?.close(),
+      separationQueue?.close(),
+      downloadQueue?.close(),
+    ]);
+    if (redis) {
+      try {
+        await redis.quit();
+      } catch {
+        redis.disconnect();
+      }
+    }
+    await dbHandle.close().catch(() => {});
   };
 
-  process.on('SIGINT', shutdown);
-  process.on('SIGTERM', shutdown);
+  try {
+    try {
+      await runInitialSqlMigration(dbHandle.pool);
+      logger.info('Worker PostgreSQL connection and schema verified');
+    } catch (err) {
+      const pgCode = (err as { code?: string } | null)?.code;
+      logger.error(
+        { err, pgCode },
+        pgCode === '28P01'
+          ? 'Worker PostgreSQL authentication failed (28P01). Ensure POSTGRES_PASSWORD in .env matches the password stored in the PostgreSQL pgdata volume (local/127.0.0.1 psql inside the postgres container uses trust auth and does not verify passwords).'
+          : 'Worker PostgreSQL connection or migration check failed',
+      );
+      throw err;
+    }
+
+    redis = new Redis(config.redisUrl, { maxRetriesPerRequest: null });
+    redis.on('error', (err) => {
+      logger.warn({ err }, 'Worker Redis client error');
+    });
+    await redis.ping();
+    logger.info('Worker Redis connection verified');
+
+    const catalogRepo = new PgCatalogRepository(dbHandle);
+    const pipelineRepo = new PgPipelineRepository(dbHandle);
+    const mediaRepo = new PgMediaAssetRepository(dbHandle);
+
+    const catalogService = new CatalogService(catalogRepo, config.storage.artworkDir);
+    artistArtworkQueue = new Queue('yimsta-artist-artwork', { connection: redis });
+    artistArtworkQueue.on('error', (err) => {
+      logger.warn({ err }, 'Artist artwork queue error');
+    });
+    await artistArtworkQueue.waitUntilReady();
+    await artistArtworkQueue.setGlobalConcurrency(1);
+    const artistArtworkProviders = new ArtistArtworkProviders({
+      fanartTvApiKey: config.fanartTvApiKey,
+      fanartTvClientKey: config.fanartTvClientKey,
+      audioDbApiKey: config.audioDbApiKey,
+      musicBrainzRateLimitStore: redis,
+    });
+    artistArtworkWorker = new Worker(
+      'yimsta-artist-artwork',
+      async (job) => processArtistArtworkJob({
+        artistId: Number(job.data.artistId),
+        catalogRepo,
+        providers: artistArtworkProviders,
+      }),
+      {
+        connection: redis,
+        concurrency: 1,
+        // BullMQ applies this limiter globally across workers sharing the queue.
+        // Global concurrency alone prevents overlap but does not enforce a 1 req/sec interval.
+        limiter: { max: 1, duration: 1_100 },
+      },
+    );
+    artistArtworkWorker.on('error', (err) => {
+      logger.warn({ err }, 'Artist artwork worker error');
+    });
+
+    const enqueueStaleArtistArtwork = async () => {
+      if (!config.fanartTvApiKey && !config.audioDbApiKey) return;
+      const artists = await catalogRepo.listArtists();
+      const now = new Date();
+      for (const artist of artists) {
+        if (artist.songCount < 1) continue;
+        const existingArtwork = await catalogService.resolveArtistArtworkFile(artist);
+        if (!shouldEnqueueArtistArtwork(artist, Boolean(existingArtwork), now)) continue;
+        await artistArtworkQueue!.add(
+          'refresh-artist-artwork',
+          { artistId: artist.id },
+          {
+            jobId: `artist-${artist.id}`,
+            attempts: 3,
+            backoff: { type: 'exponential', delay: 5_000 },
+            removeOnComplete: true,
+            removeOnFail: true,
+          },
+        );
+      }
+    };
+    await enqueueStaleArtistArtwork();
+    artistArtworkRefreshInterval = setInterval(() => {
+      void enqueueStaleArtistArtwork().catch((err) => {
+        logger.warn({ err }, 'Artist artwork refresh scheduling failed');
+      });
+    }, 6 * 60 * 60 * 1000);
+    const mediaStorage = new MediaAssetStorage(
+      config.storage.mediaRoot,
+      config.storage.stagingRoot,
+      mediaRepo,
+    );
+
+    const recon = await mediaStorage.reconcileOnStartup();
+    logger.info({ recon }, 'Media storage startup reconciliation complete');
+
+    const lyricsService = new LyricsService(
+      [
+        new NetEaseProviderAdapter(),
+        new QQMusicProviderAdapter(),
+        new KugouProviderAdapter(),
+        new MusixmatchProviderAdapter(config.storage.musixmatchTokenPath),
+        new LrcLibProviderAdapter(),
+      ],
+      config.storage.musixmatchTokenPath,
+    );
+    const audioEngine = new AudioEngineClient(config.audioEngineUrl, config.audioEngineTimeoutMs);
+
+    const libs = await catalogRepo.listLibraries();
+    const defaultLibraryId = libs[0]?.id ?? 1;
+
+    separationQueue = new Queue('yimsta-separation', { connection: redis });
+    separationQueue.on('error', (err) => {
+      logger.warn({ err }, 'Separation queue error');
+    });
+    await separationQueue.waitUntilReady();
+    await separationQueue.setGlobalConcurrency(config.separationWorkerConcurrency);
+    separationQueueEvents = new QueueEvents('yimsta-separation', { connection: redis });
+    separationQueueEvents.on('error', (err) => {
+      logger.warn({ err }, 'Separation queue events error');
+    });
+    await separationQueueEvents.waitUntilReady();
+
+    const activeRedis = redis;
+    const trackProcessor = new TrackPipelineProcessor({
+      pipelineRepo,
+      catalogRepo,
+      catalogService,
+      mediaStorage,
+      lyricsService,
+      audioEngine,
+      executor: new YtDlpTrackExecutor(config.storage.ytdlpBinPath, config.previewMode),
+      downloadsDir: config.storage.downloadsDir,
+      defaultLibraryId,
+      logger,
+      previewMode: config.previewMode,
+      notifyOutbox: async (channel, eventId) => {
+        await activeRedis.publish(channel, eventId);
+      },
+      withGpuLock: (fn, options) => withGlobalGpuLock(activeRedis, config.audioEngineTimeoutMs, fn, options),
+      separationQueue: new BullMqSeparationQueue(separationQueue, separationQueueEvents),
+    });
+
+    const startupJobRecon = await trackProcessor.reconcileInterruptedJobsOnStartup();
+    logger.info({ startupJobRecon }, 'Interrupted download/replacement job reconciliation complete');
+
+    downloadQueue = new Queue('yimsta-download', { connection: redis });
+    downloadQueue.on('error', (err) => {
+      logger.warn({ err }, 'Download queue error');
+    });
+    await downloadQueue.waitUntilReady();
+    await downloadQueue.setGlobalConcurrency(config.downloadWorkerConcurrency);
+    await reEnqueueQueuedJobs({ pipelineRepo, downloadQueue, logger });
+
+    let recoveryRunning = false;
+    recoveryInterval = setInterval(async () => {
+      if (recoveryRunning) return;
+      recoveryRunning = true;
+      try {
+        await reEnqueueQueuedJobs({ pipelineRepo, downloadQueue: downloadQueue!, logger });
+      } catch (err) {
+        logger.error({ err }, 'Periodic queued job live recovery error');
+      } finally {
+        recoveryRunning = false;
+      }
+    }, 15_000);
+
+    // Strict BullMQ workers — sequential download/replacement processing (concurrency: 1)
+    downloadWorker = new Worker(
+      'yimsta-download',
+      async (job) => {
+        await dispatchDownloadWorkerJob(
+          trackProcessor,
+          {
+            name: job.name,
+            data: (job.data ?? {}) as Record<string, unknown>,
+            attemptsMade: job.attemptsMade,
+          },
+          { signal: workerShutdownController.signal },
+        );
+      },
+      { connection: redis, concurrency: config.downloadWorkerConcurrency },
+    );
+    downloadWorker.on('error', (err) => {
+      logger.warn({ err }, 'Download worker error');
+    });
+
+    separationWorker = new Worker(
+      'yimsta-separation',
+      async (job) => {
+        return processSeparationWorkerJob({
+          job: {
+            id: job.id,
+            name: job.name,
+            data: (job.data ?? {}) as Record<string, unknown>,
+            attemptsMade: job.attemptsMade,
+          },
+          audioEngine,
+          withGpuLock: (fn, options) => withGlobalGpuLock(activeRedis, config.audioEngineTimeoutMs, fn, options),
+          pipelineRepo,
+          signal: workerShutdownController.signal,
+        });
+      },
+      { connection: redis, concurrency: config.separationWorkerConcurrency },
+    );
+    separationWorker.on('error', (err) => {
+      logger.warn({ err }, 'Separation worker error');
+    });
+
+    scanWorker = new Worker(
+      'yimsta-library-scan',
+      async (job) => {
+        await catalogService.scanLibrary(Number(job.data.libraryId));
+      },
+      { connection: redis, concurrency: 1 },
+    );
+    scanWorker.on('error', (err) => {
+      logger.warn({ err }, 'Library scan worker error');
+    });
+
+    await Promise.all([
+      artistArtworkWorker.waitUntilReady(),
+      downloadWorker.waitUntilReady(),
+      separationWorker.waitUntilReady(),
+      scanWorker.waitUntilReady(),
+    ]);
+
+    watcher = new LibraryWatcher(catalogService, logger);
+    watcher.start(async () => {
+      const all = await catalogRepo.listLibraries();
+      return all.map((l) => ({ id: l.id, path: l.path }));
+    });
+
+    logger.info('Yimsta Worker service started');
+
+    let shuttingDown = false;
+    const shutdown = async () => {
+      if (shuttingDown) return;
+      shuttingDown = true;
+      logger.info('Shutting down Yimsta Worker...');
+      trackProcessor.abortAllActiveJobs();
+      await cleanupResources();
+      process.exit(0);
+    };
+
+    process.on('SIGINT', shutdown);
+    process.on('SIGTERM', shutdown);
+  } catch (err) {
+    await cleanupResources();
+    throw err;
+  }
 }
 
 const isEntrypoint =

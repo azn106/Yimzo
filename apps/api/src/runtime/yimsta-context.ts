@@ -340,18 +340,32 @@ export async function createYimstaContext(
   let downloadQueue: Queue | null = null;
   let scanQueue: Queue | null = null;
 
-  let activeMode = options.mode ?? (process.env.YIMSTA_STORAGE_MODE ? (process.env.YIMSTA_STORAGE_MODE as 'memory' | 'postgres') : (config.previewMode ? 'memory' : 'postgres'));
+  const explicitStorageMode = process.env.YIMSTA_STORAGE_MODE as 'memory' | 'postgres' | undefined;
+  if (
+    config.nodeEnv === 'production' &&
+    (options.mode === 'memory' || explicitStorageMode === 'memory' || config.previewMode)
+  ) {
+    throw new Error('In-memory storage mode is forbidden when NODE_ENV=production');
+  }
+
+  const activeMode: 'memory' | 'postgres' =
+    options.mode ?? (explicitStorageMode ? explicitStorageMode : (config.previewMode ? 'memory' : 'postgres'));
 
   if (activeMode === 'postgres') {
     try {
       dbHandle = createPgDbHandle(config.databaseUrl);
       await runInitialSqlMigration(dbHandle.pool);
     } catch (err) {
-      logger.info({ err }, 'PostgreSQL connection unavailable — operating with in-memory store for preview/development stability');
-      dbHandle?.close().catch(() => {});
+      const pgCode = (err as { code?: string } | null)?.code;
+      logger.error(
+        { err, pgCode },
+        pgCode === '28P01'
+          ? 'PostgreSQL password authentication failed (28P01). Ensure POSTGRES_PASSWORD in .env matches the password stored in the PostgreSQL pgdata volume (note: local/127.0.0.1 psql inside the postgres container uses trust auth and does not verify passwords).'
+          : 'PostgreSQL connection or migration failed — refusing to start without PostgreSQL',
+      );
+      await dbHandle?.close().catch(() => {});
       dbHandle = null;
-      activeMode = 'memory';
-      memoryStore = options.memoryStore ?? new InMemoryYimstaStore();
+      throw err;
     }
   }
 
@@ -364,6 +378,13 @@ export async function createYimstaContext(
         lazyConnect: true,
       });
       redisSub = redis.duplicate();
+
+      redis.on('error', (err) => {
+        logger.warn({ err }, 'API Redis client error');
+      });
+      redisSub.on('error', (err) => {
+        logger.warn({ err }, 'API Redis subscriber error');
+      });
 
       // Keep both clients alive when Redis is temporarily unavailable. ioredis
       // continues its configured reconnect cycle; create-app gates realtime
@@ -381,7 +402,13 @@ export async function createYimstaContext(
       }
 
       downloadQueue = new Queue('yimsta-download', { connection: redis });
+      downloadQueue.on('error', (err) => {
+        logger.warn({ err }, 'API download queue error');
+      });
       scanQueue = new Queue('yimsta-library-scan', { connection: redis });
+      scanQueue.on('error', (err) => {
+        logger.warn({ err }, 'API library scan queue error');
+      });
     }
   }
 

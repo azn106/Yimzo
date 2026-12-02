@@ -10,8 +10,9 @@
   },
   "scripts": {
     "build": "corepack pnpm -r --workspace-concurrency=1 build",
-    "dev": "corepack pnpm --filter @yimsta/api... build && PREVIEW_MODE=true corepack pnpm --filter @yimsta/api dev",
+    "dev": "corepack pnpm --filter @yimsta/api... build && node scripts/dev-preview.mjs",
     "dev:api": "corepack pnpm --filter @yimsta/api... build && PREVIEW_MODE=true corepack pnpm --filter @yimsta/api dev",
+    "dev:client": "corepack pnpm --filter @yimzo/client dev",
     "dev:worker": "corepack pnpm --filter @yimsta/worker... build && corepack pnpm --filter @yimsta/worker dev",
     "dev:stack": "corepack pnpm --filter @yimsta/api... build && corepack pnpm --filter @yimsta/worker... build && PREVIEW_MODE=true corepack pnpm --parallel --filter @yimsta/api --filter @yimsta/worker dev",
     "typecheck": "corepack pnpm -r typecheck",
