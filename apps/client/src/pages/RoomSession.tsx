@@ -209,9 +209,7 @@ export default function RoomSession() {
       const parsed = parseLrc(rawLyricsRef.current, newFormat);
       setLyrics(parsed);
     }
-    if (ws?.connected) {
-      sendPlaybackCommand({ command: 'SET_LYRICS_FORMAT', format: newFormat });
-    }
+    sendPlaybackCommand({ command: 'SET_LYRICS_FORMAT', format: newFormat });
   };
   const [qrCodeDataUrl, setQrCodeDataUrl] = useState<string>('');
   const [isHeaderExpanded, setIsHeaderExpanded] = useState(false);
@@ -1184,13 +1182,6 @@ export default function RoomSession() {
     if (!isHost || validationStatus !== 'valid' || !sessionId) return;
 
     const sendHeartbeat = async () => {
-      if (ws && ws.readyState === WebSocket.OPEN) {
-        try {
-          ws.send(JSON.stringify({ type: 'HEARTBEAT', timestamp: Date.now() }));
-        } catch (e) {
-          // ignore
-        }
-      }
       try {
         await fetch(`/api/karaoke/sessions/${sessionId}/heartbeat`, { method: 'POST' });
       } catch (e) {
@@ -1576,7 +1567,7 @@ export default function RoomSession() {
 
       if (ws) {
         try {
-          ws.close();
+          ws.disconnect();
         } catch (e) {}
         setWs(null);
       }
@@ -1674,9 +1665,7 @@ export default function RoomSession() {
     if (!isHost || !currentSong) return;
     const nextPlaying = !playing;
     setPlaying(nextPlaying);
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      sendPlaybackCommand({ command: nextPlaying ? 'PLAY' : 'PAUSE' });
-    }
+    sendPlaybackCommand({ command: nextPlaying ? 'PLAY' : 'PAUSE' });
     // Direct, synchronous playback initiation within the user's tap gesture
     if (audioRef.current && currentSong) {
       if (nextPlaying) {
