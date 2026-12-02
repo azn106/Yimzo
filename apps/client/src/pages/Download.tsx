@@ -77,9 +77,6 @@ export default function DownloadMusic() {
   // Settings & Libraries
   const [libraries, setLibraries] = useState<any[]>([]);
   const [selectedLibraryId, setSelectedLibraryId] = useState<number | string>('');
-  const [format, setFormat] = useState('mp3');
-  const [quality, setQuality] = useState('320k');
-  const [downloadLyrics, setDownloadLyrics] = useState(true);
 
   // Active Job state
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
@@ -166,9 +163,6 @@ export default function DownloadMusic() {
       if (res.ok && res.headers.get('content-type')?.includes('application/json')) {
         const allSettings = await res.json();
         const settings = allSettings.downloader || {};
-        setFormat('flac');
-        if (settings.audioBitrateKbps) setQuality(`${settings.audioBitrateKbps}k`);
-        if (settings.autoFetchLyrics !== undefined) setDownloadLyrics(Boolean(settings.autoFetchLyrics));
       }
     } catch (e) {
       console.error('Error fetching downloader settings', e);
@@ -545,48 +539,11 @@ export default function DownloadMusic() {
                 </select>
               </div>
 
-              {/* Format */}
-              <div>
-                <label className="block text-[10px] font-bold text-zinc-400 uppercase tracking-wider mb-1">Format</label>
-                <select
-                  value={format}
-                  onChange={(e) => setFormat(e.target.value)}
-                  className="bg-[#141622] border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#F472B6] font-mono"
-                >
-                  <option value="mp3">MP3</option>
-                  <option value="m4a">M4A</option>
-                  <option value="flac">FLAC</option>
-                  <option value="wav">WAV</option>
-                  <option value="opus">OPUS</option>
-                </select>
-              </div>
-
-              {/* Quality */}
-              <div>
-                <label className="block text-[10px] font-bold text-zinc-400 uppercase tracking-wider mb-1">Bitrate</label>
-                <select
-                  value={quality}
-                  onChange={(e) => setQuality(e.target.value)}
-                  className="bg-[#141622] border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#F472B6] font-mono"
-                >
-                  <option value="320k">320kbps (Best)</option>
-                  <option value="256k">256kbps</option>
-                  <option value="192k">192kbps</option>
-                  <option value="128k">128kbps</option>
-                </select>
-              </div>
-
-              {/* Lyrics Toggle */}
-              <div className="flex flex-col justify-end">
-                <label className="flex items-center gap-2 px-3 py-2 bg-[#141622] border border-white/10 rounded-xl cursor-pointer hover:border-white/20 transition-colors">
-                  <input
-                    type="checkbox"
-                    checked={downloadLyrics}
-                    onChange={(e) => setDownloadLyrics(e.target.checked)}
-                    className="w-4 h-4 rounded bg-[#08090E] border-white/20 text-[#F472B6] focus:ring-[#F472B6] accent-[#F472B6]"
-                  />
-                  <span className="text-xs font-semibold text-zinc-200">.lrc Lyrics</span>
-                </label>
+              <div className="max-w-xs">
+                <label className="block text-[10px] font-bold text-zinc-400 uppercase tracking-wider mb-1">Processing defaults</label>
+                <p className="text-xs text-zinc-400 leading-relaxed">
+                  Instrumental separation, lyrics retrieval and audio processing quality use the server settings configured in Management Settings.
+                </p>
               </div>
             </div>
 
