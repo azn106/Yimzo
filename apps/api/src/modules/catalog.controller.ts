@@ -129,7 +129,20 @@ export class CatalogController {
 
   @Get('songs/:id')
   async getSong(@Req() req: Request, @Param('id', ParseIntPipe) id: number) {
-    await requireUser(this.ctx, req);
+    const user = await tryOptionalUser(this.ctx, req);
+    if (!user) {
+      const guestJwt = extractGuestToken(req);
+      if (!guestJwt) {
+        await requireUser(this.ctx, req);
+      } else {
+        const claims = this.ctx.authService.verifyGuestToken(guestJwt);
+        await this.ctx.sessionCoordinator.assertValidGuestController(
+          claims.sessionId,
+          claims.controllerId,
+          claims.jti,
+        );
+      }
+    }
     const song = await this.ctx.catalogRepo.findSongById(id);
     if (!song) throw new NotFoundException(`Song ${id} not found`);
     return { song: await this.ctx.catalogService.toSongDto(song) };

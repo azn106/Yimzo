@@ -132,6 +132,7 @@ export default function RoomSession() {
     return getLyricsSettings();
   });
   const [currentSongDetails, setCurrentSongDetails] = useState<any>(null);
+  const [currentSongAudioUrl, setCurrentSongAudioUrl] = useState<string | undefined>(undefined);
 
   const lastSongIdRef = useRef<number | null>(null);
   const prevSettingsJsonRef = useRef<string>('');
@@ -199,14 +200,17 @@ export default function RoomSession() {
   });
   const preferredLyricsFormatRef = useRef<'elrc' | 'lrc'>(getKaraokeDefaultsSettings().lyricsMode);
   const rawLyricsRef = useRef<string>('');
+  const rawLyricsByFormatRef = useRef<{ lrc: string; elrc: string }>({ lrc: '', elrc: '' });
 
   const handleToggleLyricsFormat = () => {
     if (!currentSongDetails?.hasElrc) return;
     const newFormat = lyricsFormat === 'elrc' ? 'lrc' : 'elrc';
     preferredLyricsFormatRef.current = newFormat;
     setLyricsFormat(newFormat);
-    if (rawLyricsRef.current) {
-      const parsed = parseLrc(rawLyricsRef.current, newFormat);
+    const nextRawLyrics = rawLyricsByFormatRef.current[newFormat];
+    if (nextRawLyrics) {
+      rawLyricsRef.current = nextRawLyrics;
+      const parsed = parseLrc(nextRawLyrics, newFormat);
       setLyrics(parsed);
     }
     sendPlaybackCommand({ command: 'SET_LYRICS_FORMAT', format: newFormat });
@@ -1215,6 +1219,41 @@ export default function RoomSession() {
 
   // Determine current song: backend is authoritative — only select an item with status === 'playing' and a valid songId.
   const currentSong = selectCurrentPlayingSong(queue);
+  useEffect(() => {
+    const songId = Number(currentSong?.songId);
+    if (!songId || !sessionId) {
+      setCurrentSongAudioUrl(undefined);
+      return;
+    }
+
+    const controller = new AbortController();
+    const guestJwt = getGuestToken(sessionId);
+    const headers = guestJwt ? { Authorization: `Bearer ${guestJwt}` } : {};
+    setCurrentSongAudioUrl(undefined);
+
+    fetch(`/api/songs/${songId}/stream-ticket`, {
+      method: 'POST',
+      credentials: 'include',
+      headers,
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        if (!response.ok) throw new Error(`Audio ticket request failed: ${response.status}`);
+        return response.json();
+      })
+      .then((payload) => {
+        if (controller.signal.aborted || typeof payload.ticket !== 'string') return;
+        setCurrentSongAudioUrl(
+          `/api/songs/${songId}/audio?variant=${variant}&ticket=${encodeURIComponent(payload.ticket)}`,
+        );
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted) console.error('[AUDIO] Failed to issue stream ticket:', error);
+      });
+
+    return () => controller.abort();
+  }, [currentSong?.songId, sessionId, variant]);
+
 
   // Fetch song details and lyrics whenever currentSong changes
   useEffect(() => {
@@ -1238,45 +1277,47 @@ export default function RoomSession() {
     if (currentSong?.songId) {
       const songId = currentSong.songId;
 
+      const guestJwt = getGuestToken(sessionId);
+      const guestHeaders = guestJwt ? { Authorization: `Bearer ${guestJwt}` } : {};
       Promise.allSettled([
-        fetch(`/api/songs/${songId}`).then(async res => {
+        fetch(`/api/songs/${songId}`, { credentials: 'include', headers: guestHeaders }).then(async res => {
           if (res.ok && res.headers.get('content-type')?.includes('application/json')) {
-            return await res.json();
+            const payload = await res.json();
+            return payload.song || payload;
           }
           return null;
         }),
-        fetch(`/api/songs/${songId}/lyrics`).then(async res => {
+        fetch(`/api/songs/${songId}/lyrics`, { credentials: 'include', headers: guestHeaders }).then(async res => {
           if (!res.ok) throw new Error('No lyrics');
-          return await res.text();
+          return await res.json();
         })
       ]).then(([detailsResult, lyricsResult]) => {
         if (isCancelled) return;
 
         const data = detailsResult.status === 'fulfilled' ? detailsResult.value : null;
-        const lyricsText = lyricsResult.status === 'fulfilled' ? lyricsResult.value : null;
+        const lyricPayload = lyricsResult.status === 'fulfilled' ? lyricsResult.value : null;
 
         if (data) {
           setCurrentSongDetails(data);
-          const lrc = typeof data.lrcOffset === 'number' ? data.lrcOffset : (data.lyricOffset ?? 0);
-          const elrc = typeof data.elrcOffset === 'number' ? data.elrcOffset : (data.lyricOffset ?? 0);
-          setLrcOffset(lrc);
-          setElrcOffset(elrc);
+          setLrcOffset(typeof data.lrcOffsetMs === 'number' ? data.lrcOffsetMs : 0);
+          setElrcOffset(typeof data.elrcOffsetMs === 'number' ? data.elrcOffsetMs : 0);
         }
 
-        if (lyricsText) {
-          rawLyricsRef.current = lyricsText;
-          const hasElrcMarker = lyricsText.includes('<') && lyricsText.includes('>');
-          const isElrc = Boolean(data?.hasElrc || hasElrcMarker);
-          const preferred = preferredLyricsFormatRef.current;
-          const format = (preferred === 'elrc' && isElrc) ? 'elrc' : 'lrc';
-          setLyricsFormat(format);
-          const parsed = parseLrc(lyricsText, format);
-          setLyrics(parsed);
-        } else {
-          rawLyricsRef.current = '';
-          setLyrics([]);
-          setLyricsFormat(data?.hasElrc ? preferredLyricsFormatRef.current : 'lrc');
-        }
+        const lrcText = typeof lyricPayload?.lrc === 'string' ? lyricPayload.lrc : '';
+        const elrcText = typeof lyricPayload?.elrc === 'string' ? lyricPayload.elrc : '';
+        rawLyricsByFormatRef.current = { lrc: lrcText, elrc: elrcText };
+        const preferred = preferredLyricsFormatRef.current;
+        const format = preferred === 'elrc' && elrcText
+          ? 'elrc'
+          : lrcText
+            ? 'lrc'
+            : elrcText
+              ? 'elrc'
+              : 'lrc';
+        const lyricsText = format === 'elrc' ? elrcText : lrcText;
+        setLyricsFormat(format);
+        rawLyricsRef.current = lyricsText;
+        setLyrics(lyricsText ? parseLrc(lyricsText, format) : []);
       }).catch(err => {
         if (!isCancelled) {
           console.error('Failed to load song resources:', err);
@@ -1290,7 +1331,7 @@ export default function RoomSession() {
     return () => {
       isCancelled = true;
     };
-  }, [currentSong?.songId]);
+  }, [currentSong?.songId, sessionId]);
 
   // Load songs for song picker modal (guests only)
   useEffect(() => {
@@ -2620,7 +2661,7 @@ export default function RoomSession() {
             {displayAudioBlocked ? 'Tap to enable audio & fullscreen' : 'Enter fullscreen'}
           </button>
         )}
-        {audioOutput && <audio ref={displayAudioRef} src={currentSong?.songId ? `/api/songs/${currentSong.songId}/audio?type=${variant}` : undefined} preload="auto" playsInline onLoadedMetadata={() => {
+        {audioOutput && <audio ref={displayAudioRef} src={currentSongAudioUrl} preload="auto" playsInline onLoadedMetadata={() => {
           const audio = audioRef.current;
           if (!audio) return;
           audio.currentTime = currentTime;
@@ -3435,7 +3476,7 @@ export default function RoomSession() {
           {(isHost || (isDisplay && audioOutput)) && (
             <audio 
               ref={audioRef}
-              src={currentSong && currentSong.songId ? `/api/songs/${currentSong.songId}/audio?type=${variant}` : undefined}
+              src={currentSongAudioUrl}
               preload="auto"
               playsInline
               onPlay={() => setKaraokeAudioActuallyPlaying(true)}
@@ -3512,7 +3553,7 @@ export default function RoomSession() {
             <>
               <audio
                 ref={bgmAudioRef}
-                src={(bgmActiveDeck === 'primary' ? bgmCurrentSong : bgmTransitionTrack) ? `/api/songs/${(bgmActiveDeck === 'primary' ? bgmCurrentSong : bgmTransitionTrack)!.id}/audio?type=${bgmSettings.audioMode}` : undefined}
+                src={(bgmActiveDeck === 'primary' ? bgmCurrentSong : bgmTransitionTrack) ? `/api/songs/${(bgmActiveDeck === 'primary' ? bgmCurrentSong : bgmTransitionTrack)!.id}/audio?variant=${bgmSettings.audioMode}` : undefined}
                 preload="auto"
                 playsInline
                 onCanPlay={() => {
