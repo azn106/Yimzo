@@ -1155,7 +1155,9 @@ export default function Library() {
       }
       const data = await res.json();
       if (!data?.playlist) throw new Error('API returned an invalid playlist response');
-      setSelectedPlaylist({ ...data.playlist, songs: Array.isArray(data.songs) ? data.songs : [] });
+      const detailSongs = Array.isArray(data.songs) ? data.songs : [];
+      setSelectedPlaylist({ ...data.playlist, songs: detailSongs, songCount: detailSongs.length });
+      setPlaylists(prev => prev.map(item => item.id === playlistId ? { ...item, songCount: detailSongs.length } : item));
       setSelectedArtist(null);
       setSelectedAlbum(null);
     } catch (e: any) {
@@ -1514,19 +1516,7 @@ export default function Library() {
           onOpenLyrics={(songId, title, format) => {
             setEditorState({ isOpen: true, songId, title, format });
           }}
-          onSongAdded={(song) => {
-            setSelectedPlaylist(prev => {
-              if (!prev) return null;
-              const newSongs = [...(prev.songs || []), song];
-              return { ...prev, songs: newSongs, songCount: newSongs.length };
-            });
-            setPlaylists(prev => prev.map(p => {
-              if (p.id === selectedPlaylist.id) {
-                return { ...p, songCount: (p.songCount || 0) + 1 };
-              }
-              return p;
-            }));
-          }}
+          onSongAdded={() => { void openPlaylist(selectedPlaylist.id); }}
         />
 
         <AddSongsModal
@@ -1536,19 +1526,7 @@ export default function Library() {
             setIsAddSongsOpen(false);
             setActiveModalPlaylist(null);
           }}
-          onSongAdded={(song) => {
-            setSelectedPlaylist(prev => {
-              if (!prev) return null;
-              const newSongs = [...(prev.songs || []), song];
-              return { ...prev, songs: newSongs, songCount: newSongs.length };
-            });
-            setPlaylists(prev => prev.map(p => {
-              if (p.id === selectedPlaylist.id) {
-                return { ...p, songCount: (p.songCount || 0) + 1 };
-              }
-              return p;
-            }));
-          }}
+          onSongAdded={() => { void openPlaylist(selectedPlaylist.id); }}
         />
 
         <EditPlaylistModal
