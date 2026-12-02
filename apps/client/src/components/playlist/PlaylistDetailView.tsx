@@ -115,7 +115,7 @@ export default function PlaylistDetailView({
     fetch('/api/songs')
       .then(res => res.json())
       .then(data => {
-        if (Array.isArray(data)) setAllLibrarySongs(data);
+        if (Array.isArray(data?.items)) setAllLibrarySongs(data.items);
       })
       .catch(err => console.error('Failed to load library songs for recommendations:', err));
   }, []);
@@ -137,17 +137,17 @@ export default function PlaylistDetailView({
       const res = await fetch(`/api/playlists/${playlist.id}/songs`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ songId: song.id }),
+        body: JSON.stringify({ songIds: [song.id] }),
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
         throw new Error(data.error || 'Failed to add song');
       }
-      const inserted = await res.json();
+      await res.json().catch(() => ({}));
       onSongAdded?.({
-        playlistSongId: inserted.id,
-        position: inserted.position,
-        addedAt: inserted.addedAt,
+        playlistSongId: song.id,
+        position: songs.length,
+        addedAt: new Date().toISOString(),
         id: song.id,
         title: song.title,
         artist: song.artist,
@@ -544,7 +544,7 @@ export default function PlaylistDetailView({
                           {isQueued ? <Check className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
                         </button>
                         {canEdit && (
-                          <button type="button" onClick={() => onRemoveSong(song.playlistSongId)} className="rounded-lg p-1.5 text-zinc-500 transition-colors hover:bg-red-500/10 hover:text-red-400" title="Remove song from playlist">
+                          <button type="button" onClick={() => onRemoveSong(song.id)} className="rounded-lg p-1.5 text-zinc-500 transition-colors hover:bg-red-500/10 hover:text-red-400" title="Remove song from playlist">
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
                         )}
