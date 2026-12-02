@@ -1,8 +1,7 @@
 import { useState, useEffect, FormEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Play, LogIn, Users, Mic, Radio, Sparkles, ArrowRight, Disc, RefreshCw, User, LogOut, AlertCircle } from 'lucide-react';
-import { getAuthToken } from '../lib/auth';
-import { getKaraokeDefaultsSettings } from '../utils/karaokeDefaultsSettings';
+
 
 export default function Rooms() {
   const [sessions, setSessions] = useState<any[]>([]);
@@ -20,14 +19,14 @@ export default function Rooms() {
   const [searchParams] = useSearchParams();
 
   const fetchActiveSessions = () => {
-    fetch('/api/karaoke/active-sessions')
+    fetch('/api/karaoke/sessions', { credentials: 'include' })
       .then(async res => {
         if (res.ok && res.headers.get('content-type')?.includes('application/json')) {
           return await res.json();
         }
         return [];
       })
-      .then(data => setSessions(Array.isArray(data) ? data : []))
+      .then(data => setSessions(Array.isArray(data?.sessions) ? data.sessions : []))
       .catch(err => console.error('Failed to load active rooms:', err));
   };
 
@@ -45,7 +44,7 @@ export default function Rooms() {
     setEndSessionError('');
 
     try {
-      const res = await fetch(`/api/karaoke/sessions/${sessionToEnd.id}/end`, {
+      const res = await fetch(`/api/karaoke/sessions/${sessionToEnd.id}/close`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' }
       });
@@ -79,23 +78,11 @@ export default function Rooms() {
     setLoading(true);
     setError('');
     try {
-      const token = getAuthToken();
-      const headers: Record<string, string> = {};
-      if (token) {
-        headers['Authorization'] = `Bearer ${token}`;
-      }
-      const defaults = getKaraokeDefaultsSettings();
       const res = await fetch('/api/karaoke/sessions', {
         method: 'POST',
-        credentials: 'same-origin',
-        headers: {
-          ...headers,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          audioMode: defaults.audioMode,
-          lyricsMode: defaults.lyricsMode
-        })
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'Karaoke Room' })
       });
       let data: any = {};
       if (res.headers.get('content-type')?.includes('application/json')) {
@@ -106,7 +93,9 @@ export default function Rooms() {
         }
       }
       if (!res.ok) throw new Error(data.error || 'Failed to create room');
-      navigate(`/rooms/${data.id}?role=host`);
+      const createdSession = data.session || data.state?.session;
+      if (!createdSession?.id) throw new Error('API returned an invalid room response');
+      navigate(`/rooms/${createdSession.id}?role=host`);
     } catch (err: any) {
       setError(err.message);
       setLoading(false);
@@ -126,7 +115,9 @@ export default function Rooms() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ 
           roomCode: cleanCode,
-          displayName: displayName.trim() || undefined
+          displayName: displayName.trim() || undefined,
+          clientType: 'singer',
+          audioOutput: false,
         })
       });
       let data: any = {};
@@ -138,9 +129,10 @@ export default function Rooms() {
         }
       }
       if (!res.ok) throw new Error(data.error || 'Failed to join room');
-      if (data.sessionId && data.controllerId) {
-        localStorage.setItem(`yimly_controller_${data.sessionId}`, data.controllerId);
-      }
+      if (!data.sessionId || !data.controllerId || !data.guestJwt) throw new Error('API returned an incomplete guest session');
+      localStorage.setItem(`yimly_controller_${data.sessionId}`, data.controllerId);
+      sessionStorage.setItem(`yimly_guest_${data.sessionId}`, data.guestJwt);
+      sessionStorage.setItem(`yimly_guest_name_${data.sessionId}`, displayName.trim() || 'Singer');
       navigate(`/rooms/${data.sessionId}?role=guest&controllerId=${data.controllerId}`);
     } catch (err: any) {
       setError(err.message);
@@ -278,7 +270,7 @@ export default function Rooms() {
                     {s.roomCode}
                   </span>
                 </div>
-                <div className="text-xs text-zinc-500">Host: {s.hostId}</div>
+                <div className="text-xs text-zinc-500">Host: {s.hostUserId ?? s.hostId ?? '—'}</div>
               </div>
 
               <div className="flex items-center justify-between gap-2 pt-3 border-t border-white/5">
@@ -341,7 +333,7 @@ export default function Rooms() {
               </div>
               <div className="flex items-center justify-between text-xs">
                 <span className="text-zinc-400 font-medium">Host ID</span>
-                <span className="text-zinc-200 font-semibold">{sessionToEnd.hostId}</span>
+                <span className="text-zinc-200 font-semibold">{sessionToEnd.hostUserId ?? sessionToEnd.hostId ?? '—'}</span>
               </div>
               <div className="flex items-center justify-between text-xs">
                 <span className="text-zinc-400 font-medium">Session ID</span>
