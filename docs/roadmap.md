@@ -4,7 +4,7 @@ Work is delivered one controlled task at a time:
 
 **AUDIT → FIX/IMPLEMENT → TEST → DIFF AUDIT → ACCEPT/MERGE → NEXT**
 
-No task is marked complete without evidence. Changes to user data, migrations, deployment volumes or source repositories require explicit safeguards. Original Yimly and Yimsta repositories remain untouched. Work is currently kept on the development branch; nothing has been merged to \`main\`.
+No task is marked complete without evidence. Changes to user data, migrations, deployment volumes or source repositories require explicit safeguards. Original Yimly and Yimsta repositories remain untouched. Work is currently kept on the development branch; nothing has been merged to `main`.
 
 ## Phase 1 — Repository foundation
 
@@ -33,7 +33,7 @@ No task is marked complete without evidence. Changes to user data, migrations, d
 - [x] Audit migration, environment and service contracts in the unified architecture.
 - [x] Adapt deployment routing so Yimly, Yimsta and Yimzo hostnames serve their selected experience through one client and shared API/realtime gateway.
 
-**Phase 2 verification:** CI run [#105](https://github.com/azn106/Yimzo/actions/runs/46788805727) passed on 2026-12-02. The final implementation is committed on \`develop/phase-2-backend-integration\` at \`7731b13\`. The combined lockfile was already current during CI. No merge to \`main\` has occurred.
+**Phase 2 verification:** CI run [#105](https://github.com/azn106/Yimzo/actions/runs/46788805727) passed on 2026-12-02. The final implementation is committed on `develop/phase-2-backend-integration` at `7731b13`. The combined lockfile was already current during CI. No merge to `main` has occurred.
 
 Phase 2 closes the shared backend and transport foundation; it does not claim that the three user-facing applications are visually complete. Remaining legacy Yimly Library actions that need additional UI/backend work are tracked in Phases 3 and 4, including song deletion, artist/album drill-down, artwork refresh, and advanced playlist operations.
 
