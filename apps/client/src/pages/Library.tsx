@@ -576,11 +576,11 @@ export default function Library() {
         }
         if (artistsRes.ok) {
           const payload = await artistsRes.json().catch(() => ({}));
-          setArtists(Array.isArray(payload?.artists) ? payload.artists : []);
+          setArtists(Array.isArray(payload?.artists) ? payload.artists.map((artist: any) => ({ ...artist, hasArtwork: Boolean(artist.artworkPath) })) : []);
         }
         if (albumsRes.ok) {
           const payload = await albumsRes.json().catch(() => ({}));
-          setAlbums(Array.isArray(payload?.albums) ? payload.albums : []);
+          setAlbums(Array.isArray(payload?.albums) ? payload.albums.map((album: any) => ({ ...album, artist: album.artistName, hasArtwork: Boolean(album.artworkPath) })) : []);
         }
         if (playlistsRes.ok) {
           const payload = await playlistsRes.json().catch(() => ({}));
@@ -620,13 +620,15 @@ export default function Library() {
         const data = await dataRes.json();
 
         if (tab === 'artists') {
-          const firstPage = Array.isArray(data) ? data : (Array.isArray(data?.artists) ? data.artists : []);
+          const firstPage = (Array.isArray(data) ? data : (Array.isArray(data?.artists) ? data.artists : []))
+            .map((artist: any) => ({ ...artist, hasArtwork: Boolean(artist.artworkPath) }));
           setArtists(firstPage);
           setHasMoreArtists(Boolean(data?.hasMore));
           artistsRequestOffsetRef.current = firstPage.length;
         }
         else if (tab === 'albums') {
-          const firstPage = Array.isArray(data) ? data : (Array.isArray(data?.albums) ? data.albums : []);
+          const firstPage = (Array.isArray(data) ? data : (Array.isArray(data?.albums) ? data.albums : []))
+            .map((album: any) => ({ ...album, artist: album.artistName, hasArtwork: Boolean(album.artworkPath) }));
           setAlbums(firstPage);
           setHasMoreAlbums(Boolean(data?.hasMore));
           albumsRequestOffsetRef.current = firstPage.length;
@@ -1089,7 +1091,8 @@ export default function Library() {
         songsResponse.json(),
       ]);
       const artistList = Array.isArray(artistPayload?.artists) ? artistPayload.artists : [];
-      const artist = artistList.find((item: any) => item.id === artistId);
+      const artistRecord = artistList.find((item: any) => item.id === artistId);
+      const artist = artistRecord ? { ...artistRecord, hasArtwork: Boolean(artistRecord.artworkPath) } : null;
       if (!artist) throw new Error('Artist not found');
       const artistSongs = Array.isArray(songsPayload?.items) ? songsPayload.items : [];
       const albumList = Array.isArray(albumsPayload?.albums) ? albumsPayload.albums : [];
@@ -1115,14 +1118,15 @@ export default function Library() {
       if (!albumResponse.ok || !songsResponse.ok) throw new Error('Failed to load album catalogue');
       const [albumPayload, songsPayload] = await Promise.all([albumResponse.json(), songsResponse.json()]);
       const albumList = Array.isArray(albumPayload?.albums) ? albumPayload.albums : [];
-      const album = albumList.find((item: any) => item.id === albumId);
+      const albumRecord = albumList.find((item: any) => item.id === albumId);
+      const album = albumRecord ? { ...albumRecord, artist: albumRecord.artistName, hasArtwork: Boolean(albumRecord.artworkPath) } : null;
       if (!album) throw new Error('Album not found');
       const albumSongs = Array.isArray(songsPayload?.items) ? songsPayload.items : [];
       setSelectedAlbum({
         ...album,
         songs: albumSongs,
         artist: album.artist || albumSongs[0]?.artist || 'Unknown Artist',
-        artworkUrl: album.artworkUrl || albumSongs.find((song: any) => song.artworkUrl)?.artworkUrl || null,
+        artworkUrl: album.artworkPath ? `/api/albums/${album.id}/artwork` : (albumSongs.find((song: any) => song.artworkUrl)?.artworkUrl || null),
       });
       setSelectedArtist(null);
       setSelectedPlaylist(null);
