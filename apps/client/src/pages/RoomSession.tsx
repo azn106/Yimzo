@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback, ChangeEvent } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
+import { io, type Socket } from 'socket.io-client';
 import { motion, AnimatePresence } from 'motion/react';
 import QRCode from 'qrcode';
 import GuestRoom from '../components/GuestRoom';
@@ -113,7 +114,7 @@ export default function RoomSession() {
 
   const [session, setSession] = useState<any>(null);
   const [queue, setQueue] = useState<any[]>([]);
-  const [ws, setWs] = useState<WebSocket | null>(null);
+  const [ws, setWs] = useState<Socket | null>(null);
   const [playing, setPlaying] = useState(false);
   // True only after the host's HTMLAudioElement confirms actual playback.
   const [karaokeAudioActuallyPlaying, setKaraokeAudioActuallyPlaying] = useState(false);
@@ -208,11 +209,8 @@ export default function RoomSession() {
       const parsed = parseLrc(rawLyricsRef.current, newFormat);
       setLyrics(parsed);
     }
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({
-        type: 'FORMAT_CHANGED',
-        payload: { format: newFormat }
-      }));
+    if (ws?.connected) {
+      sendPlaybackCommand({ command: 'SET_LYRICS_FORMAT', format: newFormat });
     }
   };
   const [qrCodeDataUrl, setQrCodeDataUrl] = useState<string>('');
@@ -1061,216 +1059,125 @@ export default function RoomSession() {
     }
   };
 
-  // 3. Connect WebSocket with auto-reconnect & state synchronization
+  const sendPlaybackCommand = (command: Record<string, unknown>) => {
+    if (!sessionId) return;
+    if (ws?.connected) {
+      ws.emit('playback:command', { sessionId, ...command });
+      return;
+    }
+    void fetch(`/api/karaoke/sessions/${sessionId}/command`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(command),
+    }).catch((error) => console.error('Playback command failed:', error));
+  };
+
+  // 3. Join the shared Socket.IO karaoke namespace. User sessions authenticate
+  // with the HttpOnly cookie; mobile guests use their room-scoped guest JWT.
   useEffect(() => {
     if (validationStatus !== 'valid' || !sessionId) return;
 
-    let socket: WebSocket | null = null;
-    let reconnectTimer: NodeJS.Timeout | null = null;
-    let isClosedIntentionally = false;
+    let intentionallyClosed = false;
+    const guestJwt = getGuestToken(sessionId);
+    const socket: Socket = io(`${window.location.origin}/karaoke`, {
+      autoConnect: false,
+      withCredentials: true,
+      transports: ['websocket', 'polling'],
+      reconnection: true,
+      reconnectionDelay: 1000,
+      reconnectionDelayMax: 5000,
+      auth: guestJwt ? { guestJwt } : {},
+    });
 
-    fetchState();
+    const joinPayload = {
+      sessionId,
+      role: isHost ? 'stage' : isDisplay ? 'display' : 'guest',
+      ...(controllerId ? { controllerId } : {}),
+    };
 
-    function connect() {
-      if (isClosedIntentionally) return;
-      if (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)) {
-        return;
-      }
-      if (reconnectTimer) {
-        clearTimeout(reconnectTimer);
-        reconnectTimer = null;
-      }
+    socket.on('connect', () => {
+      socket.emit('room:join', joinPayload, (ack: any) => {
+        if (!ack?.ok) {
+          setValidationStatus('invalid_controller');
+          setErrorMessage(ack?.error || 'Unable to join the karaoke room.');
+          socket.disconnect();
+          return;
+        }
+        void fetchState();
+      });
+    });
 
-      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const token = getAuthToken();
-      const tokenQuery = token ? `&token=${encodeURIComponent(token)}` : '';
-      socket = new WebSocket(`${protocol}//${window.location.host}/ws/karaoke?sessionId=${sessionId}&isHost=${isHost}${controllerId ? `&controllerId=${encodeURIComponent(controllerId)}` : ''}${tokenQuery}`);
+    socket.on('room:state', () => {
+      void fetchState();
+    });
 
-      socket.onopen = () => {
-        // Re-fetch authoritative state on connect/reconnect
-        fetchState();
-      };
-
-      socket.onmessage = (event) => {
-        try {
-          const msg = JSON.parse(event.data);
-          switch(msg.type) {
-            case 'PING':
-              if (socket?.readyState === WebSocket.OPEN) {
-                socket.send(JSON.stringify({ type: 'PONG' }));
-              }
-              break;
-            case 'HEARTBEAT_ACK':
-              break;
-            case 'STATE_UPDATE':
-              if (typeof msg.payload?.playing === 'boolean') setPlaying(msg.payload.playing);
-              if (msg.payload?.variant) setVariant(msg.payload.variant);
-              if (msg.payload?.lyricsFormat) {
-                setLyricsFormat(msg.payload.lyricsFormat);
-                preferredLyricsFormatRef.current = msg.payload.lyricsFormat;
-                if (rawLyricsRef.current) {
-                  const parsed = parseLrc(rawLyricsRef.current, msg.payload.lyricsFormat);
-                  setLyrics(parsed);
-                }
-              }
-              if (typeof msg.payload?.lrcOffset === 'number') setLrcOffset(msg.payload.lrcOffset);
-              if (typeof msg.payload?.elrcOffset === 'number') setElrcOffset(msg.payload.elrcOffset);
-              if (msg.payload?.lyricSettings) {
-                const resolved = resolveLyricsSettings(msg.payload.lyricSettings);
-                setLyricsSettings(resolved);
-                prevSettingsJsonRef.current = JSON.stringify(resolved);
-              }
-              fetchState();
-              break;
-            case 'QUEUE_UPDATED':
-              fetchState();
-              break;
-            case 'QUEUE_EMPTY':
-              setPlaying(false);
-              setCurrentTime(0);
-              fetchState();
-              break;
-            case 'PLAYING':
-              setPlaying(true);
-              if (isDisplay && audioOutput && audioRef.current) {
-                if (Number.isFinite(Number(msg.payload?.position)) && Math.abs(audioRef.current.currentTime - Number(msg.payload.position)) > 0.75) audioRef.current.currentTime = Number(msg.payload.position);
-                audioRef.current.play().then(() => setDisplayAudioBlocked(false)).catch(() => setDisplayAudioBlocked(true));
-              }
-              break;
-            case 'PAUSED':
-              setPlaying(false);
-              if (isDisplay && audioOutput && audioRef.current) {
-                if (Number.isFinite(Number(msg.payload?.position))) audioRef.current.currentTime = Number(msg.payload.position);
-                audioRef.current.pause();
-              }
-              break;
-            case 'SYNC':
-              if (typeof msg.payload?.playing === 'boolean') setPlaying(msg.payload.playing);
-              if (Number.isFinite(Number(msg.payload?.position))) {
-                const syncedPosition = Number(msg.payload.position);
-                const isHostAudioActive = isHost && audioRef.current && !audioRef.current.paused;
-                if (!isHostAudioActive) {
-                  setCurrentTime(syncedPosition);
-                }
-                lastSyncPositionRef.current = syncedPosition;
-                lastSyncAtRef.current = performance.now();
-                if (isDisplay && audioOutput && audioRef.current) {
-                  if (Math.abs(audioRef.current.currentTime - syncedPosition) > 0.65) audioRef.current.currentTime = syncedPosition;
-                  if (msg.payload.playing) audioRef.current.play().then(() => setDisplayAudioBlocked(false)).catch(() => setDisplayAudioBlocked(true));
-                  else audioRef.current.pause();
-                }
-              }
-              break;
-            case 'RESTARTED':
-              if (audioRef.current) {
-                audioRef.current.currentTime = 0;
-                setCurrentTime(0);
-              }
-              break;
-            case 'SONG_CHANGED':
-              if (typeof msg.payload?.lrcOffset === 'number') {
-                setLrcOffset(msg.payload.lrcOffset);
-              }
-              if (typeof msg.payload?.elrcOffset === 'number') {
-                setElrcOffset(msg.payload.elrcOffset);
-              }
-              fetchState();
-              setPlaying(Boolean(msg.payload?.songId && msg.payload?.playing !== false));
-              break;
-            case 'VARIANT_CHANGED':
-              setVariant(msg.payload.variant);
-              if (msg.payload.position !== undefined) {
-                setCurrentTime(msg.payload.position);
-              }
-              if (msg.payload.playing !== undefined) {
-                setPlaying(msg.payload.playing);
-              }
-              break;
-            case 'FORMAT_CHANGED':
-              if (msg.payload?.format === 'elrc' || msg.payload?.format === 'lrc') {
-                setLyricsFormat(msg.payload.format);
-                preferredLyricsFormatRef.current = msg.payload.format;
-                if (rawLyricsRef.current) {
-                  const parsed = parseLrc(rawLyricsRef.current, msg.payload.format);
-                  setLyrics(parsed);
-                }
-              }
-              break;
-            case 'OFFSET_CHANGED':
-              if (msg.payload?.format === 'elrc') {
-                if (typeof msg.payload.offset === 'number') setElrcOffset(msg.payload.offset);
-              } else if (msg.payload?.format === 'lrc') {
-                if (typeof msg.payload.offset === 'number') setLrcOffset(msg.payload.offset);
-              } else {
-                if (typeof msg.payload?.lrcOffset === 'number') setLrcOffset(msg.payload.lrcOffset);
-                if (typeof msg.payload?.elrcOffset === 'number') setElrcOffset(msg.payload.elrcOffset);
-              }
-              break;
-            case 'LYRIC_SETTINGS_UPDATED':
-            case 'LYRIC_SETTINGS_CHANGED':
-              if (msg.payload?.settings) {
-                const resolved = resolveLyricsSettings(msg.payload.settings);
-                setLyricsSettings(resolved);
-                prevSettingsJsonRef.current = JSON.stringify(resolved);
-              }
-              break;
-            case 'BACKGROUND_MUSIC_SETTINGS_UPDATED':
-              if (msg.payload?.settings) {
-                setBgmSettings(resolveBackgroundMusicSettings(msg.payload.settings));
-              }
-              break;
-            case 'SESSION_CLOSED':
-              isClosedIntentionally = true;
-              setValidationStatus('expired');
-              setErrorMessage('The host has closed the session.');
-              break;
+    socket.on('playback:sync', (pulse: any) => {
+      if (typeof pulse?.playing === 'boolean') setPlaying(pulse.playing);
+      if (Number.isFinite(Number(pulse?.positionSeconds))) {
+        const syncedPosition = Number(pulse.positionSeconds);
+        const isHostAudioActive = isHost && audioRef.current && !audioRef.current.paused;
+        if (!isHostAudioActive) setCurrentTime(syncedPosition);
+        lastSyncPositionRef.current = syncedPosition;
+        lastSyncAtRef.current = performance.now();
+        if (isDisplay && audioOutput && audioRef.current) {
+          if (Math.abs(audioRef.current.currentTime - syncedPosition) > 0.65) {
+            audioRef.current.currentTime = syncedPosition;
           }
-        } catch (err) {
-          console.error('[WS] Parse error:', err);
+          if (pulse.playing) {
+            audioRef.current.play().then(() => setDisplayAudioBlocked(false)).catch(() => setDisplayAudioBlocked(true));
+          } else {
+            audioRef.current.pause();
+          }
         }
-      };
+      }
+    });
 
-      socket.onclose = () => {
-        socket = null;
-        if (!isClosedIntentionally && validationStatus === 'valid') {
-          if (reconnectTimer) clearTimeout(reconnectTimer);
-          reconnectTimer = setTimeout(() => {
-            connect();
-          }, 2000);
-        }
-      };
+    socket.on('room:closed', () => {
+      intentionallyClosed = true;
+      setValidationStatus('expired');
+      setErrorMessage('The host has closed the session.');
+    });
 
-      socket.onerror = () => {
-        // Handled via onclose reconnect loop
-      };
+    socket.on('room:error', (payload: any) => {
+      setErrorMessage(payload?.message || 'The room connection was rejected.');
+      if (['SESSION_REVOKED', 'GUEST_REVOKED', 'GUEST_TOKEN_SUPERSEDED', 'UNAUTHORIZED'].includes(payload?.code)) {
+        setValidationStatus('invalid_controller');
+      }
+    });
 
-      setWs(socket);
-    }
+    socket.on('pipeline:job-updated', () => {
+      void fetchState();
+    });
 
-    connect();
+    socket.on('connect_error', (error: Error) => {
+      console.warn('[Socket.IO] Connection failed:', error.message);
+    });
+
+    socket.on('disconnect', (reason: string) => {
+      if (!intentionallyClosed && reason === 'io server disconnect') {
+        socket.connect();
+      }
+    });
+
+    socket.connect();
+    setWs(socket);
 
     const handleTabRecheck = () => {
-      if (document.visibilityState === 'visible' && !isClosedIntentionally && validationStatus === 'valid') {
-        if (!socket || socket.readyState === WebSocket.CLOSED || socket.readyState === WebSocket.CLOSING) {
-          if (reconnectTimer) clearTimeout(reconnectTimer);
-          connect();
-        }
+      if (document.visibilityState === 'visible' && !intentionallyClosed && !socket.connected) {
+        socket.connect();
       }
     };
-
     document.addEventListener('visibilitychange', handleTabRecheck);
-    window.addEventListener('pageshow', handleTabRecheck);
-    window.addEventListener('online', handleTabRecheck);
 
     return () => {
-      isClosedIntentionally = true;
+      intentionallyClosed = true;
       document.removeEventListener('visibilitychange', handleTabRecheck);
-      window.removeEventListener('pageshow', handleTabRecheck);
-      window.removeEventListener('online', handleTabRecheck);
-      if (reconnectTimer) clearTimeout(reconnectTimer);
-      if (socket) socket.close();
+      if (socket.connected) socket.emit('room:leave', { sessionId });
+      socket.disconnect();
+      setWs((current) => current === socket ? null : current);
     };
-  }, [validationStatus, sessionId, isHost]);
+  }, [validationStatus, sessionId, isHost, isDisplay, controllerId]);
 
   // 4. Host Heartbeat Loop to prevent session timeouts
   useEffect(() => {
@@ -1482,7 +1389,7 @@ export default function RoomSession() {
 
       const res = await fetch(`/api/karaoke/sessions/${sessionId}/queue`, {
         method: 'POST',
-        credentials: 'same-origin',
+        credentials: 'include',
         headers,
         body: JSON.stringify({
           track,
@@ -1622,12 +1529,12 @@ export default function RoomSession() {
     setShowEndSessionModal(false);
     if (!sessionId) return;
     try {
-      await fetch(`/api/karaoke/sessions/${sessionId}/end`, { method: 'POST' });
+      await fetch(`/api/karaoke/sessions/${sessionId}/close`, { method: 'POST' });
     } catch (e) {
       console.error('Failed to end session:', e);
     }
     if (ws) {
-      ws.close();
+      ws.disconnect();
       setWs(null);
     }
     if (audioRef.current) {
@@ -1768,7 +1675,7 @@ export default function RoomSession() {
     const nextPlaying = !playing;
     setPlaying(nextPlaying);
     if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: nextPlaying ? 'PLAY' : 'PAUSE' }));
+      sendPlaybackCommand({ command: nextPlaying ? 'PLAY' : 'PAUSE' });
     }
     // Direct, synchronous playback initiation within the user's tap gesture
     if (audioRef.current && currentSong) {
@@ -1786,7 +1693,7 @@ export default function RoomSession() {
   const handleSkip = async () => {
     if (!isHost) return;
     if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: 'SKIP' }));
+      sendPlaybackCommand({ command: 'SKIP' });
     } else if (sessionId) {
       try {
         await fetch(`/api/karaoke/sessions/${sessionId}/skip`, { method: 'POST' });
@@ -1800,7 +1707,7 @@ export default function RoomSession() {
   const handleRestart = () => {
     if (!isHost) return;
     if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: 'RESTART' }));
+      sendPlaybackCommand({ command: 'RESTART' });
     }
     if (audioRef.current) {
       audioRef.current.currentTime = 0;
@@ -1827,14 +1734,12 @@ export default function RoomSession() {
     restorePositionRef.current = { time: currentPos, playing: wasPlaying };
     
     if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ 
-        type: 'VARIANT_CHANGED', 
-        payload: { 
-          variant: newVariant,
-          position: currentPos,
-          playing: wasPlaying
-        } 
-      }));
+      sendPlaybackCommand({
+        command: 'SET_VARIANT',
+        variant: newVariant,
+        positionSeconds: currentPos,
+        playing: wasPlaying,
+      });
     }
   };
 
@@ -1862,16 +1767,12 @@ export default function RoomSession() {
     const nextElrcOffset = currentFormat === 'elrc' ? newOffset : elrcOffset;
 
     if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({
-        type: 'OFFSET_CHANGED',
-        payload: {
-          offset: newOffset,
-          format: currentFormat,
-          lrcOffset: nextLrcOffset,
-          elrcOffset: nextElrcOffset,
-          songId: currentSongId,
-        },
-      }));
+      sendPlaybackCommand({
+        command: 'SET_OFFSET',
+        offsetMs: newOffset,
+        format: currentFormat,
+        songId: currentSongId,
+      });
     }
     if (currentSongId) {
       fetch(`/api/songs/${currentSongId}/lyrics/offset`, {
@@ -1908,7 +1809,7 @@ export default function RoomSession() {
   const handleSongEnded = async () => {
     if (!isHost) return;
     if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: 'SONG_FINISHED' }));
+      sendPlaybackCommand({ command: 'SONG_FINISHED' });
     } else if (sessionId) {
       try {
         await fetch(`/api/karaoke/sessions/${sessionId}/skip`, { method: 'POST' });
@@ -3592,9 +3493,22 @@ export default function RoomSession() {
                   const position = audioRef.current.currentTime;
                   setCurrentTime(position);
                   const now = Date.now();
-                  if (isHost && ws && ws.readyState === WebSocket.OPEN && now - lastSyncSentAtRef.current >= 500) {
+                  if (isHost && ws?.connected && now - lastSyncSentAtRef.current >= 500) {
                     lastSyncSentAtRef.current = now;
-                    ws.send(JSON.stringify({ type: 'SYNC', payload: { position, playing: !audioRef.current.paused } }));
+                    ws.emit('playback:sync', {
+                      sessionId,
+                      queueItemId: currentSong?.queueItemId ?? null,
+                      songId: currentSong?.songId ?? null,
+                      playing: !audioRef.current.paused,
+                      positionSeconds: position,
+                      durationSeconds: Number.isFinite(audioRef.current.duration) ? audioRef.current.duration : duration,
+                      variant,
+                      lyricsFormat,
+                      lrcOffsetMs: lrcOffset,
+                      elrcOffsetMs: elrcOffset,
+                      fenceToken: Number(session?.fenceToken ?? 0),
+                      sentAtMs: Date.now(),
+                    });
                   }
                 }
               }}
