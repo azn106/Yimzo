@@ -1096,9 +1096,14 @@ export default function Library() {
       if (!artist) throw new Error('Artist not found');
       const artistSongs = Array.isArray(songsPayload?.items) ? songsPayload.items : [];
       const albumList = Array.isArray(albumsPayload?.albums) ? albumsPayload.albums : [];
-      setAlbums(albumList);
+      const mappedAlbums = albumList.map((album: any) => ({
+        ...album,
+        artist: album.artistName,
+        hasArtwork: Boolean(album.artworkPath),
+      }));
+      setAlbums(mappedAlbums);
       const albumIds = new Set(artistSongs.map((song: any) => song.albumId).filter((id: any) => Number.isInteger(id)));
-      const artistAlbums = albumList.filter((album: any) => albumIds.has(album.id));
+      const artistAlbums = mappedAlbums.filter((album: any) => albumIds.has(album.id));
       setArtistArtworkErrors(prev => ({ ...prev, [artistId]: false }));
       setSelectedArtist({ ...artist, songs: artistSongs, albums: artistAlbums });
       setSelectedAlbum(null);
