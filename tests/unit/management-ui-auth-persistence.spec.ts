@@ -53,8 +53,26 @@ describe('Shared API HttpOnly cookie authentication contract', () => {
         password: 'AdminPass123!',
         libraryName: 'Main',
         libraryPath,
+        appUrls: {
+          yimly: 'jukebox.example.com/',
+          yimsta: 'http://karaoke.example.com',
+          yimzo: 'https://manage.example.com/',
+        },
       })
       .expect(201);
+
+    expect(setup.body.appUrls).toEqual({
+      yimly: 'https://jukebox.example.com',
+      yimsta: 'https://karaoke.example.com',
+      yimzo: 'https://manage.example.com',
+    });
+    expect(await handle.ctx.settingsStore.getAll()).toMatchObject({
+      app_urls: {
+        yimly: 'https://jukebox.example.com',
+        yimsta: 'https://karaoke.example.com',
+        yimzo: 'https://manage.example.com',
+      },
+    });
 
     const setupCookie = cookieHeader(setup.headers['set-cookie']);
     const setupSetCookie = (Array.isArray(setup.headers['set-cookie'])
