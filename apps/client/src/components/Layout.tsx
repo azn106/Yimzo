@@ -374,8 +374,7 @@ function NavigationSections({
       <nav onClick={(event) => { if (isMobile && (event.target as HTMLElement).closest('a')) onNavigate(); }} className={isMobile ? 'flex-1 py-6 space-y-2 overflow-y-auto' : 'flex-1 px-3 py-4 space-y-1.5 overflow-y-auto'}>
         {!isMobile && <div className="px-3 pb-2 text-[11px] font-semibold text-zinc-500 uppercase tracking-wider">Karaoke</div>}
         <NavItem to="/" icon={<Home className={iconSize} />} label="Home" onNavigate={onNavigate} />
-        <NavItem to="/rooms" icon={<Radio className={iconSize} />} label="Rooms" onNavigate={onNavigate} />
-        <NavItem to="/settings" icon={<Settings className={iconSize} />} label="Settings" onNavigate={onNavigate} />
+        <NavItem to="/library" icon={<Music className={iconSize} />} label="Library" onNavigate={onNavigate} />
       </nav>
     );
   }
