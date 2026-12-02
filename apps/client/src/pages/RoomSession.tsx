@@ -1916,8 +1916,9 @@ export default function RoomSession() {
             const fallbackRes = await fetch(`/api/songs?playlistId=${bgmSettings.playlistId}&audioMode=${bgmSettings.audioMode}`);
             if (fallbackRes.ok) {
               const data = await fallbackRes.json();
-              if (Array.isArray(data) && data.length > 0) {
-                tracks = data
+              const items = Array.isArray(data) ? data : data.items || [];
+              if (items.length > 0) {
+                tracks = items
                   .filter((s: any) => s && s.id)
                   .map((s: any) => ({
                     id: s.id,
@@ -1944,8 +1945,9 @@ export default function RoomSession() {
         try {
           const allRes = await fetch(`/api/songs?audioMode=${bgmSettings.audioMode}`);
           const allData = allRes.ok ? await allRes.json() : await fetch('/api/songs').then(r => r.json());
-          if (Array.isArray(allData) && allData.length > 0) {
-            tracks = allData
+          const allItems = Array.isArray(allData) ? allData : allData.items || [];
+          if (allItems.length > 0) {
+            tracks = allItems
               .filter((s: any) => s && s.id)
               .map((s: any) => ({
                 id: s.id,
