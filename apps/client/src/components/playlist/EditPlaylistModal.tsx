@@ -25,7 +25,7 @@ export default function EditPlaylistModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const isAdmin = currentUser?.role === 'administrator';
+  const isAdmin = currentUser?.role === 'admin';
 
   useEffect(() => {
     if (playlist) {
