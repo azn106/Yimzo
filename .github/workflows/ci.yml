@@ -78,6 +78,16 @@ jobs:
           if-no-files-found: error
       - name: Validate repository foundation
         run: pnpm validate:foundation
+      - name: Validate deployment configuration and scripts
+        run: |
+          cp .env.example .env
+          docker compose -p yimzo-ci -f docker-compose.yml config --quiet
+          bash -n infrastructure/database/backup.sh infrastructure/database/restore.sh
+          if command -v pwsh >/dev/null 2>&1; then
+            pwsh -NoProfile -Command '$files = @("infrastructure/database/backup.ps1", "infrastructure/database/restore.ps1", "setup-yimzo.ps1"); foreach ($file in $files) { $tokens = $null; $errors = $null; [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $file), [ref]$tokens, [ref]$errors) | Out-Null; if ($errors.Count -gt 0) { $errors | ForEach-Object { Write-Error $_ }; exit 1 } }'
+          fi
+          docker run --rm -v "$PWD/infrastructure/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile
+          docker build -f infrastructure/docker/web.Dockerfile -t yimzo-web-ci .
       - name: Build all workspaces
         run: pnpm build
       - name: Type-check all workspaces
