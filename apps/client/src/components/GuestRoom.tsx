@@ -3,6 +3,7 @@ import { Music, Search, Plus, Check, ArrowLeft, User, ListMusic, X } from 'lucid
 import { motion, AnimatePresence } from 'motion/react';
 import { filterSongs, SearchableSong } from '../lib/search-utils';
 import { getQueueItemDisplayState } from '../lib/karaoke-queue-utils';
+import { getGuestToken } from '../lib/auth';
 
 interface QueueItem {
   id: number;
@@ -58,7 +59,7 @@ export default function GuestRoom({
   useEffect(() => {
     if (showAddSong) {
       setLoadingSongs(true);
-      fetch('/api/karaoke/songs')
+      fetch('/api/songs', { headers: getGuestToken(sessionId) ? { Authorization: `Bearer ${getGuestToken(sessionId)}` } : {} })
         .then(async res => {
           if (res.ok && res.headers.get('content-type')?.includes('application/json')) {
             return await res.json();
@@ -85,7 +86,8 @@ export default function GuestRoom({
     setIsSearching(true);
 
     const handler = setTimeout(() => {
-      fetch(`/api/karaoke/search?q=${encodeURIComponent(searchQuery)}`, {
+      fetch(`/api/songs?query=${encodeURIComponent(searchQuery)}`, {
+        headers: getGuestToken(sessionId) ? { Authorization: `Bearer ${getGuestToken(sessionId)}` } : {},
         signal: controller.signal,
       })
         .then(async res => {
@@ -96,7 +98,7 @@ export default function GuestRoom({
         })
         .then(data => {
           if (cancelled) return;
-          setLibrarySearchResults(data.library || []);
+          setLibrarySearchResults(Array.isArray(data) ? data : data.songs || []);
           setExternalSearchResults(data.external || []);
         })
         .catch(err => {
@@ -134,7 +136,8 @@ export default function GuestRoom({
         body: JSON.stringify({
           songId,
           controllerId
-        })
+        }),
+        headers: { 'Content-Type': 'application/json', ...(getGuestToken(sessionId) ? { Authorization: `Bearer ${getGuestToken(sessionId)}` } : {}) }
       });
 
       if (res.ok) {

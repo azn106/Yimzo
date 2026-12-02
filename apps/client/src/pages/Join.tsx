@@ -45,7 +45,8 @@ export default function Join() {
         body: JSON.stringify({
           roomCode: rawCode,
           displayName: trimmedName,
-          username: trimmedName
+          clientType: joinMode === 'display' ? 'display' : 'singer',
+          audioOutput: joinMode === 'display' ? audioOutput : false
         })
       });
 
@@ -62,9 +63,12 @@ export default function Join() {
         throw new Error(data.error || 'This room is no longer available.');
       }
 
-      if (data.sessionId && data.controllerId) {
-        localStorage.setItem(`yimly_controller_${data.sessionId}`, data.controllerId);
+      if (!data.sessionId || !data.controllerId || !data.guestJwt) {
+        throw new Error('The server returned an incomplete guest session.');
       }
+      localStorage.setItem(`yimly_controller_${data.sessionId}`, data.controllerId);
+      sessionStorage.setItem(`yimly_guest_${data.sessionId}`, data.guestJwt);
+      sessionStorage.setItem(`yimly_guest_name_${data.sessionId}`, trimmedName);
 
       // Success! Navigate directly to Guest Controller
       navigate(`/rooms/${data.sessionId}?role=${joinMode === 'display' ? 'display' : 'guest'}&controllerId=${data.controllerId}${joinMode === 'display' ? `&audioOutput=${audioOutput ? '1' : '0'}` : ''}`);

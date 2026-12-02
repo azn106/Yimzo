@@ -9,6 +9,15 @@ export function getAuthToken(): string | null {
   return null;
 }
 
+export function getGuestToken(sessionId?: string): string | null {
+  if (!sessionId || typeof window === 'undefined') return null;
+  try {
+    return sessionStorage.getItem(`yimly_guest_${sessionId}`);
+  } catch {
+    return null;
+  }
+}
+
 /** @deprecated User tokens are issued and stored only as HttpOnly cookies. */
 export function setAuthToken(_token: string): void {
   // Deliberately do not persist bearer credentials in browser-accessible storage.

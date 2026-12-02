@@ -39,7 +39,7 @@ import {
   getQueueItemDisplayState,
   hasPreparingQueueItems,
 } from '../lib/karaoke-queue-utils';
-import { getAuthToken } from '../lib/auth';
+import { getAuthToken, getGuestToken } from '../lib/auth';
 import {
   getBackgroundMusicSettings,
   fetchServerBackgroundMusicSettings,
@@ -106,7 +106,10 @@ export default function RoomSession() {
 
   const [validationStatus, setValidationStatus] = useState<ValidationStatus>('loading');
   const [errorMessage, setErrorMessage] = useState<string>('');
-  const [guestUsername, setGuestUsername] = useState<string>('');
+  const [guestUsername, setGuestUsername] = useState<string>(() => {
+    if (!sessionId) return '';
+    try { return sessionStorage.getItem(`yimly_guest_name_${sessionId}`) || ''; } catch { return ''; }
+  });
 
   const [session, setSession] = useState<any>(null);
   const [queue, setQueue] = useState<any[]>([]);
@@ -951,7 +954,8 @@ export default function RoomSession() {
     }
   }, [session?.roomCode]);
 
-  // 1. Initial Validation on Mount
+  // 1. Validate access by requesting the authoritative session state.
+  // Guests present their room-scoped guest JWT; signed-in hosts use the HttpOnly cookie.
   useEffect(() => {
     let isMounted = true;
 
@@ -963,103 +967,94 @@ export default function RoomSession() {
       }
 
       try {
-        const query = new URLSearchParams({
-          role: isDisplay ? 'guest' : (roleParam || 'guest'),
-          ...(controllerId ? { controllerId } : {})
+        const guestJwt = getGuestToken(sessionId);
+        const headers = new Headers();
+        if (guestJwt) headers.set('Authorization', `Bearer ${guestJwt}`);
+        const res = await fetch(`/api/karaoke/sessions/${sessionId}/state`, {
+          credentials: 'include',
+          headers,
         });
-
-        const res = await fetch(`/api/karaoke/sessions/${sessionId}/validate?${query.toString()}`);
-        let data: any = {};
-        if (res.headers.get('content-type')?.includes('application/json')) {
-          try {
-            data = await res.json();
-          } catch (e) {
-            console.error('Failed to parse validation JSON response:', e);
-          }
-        }
-
+        const data: any = await res.json().catch(() => ({}));
         if (!isMounted) return;
 
-        if (res.ok && data.valid) {
-          setSession(data.session);
-          if (data.guestUsername) {
-            setGuestUsername(data.guestUsername);
+        const state = data.state || data;
+        if (res.ok && state.session) {
+          if (state.session.status === 'closed') {
+            setValidationStatus('expired');
+            setErrorMessage('This karaoke room has ended.');
+            return;
           }
-          if (data.lyricSettings) {
-            const resolved = resolveLyricsSettings(data.lyricSettings);
-            setLyricsSettings(resolved);
-            prevSettingsJsonRef.current = JSON.stringify(resolved);
+          setSession(state.session);
+          setQueue(state.queue || []);
+          if (state.playback) {
+            setPlaying(Boolean(state.playback.playing));
+            setCurrentTime(Number(state.playback.positionSeconds) || 0);
+            if (state.playback.variant) setVariant(state.playback.variant);
+            if (state.playback.lyricsFormat) {
+              setLyricsFormat(state.playback.lyricsFormat);
+              preferredLyricsFormatRef.current = state.playback.lyricsFormat;
+            }
+            if (typeof state.playback.lrcOffsetMs === 'number') setLrcOffset(state.playback.lrcOffsetMs);
+            if (typeof state.playback.elrcOffsetMs === 'number') setElrcOffset(state.playback.elrcOffsetMs);
           }
           setValidationStatus('valid');
-        } else {
-          if (data.code === 'ROOM_NOT_FOUND' || res.status === 404) {
-            setValidationStatus('not_found');
-            setErrorMessage(data.error || 'The requested karaoke room does not exist.');
-          } else if (data.code === 'ROOM_EXPIRED' || res.status === 410) {
-            setValidationStatus('expired');
-            setErrorMessage(data.error || 'This karaoke room has ended or expired.');
-          } else if (data.code === 'INVALID_CONTROLLER' || data.code === 'CONTROLLER_REQUIRED' || res.status === 403) {
-            setValidationStatus('invalid_controller');
-            setErrorMessage(data.error || 'Guest access rejected: invalid or missing controller credentials.');
-          } else {
-            setValidationStatus('error');
-            setErrorMessage(data.error || 'Unable to access room.');
-          }
+          return;
         }
-      } catch (err: any) {
+
+        if (res.status === 404 || data.code === 'SESSION_NOT_FOUND') {
+          setValidationStatus('not_found');
+          setErrorMessage(data.message || data.error || 'The requested karaoke room does not exist.');
+        } else if (res.status === 410 || data.code === 'SESSION_CLOSED') {
+          setValidationStatus('expired');
+          setErrorMessage(data.message || data.error || 'This karaoke room has ended or expired.');
+        } else if (res.status === 401 || res.status === 403) {
+          setValidationStatus('invalid_controller');
+          setErrorMessage(data.message || data.error || 'Guest access rejected: valid room credentials are required.');
+        } else {
+          setValidationStatus('error');
+          setErrorMessage(data.message || data.error || 'Unable to access room.');
+        }
+      } catch (err) {
         if (!isMounted) return;
-        console.error('Validation error:', err);
+        console.error('Room validation error:', err);
         setValidationStatus('error');
         setErrorMessage('Failed to connect to the karaoke server.');
       }
     }
 
-    validate();
-
-    return () => {
-      isMounted = false;
-    };
+    void validate();
+    return () => { isMounted = false; };
   }, [sessionId, roleParam, controllerId, isDisplay]);
 
   // 2. Fetch Session State & Queue
   const fetchState = async () => {
     if (!sessionId) return;
     try {
-      const res = await fetch(`/api/karaoke/sessions/${sessionId}/state`);
-      if (res.ok) {
-        const data = await res.json();
-        setSession(data.session);
-        setQueue(data.queue || []);
-        if (data.lyricSettings || data.playback?.lyricSettings) {
-          const resolved = resolveLyricsSettings(data.lyricSettings || data.playback.lyricSettings);
-          setLyricsSettings(resolved);
-          prevSettingsJsonRef.current = JSON.stringify(resolved);
+      const guestJwt = getGuestToken(sessionId);
+      const headers = new Headers();
+      if (guestJwt) headers.set('Authorization', `Bearer ${guestJwt}`);
+      const res = await fetch(`/api/karaoke/sessions/${sessionId}/state`, {
+        credentials: 'include',
+        headers,
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      const state = data.state || data;
+      if (state.session) setSession(state.session);
+      setQueue(state.queue || []);
+      const playback = state.playback;
+      if (playback) {
+        if (typeof playback.playing === 'boolean') setPlaying(playback.playing);
+        if (typeof playback.positionSeconds === 'number' && Number.isFinite(playback.positionSeconds)) {
+          setCurrentTime(playback.positionSeconds);
         }
-        if (data.playback) {
-          if (typeof data.playback.playing === 'boolean') {
-            setPlaying(data.playback.playing);
-          }
-          if (typeof data.playback.position === 'number' && Number.isFinite(data.playback.position)) {
-            setCurrentTime(data.playback.position);
-          }
-          if (data.playback.variant) {
-            setVariant(data.playback.variant);
-          }
-          if (data.playback.lyricsFormat) {
-            setLyricsFormat(data.playback.lyricsFormat);
-            preferredLyricsFormatRef.current = data.playback.lyricsFormat;
-          }
-          if (typeof data.playback.lrcOffset === 'number') {
-            setLrcOffset(data.playback.lrcOffset);
-          } else if (typeof data.playback.lyricOffset === 'number') {
-            setLrcOffset(data.playback.lyricOffset);
-          }
-          if (typeof data.playback.elrcOffset === 'number') {
-            setElrcOffset(data.playback.elrcOffset);
-          } else if (typeof data.playback.lyricOffset === 'number') {
-            setElrcOffset(data.playback.lyricOffset);
-          }
+        if (playback.variant) setVariant(playback.variant);
+        if (playback.lyricsFormat) {
+          setLyricsFormat(playback.lyricsFormat);
+          preferredLyricsFormatRef.current = playback.lyricsFormat;
         }
+        if (typeof playback.lrcOffsetMs === 'number') setLrcOffset(playback.lrcOffsetMs);
+        if (typeof playback.elrcOffsetMs === 'number') setElrcOffset(playback.elrcOffsetMs);
       }
     } catch (e) {
       console.error('[STATE] Failed to fetch session state:', e);
