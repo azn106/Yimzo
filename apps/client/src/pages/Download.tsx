@@ -16,6 +16,14 @@ interface ResolvedTrack {
   artworkUrl?: string;
   duration?: number;
   sourceUrl?: string;
+  youtubeUrl?: string;
+  spotifyUrl?: string;
+  artists?: string[];
+  albumArtist?: string;
+  genre?: string;
+  isrc?: string;
+  spotifyId?: string;
+  provenance?: string;
 }
 
 interface ResolvedResult {
@@ -53,6 +61,8 @@ interface ActiveJob {
   quality: string;
   completedCount: number;
   totalCount: number;
+  errorMessage?: string | null;
+  raw?: any;
 }
 
 export default function DownloadMusic() {
@@ -90,9 +100,8 @@ export default function DownloadMusic() {
 
     const interval = setInterval(async () => {
       try {
-        const res = await fetch(`/api/downloader/jobs/${activeJobId}`);
-        if (res.ok) {
-          const data: ActiveJob = await res.json();
+        const data = await fetchDownloadJob(activeJobId);
+        if (data) {
           setActiveJob(data);
           if (data.status === 'completed' || data.status === 'failed' || data.status === 'cancelled') {
             clearInterval(interval);
@@ -110,7 +119,8 @@ export default function DownloadMusic() {
     try {
       const res = await fetch('/api/libraries');
       if (res.ok && res.headers.get('content-type')?.includes('application/json')) {
-        const libs = await res.json();
+        const payload = await res.json();
+        const libs = Array.isArray(payload?.libraries) ? payload.libraries : [];
         setLibraries(libs);
         if (libs.length > 0 && !selectedLibraryId) {
           setSelectedLibraryId(libs[0].id);
@@ -121,15 +131,44 @@ export default function DownloadMusic() {
     }
   };
 
+  const fetchDownloadJob = async (jobId: string): Promise<ActiveJob | null> => {
+    const res = await fetch('/api/downloader/jobs', { credentials: 'include' });
+    if (!res.ok) return null;
+    const payload = await res.json();
+    const entry = (payload.jobs || []).find((job: any) => job.id === jobId);
+    if (!entry) return null;
+    const rawJob = entry.job || {};
+    const status = entry.status === 'ready' ? 'completed' : entry.status === 'processing' ? 'downloading' : entry.status === 'cancelling' ? 'downloading' : entry.status;
+    const tracks = (entry.tracks || []).map((track: any) => ({
+      ...track,
+      status: track.status === 'ready' ? 'completed' : track.status === 'processing' ? 'downloading' : track.status === 'cancelling' ? 'downloading' : track.status,
+      progress: track.status === 'ready' ? 100 : Number(track.progress) || 0,
+      error: track.error || track.errorMessage,
+    }));
+    return {
+      id: entry.id,
+      status,
+      tracks,
+      libraryId: rawJob.libraryId || Number(selectedLibraryId) || 0,
+      libraryPath: libraries.find((library) => library.id === rawJob.libraryId)?.path || '',
+      format: 'flac',
+      quality: '320k',
+      completedCount: rawJob.completedTracks || tracks.filter((track: any) => track.status === 'completed').length,
+      totalCount: rawJob.totalTracks || tracks.length,
+      errorMessage: entry.errorMessage || rawJob.error || null,
+      raw: entry,
+    } as ActiveJob;
+  };
+
   const fetchDownloaderSettings = async () => {
     try {
-      const res = await fetch('/api/downloader/settings');
+      const res = await fetch('/api/settings', { credentials: 'include' });
       if (res.ok && res.headers.get('content-type')?.includes('application/json')) {
-        const settings = await res.json();
-        if (settings.libraryId) setSelectedLibraryId(settings.libraryId);
-        if (settings.format) setFormat(settings.format);
-        if (settings.quality) setQuality(settings.quality);
-        if (settings.downloadLyrics !== undefined) setDownloadLyrics(Boolean(settings.downloadLyrics));
+        const allSettings = await res.json();
+        const settings = allSettings.downloader || {};
+        setFormat('flac');
+        if (settings.audioBitrateKbps) setQuality(`${settings.audioBitrateKbps}k`);
+        if (settings.autoFetchLyrics !== undefined) setDownloadLyrics(Boolean(settings.autoFetchLyrics));
       }
     } catch (e) {
       console.error('Error fetching downloader settings', e);
@@ -148,7 +187,7 @@ export default function DownloadMusic() {
       const res = await fetch('/api/downloader/resolve', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ urlOrQuery: inputVal.trim(), offset: 0 }),
+        body: JSON.stringify({ query: inputVal.trim(), limit: 10, offset: 0 }),
       });
 
       let data: any = {};
@@ -164,7 +203,7 @@ export default function DownloadMusic() {
         throw new Error(data.error || 'Failed to resolve link or search music');
       }
 
-      setResult(data);
+      setResult({ ...data, type: 'search', query: inputVal.trim(), title: inputVal.trim() });
       if (data.tracks && data.tracks.length > 0) {
         // Select all by default
         const indices = new Set<number>(data.tracks.map((_: any, i: number) => i));
@@ -187,7 +226,7 @@ export default function DownloadMusic() {
       const res = await fetch('/api/downloader/resolve', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ urlOrQuery: result.query || inputVal.trim(), offset: result.nextOffset ?? result.tracks.length }),
+        body: JSON.stringify({ query: result.query || inputVal.trim(), limit: 10, offset: result.nextOffset ?? result.tracks.length }),
       });
 
       const data: any = await res.json().catch(() => ({}));
@@ -245,19 +284,31 @@ export default function DownloadMusic() {
     const chosenTracks = Array.from(selectedIndices).map((idx) => result.tracks[idx]);
 
     try {
-      const res = await fetch('/api/downloader/start', {
+      const res = await fetch('/api/downloader/jobs', {
         method: 'POST',
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          libraryId: selectedLibraryId,
-          format,
-          quality,
-          downloadLyrics,
-          playlistName: result.title,
-          playlistCoverUrl: result.artworkUrl,
-          spotifyPlaylistId: result.spotifyId || result.id,
-          sourceType: result.type,
-          tracks: chosenTracks,
+          urlOrQuery: result.query || inputVal.trim(),
+          libraryId: Number(selectedLibraryId) || undefined,
+          tracks: chosenTracks.map((track) => ({
+            title: track.title,
+            artist: track.artist,
+            artists: track.artists,
+            album: track.album || undefined,
+            albumArtist: track.albumArtist,
+            duration: Number.isFinite(Number(track.duration)) ? Math.max(0, Math.round(Number(track.duration))) : undefined,
+            trackNumber: track.trackNumber,
+            discNumber: track.discNumber,
+            releaseYear: track.releaseYear,
+            genre: track.genre,
+            isrc: track.isrc,
+            spotifyId: track.spotifyId,
+            provenance: track.provenance,
+            spotifyUrl: track.spotifyUrl,
+            youtubeUrl: track.youtubeUrl,
+            artworkUrl: track.artworkUrl || undefined,
+          })),
         }),
       });
 
@@ -274,12 +325,11 @@ export default function DownloadMusic() {
         throw new Error(data.error || 'Failed to start download process');
       }
 
-      setActiveJobId(data.jobId);
-      // Fetch initial job state immediately
-      const jobRes = await fetch(`/api/downloader/jobs/${data.jobId}`);
-      if (jobRes.ok && jobRes.headers.get('content-type')?.includes('application/json')) {
-        setActiveJob(await jobRes.json());
-      }
+      const jobId = data.job?.id || data.jobId;
+      if (!jobId) throw new Error('The API did not return a download job ID');
+      setActiveJobId(jobId);
+      const initialJob = await fetchDownloadJob(jobId);
+      if (initialJob) setActiveJob(initialJob);
     } catch (err: any) {
       alert(err.message || 'Error starting download.');
     } finally {
@@ -290,7 +340,7 @@ export default function DownloadMusic() {
   const handleCancelJob = async () => {
     if (!activeJobId) return;
     try {
-      await fetch(`/api/downloader/cancel/${activeJobId}`, { method: 'POST' });
+      await fetch(`/api/downloader/jobs/${activeJobId}`, { method: 'DELETE', credentials: 'include' });
     } catch (e) {
       console.error('Cancel error', e);
     }
@@ -299,12 +349,34 @@ export default function DownloadMusic() {
   const handleRetryFailed = async () => {
     if (!activeJobId) return;
     try {
-      await fetch(`/api/downloader/jobs/${activeJobId}/retry-failed`, { method: 'POST' });
-      // Fetch latest state immediately
-      const res = await fetch(`/api/downloader/jobs/${activeJobId}`);
-      if (res.ok) {
-        setActiveJob(await res.json());
-      }
+      const latest = await fetchDownloadJob(activeJobId);
+      const failedTracks = latest?.tracks.filter((track: any) => track.status === 'failed') || [];
+      if (failedTracks.length === 0) return;
+      const res = await fetch('/api/downloader/jobs', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          libraryId: latest.libraryId,
+          urlOrQuery: latest.raw?.query || inputVal.trim(),
+          tracks: failedTracks.map((track: any) => ({
+            title: track.title,
+            artist: track.artist,
+            album: track.album || undefined,
+            duration: track.duration,
+            spotifyUrl: track.spotifyUrl || undefined,
+            youtubeUrl: track.youtubeUrl || undefined,
+            artworkUrl: track.artworkUrl || undefined,
+          })),
+        }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(payload.error || 'Failed to retry failed tracks');
+      const nextJobId = payload.job?.id || payload.jobId;
+      if (!nextJobId) throw new Error('The API did not return a retry job ID');
+      setActiveJobId(nextJobId);
+      const nextJob = await fetchDownloadJob(nextJobId);
+      if (nextJob) setActiveJob(nextJob);
     } catch (e) {
       console.error('Retry error', e);
     }
