@@ -29,7 +29,9 @@ describe('Yimzo first-run public app URL normalization', () => {
   it.each([
     'https://example.com/path',
     'https://example.com/?next=elsewhere',
+    'https://example.com?',
     'https://example.com/#fragment',
+    'https://example.com#',
     'https://user:password@example.com',
     'ftp://example.com',
     'not a valid host',

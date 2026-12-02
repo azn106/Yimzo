@@ -28,7 +28,7 @@ const PublicAppUrlSchema = z.string().trim().min(1).max(2048).transform((value, 
     ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Only HTTP or HTTPS URLs are accepted' });
     return z.NEVER;
   }
-  if (!parsed.hostname || parsed.username || parsed.password || parsed.search || parsed.hash) {
+  if (!parsed.hostname || parsed.username || parsed.password || value.includes('?') || value.includes('#')) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'URL must contain only a public hostname and optional port' });
     return z.NEVER;
   }
