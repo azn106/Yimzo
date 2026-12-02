@@ -1417,9 +1417,9 @@ export default function RoomSession() {
       // Send the signed-in user's token when available. Guest requests still use
       // their room-scoped controllerId, while authenticated hosts must not be
       // accidentally treated as unauthenticated guests.
-      const token = getAuthToken();
+      const guestJwt = getGuestToken(sessionId);
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (token) headers.Authorization = `Bearer ${token}`;
+      if (guestJwt) headers.Authorization = `Bearer ${guestJwt}`;
 
       const res = await fetch(`/api/karaoke/sessions/${sessionId}/queue`, {
         method: 'POST',
@@ -1912,8 +1912,8 @@ export default function RoomSession() {
                 }));
             }
           } else {
-            // Also attempt /api/karaoke/songs?playlistId=...
-            const fallbackRes = await fetch(`/api/karaoke/songs?playlistId=${bgmSettings.playlistId}&audioMode=${bgmSettings.audioMode}`);
+            // Also attempt /api/songs?playlistId=...
+            const fallbackRes = await fetch(`/api/songs?playlistId=${bgmSettings.playlistId}&audioMode=${bgmSettings.audioMode}`);
             if (fallbackRes.ok) {
               const data = await fallbackRes.json();
               if (Array.isArray(data) && data.length > 0) {
@@ -1942,7 +1942,7 @@ export default function RoomSession() {
           console.warn('[BGM] Selected playlist unavailable or empty, falling back to All Local Music');
         }
         try {
-          const allRes = await fetch(`/api/karaoke/songs?audioMode=${bgmSettings.audioMode}`);
+          const allRes = await fetch(`/api/songs?audioMode=${bgmSettings.audioMode}`);
           const allData = allRes.ok ? await allRes.json() : await fetch('/api/songs').then(r => r.json());
           if (Array.isArray(allData) && allData.length > 0) {
             tracks = allData
@@ -2417,10 +2417,13 @@ export default function RoomSession() {
     try {
       const res = await fetch(`/api/karaoke/sessions/${sessionId}/queue`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ 
+        headers: {
+          'Content-Type': 'application/json',
+          ...(getGuestToken(sessionId) ? { Authorization: `Bearer ${getGuestToken(sessionId)}` } : {}),
+        },
+        body: JSON.stringify({
           songId,
-          controllerId: controllerId || undefined
+          controllerId: controllerId || undefined,
         })
       });
 
