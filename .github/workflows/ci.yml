@@ -1,0 +1,126 @@
+name: Yimzo CI
+
+on:
+  push:
+    branches: [main, "develop/**"]
+  pull_request:
+    branches: [main, "develop/**"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: yimzo-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend-and-client:
+    name: Workspace build, typecheck and regression tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      TEST_DATABASE_URL: postgresql://yimzo:yimzo-ci-password@localhost:5432/yimzo_test
+      TEST_REDIS_URL: redis://localhost:6379
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: yimzo_test
+          POSTGRES_USER: yimzo
+          POSTGRES_PASSWORD: yimzo-ci-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U yimzo -d yimzo_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12.21.0
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get install --yes --no-install-recommends ffmpeg
+          ffmpeg -version
+      - name: Install workspace dependencies
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "push" ] && [[ "$GITHUB_REF" == refs/heads/develop/* ]]; then
+            pnpm install --no-frozen-lockfile
+          else
+            pnpm install --frozen-lockfile
+          fi
+      - name: Upload generated workspace lockfile
+        uses: actions/upload-artifact@v4
+        with:
+          name: yimzo-pnpm-lockfile
+          path: pnpm-lock.yaml
+          if-no-files-found: error
+      - name: Validate repository foundation
+        run: pnpm validate:foundation
+      - name: Validate deployment configuration and scripts
+        run: |
+          cp .env.example .env
+          docker compose -p yimzo-ci -f docker-compose.yml config --quiet
+          bash -n infrastructure/database/backup.sh infrastructure/database/restore.sh
+          if command -v pwsh >/dev/null 2>&1; then
+            pwsh -NoProfile -Command '$files = @("infrastructure/database/backup.ps1", "infrastructure/database/restore.ps1", "setup-yimzo.ps1", "install-yimzo.ps1"); foreach ($file in $files) { $tokens = $null; $errors = $null; [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $file), [ref]$tokens, [ref]$errors) | Out-Null; if ($errors.Count -gt 0) { $errors | ForEach-Object { Write-Error $_ }; exit 1 } }'
+          fi
+          docker run --rm -v "$PWD/infrastructure/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile
+          docker build -f infrastructure/docker/web.Dockerfile -t yimzo-web-ci .
+          docker run -d --name yimzo-web-ci -p 127.0.0.1:8088:80 yimzo-web-ci
+          for attempt in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:8088/ -o /tmp/yimzo-index.html; then break; fi
+            sleep 1
+          done
+          grep -q 'id="root"' /tmp/yimzo-index.html
+          curl -fsS http://127.0.0.1:8088/health
+          docker rm -f yimzo-web-ci
+      - name: Build all workspaces
+        run: pnpm build
+      - name: Type-check all workspaces
+        run: pnpm typecheck
+      - name: Install Chromium for frontend browser smoke tests
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Run frontend browser smoke tests
+        run: pnpm test:e2e
+      - name: Generate synthetic, non-copyrighted media fixtures
+        run: pnpm test:fixtures
+      - name: Run unit and integration regression tests
+        run: pnpm test
+      - name: Validate Python audio engine
+        run: |
+          python3 -m py_compile apps/audio-engine/server.py apps/audio-engine/demucs_runner.py apps/audio-engine/transcoder.py
+          python3 apps/audio-engine/tests/test_audio_engine.py -v
+      - name: Commit generated workspace lockfile
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop/phase-2-backend-integration'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add pnpm-lock.yaml
+          if git diff --cached --quiet; then
+            echo "Workspace lockfile is already current."
+          else
+            git commit -m "chore: commit generated pnpm lockfile [skip ci]"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi

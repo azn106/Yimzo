@@ -1,0 +1,31 @@
+.git
+.github
+.gitignore
+node_modules
+**/node_modules
+dist
+**/dist
+*.tsbuildinfo
+storage
+storage-preview
+backups
+data
+sample
+Yimzo Data
+Yimzo Media
+metadata.json
+.env
+.env.*
+!.env.example
+tests
+playwright-report
+test-results
+coverage
+**/__pycache__
+**/*.pyc
+.pytest_cache
+*.log
+npm-debug.log*
+pnpm-debug.log*
+.DS_Store
+Thumbs.db

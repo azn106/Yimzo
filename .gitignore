@@ -1,0 +1,22 @@
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+*.tsbuildinfo
+coverage/
+playwright-report/
+test-results/
+sample/
+.env
+.env.*
+!.env.example
+docker-compose.drives.yml
+Yimzo Data/
+Yimzo Media/
+data/
+storage/
+storage-preview/
+backups/
+*.log
+.DS_Store
+Thumbs.db

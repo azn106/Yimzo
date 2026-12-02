@@ -1,0 +1,41 @@
+{
+  "name": "yimzo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Unified karaoke, jukebox and music management platform",
+  "packageManager": "pnpm@12.21.0",
+  "engines": {
+    "node": ">=22.0.0",
+    "pnpm": ">=9.0.0"
+  },
+  "scripts": {
+    "build": "corepack pnpm -r --workspace-concurrency=1 build",
+    "dev": "corepack pnpm --filter @yimsta/api... build && PREVIEW_MODE=true corepack pnpm --filter @yimsta/api dev",
+    "dev:api": "corepack pnpm --filter @yimsta/api... build && PREVIEW_MODE=true corepack pnpm --filter @yimsta/api dev",
+    "dev:worker": "corepack pnpm --filter @yimsta/worker... build && corepack pnpm --filter @yimsta/worker dev",
+    "dev:stack": "corepack pnpm --filter @yimsta/api... build && corepack pnpm --filter @yimsta/worker... build && PREVIEW_MODE=true corepack pnpm --parallel --filter @yimsta/api --filter @yimsta/worker dev",
+    "typecheck": "corepack pnpm -r typecheck",
+    "test": "vitest run --passWithNoTests",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test",
+    "db:migrate": "corepack pnpm --filter @yimsta/db migrate",
+    "db:import-sqlite": "corepack pnpm --filter @yimsta/db import-sqlite",
+    "validate:foundation": "node scripts/validate-foundation.mjs",
+    "test:fixtures": "node scripts/create-test-media-fixtures.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.56.1",
+    "@types/jsdom": "^30.0.0",
+    "@types/node": "^22.15.18",
+    "@types/supertest": "^6.0.3",
+    "jsdom": "^31.0.1",
+    "supertest": "^7.1.1",
+    "tsx": "^4.19.4",
+    "typescript": "^5.8.3",
+    "vitest": "^3.1.3",
+    "socket.io-client": "^4.8.1"
+  },
+  "dependencies": {
+    "dotenv": "^18.0.10"
+  }
+}

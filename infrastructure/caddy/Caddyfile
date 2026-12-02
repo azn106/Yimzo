@@ -1,0 +1,21 @@
+{
+    servers {
+        trusted_proxies static private_ranges
+    }
+}
+
+# Public HTTPS terminates at Cloudflare Tunnel / the upstream edge.
+# All three app hostnames share this browser client; the client selects the
+# Yimly, Yimsta or Yimzo experience from the public app URL configuration.
+:80 {
+    encode gzip zstd
+
+    @core path /api/* /socket.io/*
+    handle @core {
+        reverse_proxy api:3001
+    }
+
+    handle {
+        reverse_proxy web:80
+    }
+}

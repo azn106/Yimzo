@@ -1,0 +1,216 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-yimzo}
+      POSTGRES_USER: ${POSTGRES_USER:-yimzo}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run deploy-yimzo.bat to generate .env secrets}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infrastructure/database/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-yimzo} -d ${POSTGRES_DB:-yimzo}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--save", "60", "1"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
+  audio-engine:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/audio-engine.Dockerfile
+    restart: unless-stopped
+    environment:
+      AUDIO_ENGINE_PORT: "8000"
+      REQUIRE_CUDA: ${REQUIRE_CUDA:-true}
+      FFMPEG_BIN: ffmpeg
+      DEMUCS_MODEL: ${DEMUCS_MODEL:-htdemucs}
+      DATA_DIR: /data
+      TORCH_HOME: /data/cache/torch
+      HF_HOME: /data/cache/huggingface
+    volumes:
+      - type: bind
+        source: ${YIMZO_DATA_PATH:-./Yimzo Data}
+        target: /data
+        bind:
+          create_host_path: true
+      - type: bind
+        source: ${YIMZO_MEDIA_PATH:-./Yimzo Media}
+        target: /media
+        bind:
+          create_host_path: true
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health').read()"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  api:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/api.Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: "3001"
+      HOST: "0.0.0.0"
+      APP_ORIGIN: ${APP_ORIGIN:-http://localhost}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-yimzo}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-yimzo}
+      REDIS_URL: redis://redis:6379
+      AUDIO_ENGINE_URL: http://audio-engine:8000
+      AUDIO_ENGINE_TIMEOUT_MS: ${AUDIO_ENGINE_TIMEOUT_MS:-600000}
+      GPU_SEPARATION_ENABLED: ${GPU_SEPARATION_ENABLED:-true}
+      DOWNLOAD_MAX_TRACKS_PER_JOB: ${DOWNLOAD_MAX_TRACKS_PER_JOB:-20}
+      DOWNLOAD_MAX_ACTIVE_JOBS_PER_USER: ${DOWNLOAD_MAX_ACTIVE_JOBS_PER_USER:-3}
+      DOWNLOAD_MAX_ACTIVE_TRACKS_PER_USER: ${DOWNLOAD_MAX_ACTIVE_TRACKS_PER_USER:-25}
+      DOWNLOAD_JOB_CREATIONS_PER_MINUTE: ${DOWNLOAD_JOB_CREATIONS_PER_MINUTE:-10}
+      DATA_DIR: /data
+      # Versioned internal assets stay under /data; /media is the user library mount.
+      MEDIA_ROOT: /data/media
+      PREVIEW_MODE: "false"
+      TRUST_PROXY: ${TRUST_PROXY:-true}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      GUEST_JWT_SECRET: ${GUEST_JWT_SECRET:?Set GUEST_JWT_SECRET in .env}
+      JWT_TTL_SECONDS: ${JWT_TTL_SECONDS:-604800}
+      GUEST_JWT_TTL_SECONDS: ${GUEST_JWT_TTL_SECONDS:-14400}
+      COOKIE_SECURE: ${COOKIE_SECURE:-auto}
+      HOST_HEARTBEAT_TIMEOUT_MS: ${HOST_HEARTBEAT_TIMEOUT_MS:-45000}
+      HOST_HEARTBEAT_SWEEP_INTERVAL_MS: ${HOST_HEARTBEAT_SWEEP_INTERVAL_MS:-15000}
+      OUTBOX_DISPATCH_INTERVAL_MS: ${OUTBOX_DISPATCH_INTERVAL_MS:-500}
+      OUTBOX_MAX_RETRIES: ${OUTBOX_MAX_RETRIES:-8}
+    volumes:
+      - type: bind
+        source: ${YIMZO_DATA_PATH:-./Yimzo Data}
+        target: /data
+        bind:
+          create_host_path: true
+      - type: bind
+        source: ${YIMZO_MEDIA_PATH:-./Yimzo Media}
+        target: /media
+        bind:
+          create_host_path: true
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          node -e "fetch('http://127.0.0.1:3001/api/health').then(async r=>{if(!r.ok)process.exit(1);const j=await r.json();process.exit(j.ok?0:1)}).catch(()=>process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+
+  worker:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/worker.Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+      audio-engine:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-yimzo}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-yimzo}
+      REDIS_URL: redis://redis:6379
+      AUDIO_ENGINE_URL: http://audio-engine:8000
+      AUDIO_ENGINE_TIMEOUT_MS: ${AUDIO_ENGINE_TIMEOUT_MS:-600000}
+      GPU_SEPARATION_ENABLED: ${GPU_SEPARATION_ENABLED:-true}
+      DOWNLOAD_WORKER_CONCURRENCY: ${DOWNLOAD_WORKER_CONCURRENCY:-1}
+      SEPARATION_WORKER_CONCURRENCY: ${SEPARATION_WORKER_CONCURRENCY:-1}
+      FANART_TV_API_KEY: ${FANART_TV_API_KEY:-}
+      FANART_TV_CLIENT_KEY: ${FANART_TV_CLIENT_KEY:-}
+      AUDIODB_API_KEY: ${AUDIODB_API_KEY:-}
+      DATA_DIR: /data
+      # Versioned internal assets stay under /data; /media is the user library mount.
+      MEDIA_ROOT: /data/media
+      PREVIEW_MODE: "false"
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      GUEST_JWT_SECRET: ${GUEST_JWT_SECRET:?Set GUEST_JWT_SECRET in .env}
+    volumes:
+      - type: bind
+        source: ${YIMZO_DATA_PATH:-./Yimzo Data}
+        target: /data
+        bind:
+          create_host_path: true
+      - type: bind
+        source: ${YIMZO_MEDIA_PATH:-./Yimzo Media}
+        target: /media
+        bind:
+          create_host_path: true
+    healthcheck:
+      test: ["CMD-SHELL", "grep -qa 'apps/worker/dist/main.js' /proc/1/cmdline || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  web:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/web.Dockerfile
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:80/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+      web:
+        condition: service_healthy
+    volumes:
+      - ./infrastructure/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:80/api/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+volumes:
+  pgdata:
+  redisdata:
+  caddy_data:
+  caddy_config:
