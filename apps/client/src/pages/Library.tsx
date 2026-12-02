@@ -670,14 +670,14 @@ export default function Library() {
       const response = await fetch(`/api/songs?limit=${SONGS_PAGE_SIZE}&offset=${offset}&sort=${songsSort}`, { credentials: 'same-origin' });
       if (!response.ok) throw new Error(`Failed to load more songs (${response.status})`);
       const payload = await response.json();
-      const nextPage = Array.isArray(payload) ? payload : (Array.isArray(payload?.songs) ? payload.songs : []);
+      const nextPage = Array.isArray(payload?.items) ? payload.items : [];
 
       setSongs(previous => {
         const knownIds = new Set(previous.map(song => song.id));
         return [...previous, ...nextPage.filter((song: any) => !knownIds.has(song.id))];
       });
       songsRequestOffsetRef.current = offset + nextPage.length;
-      setHasMoreSongs(Boolean(payload?.hasMore));
+      setHasMoreSongs(offset + nextPage.length < Number(payload?.total ?? 0));
     } catch (loadError) {
       console.error('Failed to load more songs:', loadError);
     } finally {
