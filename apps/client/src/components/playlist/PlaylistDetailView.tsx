@@ -94,7 +94,7 @@ export default function PlaylistDetailView({
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const isOwner = playlist.userId === currentUser?.id;
-  const isAdmin = currentUser?.role === 'administrator';
+  const isAdmin = currentUser?.role === 'admin';
   const canEdit = playlist.canEdit || isOwner || isAdmin;
   const songs = playlist.songs || [];
 
