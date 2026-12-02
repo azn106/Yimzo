@@ -1461,7 +1461,7 @@ export default function RoomSession() {
           status: res.status,
           message,
           sessionId,
-          authenticatedTokenPresent: Boolean(token),
+          guestCredentialPresent: Boolean(guestJwt),
           controllerIdPresent: Boolean(controllerId)
         });
         alert(`Failed to add song to queue: ${message}`);
