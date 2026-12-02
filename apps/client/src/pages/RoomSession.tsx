@@ -115,6 +115,7 @@ export default function RoomSession() {
   const [session, setSession] = useState<any>(null);
   const [queue, setQueue] = useState<any[]>([]);
   const [ws, setWs] = useState<Socket | null>(null);
+  const roomSocketJoinedRef = useRef(false);
   const [playing, setPlaying] = useState(false);
   // True only after the host's HTMLAudioElement confirms actual playback.
   const [karaokeAudioActuallyPlaying, setKaraokeAudioActuallyPlaying] = useState(false);
@@ -1069,7 +1070,7 @@ export default function RoomSession() {
 
   const sendPlaybackCommand = (command: Record<string, unknown>) => {
     if (!sessionId) return;
-    if (ws?.connected) {
+    if (ws?.connected && roomSocketJoinedRef.current) {
       ws.emit('playback:command', { sessionId, ...command });
       return;
     }
@@ -1112,6 +1113,7 @@ export default function RoomSession() {
           socket.disconnect();
           return;
         }
+        roomSocketJoinedRef.current = true;
         void fetchState();
       });
     });
@@ -1163,6 +1165,7 @@ export default function RoomSession() {
     });
 
     socket.on('disconnect', (reason: string) => {
+      roomSocketJoinedRef.current = false;
       if (!intentionallyClosed && reason === 'io server disconnect') {
         socket.connect();
       }
@@ -1180,6 +1183,7 @@ export default function RoomSession() {
 
     return () => {
       intentionallyClosed = true;
+      roomSocketJoinedRef.current = false;
       document.removeEventListener('visibilitychange', handleTabRecheck);
       if (socket.connected) socket.emit('room:leave', { sessionId });
       socket.disconnect();
