@@ -1552,9 +1552,9 @@ export default function RoomSession() {
         if (token) {
           headers['Authorization'] = `Bearer ${token}`;
         }
-        const endRes = await fetch(`/api/karaoke/sessions/${sessionId}/end`, {
+        const endRes = await fetch(`/api/karaoke/sessions/${sessionId}/close`, {
           method: 'POST',
-          credentials: 'same-origin',
+          credentials: 'include',
           headers: {
             ...headers,
             'Content-Type': 'application/json'
@@ -1591,15 +1591,12 @@ export default function RoomSession() {
       const defaults = getKaraokeDefaultsSettings();
       const res = await fetch('/api/karaoke/sessions', {
         method: 'POST',
-        credentials: 'same-origin',
+        credentials: 'include',
         headers: {
           ...headers,
           'Content-Type': 'application/json'
         },
-        body: JSON.stringify({
-          audioMode: defaults.audioMode,
-          lyricsMode: defaults.lyricsMode
-        })
+        body: JSON.stringify({ name: 'Karaoke Room' })
       });
       let newSession: any = {};
       if (res.headers.get('content-type')?.includes('application/json')) {
@@ -1611,9 +1608,11 @@ export default function RoomSession() {
       }
       if (!res.ok) throw new Error(newSession.error || 'Failed to create session');
 
-      setSession(newSession);
+      const createdSession = newSession.session || newSession.state?.session;
+      if (!createdSession?.id) throw new Error('API returned an invalid session response');
+      setSession(createdSession);
       setValidationStatus('valid');
-      navigate(`/rooms/${newSession.id}?role=host`, { replace: true });
+      navigate(`/rooms/${createdSession.id}?role=host`, { replace: true });
     } catch (err) {
       console.error('Failed to start new session:', err);
       alert('Failed to start a new session. Please try again.');
