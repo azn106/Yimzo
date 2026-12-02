@@ -77,7 +77,7 @@ for (const item of experienceCases) {
     await page.setViewportSize({ width: 390, height: 844 });
     await mockCore(page, item.experience);
     await page.goto('/');
-    await expect(page.getByText(item.mobileLandmark).first()).toBeVisible();
+    await expect(page.getByText(item.mobileLandmark).filter({ visible: true }).first()).toBeVisible();
   });
 }
 
