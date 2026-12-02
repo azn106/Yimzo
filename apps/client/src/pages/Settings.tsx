@@ -83,16 +83,9 @@ export default function Settings() {
 
   // Downloader Settings State
   const [dlSettings, setDlSettings] = useState({
-    libraryId: '',
-    format: 'mp3',
-    quality: '320k',
-    embedMetadata: true,
-    embedArtwork: true,
-    downloadLyrics: true,
-    lyricsProviders: ['lrclib'],
-    folderStructure: '{artist}/{artist} - {title}',
-    playlistFolder: true,
-    elrcLineLeadInMs: 500,
+    autoSeparateInstrumental: true,
+    autoFetchLyrics: true,
+    audioBitrateKbps: 320,
   });
   const [savingDlSettings, setSavingDlSettings] = useState(false);
   const [dlSavedMessage, setDlSavedMessage] = useState('');
@@ -192,10 +185,14 @@ export default function Settings() {
 
   const fetchDlSettings = async () => {
     try {
-      const res = await fetch('/api/downloader/settings');
+      const res = await fetch('/api/settings', { credentials: 'include' });
       if (res.ok && res.headers.get('content-type')?.includes('application/json')) {
-        const data = await res.json();
-        setDlSettings(data);
+        const allSettings = await res.json();
+        setDlSettings({
+          autoSeparateInstrumental: allSettings.downloader?.autoSeparateInstrumental ?? true,
+          autoFetchLyrics: allSettings.downloader?.autoFetchLyrics ?? true,
+          audioBitrateKbps: allSettings.downloader?.audioBitrateKbps ?? 320,
+        });
       }
     } catch (e) {
       console.error('Failed to fetch downloader settings:', e);
@@ -207,19 +204,20 @@ export default function Settings() {
     setSavingDlSettings(true);
     setDlSavedMessage('');
     try {
-      const res = await fetch('/api/downloader/settings', {
-        method: 'POST',
+      const res = await fetch('/api/settings', {
+        method: 'PUT',
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(dlSettings),
+        body: JSON.stringify({ downloader: dlSettings }),
       });
-      if (res.ok) {
-        setDlSavedMessage('Downloader settings saved successfully!');
-        setTimeout(() => setDlSavedMessage(''), 3000);
-      } else {
-        alert('Failed to save downloader settings.');
+      if (!res.ok) {
+        const payload = await res.json().catch(() => ({}));
+        throw new Error(payload.error || 'Failed to save downloader settings');
       }
+      setDlSavedMessage('Downloader settings saved successfully!');
+      setTimeout(() => setDlSavedMessage(''), 3000);
     } catch (err) {
-      alert('Error saving downloader settings.');
+      setDlSavedMessage(err instanceof Error ? err.message : 'Error saving downloader settings.');
     } finally {
       setSavingDlSettings(false);
     }
@@ -1012,189 +1010,52 @@ export default function Settings() {
               <Download className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-lg font-black text-white">Music Downloader Settings</h2>
-              <p className="text-xs text-zinc-400">Configure default save location, audio formats, bitrate quality, and metadata tagging</p>
+              <h2 className="text-lg font-black text-white">Download & Processing</h2>
+              <p className="text-xs text-zinc-400">Configure automatic instrumental separation, lyrics retrieval and audio processing quality</p>
             </div>
           </div>
         </div>
 
-        <form onSubmit={saveDlSettings} className="bg-[#141622] border border-white/10 rounded-2xl p-6 space-y-6">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {/* Target Library Folder */}
-            <div className="space-y-2">
-              <label className="block text-xs font-bold text-zinc-300 uppercase tracking-wider">
-                Default Download Library
-              </label>
-              <select
-                value={dlSettings.libraryId}
-                onChange={(e) => setDlSettings({ ...dlSettings, libraryId: e.target.value })}
-                className="w-full bg-[#08090E] border border-white/10 rounded-xl px-4 py-3 text-xs text-white focus:outline-none focus:border-[#F472B6]"
-              >
-                {libraries.map((lib) => (
-                  <option key={lib.id} value={lib.id}>
-                    {lib.name} ({lib.path})
-                  </option>
-                ))}
-                {libraries.length === 0 && <option value="">No media libraries configured</option>}
-              </select>
-              <p className="text-[11px] text-zinc-500">
-                Downloaded tracks will be saved directly into this media library path and indexed automatically.
-              </p>
+        <form onSubmit={saveDlSettings} className="bg-[#141622] border border-white/10 rounded-2xl p-6 space-y-5">
+          <label className="flex items-center justify-between gap-4 p-4 bg-[#08090E] border border-white/5 rounded-xl cursor-pointer">
+            <div>
+              <span className="text-sm font-bold text-white block">Automatically create instrumental versions</span>
+              <span className="text-xs text-zinc-400">Queue vocal separation after a track is downloaded and indexed.</span>
             </div>
+            <input
+              type="checkbox"
+              checked={dlSettings.autoSeparateInstrumental}
+              onChange={(e) => setDlSettings({ ...dlSettings, autoSeparateInstrumental: e.target.checked })}
+              className="w-4 h-4 rounded text-[#F472B6] focus:ring-[#F472B6] accent-[#F472B6]"
+            />
+          </label>
 
-            {/* Audio Format */}
-            <div className="space-y-2">
-              <label className="block text-xs font-bold text-zinc-300 uppercase tracking-wider">
-                Audio Output Format
-              </label>
-              <select
-                value={dlSettings.format}
-                onChange={(e) => setDlSettings({ ...dlSettings, format: e.target.value })}
-                className="w-full bg-[#08090E] border border-white/10 rounded-xl px-4 py-3 text-xs text-white focus:outline-none focus:border-[#F472B6] font-mono"
-              >
-                <option value="mp3">MP3 (Recommended for maximum compatibility)</option>
-                <option value="m4a">M4A (AAC Audio)</option>
-                <option value="flac">FLAC (Lossless Audio)</option>
-                <option value="wav">WAV (Uncompressed Waveform)</option>
-                <option value="opus">OPUS (High-efficiency Opus Audio)</option>
-              </select>
+          <label className="flex items-center justify-between gap-4 p-4 bg-[#08090E] border border-white/5 rounded-xl cursor-pointer">
+            <div>
+              <span className="text-sm font-bold text-white block">Automatically fetch synchronized lyrics</span>
+              <span className="text-xs text-zinc-400">Look up LRC lyrics during the download and processing workflow.</span>
             </div>
+            <input
+              type="checkbox"
+              checked={dlSettings.autoFetchLyrics}
+              onChange={(e) => setDlSettings({ ...dlSettings, autoFetchLyrics: e.target.checked })}
+              className="w-4 h-4 rounded text-[#F472B6] focus:ring-[#F472B6] accent-[#F472B6]"
+            />
+          </label>
 
-            {/* Quality Bitrate */}
-            <div className="space-y-2">
-              <label className="block text-xs font-bold text-zinc-300 uppercase tracking-wider">
-                Default Audio Quality
-              </label>
-              <select
-                value={dlSettings.quality}
-                onChange={(e) => setDlSettings({ ...dlSettings, quality: e.target.value })}
-                className="w-full bg-[#08090E] border border-white/10 rounded-xl px-4 py-3 text-xs text-white focus:outline-none focus:border-[#F472B6] font-mono"
-              >
-                <option value="320k">320 kbps (High Quality Constant Bitrate)</option>
-                <option value="256k">256 kbps (Standard High Quality)</option>
-                <option value="192k">192 kbps (Medium Bitrate)</option>
-                <option value="128k">128 kbps (Compact Storage)</option>
-              </select>
-            </div>
-
-            {/* Folder Naming Pattern */}
-            <div className="space-y-2">
-              <label className="block text-xs font-bold text-zinc-300 uppercase tracking-wider">
-                Folder / File Naming Pattern (Downtify Standard)
-              </label>
-              <input
-                type="text"
-                value={dlSettings.folderStructure}
-                onChange={(e) => setDlSettings({ ...dlSettings, folderStructure: e.target.value })}
-                placeholder="{artist}/{artist} - {title}"
-                className="w-full bg-[#08090E] border border-white/10 rounded-xl px-4 py-3 text-xs text-white focus:outline-none focus:border-[#F472B6] font-mono"
-              />
-              <p className="text-[11px] text-zinc-500">
-                Standard format: <code className="text-[#F472B6]">/media/&lt;Artist&gt;/&lt;Artist&gt; - &lt;Title&gt;.mp3</code> + matching <code className="text-[#F472B6]">.lrc</code> sidecar
-              </p>
-            </div>
-          </div>
-
-          {/* Toggle Switches & Lyrics Options */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-4 border-t border-white/5">
-            <label className="flex items-center justify-between p-3.5 bg-[#08090E] border border-white/5 rounded-xl cursor-pointer">
-              <span className="text-xs font-semibold text-white">Embed ID3 Metadata Tags</span>
-              <input
-                type="checkbox"
-                checked={dlSettings.embedMetadata}
-                onChange={(e) => setDlSettings({ ...dlSettings, embedMetadata: e.target.checked })}
-                className="w-4 h-4 rounded text-[#F472B6] focus:ring-[#F472B6] accent-[#F472B6]"
-              />
-            </label>
-
-            <label className="flex items-center justify-between p-3.5 bg-[#08090E] border border-white/5 rounded-xl cursor-pointer">
-              <span className="text-xs font-semibold text-white">Embed High-Res Cover Artwork</span>
-              <input
-                type="checkbox"
-                checked={dlSettings.embedArtwork}
-                onChange={(e) => setDlSettings({ ...dlSettings, embedArtwork: e.target.checked })}
-                className="w-4 h-4 rounded text-[#F472B6] focus:ring-[#F472B6] accent-[#F472B6]"
-              />
-            </label>
-
-            <label className="flex items-center justify-between p-3.5 bg-[#08090E] border border-white/5 rounded-xl cursor-pointer">
-              <div>
-                <span className="text-xs font-semibold text-white block">Download Synced Lyrics (.lrc)</span>
-                <span className="text-[11px] text-zinc-500 block">Fetch time-synced lyrics from LRCLIB and save sidecar .lrc files</span>
-              </div>
-              <input
-                type="checkbox"
-                checked={dlSettings.downloadLyrics}
-                onChange={(e) => setDlSettings({ ...dlSettings, downloadLyrics: e.target.checked })}
-                className="w-4 h-4 rounded text-[#F472B6] focus:ring-[#F472B6] accent-[#F472B6]"
-              />
-            </label>
-
-            <div className={`p-3.5 bg-[#08090E] border border-white/5 rounded-xl space-y-2 transition-opacity ${!dlSettings.downloadLyrics ? 'opacity-40 pointer-events-none' : ''}`}>
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-white">Lyrics Provider</span>
-                <span className="text-[10px] text-zinc-500 font-mono">only lrclib is active</span>
-              </div>
-              <select
-                disabled={!dlSettings.downloadLyrics}
-                value={dlSettings.lyricsProviders?.[0] || 'lrclib'}
-                onChange={(e) => setDlSettings({ ...dlSettings, lyricsProviders: [e.target.value] })}
-                className="w-full bg-[#141622] border border-white/10 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-[#F472B6] font-mono"
-              >
-                <option value="lrclib">lrclib (Active - https://lrclib.net)</option>
-                <option value="genius">genius (Legacy)</option>
-                <option value="musixmatch">musixmatch (Legacy)</option>
-                <option value="azlyrics">azlyrics (Legacy)</option>
-              </select>
-            </div>
-
-            {/* eLRC Line Lead-In (Word-Synced Lyrics Offset) */}
-            <div className="p-3.5 bg-[#08090E] border border-white/5 rounded-xl space-y-2 md:col-span-2">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div>
-                  <span className="text-xs font-semibold text-white block">eLRC Line Lead-In (ms)</span>
-                  <span className="text-[11px] text-zinc-500 block">
-                    How many milliseconds before the first word an eLRC outer line timestamp appears.
-                  </span>
-                </div>
-                <div className="flex items-center gap-2 self-start sm:self-auto">
-                  <input
-                    type="number"
-                    min={0}
-                    max={5000}
-                    step={50}
-                    value={dlSettings.elrcLineLeadInMs ?? 500}
-                    onChange={(e) => {
-                      const val = parseInt(e.target.value, 10);
-                      setDlSettings({
-                        ...dlSettings,
-                        elrcLineLeadInMs: isNaN(val) ? 500 : Math.max(0, Math.min(5000, val)),
-                      });
-                    }}
-                    className="w-24 px-3 py-1.5 bg-[#141622] border border-white/10 rounded-lg text-xs font-mono text-white text-right focus:outline-none focus:border-[#F472B6]"
-                  />
-                  <span className="text-xs text-zinc-400 font-mono font-medium">ms</span>
-                </div>
-              </div>
-              <div className="p-2.5 rounded-lg bg-[#141622]/70 border border-white/5 text-[11px] text-zinc-400 flex flex-wrap items-center justify-between gap-2 font-mono">
-                <span className="text-zinc-500">Preview (First word at 01:24.00):</span>
-                <span>
-                  Line appears at:{' '}
-                  <strong className="text-[#F472B6] font-semibold">
-                    {(() => {
-                      const leadMs = dlSettings.elrcLineLeadInMs ?? 500;
-                      const wordSec = 84.0; // 01:24.00
-                      const leadSec = Math.max(0, Math.min(5000, leadMs)) / 1000;
-                      const lineSec = Math.max(0, Math.round((wordSec - leadSec) * 100) / 100);
-                      const m = Math.floor(lineSec / 60);
-                      const s = Math.floor(lineSec % 60);
-                      const cs = Math.round((lineSec % 1) * 100);
-                      return `[${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(cs).padStart(2, '0')}] <01:24.00>First <01:24.40>word`;
-                    })()}
-                  </strong>
-                </span>
-              </div>
-            </div>
+          <div className="space-y-2">
+            <label className="block text-xs font-bold text-zinc-300 uppercase tracking-wider">Audio processing bitrate</label>
+            <select
+              value={dlSettings.audioBitrateKbps}
+              onChange={(e) => setDlSettings({ ...dlSettings, audioBitrateKbps: Number(e.target.value) })}
+              className="w-full md:max-w-sm bg-[#08090E] border border-white/10 rounded-xl px-4 py-3 text-xs text-white focus:outline-none focus:border-[#F472B6] font-mono"
+            >
+              <option value={320}>320 kbps</option>
+              <option value={256}>256 kbps</option>
+              <option value={192}>192 kbps</option>
+              <option value={128}>128 kbps</option>
+            </select>
+            <p className="text-[11px] text-zinc-500">GPU separation concurrency is controlled by the worker, not by this setting.</p>
           </div>
 
           <div className="flex items-center justify-between pt-2">
@@ -1210,7 +1071,7 @@ export default function Settings() {
               className="ml-auto px-6 py-2.5 bg-[#F472B6] hover:bg-[#DB2777] text-white font-bold text-xs rounded-xl shadow-lg shadow-[#F472B6]/20 flex items-center gap-2 transition-all"
             >
               <Save className="w-4 h-4" />
-              <span>{savingDlSettings ? 'Saving...' : 'Save Downloader Settings'}</span>
+              <span>{savingDlSettings ? 'Saving...' : 'Save Processing Settings'}</span>
             </button>
           </div>
         </form>
