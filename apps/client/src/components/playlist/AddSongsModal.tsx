@@ -42,7 +42,7 @@ export default function AddSongsModal({
       const res = await fetch('/api/songs');
       if (res.ok && res.headers.get('content-type')?.includes('application/json')) {
         const data = await res.json();
-        setAllSongs(Array.isArray(data) ? data : []);
+        setAllSongs(Array.isArray(data?.items) ? data.items : []);
       } else {
         throw new Error('Failed to load songs');
       }
@@ -72,7 +72,7 @@ export default function AddSongsModal({
       const res = await fetch(`/api/playlists/${playlist.id}/songs`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ songId: song.id }),
+        body: JSON.stringify({ songIds: [song.id] }),
       });
 
       if (!res.ok) {
@@ -80,12 +80,12 @@ export default function AddSongsModal({
         throw new Error(data.error || 'Failed to add song');
       }
 
-      const inserted = await res.json();
+      await res.json().catch(() => ({}));
       setAddedIds((prev) => new Set(prev).add(song.id));
       onSongAdded({
-        playlistSongId: inserted.id,
-        position: inserted.position,
-        addedAt: inserted.addedAt,
+        playlistSongId: song.id,
+        position: playlist.songCount || 0,
+        addedAt: new Date().toISOString(),
         id: song.id,
         title: song.title,
         artist: song.artist,
