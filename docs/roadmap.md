@@ -39,7 +39,7 @@ Phase 2 closes the shared backend and transport foundation; it does not claim th
 
 ## Phase 3 — Yimly and Yimsta client integration
 
-### Implemented; automated verification in progress
+### Implemented; browser acceptance still open
 
 - [x] Integrate the shared React/Vite client shell with separate Yimly, Yimsta and Yimzo experiences.
 - [x] Add experience-specific routing and navigation, including the Yimsta Home and Library routes.
@@ -62,7 +62,7 @@ Phase 2 closes the shared backend and transport foundation; it does not claim th
 
 **Latest client change:** Yimsta Home was reduced to the Start Session-focused screen in commit `aeb50757a6a6b5967a7e971a4beb8d9ab8dfe909`. CI run [#131](https://github.com/azn106/Yimzo/actions/runs/46803624908) is running. The previous full CI run [#130](https://github.com/azn106/Yimzo/actions/runs/46797639053) passed builds, type-checks, regression tests, PostgreSQL/Redis checks, Python audio-engine validation and deployment configuration checks.
 
-**Acceptance limitation:** No running preview URL or browser-accessible test environment has been identified in the project context. Source review and CI are not substitutes for visual acceptance. Phase 3 remains open until the browser-level checks above are completed.
+**Browser test harness:** Playwright smoke coverage is being added to CI for the three hostname-selected experiences, responsive entry screens and Yimsta Start Session interaction. These tests use a mocked Core API and are not a substitute for live-stack tests, visual parity review or TV Stage acceptance. Phase 3 remains open until the browser-level checks above are completed.
 
 ## Phase 4 — Management
 
