@@ -132,12 +132,14 @@ export default function GuestRoom({
     try {
       const res = await fetch(`/api/karaoke/sessions/${sessionId}/queue`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(getGuestToken(sessionId) ? { Authorization: `Bearer ${getGuestToken(sessionId)}` } : {}),
+        },
         body: JSON.stringify({
           songId,
-          controllerId
-        }),
-        headers: { 'Content-Type': 'application/json', ...(getGuestToken(sessionId) ? { Authorization: `Bearer ${getGuestToken(sessionId)}` } : {}) }
+          controllerId,
+        })
       });
 
       if (res.ok) {
@@ -187,10 +189,13 @@ export default function GuestRoom({
     try {
       const res = await fetch(`/api/karaoke/sessions/${sessionId}/queue`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(getGuestToken(sessionId) ? { Authorization: `Bearer ${getGuestToken(sessionId)}` } : {}),
+        },
         body: JSON.stringify({
           track,
-          controllerId
+          controllerId,
         })
       });
 
