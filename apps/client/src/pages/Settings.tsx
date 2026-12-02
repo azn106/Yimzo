@@ -5,7 +5,6 @@ import {
   ShieldCheck, Type, AlignLeft, AlignCenter, AlignRight, RotateCcw, Sparkles, Download, Save, Check,
   Layers, Zap, Sliders, Eye, Shield, Music, Volume2, Shuffle, ListMusic, ChevronUp, ChevronDown
 } from 'lucide-react';
-import { getAuthToken } from '../lib/auth';
 import { AutoResponsiveLyrics } from '../components/AutoResponsiveLyrics';
 import { 
   getLyricsSettings, 
@@ -103,23 +102,19 @@ export default function Settings() {
 
   const fetchPlaylists = async () => {
     try {
-      const token = getAuthToken();
-      const headers: Record<string, string> = {};
-      if (token) headers['Authorization'] = `Bearer ${token}`;
-      const res = await fetch('/api/playlists', { headers });
+      const res = await fetch('/api/playlists', { credentials: 'include' });
       if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data)) {
-          setPlaylists(data);
-          // If the currently saved playlistId is no longer in the playlist list, fall back to All Local Music
-          const currentBgm = getBackgroundMusicSettings();
-          if (currentBgm.playlistId) {
-            const exists = data.some((p: any) => String(p.id) === String(currentBgm.playlistId));
-            if (!exists) {
-              const fallback = { ...currentBgm, playlistId: null };
-              setBgmSettings(fallback);
-              saveBgm(fallback);
-            }
+        const payload = await res.json();
+        const data = Array.isArray(payload?.playlists) ? payload.playlists : [];
+        setPlaylists(data);
+        // If the currently saved playlistId is no longer in the playlist list, fall back to All Local Music
+        const currentBgm = getBackgroundMusicSettings();
+        if (currentBgm.playlistId) {
+          const exists = data.some((p: any) => String(p.id) === String(currentBgm.playlistId));
+          if (!exists) {
+            const fallback = { ...currentBgm, playlistId: null };
+            setBgmSettings(fallback);
+            saveBgm(fallback);
           }
         }
       }
@@ -227,7 +222,8 @@ export default function Settings() {
     try {
       const res = await fetch('/api/libraries');
       if (res.ok && res.headers.get('content-type')?.includes('application/json')) {
-        setLibraries(await res.json());
+        const payload = await res.json();
+        setLibraries(Array.isArray(payload?.libraries) ? payload.libraries : []);
       }
     } catch (e) {
       console.error('Failed to fetch libraries:', e);
