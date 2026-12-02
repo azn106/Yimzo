@@ -6,8 +6,9 @@ import NowPlayingOverlay from './NowPlayingOverlay';
 import NowPlayingPanel from './NowPlayingPanel';
 import { usePlayback } from '../context/PlaybackContext';
 import { detectDeviceType, type DeviceType } from '../lib/deviceDetection';
+import type { AppExperience } from '../types/app-experience';
 
-export default function Layout() {
+export default function Layout({ experience }: { experience: AppExperience }) {
   const { currentSong, queue, togglePlay } = usePlayback();
   const hasActivePlayback = Boolean(currentSong || queue.length > 0);
   const [user, setUser] = useState<any>(null);
@@ -149,24 +150,24 @@ export default function Layout() {
       ) {
         return;
       }
-      if (e.code === 'Space' && currentSong) {
+      if (experience === 'yimly' && e.code === 'Space' && currentSong) {
         e.preventDefault();
         togglePlay();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [currentSong, togglePlay]);
+  }, [currentSong, togglePlay, experience]);
 
   // Unified player visibility conditions:
   // The right-side player panel is shown only at wide desktop widths (>= 1280px) on music/library routes (Home & Library).
   // On other routes (e.g. /rooms, /settings, /download, /users) or below xl, it is hidden.
-  const isRightPanelRoute = location.pathname === '/' || location.pathname.startsWith('/library');
+  const isRightPanelRoute = experience === 'yimly' && (location.pathname === '/' || location.pathname.startsWith('/library'));
   const isRightPanelVisible = isDesktop && isRightPanelRoute;
 
   // The compact bottom NowPlayingOverlay is shown whenever the right-side panel is hidden
   // AND there is active/paused playback with a current track or queue.
-  const isBottomOverlayVisible = !isRightPanelVisible && hasActivePlayback;
+  const isBottomOverlayVisible = experience === 'yimly' && !isRightPanelVisible && hasActivePlayback;
 
   const handleLogout = async () => {
     clearAuthToken();
@@ -181,14 +182,14 @@ export default function Layout() {
           <div className="w-12 h-12 rounded-2xl bg-[#F472B6]/10 border border-[#F472B6]/20 flex items-center justify-center">
             <Disc className="w-6 h-6 text-[#F472B6] animate-spin" />
           </div>
-          <span className="text-xs text-zinc-400 font-medium tracking-wide">Loading Yimly...</span>
+          <span className="text-xs text-zinc-400 font-medium tracking-wide">Loading {experience === 'yimly' ? 'Yimly' : experience === 'yimsta' ? 'Yimsta' : 'Yimzo'}...</span>
         </div>
       </div>
     );
   }
 
   return (
-    <div data-device-type={deviceType} className={`w-full h-screen bg-[#0A0B10] text-zinc-100 overflow-hidden font-sans yk-desktop-layout ${
+    <div data-device-type={deviceType} data-app-experience={experience} className={`w-full h-screen bg-[#0A0B10] text-zinc-100 overflow-hidden font-sans yk-desktop-layout ${
       isWideLandscapeScreen ? 'yk-tv-landscape' : ''
     } ${isRightPanelVisible ? 'yk-has-right-panel' : ''}`}>
       {/* Desktop & Tablet Sidebar */}
@@ -197,11 +198,11 @@ export default function Layout() {
           <div className="p-6 pb-5 flex items-center justify-between">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#F472B6] to-[#DB2777] flex items-center justify-center shadow-lg shadow-[#F472B6]/20">
-                <Mic className="w-5 h-5 text-white" />
+                {experience === 'yimly' ? <Music className="w-5 h-5 text-white" /> : experience === 'yimsta' ? <Mic className="w-5 h-5 text-white" /> : <Settings className="w-5 h-5 text-white" />}
               </div>
               <div>
-                <span className="text-xl font-bold tracking-tight text-white block leading-none">Yimly</span>
-                <span className="text-[10px] text-zinc-400 font-medium tracking-wider uppercase mt-1 block">Karaoke Studio</span>
+                <span className="text-xl font-bold tracking-tight text-white block leading-none">{experience === 'yimly' ? 'Yimly' : experience === 'yimsta' ? 'Yimsta' : 'Yimzo'}</span>
+                <span className="text-[10px] text-zinc-400 font-medium tracking-wider uppercase mt-1 block">{experience === 'yimly' ? 'Jukebox' : experience === 'yimsta' ? 'Karaoke' : 'Management'}</span>
               </div>
             </div>
           </div>
@@ -212,6 +213,7 @@ export default function Layout() {
             onToggleSection={(section) => setExpandedSection(current => current === section ? null : section)}
             variant="desktop"
             onNavigate={() => {}}
+            experience={experience}
           />
 
           {/* User Profile & Logout */}
@@ -226,6 +228,14 @@ export default function Layout() {
                   <span className="text-[10px] text-zinc-400 capitalize block truncate">{user?.role || 'User'}</span>
                 </div>
               </div>
+              <button
+                onClick={() => navigate('/settings')}
+                className="mr-1 p-1.5 text-zinc-400 hover:text-white hover:bg-white/5 rounded-lg transition-colors shrink-0"
+                title="Settings"
+              >
+                <Settings className="w-4 h-4" />
+              </button>
+              <button onClick={() => { setMobileMenuOpen(false); navigate('/settings'); }} className="p-2 text-zinc-400 hover:text-white rounded-lg" title="Settings"><Settings className="w-5 h-5" /></button>
               <button 
                 onClick={handleLogout}
                 className="p-1.5 text-zinc-400 hover:text-[#F472B6] hover:bg-[#F472B6]/10 rounded-lg transition-colors shrink-0"
@@ -248,9 +258,9 @@ export default function Layout() {
             <div className="flex items-center justify-between pb-6 border-b border-white/5">
               <div className="flex items-center gap-3">
                 <div className="w-9 h-9 rounded-xl bg-[#F472B6] flex items-center justify-center text-white shadow-md shadow-[#F472B6]/25">
-                  <Mic className="w-5 h-5" />
+                  {experience === 'yimly' ? <Music className="w-5 h-5" /> : experience === 'yimsta' ? <Mic className="w-5 h-5" /> : <Settings className="w-5 h-5" />}
                 </div>
-                <span className="text-lg font-bold text-white">Yimly</span>
+                <span className="text-lg font-bold text-white">{experience === 'yimly' ? 'Yimly' : experience === 'yimsta' ? 'Yimsta' : 'Yimzo'}</span>
               </div>
               <button 
                 onClick={() => setMobileMenuOpen(false)}
@@ -266,6 +276,7 @@ export default function Layout() {
               onToggleSection={(section) => setExpandedSection(current => current === section ? null : section)}
               variant="mobile"
               onNavigate={() => setMobileMenuOpen(false)}
+              experience={experience}
             />
 
             <div className="pt-4 border-t border-white/5 flex items-center justify-between">
@@ -331,8 +342,10 @@ function NavigationSections({
   onToggleSection,
   variant,
   onNavigate,
+  experience,
 }: {
   user: any;
+  experience: AppExperience;
   expandedSection: NavigationSection | null;
   onToggleSection: (section: NavigationSection) => void;
   variant: 'desktop' | 'mobile';
@@ -343,6 +356,29 @@ function NavigationSections({
   const iconSize = isMobile ? 'w-5 h-5' : 'w-4 h-4';
   const isJukeboxActive = location.pathname === '/library' && (!location.search || location.search === '?tab=home');
   const isSettingsHomeActive = location.pathname === '/settings';
+
+  if (experience === 'yimzo') {
+    return (
+      <nav onClick={(event) => { if (isMobile && (event.target as HTMLElement).closest('a')) onNavigate(); }} className={isMobile ? 'flex-1 py-6 space-y-2 overflow-y-auto' : 'flex-1 px-3 py-4 space-y-1.5 overflow-y-auto'}>
+        {!isMobile && <div className="px-3 pb-2 text-[11px] font-semibold text-zinc-500 uppercase tracking-wider">Management</div>}
+        <NavItem to="/" icon={<Home className={iconSize} />} label="Dashboard" onNavigate={onNavigate} />
+        <NavItem to="/library" icon={<Music className={iconSize} />} label="Library" onNavigate={onNavigate} />
+        <NavItem to="/pipelines" icon={<Download className={iconSize} />} label="Pipelines" onNavigate={onNavigate} />
+        {user?.role === 'admin' && <NavItem to="/users" icon={<Users className={iconSize} />} label="Users" onNavigate={onNavigate} />}
+      </nav>
+    );
+  }
+
+  if (experience === 'yimsta') {
+    return (
+      <nav onClick={(event) => { if (isMobile && (event.target as HTMLElement).closest('a')) onNavigate(); }} className={isMobile ? 'flex-1 py-6 space-y-2 overflow-y-auto' : 'flex-1 px-3 py-4 space-y-1.5 overflow-y-auto'}>
+        {!isMobile && <div className="px-3 pb-2 text-[11px] font-semibold text-zinc-500 uppercase tracking-wider">Karaoke</div>}
+        <NavItem to="/" icon={<Home className={iconSize} />} label="Home" onNavigate={onNavigate} />
+        <NavItem to="/rooms" icon={<Radio className={iconSize} />} label="Rooms" onNavigate={onNavigate} />
+        <NavItem to="/settings" icon={<Settings className={iconSize} />} label="Settings" onNavigate={onNavigate} />
+      </nav>
+    );
+  }
 
   return (
     <nav
