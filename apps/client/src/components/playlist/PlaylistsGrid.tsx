@@ -27,7 +27,7 @@ export default function PlaylistsGrid({
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploadingPlaylistId, setUploadingPlaylistId] = useState<number | null>(null);
-  const isAdmin = currentUser?.role === 'administrator';
+  const isAdmin = currentUser?.role === 'admin';
 
   useEffect(() => {
     const close = () => setActiveMenuId(null);
