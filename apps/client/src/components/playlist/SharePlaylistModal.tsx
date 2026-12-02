@@ -21,8 +21,7 @@ export default function SharePlaylistModal({
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [username, setUsername] = useState('');
-  const [permission, setPermission] = useState<'view' | 'edit'>('view');
-  const [isPublic, setIsPublic] = useState(false);
+  const [sharedUserIds, setSharedUserIds] = useState<number[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [allUsers, setAllUsers] = useState<any[]>([]);
@@ -31,7 +30,7 @@ export default function SharePlaylistModal({
 
   useEffect(() => {
     if (playlist && isOpen) {
-      setIsPublic(Boolean(playlist.isPublic));
+      setSharedUserIds([]);
       loadCollaborators();
       loadUsersList();
     }
@@ -56,11 +55,18 @@ export default function SharePlaylistModal({
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`/api/playlists/${playlist.id}/collaborators`);
-      if (res.ok && res.headers.get('content-type')?.includes('application/json')) {
-        const data = await res.json();
-        setCollaborators(Array.isArray(data) ? data : []);
-      }
+      const res = await fetch(`/api/playlists/${playlist.id}`, { credentials: 'same-origin' });
+      if (!res.ok) throw new Error('Could not load playlist sharing details');
+      const data = await res.json();
+      const ids = Array.isArray(data?.sharedUserIds) ? data.sharedUserIds : [];
+      setSharedUserIds(ids);
+      setCollaborators(ids.map((userId: number) => ({
+        id: userId,
+        userId,
+        username: allUsers.find(user => user.id === userId)?.username || `User #${userId}`,
+        permission: 'view' as const,
+        createdAt: new Date().toISOString(),
+      })));
     } catch (e: any) {
       console.error('Failed to load collaborators:', e);
       setError('Could not load collaborator list');
@@ -73,8 +79,13 @@ export default function SharePlaylistModal({
 
   const handleAddCollaborator = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!username.trim()) {
-      setError('Please enter a username');
+    const targetUserId = Number(username.trim());
+    if (!Number.isSafeInteger(targetUserId) || targetUserId <= 0) {
+      setError('Enter a valid user ID');
+      return;
+    }
+    if (sharedUserIds.includes(targetUserId)) {
+      setError('That user already has access');
       return;
     }
 
@@ -87,8 +98,7 @@ export default function SharePlaylistModal({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          username: username.trim(),
-          permission,
+          userIds: [...sharedUserIds, targetUserId],
         }),
       });
 
@@ -97,6 +107,7 @@ export default function SharePlaylistModal({
         throw new Error(data.error || 'Failed to share playlist');
       }
 
+      setSharedUserIds(prev => [...prev, targetUserId]);
       setUsername('');
       setSuccessMsg('Collaborator added successfully');
       setTimeout(() => setSuccessMsg(null), 3000);
@@ -110,34 +121,20 @@ export default function SharePlaylistModal({
 
   const handleRemoveCollaborator = async (userId: number) => {
     try {
-      const res = await fetch(`/api/playlists/${playlist.id}/share/${userId}`, {
-        method: 'DELETE',
+      const nextIds = sharedUserIds.filter(id => id !== userId);
+      const res = await fetch(`/api/playlists/${playlist.id}/share`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userIds: nextIds }),
       });
-      if (res.ok) {
-        setCollaborators((prev) => prev.filter((c) => c.userId !== userId));
-      } else {
+      if (!res.ok) {
         const data = await res.json().catch(() => ({ error: 'Failed to remove collaborator' }));
-        alert(data.error || 'Failed to remove collaborator');
+        throw new Error(data.error || 'Failed to remove collaborator');
       }
+      setSharedUserIds(nextIds);
+      setCollaborators(prev => prev.filter(c => c.userId !== userId));
     } catch (e: any) {
       alert(e.message || 'Failed to remove collaborator');
-    }
-  };
-
-  const handleTogglePublic = async (newVal: boolean) => {
-    setIsPublic(newVal);
-    try {
-      const res = await fetch(`/api/playlists/${playlist.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ isPublic: newVal }),
-      });
-      if (res.ok) {
-        const updated = await res.json();
-        if (onUpdated) onUpdated({ ...playlist, ...updated });
-      }
-    } catch (e) {
-      console.error('Failed to update public status:', e);
     }
   };
 
@@ -182,45 +179,6 @@ export default function SharePlaylistModal({
             </div>
           )}
 
-          {/* Visibility Section */}
-          <div className="space-y-2">
-            <label className="text-xs font-semibold text-zinc-300 uppercase tracking-wider block">
-              General Access
-            </label>
-            <div className="flex items-center justify-between p-3.5 bg-[#0D0E15] border border-white/5 rounded-xl">
-              <div className="flex items-center gap-3">
-                {isPublic ? (
-                  <div className="w-8 h-8 rounded-lg bg-emerald-500/15 text-emerald-400 flex items-center justify-center border border-emerald-500/25">
-                    <Globe className="w-4 h-4" />
-                  </div>
-                ) : (
-                  <div className="w-8 h-8 rounded-lg bg-zinc-800 text-zinc-400 flex items-center justify-center border border-white/5">
-                    <Lock className="w-4 h-4" />
-                  </div>
-                )}
-                <div>
-                  <span className="text-xs font-bold text-white block">
-                    {isPublic ? 'Public Playlist' : 'Private Playlist'}
-                  </span>
-                  <span className="text-[11px] text-zinc-400 block">
-                    {isPublic ? 'Anyone on this server can view and play' : 'Only you and specific collaborators can access'}
-                  </span>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => handleTogglePublic(!isPublic)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all ${
-                  isPublic
-                    ? 'bg-zinc-800 text-zinc-300 border-white/10 hover:bg-zinc-700'
-                    : 'bg-[#F472B6]/15 text-[#F472B6] border-[#F472B6]/30 hover:bg-[#F472B6] hover:text-white'
-                }`}
-              >
-                {isPublic ? 'Make Private' : 'Make Public'}
-              </button>
-            </div>
-          </div>
-
           {/* Add Collaborator Form */}
           <form onSubmit={handleAddCollaborator} className="space-y-2">
             <label className="text-xs font-semibold text-zinc-300 uppercase tracking-wider block">
@@ -230,21 +188,12 @@ export default function SharePlaylistModal({
               <div className="relative flex-1">
                 <input
                   type="text"
-                  placeholder="Enter username (e.g. test2)"
+                  placeholder="Enter user ID"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   className="w-full px-3.5 py-2 bg-[#0D0E15] border border-white/10 rounded-xl text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-[#F472B6] focus:ring-1 focus:ring-[#F472B6] transition-all"
                 />
               </div>
-
-              <select
-                value={permission}
-                onChange={(e) => setPermission(e.target.value as 'view' | 'edit')}
-                className="px-3 py-2 bg-[#0D0E15] border border-white/10 rounded-xl text-xs text-white focus:outline-none focus:border-[#F472B6] transition-all shrink-0"
-              >
-                <option value="view">Can View</option>
-                <option value="edit">Can Edit</option>
-              </select>
 
               <button
                 type="submit"
