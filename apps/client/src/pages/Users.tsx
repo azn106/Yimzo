@@ -49,7 +49,7 @@ export default function Users() {
       const res = await fetch('/api/users');
       if (res.ok && res.headers.get('content-type')?.includes('application/json')) {
         const data = await res.json();
-        setUsersList(Array.isArray(data) ? data : []);
+        setUsersList(Array.isArray(data?.users) ? data.users : []);
       }
     } catch (err) {
       console.error('Users fetch error:', err);
@@ -103,7 +103,7 @@ export default function Users() {
 
       setShowAddModal(false);
       resetForm();
-      setSuccessMsg(`User ${data.username} created successfully.`);
+      setSuccessMsg(`User ${data.user?.username || formUsername.trim()} created successfully.`);
       setTimeout(() => setSuccessMsg(null), 4000);
       fetchUsers();
     } catch (err: any) {
@@ -126,7 +126,7 @@ export default function Users() {
     try {
       setIsSubmitting(true);
       const res = await fetch(`/api/users/${selectedUser.id}`, {
-        method: 'PUT',
+        method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           username: formUsername.trim(),
@@ -142,7 +142,7 @@ export default function Users() {
 
       setShowEditModal(false);
       resetForm();
-      setSuccessMsg(`User ${data.username} updated successfully.`);
+      setSuccessMsg(`User ${data.user?.username || formUsername.trim()} updated successfully.`);
       setTimeout(() => setSuccessMsg(null), 4000);
       fetchUsers();
     } catch (err: any) {
