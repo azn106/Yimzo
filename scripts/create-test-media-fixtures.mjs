@@ -19,7 +19,7 @@ function makeLyrics() {
     lrc.push(`[${stamp}]Synthetic test lyric line ${i + 1}`);
     elrc.push(`[${stamp}]<${wordStamp}>Synthetic <${nextWord}>test <${finalWord}>line ${i + 1}`);
   }
-  return { lrc: lrc.join('\\n') + '\\n', elrc: elrc.join('\\n') + '\\n' };
+  return { lrc: lrc.join('\n') + '\n', elrc: elrc.join('\n') + '\n' };
 }
 
 const lyrics = makeLyrics();

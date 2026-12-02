@@ -64,7 +64,7 @@ describe('Headless shared API routing', () => {
 
   it('keeps the shared API headless at the root path', async () => {
     const rootRes = await request(httpServer).get('/').expect(404);
-    expect(rootRes.headers['content-type']).toMatch(/application\\/json/);
+    expect(rootRes.headers['content-type']).toContain('application/json');
     expect(rootRes.body).toMatchObject({
       message: 'Cannot GET /',
       error: 'Not Found',
