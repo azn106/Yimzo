@@ -1,7 +1,7 @@
 import { useEffect, useState, useRef } from 'react';
 import { useOutletContext, Link, useNavigate } from 'react-router-dom';
 import { Mic, Radio, Music, ChevronRight, Sparkles, Download } from 'lucide-react';
-import { getAuthToken } from '../lib/auth';
+import { getGuestToken } from '../lib/auth';
 
 export default function Home() {
   const { user } = useOutletContext<{ user: any }>() || {};
@@ -20,9 +20,10 @@ export default function Home() {
   useEffect(() => {
     async function loadDashboardData() {
       try {
-        const sessionsRes = await fetch('/api/karaoke/active-sessions');
+        const sessionsRes = await fetch('/api/karaoke/sessions', { credentials: 'include' });
         if (sessionsRes.ok && sessionsRes.headers.get('content-type')?.includes('application/json')) {
-          setActiveSessions(await sessionsRes.json());
+          const payload = await sessionsRes.json();
+          setActiveSessions(Array.isArray(payload?.sessions) ? payload.sessions : []);
         }
       } catch (e) {
         console.error('Failed to load dashboard data:', e);
@@ -34,15 +35,11 @@ export default function Home() {
 
   const createRoom = async () => {
     try {
-      const token = getAuthToken();
-      const headers: Record<string, string> = {};
-      if (token) {
-        headers['Authorization'] = `Bearer ${token}`;
-      }
       const res = await fetch('/api/karaoke/sessions', {
         method: 'POST',
-        credentials: 'same-origin',
-        headers
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'Karaoke Room' }),
       });
       let data: any = {};
       if (res.headers.get('content-type')?.includes('application/json')) {
@@ -53,7 +50,9 @@ export default function Home() {
         }
       }
       if (!res.ok) throw new Error(data.error || 'Failed to start session');
-      navigate(`/rooms/${data.id}?role=host`);
+      const createdSession = data.session || data.state?.session;
+      if (!createdSession?.id) throw new Error('API returned an invalid room response');
+      navigate(`/rooms/${createdSession.id}?role=host`);
     } catch (err: any) {
       alert(err.message || 'Failed to start session');
     }
@@ -69,6 +68,7 @@ export default function Home() {
       const sessionId = activeSessions[0].id;
       const res = await fetch(`/api/karaoke/sessions/${sessionId}/queue`, {
         method: 'POST',
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ songId })
       });
@@ -87,27 +87,30 @@ export default function Home() {
     setJoinError(null);
     setJoiningSessionId(s.id);
     try {
-      const storageKey = `yimly_controller_${s.id}`;
-      let storedControllerId: string | null = null;
-      try { storedControllerId = localStorage.getItem(storageKey); } catch { /* Continue without cached credentials if storage is unavailable. */ }
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      const token = getAuthToken();
-      if (token) headers.Authorization = `Bearer ${token}`;
       const res = await fetch('/api/karaoke/sessions/join', {
         method: 'POST',
-        credentials: 'same-origin',
-        headers,
-        body: JSON.stringify({ roomCode: s.roomCode, sessionId: s.id, ...(storedControllerId ? { controllerId: storedControllerId } : {}) })
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          roomCode: s.roomCode,
+          displayName: user?.username || 'Singer',
+          clientType: 'singer',
+          audioOutput: false,
+        })
       });
       let data: any = {};
       if (res.headers.get('content-type')?.includes('application/json')) {
         try { data = await res.json(); } catch (e) { console.error('Failed to parse join response', e); }
       }
       if (!res.ok) throw new Error(data.error || `Unable to join room (${res.status}). Please try again.`);
-      if (typeof data.controllerId !== 'string' || !data.controllerId.trim()) {
-        throw new Error('The server did not return room access credentials. Please try again.');
+      if (typeof data.controllerId !== 'string' || !data.controllerId.trim() || typeof data.guestJwt !== 'string' || !data.guestJwt.trim()) {
+        throw new Error('The server did not return complete room access credentials. Please try again.');
       }
-      try { localStorage.setItem(storageKey, data.controllerId); } catch { /* The URL carries the current controller ID for this visit. */ }
+      try {
+        localStorage.setItem(`yimly_controller_${s.id}`, data.controllerId);
+        sessionStorage.setItem(`yimly_guest_${s.id}`, data.guestJwt);
+        sessionStorage.setItem(`yimly_guest_name_${s.id}`, user?.username || 'Singer');
+      } catch { /* The URL carries the current controller ID for this visit. */ }
       navigate(`/rooms/${s.id}?role=guest&controllerId=${encodeURIComponent(data.controllerId)}`);
     } catch (err: any) {
       console.warn('Join session failed:', err?.message || err);
@@ -247,7 +250,7 @@ export default function Home() {
                   {s.roomCode}
                 </div>
                 <p className="text-xs text-zinc-400 flex items-center justify-between">
-                  <span>Host: {s.hostId}</span>
+                  <span>Host: {s.hostUserId ?? s.hostId ?? '—'}</span>
                   <span className="text-[#F472B6] font-semibold flex items-center gap-1">
                     {joiningSessionId === s.id ? 'Joining…' : 'Join'} <ChevronRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
                   </span>
