@@ -639,7 +639,7 @@ export default function Library() {
             }
           } catch (e) {}
         }
-        else if (tab === 'playlists') setPlaylists(Array.isArray(data) ? data : []);
+        else if (tab === 'playlists') setPlaylists(Array.isArray(data?.playlists) ? data.playlists : []);
       }
 
       setLoading(false);
@@ -1072,13 +1072,20 @@ export default function Library() {
 
   const openArtist = async (artistId: number) => {
     try {
-      const res = await fetch(`/api/artists/${artistId}`);
-      if (!res.ok || !res.headers.get('content-type')?.includes('application/json')) {
-        throw new Error('Failed to fetch artist details');
-      }
-      const data = await res.json();
+      const [artistResponse, songsResponse] = await Promise.all([
+        fetch('/api/artists', { credentials: 'same-origin' }),
+        fetch(`/api/songs?artistId=${artistId}&limit=500&sort=title`, { credentials: 'same-origin' }),
+      ]);
+      if (!artistResponse.ok || !songsResponse.ok) throw new Error('Failed to load artist catalogue');
+      const [artistPayload, songsPayload] = await Promise.all([artistResponse.json(), songsResponse.json()]);
+      const artistList = Array.isArray(artistPayload?.artists) ? artistPayload.artists : [];
+      const artist = artistList.find((item: any) => item.id === artistId);
+      if (!artist) throw new Error('Artist not found');
+      const artistSongs = Array.isArray(songsPayload?.items) ? songsPayload.items : [];
+      const albumIds = new Set(artistSongs.map((song: any) => song.albumId).filter((id: any) => Number.isInteger(id)));
+      const artistAlbums = albums.filter((album: any) => albumIds.has(album.id));
       setArtistArtworkErrors(prev => ({ ...prev, [artistId]: false }));
-      setSelectedArtist(data);
+      setSelectedArtist({ ...artist, songs: artistSongs, albums: artistAlbums });
       setSelectedAlbum(null);
       setSelectedPlaylist(null);
     } catch (e: any) {
@@ -1121,12 +1128,17 @@ export default function Library() {
 
   const openAlbum = async (albumId: number) => {
     try {
-      const res = await fetch(`/api/albums/${albumId}`);
-      if (!res.ok || !res.headers.get('content-type')?.includes('application/json')) {
-        throw new Error('Failed to fetch album details');
-      }
-      const data = await res.json();
-      setSelectedAlbum(data);
+      const [albumResponse, songsResponse] = await Promise.all([
+        fetch('/api/albums', { credentials: 'same-origin' }),
+        fetch(`/api/songs?albumId=${albumId}&limit=500&sort=title`, { credentials: 'same-origin' }),
+      ]);
+      if (!albumResponse.ok || !songsResponse.ok) throw new Error('Failed to load album catalogue');
+      const [albumPayload, songsPayload] = await Promise.all([albumResponse.json(), songsResponse.json()]);
+      const albumList = Array.isArray(albumPayload?.albums) ? albumPayload.albums : [];
+      const album = albumList.find((item: any) => item.id === albumId);
+      if (!album) throw new Error('Album not found');
+      const albumSongs = Array.isArray(songsPayload?.items) ? songsPayload.items : [];
+      setSelectedAlbum({ ...album, songs: albumSongs, artist: album.artist || albumSongs[0]?.artist || 'Unknown Artist' });
       setSelectedArtist(null);
       setSelectedPlaylist(null);
     } catch (e: any) {
@@ -1241,15 +1253,34 @@ export default function Library() {
 
   const handleDuplicatePlaylist = async (playlist: Playlist) => {
     try {
-      const res = await fetch(`/api/playlists/${playlist.id}/duplicate`, {
+      const detailResponse = await fetch(`/api/playlists/${playlist.id}`, { credentials: 'same-origin' });
+      if (!detailResponse.ok) throw new Error('Could not load playlist songs to duplicate');
+      const details = await detailResponse.json();
+      const sourceSongs = Array.isArray(details?.songs) ? details.songs : [];
+      const createResponse = await fetch('/api/playlists', {
         method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: `${playlist.name} (copy)`, description: playlist.description || undefined }),
       });
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({ error: 'Duplicate failed' }));
-        throw new Error(data.error || 'Failed to duplicate playlist');
+      const createdPayload = await createResponse.json().catch(() => ({}));
+      if (!createResponse.ok || !createdPayload?.playlist?.id) {
+        throw new Error(createdPayload.error || 'Failed to create playlist copy');
       }
-      const cloned = await res.json();
-      setPlaylists(prev => [cloned, ...prev]);
+      const cloned = createdPayload.playlist;
+      if (sourceSongs.length) {
+        const addResponse = await fetch(`/api/playlists/${cloned.id}/songs`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ songIds: sourceSongs.map((song: any) => song.id) }),
+        });
+        if (!addResponse.ok) throw new Error('Playlist was created, but its songs could not be copied');
+      }
+      const clonedDetailsResponse = await fetch(`/api/playlists/${cloned.id}`, { credentials: 'same-origin' });
+      const clonedDetails = clonedDetailsResponse.ok ? await clonedDetailsResponse.json() : null;
+      const completeClone = clonedDetails?.playlist
+        ? { ...clonedDetails.playlist, songs: Array.isArray(clonedDetails.songs) ? clonedDetails.songs : [] }
+        : cloned;
+      setPlaylists(prev => [completeClone, ...prev]);
       setStats(prev => ({ ...prev, playlists: prev.playlists + 1 }));
     } catch (e: any) {
       alert(e.message || 'Failed to duplicate playlist');
@@ -1257,15 +1288,15 @@ export default function Library() {
   };
 
   const handleClearPlaylist = async (playlist: Playlist) => {
-    if (!confirm(`Are you sure you want to remove all songs from "${playlist.name}"?`)) {
-      return;
-    }
+    if (!confirm(`Are you sure you want to remove all songs from "${playlist.name}"?`)) return;
     try {
-      const res = await fetch(`/api/playlists/${playlist.id}/clear`, {
-        method: 'POST',
-      });
-      if (!res.ok) {
-        throw new Error('Failed to clear playlist songs');
+      const detailResponse = await fetch(`/api/playlists/${playlist.id}`, { credentials: 'same-origin' });
+      if (!detailResponse.ok) throw new Error('Could not load playlist songs');
+      const details = await detailResponse.json();
+      const songIds = (Array.isArray(details?.songs) ? details.songs : []).map((song: any) => song.id);
+      for (const songId of songIds) {
+        const removeResponse = await fetch(`/api/playlists/${playlist.id}/songs/${songId}`, { method: 'DELETE' });
+        if (!removeResponse.ok) throw new Error(`Failed to remove song ${songId}; reload the playlist to verify its current contents`);
       }
       if (selectedPlaylist?.id === playlist.id) {
         setSelectedPlaylist(prev => prev ? { ...prev, songs: [], songCount: 0 } : null);
@@ -1273,6 +1304,7 @@ export default function Library() {
       setPlaylists(prev => prev.map(p => p.id === playlist.id ? { ...p, songCount: 0, songs: [] } : p));
     } catch (e: any) {
       alert(e.message || 'Failed to clear playlist');
+      if (selectedPlaylist?.id === playlist.id) void openPlaylist(playlist.id);
     }
   };
 
@@ -1353,7 +1385,7 @@ export default function Library() {
       }
       setSelectedPlaylist(prev => {
         if (!prev) return null;
-        const newSongs = (prev.songs || []).filter(s => s.playlistSongId !== playlistSongId);
+        const newSongs = (prev.songs || []).filter(s => s.id !== playlistSongId);
         return { ...prev, songs: newSongs, songCount: newSongs.length };
       });
       setPlaylists(prev => prev.map(p => {
