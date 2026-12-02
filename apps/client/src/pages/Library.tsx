@@ -54,14 +54,19 @@ export default function Library() {
   const [activeJumpLetter, setActiveJumpLetter] = useState('#');
   const [entityCardLayout, setEntityCardLayout] = useState<'grid' | 'list'>('grid');
   const [songs, setSongs] = useState<any[]>([]);
-  const [songsSort, setSongsSort] = useState<'artist' | 'title' | 'album' | 'recent' | 'oldest' | 'duration' | 'track'>(() => {
+  const [songsSort, setSongsSort] = useState<'artist' | 'title' | 'album' | 'recent' | 'oldest' | 'duration'>(() => {
     const savedSort = window.localStorage.getItem('yimly-songs-sort');
-    const validSorts = ['artist', 'title', 'album', 'recent', 'oldest', 'duration', 'track'] as const;
+    const validSorts = ['artist', 'title', 'album', 'recent', 'oldest', 'duration'] as const;
     return validSorts.includes(savedSort as (typeof validSorts)[number])
       ? savedSort as (typeof validSorts)[number]
       : 'artist';
   });
   const [hasMoreSongs, setHasMoreSongs] = useState(false);
+  const songsSortQuery = songsSort === 'oldest'
+    ? 'sort=recent&order=asc'
+    : songsSort === 'recent'
+      ? 'sort=recent&order=desc'
+      : `sort=${songsSort}`;
   const [loadingMoreSongs, setLoadingMoreSongs] = useState(false);
   const songsLoadMoreRef = useRef<HTMLDivElement | null>(null);
   const songsRequestOffsetRef = useRef(0);
@@ -589,7 +594,7 @@ export default function Library() {
         const endpoint = 
           tab === 'artists' ? `/api/artists?limit=${ARTISTS_PAGE_SIZE}&offset=0` : 
           tab === 'albums' ? `/api/albums?limit=${ALBUMS_PAGE_SIZE}&offset=0` : 
-          tab === 'songs' ? `/api/songs?limit=${SONGS_PAGE_SIZE}&offset=0&sort=${songsSort}` : 
+          tab === 'songs' ? `/api/songs?limit=${SONGS_PAGE_SIZE}&offset=0&${songsSortQuery}` : 
           '/api/playlists';
 
         const dataRes = await fetchWithRetry(endpoint, 2, 500);
@@ -658,7 +663,7 @@ export default function Library() {
     const offset = songsRequestOffsetRef.current;
 
     try {
-      const response = await fetch(`/api/songs?limit=${SONGS_PAGE_SIZE}&offset=${offset}&sort=${songsSort}`, { credentials: 'same-origin' });
+      const response = await fetch(`/api/songs?limit=${SONGS_PAGE_SIZE}&offset=${offset}&${songsSortQuery}`, { credentials: 'same-origin' });
       if (!response.ok) throw new Error(`Failed to load more songs (${response.status})`);
       const payload = await response.json();
       const nextPage = Array.isArray(payload?.items) ? payload.items : [];
@@ -967,7 +972,7 @@ export default function Library() {
     }
 
     // Background sync without disrupting current UI view
-    fetch(`/api/songs?limit=${SONGS_PAGE_SIZE}&offset=0&sort=${songsSort}`)
+    fetch(`/api/songs?limit=${SONGS_PAGE_SIZE}&offset=0&${songsSortQuery}`)
       .then(res => res.json())
       .then(data => {
         const firstPage = Array.isArray(data?.items) ? data.items : [];
@@ -1623,16 +1628,6 @@ export default function Library() {
                   <span>Play All Songs</span>
                 </button>
               )}
-              <button
-                type="button"
-                onClick={() => handleRefreshArtwork(selectedArtist.id)}
-                disabled={refreshingArtistId === selectedArtist.id}
-                className="px-4 py-2 bg-white/5 hover:bg-white/10 text-white text-xs font-bold rounded-xl transition-all flex items-center gap-2 border border-white/10 disabled:opacity-50 disabled:cursor-not-allowed active:scale-95 cursor-pointer"
-                title="Refresh local artist artwork"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${refreshingArtistId === selectedArtist.id ? 'animate-spin text-[#F472B6]' : 'text-zinc-300'}`} />
-                <span>{refreshingArtistId === selectedArtist.id ? 'Refreshing…' : 'Refresh Artwork'}</span>
-              </button>
             </div>
           </div>
         </div>
@@ -2160,7 +2155,6 @@ export default function Library() {
                     <option value="recent">Recently added</option>
                     <option value="oldest">Oldest added</option>
                     <option value="duration">Duration</option>
-                    <option value="track">Track number</option>
                   </select>
                 </label>
               </div>
