@@ -17,8 +17,8 @@
     "import-sqlite": "tsx src/sqlite-importer.ts"
   },
   "dependencies": {
-    "@yimsta/config": "workspace:*",
-    "@yimsta/contracts": "workspace:*",
+    "@yimsta/config": "*",
+    "@yimsta/contracts": "*",
     "drizzle-orm": "^0.41.0",
     "pg": "^8.15.6"
   },

@@ -10,11 +10,11 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@yimsta/config": "workspace:*",
-    "@yimsta/contracts": "workspace:*",
-    "@yimsta/db": "workspace:*",
-    "@yimsta/domain": "workspace:*",
-    "@yimsta/shared": "workspace:*",
+    "@yimsta/config": "*",
+    "@yimsta/contracts": "*",
+    "@yimsta/db": "*",
+    "@yimsta/domain": "*",
+    "@yimsta/shared": "*",
     "bullmq": "^5.49.1",
     "ioredis": "^5.6.1"
   }

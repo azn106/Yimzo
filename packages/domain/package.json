@@ -15,10 +15,10 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@yimsta/config": "workspace:*",
-    "@yimsta/contracts": "workspace:*",
-    "@yimsta/db": "workspace:*",
-    "@yimsta/shared": "workspace:*",
+    "@yimsta/config": "*",
+    "@yimsta/contracts": "*",
+    "@yimsta/db": "*",
+    "@yimsta/shared": "*",
     "bcryptjs": "^2.4.3",
     "music-metadata": "^11.1.0"
   },

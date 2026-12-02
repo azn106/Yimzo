@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import fsSync from 'node:fs';
 import path from 'node:path';
 import { Queue } from 'bullmq';
 import { Redis } from 'ioredis';
@@ -541,10 +542,20 @@ export async function createYimstaContext(
   );
   const rateLimiter = new SlidingWindowRateLimiter(30, 60_000);
 
+  await fs.mkdir(config.storage.dataDir, { recursive: true }).catch(() => {});
+
+  let mediaLibraryRoot = options.mediaLibraryRoot ?? process.env.MEDIA_LIBRARY_ROOT ?? '/media';
+  if (!options.mediaLibraryRoot && !process.env.MEDIA_LIBRARY_ROOT && config.previewMode) {
+    if (!fsSync.existsSync('/media')) {
+      mediaLibraryRoot = path.resolve(config.storage.dataDir, '../media-preview');
+      await fs.mkdir(mediaLibraryRoot, { recursive: true });
+    }
+  }
+
   const ctx: YimstaContext = {
     mode,
     config,
-    mediaLibraryRoot: options.mediaLibraryRoot ?? '/media',
+    mediaLibraryRoot,
     logger,
     dbHandle,
     memoryStore,

@@ -1,7 +1,10 @@
 import { createYimstaNestApp } from './create-app.js';
 
 async function bootstrap(): Promise<void> {
-  const handle = await createYimstaNestApp({ enableBackgroundLoops: true });
+  const handle = await createYimstaNestApp({
+    enableBackgroundLoops: true,
+    serveClient: process.env.SERVE_CLIENT !== 'false',
+  });
 
   const { port, host } = handle.ctx.config;
   await handle.app.listen(port, host);

@@ -102,7 +102,14 @@ export class AuthController {
       );
     }
 
-    return browseMediaFolders(folderPath, {
+    const resolvedFolderPath =
+      this.ctx.config.previewMode &&
+      folderPath === '/media' &&
+      this.ctx.mediaLibraryRoot !== '/media'
+        ? this.ctx.mediaLibraryRoot
+        : folderPath;
+
+    return browseMediaFolders(resolvedFolderPath, {
       allowedRoot: this.ctx.mediaLibraryRoot,
       dataDir: this.ctx.config.storage.dataDir,
     });
@@ -123,7 +130,13 @@ export class AuthController {
     }
 
     const input = SetupRequestSchema.parse(body);
-    const validatedPath = await validateMediaLibraryPath(input.libraryPath, {
+    const requestedLibraryPath =
+      this.ctx.config.previewMode &&
+      input.libraryPath === '/media' &&
+      this.ctx.mediaLibraryRoot !== '/media'
+        ? this.ctx.mediaLibraryRoot
+        : input.libraryPath;
+    const validatedPath = await validateMediaLibraryPath(requestedLibraryPath, {
       allowedRoot: this.ctx.mediaLibraryRoot,
       dataDir: this.ctx.config.storage.dataDir,
     });
