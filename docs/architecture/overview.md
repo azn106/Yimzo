@@ -29,8 +29,9 @@ The client must never connect directly to PostgreSQL, Redis, worker queues or ho
 ## Data and media
 
 - PostgreSQL/Drizzle is authoritative for users, songs, permanent song IDs, sessions, queues, jobs and metadata.
-- Media files live in the configured media mount.
-- The preferred song layout is `/media/songs/<Artist>/<Song Title>.<ext>`, with instrumental audio, song artwork, LRC and eLRC sidecars beside the source audio.
+- The user-visible library lives on the dedicated `/media` mount and follows the preferred artist-folder layout: `/media/<Artist>/<Song Title>.<ext>`, with instrumental audio, song artwork, LRC and eLRC sidecars beside the source audio.
+- The API/worker also maintain an internal immutable, versioned asset store under `/data/media/songs/<songId>/<variant>/vN/` for atomic activation, replacement history and crash recovery. This is not the selectable library root and must never be exposed as one.
+- Keep `MEDIA_ROOT=/data/media` separate from the user library mount `/media`; do not merge these paths.
 - Artist artwork is stored in the artist directory as `artist.jpg`, `artist.png` or `artist.webp` matching the actual image format.
 - Do not create per-song directories or encode permanent song IDs in directory names.
 - MP3 artwork should be embedded in the MP3 metadata.

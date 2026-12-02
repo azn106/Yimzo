@@ -93,7 +93,8 @@ services:
       DOWNLOAD_MAX_ACTIVE_TRACKS_PER_USER: ${DOWNLOAD_MAX_ACTIVE_TRACKS_PER_USER:-25}
       DOWNLOAD_JOB_CREATIONS_PER_MINUTE: ${DOWNLOAD_JOB_CREATIONS_PER_MINUTE:-10}
       DATA_DIR: /data
-      MEDIA_ROOT: /media
+      # Versioned internal assets stay under /data; /media is the user library mount.
+      MEDIA_ROOT: /data/media
       PREVIEW_MODE: "false"
       TRUST_PROXY: ${TRUST_PROXY:-true}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
@@ -154,7 +155,8 @@ services:
       FANART_TV_CLIENT_KEY: ${FANART_TV_CLIENT_KEY:-}
       AUDIODB_API_KEY: ${AUDIODB_API_KEY:-}
       DATA_DIR: /data
-      MEDIA_ROOT: /media
+      # Versioned internal assets stay under /data; /media is the user library mount.
+      MEDIA_ROOT: /data/media
       PREVIEW_MODE: "false"
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
       GUEST_JWT_SECRET: ${GUEST_JWT_SECRET:?Set GUEST_JWT_SECRET in .env}
