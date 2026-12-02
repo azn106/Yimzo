@@ -11,13 +11,13 @@ All three browser experiences use one shared Yimzo Core API, Socket.IO gateway, 
 ## First deployment (Windows / Docker Desktop)
 
 1. Clone the private Yimzo repository.
-2. Run `deploy-yimzo.bat`.
+2. Run `install-yimzo.ps1` from the cloned repository (default install path: `G:\Yimzo`). It creates the isolated `Yimzo Data` and `Yimzo Media` folders, preserves an existing `.env`, and calls the deployment script.
 3. The script creates `.env` with unique database, user-JWT and guest-JWT secrets. Existing `.env` files are never overwritten.
 4. Wait for the seven services to become healthy.
 5. Open the Management app and complete first-run setup. Enter a separate public URL for Yimly, Yimsta and Yimzo. Bare domains and HTTP(S) URLs are accepted; Yimzo Core validates and stores each as HTTPS.
 6. Create the first administrator account. The initial media library defaults to `/media`.
 
-The public URLs identify the three app experiences. They do not create three APIs: API and Socket.IO requests are routed to the one shared Core service.
+The public URLs identify the three app experiences. They do not create three APIs or three separate web containers: all three hostnames route to the same shared client and Core API/Socket.IO services.
 
 ## Services
 
@@ -29,7 +29,7 @@ The public URLs identify the three app experiences. They do not create three API
 - `redis` — leases, fencing and queue coordination
 - `caddy` — reverse proxy; `/api/*` and `/socket.io/*` go to Core, browser routes go to the client
 
-Caddy listens on the internal HTTP port. In the recommended Cloudflare Tunnel deployment, Cloudflare terminates public HTTPS and forwards to Caddy. The optional `docker-compose.cloudflare.yml` overlay attaches only Caddy to the existing `cloudflared_bridge` network.
+Caddy listens only on the internal Docker port; it does not bind a host port. All three public hostnames (`yimly.robinhort.link`, `yimsta.robinhort.link`, `yimzo.robinhort.link`) target the same `http://yimzo-caddy:80` endpoint. The optional `docker-compose.cloudflare.yml` overlay attaches only Caddy to the existing `cloudflared_bridge` network. The shared client selects the correct experience from the configured hostname.
 
 ## Persistent storage
 
