@@ -1,21 +1,21 @@
 {
-  servers {
-    trusted_proxies static private_ranges
-  }
+    servers {
+        trusted_proxies static private_ranges
+    }
 }
 
-# The three public app hostnames share one browser client build and one API.
-# Cloudflare Tunnel / the upstream edge terminates public HTTPS; Caddy routes
-# API and Socket.IO traffic to Core and all browser routes to the React client.
+# Public HTTPS terminates at Cloudflare Tunnel / the upstream edge.
+# All three app hostnames share this browser client; the client selects the
+# Yimly, Yimsta or Yimzo experience from the public app URL configuration.
 :80 {
-  encode gzip zstd
+    encode gzip zstd
 
-  @core path /api/* /socket.io/*
-  handle @core {
-    reverse_proxy api:3001
-  }
+    @core path /api/* /socket.io/*
+    handle @core {
+        reverse_proxy api:3001
+    }
 
-  handle {
-    reverse_proxy web:80
-  }
+    handle {
+        reverse_proxy web:80
+    }
 }
