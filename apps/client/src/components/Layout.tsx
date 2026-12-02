@@ -235,7 +235,6 @@ export default function Layout({ experience }: { experience: AppExperience }) {
               >
                 <Settings className="w-4 h-4" />
               </button>
-              <button onClick={() => { setMobileMenuOpen(false); navigate('/settings'); }} className="p-2 text-zinc-400 hover:text-white rounded-lg" title="Settings"><Settings className="w-5 h-5" /></button>
               <button 
                 onClick={handleLogout}
                 className="p-1.5 text-zinc-400 hover:text-[#F472B6] hover:bg-[#F472B6]/10 rounded-lg transition-colors shrink-0"
@@ -284,6 +283,7 @@ export default function Layout({ experience }: { experience: AppExperience }) {
                 <span className="text-sm font-semibold text-white block truncate">{user?.username}</span>
                 <span className="text-xs text-zinc-400 capitalize">{user?.role}</span>
               </div>
+              <button onClick={() => { setMobileMenuOpen(false); navigate('/settings'); }} className="p-2 text-zinc-400 hover:text-white rounded-lg" title="Settings"><Settings className="w-5 h-5" /></button>
               <button 
                 onClick={handleLogout}
                 className="p-2 text-zinc-400 hover:text-[#F472B6] hover:bg-[#F472B6]/10 rounded-lg transition-colors"
@@ -302,9 +302,9 @@ export default function Layout({ experience }: { experience: AppExperience }) {
         <div className="yk-mobile-header px-4 py-3 bg-[#11121A] border-b border-white/5 flex items-center justify-between shrink-0">
             <div className="flex items-center gap-2.5">
               <div className="w-8 h-8 rounded-lg bg-[#F472B6] flex items-center justify-center text-white">
-                <Mic className="w-4 h-4" />
+                {experience === 'yimly' ? <Music className="w-4 h-4" /> : experience === 'yimsta' ? <Mic className="w-4 h-4" /> : <Settings className="w-4 h-4" />}
               </div>
-              <span className="font-bold text-white tracking-tight">Yimly</span>
+              <span className="font-bold text-white tracking-tight">{experience === 'yimly' ? 'Yimly' : experience === 'yimsta' ? 'Yimsta' : 'Yimzo'}</span>
             </div>
             <button 
               onClick={() => setMobileMenuOpen(true)}
@@ -413,8 +413,6 @@ function NavigationSections({
         )}
       </div>
 
-      <NavItem to="/rooms" icon={<Radio className={iconSize} />} label="Karaoke Room" onNavigate={onNavigate} />
-
       <div className="space-y-1">
         <div className={`flex items-center rounded-xl transition-colors ${isSettingsHomeActive ? 'bg-[#F472B6]/15 border border-[#F472B6]/25' : 'hover:bg-white/5'}`}>
           <NavLink to="/settings" onClick={onNavigate} className={`flex min-w-0 flex-1 items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium ${isSettingsHomeActive ? 'text-[#F472B6] font-semibold' : 'text-zinc-400 hover:text-white'}`} aria-current={location.pathname === '/settings' ? 'page' : undefined}>
@@ -424,12 +422,7 @@ function NavigationSections({
             {expandedSection === 'settings' ? <ChevronUp className={iconSize} /> : <ChevronDown className={iconSize} />}
           </button>
         </div>
-        {expandedSection === 'settings' && user?.role === 'admin' && (
-          <div className="pl-4 space-y-1">
-            <NavItem to="/download" icon={<Download className={iconSize} />} label="Download Music" onNavigate={onNavigate} />
-            <NavItem to="/users" icon={<Users className={iconSize} />} label="Users" onNavigate={onNavigate} />
-          </div>
-        )}
+        {expandedSection === 'settings' && null}
       </div>
     </nav>
   );
