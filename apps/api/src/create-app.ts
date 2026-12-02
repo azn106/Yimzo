@@ -271,28 +271,40 @@ export async function createYimstaNestApp(
       const origin = req.get('origin');
       const host = req.get('host');
       const forwardedHost = req.get('x-forwarded-host');
+      const requestHost = (forwardedHost || host || '').split(',')[0].trim().toLowerCase();
+      const requestProto = (req.get('x-forwarded-proto') || (req.secure ? 'https' : 'http'))
+        .split(',')[0]
+        .trim()
+        .toLowerCase();
+      let isSameOrigin = false;
+      if (origin && requestHost) {
+        try {
+          const parsedOrigin = new URL(origin);
+          isSameOrigin =
+            parsedOrigin.host.toLowerCase() === requestHost &&
+            parsedOrigin.protocol === `${requestProto}:`;
+        } catch {
+          isSameOrigin = false;
+        }
+      }
       const isPreviewSameOrigin =
         Boolean(ctx.config.previewMode) &&
-        (
-          (host && (origin === `https://${host}` || origin === `http://${host}`)) ||
-          (forwardedHost && (origin === `https://${forwardedHost}` || origin === `http://${forwardedHost}`)) ||
-          (() => {
-            if (!origin) return false;
-            try {
-              const parsed = new URL(origin);
-              return (
-                parsed.hostname === 'localhost' ||
-                parsed.hostname === '127.0.0.1' ||
-                parsed.hostname.endsWith('.run.app') ||
-                parsed.hostname.endsWith('.aistudio.google.com')
-              );
-            } catch {
-              return false;
-            }
-          })()
-        );
+        (() => {
+          if (!origin) return false;
+          try {
+            const parsed = new URL(origin);
+            return (
+              parsed.hostname === 'localhost' ||
+              parsed.hostname === '127.0.0.1' ||
+              parsed.hostname.endsWith('.run.app') ||
+              parsed.hostname.endsWith('.aistudio.google.com')
+            );
+          } catch {
+            return false;
+          }
+        })();
 
-      if (!origin || (!allowedOrigins.has(origin) && !isPreviewSameOrigin)) {
+      if (!origin || (!allowedOrigins.has(origin) && !isSameOrigin && !isPreviewSameOrigin)) {
         res.status(403).json({
           error: 'Cross-origin request rejected for cookie-authenticated session',
           code: 'CSRF_ORIGIN_REJECTED',

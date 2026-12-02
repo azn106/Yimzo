@@ -103,6 +103,19 @@ describe('Headless shared API routing', () => {
       .send({ name: 'Second', path: path.join(tmpRoot, 'lib2') })
       .expect(403);
     expect(csrfRes.body.code).toBe('CSRF_ORIGIN_REJECTED');
+
+    // Public app hostnames are configured during first-run setup. Cookie-authenticated
+    // same-origin requests must work even when APP_ORIGIN contains only development URLs.
+    const sameOriginRes = await request(httpServer)
+      .put('/api/settings')
+      .set('Host', 'yimly.example.test')
+      .set('x-forwarded-host', 'yimly.example.test')
+      .set('x-forwarded-proto', 'https')
+      .set('Origin', 'https://yimly.example.test')
+      .set('Cookie', `yimsta_token=${encodeURIComponent(adminToken)}`)
+      .send({})
+      .expect(200);
+    expect(sameOriginRes.body).toBeTruthy();
   });
 
   it('keeps /socket.io/* realtime WebSocket connections working', async () => {
