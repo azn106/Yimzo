@@ -129,9 +129,10 @@ export class AuthController {
     });
     let createdLibraryId = 0;
 
+    const { appUrls, ...setupInput } = input;
     const result = await this.ctx.authService.completeSetup(
       {
-        ...input,
+        ...setupInput,
         libraryPath: validatedPath.validPath,
       },
       async (name, libPath) => {
@@ -148,10 +149,15 @@ export class AuthController {
       await this.ctx.catalogService.scanLibrary(createdLibraryId).catch(() => {});
     }
 
+    if (appUrls) {
+      await this.ctx.settingsStore.setMany({ app_urls: appUrls });
+    }
+
     setAuthCookie(res, req, this.ctx, result.token);
     return {
       user: result.user,
       libraryId: createdLibraryId,
+      appUrls: appUrls ?? null,
     };
   }
 

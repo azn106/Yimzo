@@ -13,11 +13,46 @@ const optionalTrimmedDefault = (fallback: string, maxLen: number) =>
     z.string().min(1).max(maxLen).default(fallback),
   );
 
+const PublicAppUrlSchema = z.string().trim().min(1).max(2048).transform((value, ctx) => {
+  const hasScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(value);
+  const candidate = hasScheme ? value : `https://${value}`;
+  let parsed: URL;
+  try {
+    parsed = new URL(candidate);
+  } catch {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Enter a valid public hostname or URL' });
+    return z.NEVER;
+  }
+
+  if (!['http:', 'https:'].includes(parsed.protocol)) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Only HTTP or HTTPS URLs are accepted' });
+    return z.NEVER;
+  }
+  if (!parsed.hostname || parsed.username || parsed.password || parsed.search || parsed.hash) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'URL must contain only a public hostname and optional port' });
+    return z.NEVER;
+  }
+  if (parsed.pathname !== '' && parsed.pathname !== '/') {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'App URLs cannot contain a path' });
+    return z.NEVER;
+  }
+
+  return `https://${parsed.host}`;
+});
+
+export const AppUrlsSchema = z.object({
+  yimly: PublicAppUrlSchema,
+  yimsta: PublicAppUrlSchema,
+  yimzo: PublicAppUrlSchema,
+});
+export type AppUrls = z.infer<typeof AppUrlsSchema>;
+
 export const SetupRequestSchema = z.object({
   username: z.string().trim().min(2).max(40).regex(/^[a-zA-Z0-9._-]+$/),
   password: z.string().min(6).max(128),
   libraryName: optionalTrimmedDefault('Main Karaoke Library', 80),
   libraryPath: optionalTrimmedDefault('/media', 512),
+  appUrls: AppUrlsSchema.optional(),
 });
 export type SetupRequest = z.infer<typeof SetupRequestSchema>;
 
