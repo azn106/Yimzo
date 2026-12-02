@@ -1426,7 +1426,7 @@ export default function RoomSession() {
         credentials: 'include',
         headers,
         body: JSON.stringify({
-          track,
+          ...track,
           controllerId: controllerId || undefined
         })
       });

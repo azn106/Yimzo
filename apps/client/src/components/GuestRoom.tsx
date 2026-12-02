@@ -194,7 +194,7 @@ export default function GuestRoom({
           ...(getGuestToken(sessionId) ? { Authorization: `Bearer ${getGuestToken(sessionId)}` } : {}),
         },
         body: JSON.stringify({
-          track,
+          ...track,
           controllerId,
         })
       });
