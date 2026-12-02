@@ -1,0 +1,102 @@
+import { expect, test, type Page } from '@playwright/test';
+
+type Experience = 'yimly' | 'yimsta' | 'yimzo';
+
+async function mockCore(page: Page, experience: Experience) {
+  const appUrls = {
+    yimly: experience === 'yimly' ? 'http://127.0.0.1:4173' : 'https://yimly.example.invalid',
+    yimsta: experience === 'yimsta' ? 'http://127.0.0.1:4173' : 'https://yimsta.example.invalid',
+    yimzo: experience === 'yimzo' ? 'http://127.0.0.1:4173' : 'https://yimzo.example.invalid',
+  };
+
+  await page.route('**/api/**', async (route) => {
+    const request = route.request();
+    const pathname = new URL(request.url()).pathname;
+    const method = request.method();
+    let payload: unknown = {};
+
+    if (pathname === '/api/setup/status') {
+      payload = { setupCompleted: true };
+    } else if (pathname === '/api/app-config') {
+      payload = { appUrls };
+    } else if (pathname === '/api/auth/me') {
+      payload = { user: { id: 1, username: 'admin', role: 'admin' } };
+    } else if (pathname === '/api/health') {
+      payload = { ok: true, service: 'yimzo-core' };
+    } else if (pathname.startsWith('/api/karaoke/sessions') && method === 'POST') {
+      payload = { session: { id: 'playwright-room', roomCode: 'TEST' } };
+    } else if (pathname === '/api/karaoke/sessions') {
+      payload = { sessions: [] };
+    } else if (pathname.startsWith('/api/karaoke/sessions/')) {
+      payload = { session: { id: 'playwright-room', name: 'Test Room', status: 'idle' }, queue: [] };
+    } else if (pathname.startsWith('/api/songs')) {
+      payload = { items: [], songs: [], total: 0 };
+    } else if (pathname === '/api/artists') {
+      payload = { artists: [] };
+    } else if (pathname === '/api/albums') {
+      payload = { albums: [] };
+    } else if (pathname === '/api/playlists') {
+      payload = { playlists: [] };
+    } else if (pathname === '/api/libraries') {
+      payload = { libraries: [] };
+    } else if (pathname === '/api/users') {
+      payload = { users: [{ id: 1, username: 'admin', role: 'admin', createdAt: '2026-01-01T00:00:00.000Z' }] };
+    } else if (pathname.startsWith('/api/downloader/jobs')) {
+      payload = { jobs: [] };
+    }
+
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(payload),
+    });
+  });
+}
+
+const experienceCases: Array<{
+  experience: Experience;
+  brand: string;
+  landmark: RegExp;
+}> = [
+  { experience: 'yimly', brand: 'Yimly', landmark: /Jukebox/ },
+  { experience: 'yimsta', brand: 'Yimsta', landmark: /Start Session/ },
+  { experience: 'yimzo', brand: 'Yimzo', landmark: /Dashboard/ },
+];
+
+for (const item of experienceCases) {
+  test(`${item.brand} experience is selected and renders on desktop`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await mockCore(page, item.experience);
+    await page.goto('/');
+    await expect(page.getByText(item.brand, { exact: true }).first()).toBeVisible();
+    await expect(page.getByText(item.landmark).first()).toBeVisible();
+  });
+
+  test(`${item.brand} experience renders on a mobile viewport`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await mockCore(page, item.experience);
+    await page.goto('/');
+    await expect(page.getByText(item.brand, { exact: true }).first()).toBeVisible();
+    await expect(page.locator('body')).toBeVisible();
+  });
+}
+
+test('Yimsta Start Session sends a create-session request', async ({ page }) => {
+  await mockCore(page, 'yimsta');
+  await page.goto('/');
+  const createRequest = page.waitForRequest((request) =>
+    request.url().endsWith('/api/karaoke/sessions') && request.method() === 'POST'
+  );
+  await page.getByRole('button', { name: /Start Session/ }).click();
+  const request = await createRequest;
+  expect(JSON.parse(request.postData() || '{}')).toEqual({ name: 'Karaoke Room' });
+});
+
+test('Yimzo management navigation exposes Dashboard, Library, Pipelines and Users', async ({ page }) => {
+  await mockCore(page, 'yimzo');
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Library' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Pipelines' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Users' })).toBeVisible();
+});
