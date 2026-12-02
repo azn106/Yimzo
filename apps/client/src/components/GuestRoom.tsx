@@ -66,7 +66,7 @@ export default function GuestRoom({
           }
           return [];
         })
-        .then(data => setAvailableSongs(Array.isArray(data) ? data : []))
+        .then(data => setAvailableSongs(Array.isArray(data) ? data : data.items || []))
         .catch(err => console.error('Failed to load song catalog:', err))
         .finally(() => setLoadingSongs(false));
     }
@@ -98,7 +98,7 @@ export default function GuestRoom({
         })
         .then(data => {
           if (cancelled) return;
-          setLibrarySearchResults(Array.isArray(data) ? data : data.songs || []);
+          setLibrarySearchResults(Array.isArray(data) ? data : data.items || data.songs || []);
           setExternalSearchResults(data.external || []);
         })
         .catch(err => {

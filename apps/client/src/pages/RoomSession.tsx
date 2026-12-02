@@ -1343,7 +1343,7 @@ export default function RoomSession() {
           }
           return [];
         })
-        .then(data => setAvailableSongs(Array.isArray(data) ? data : []))
+        .then(data => setAvailableSongs(Array.isArray(data) ? data : data.items || []))
         .catch(err => console.error('Failed to load songs:', err));
     }
   }, [showLibrary]);
@@ -1380,7 +1380,7 @@ export default function RoomSession() {
         .then(data => {
           if (cancelled) return;
           lastCompletedSearchQueryRef.current = trimmed;
-          setLibrarySearchResults(Array.isArray(data) ? data : data.songs || []);
+          setLibrarySearchResults(Array.isArray(data) ? data : data.items || data.songs || []);
           setExternalSearchResults(data.external || []);
         })
         .catch(err => {
