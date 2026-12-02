@@ -1336,7 +1336,7 @@ export default function RoomSession() {
   // Load songs for song picker modal (guests only)
   useEffect(() => {
     if (showLibrary) {
-      fetch('/api/karaoke/songs')
+      fetch('/api/songs', { credentials: 'include', headers: getGuestToken(sessionId) ? { Authorization: `Bearer ${getGuestToken(sessionId)}` } : {} })
         .then(async res => {
           if (res.ok && res.headers.get('content-type')?.includes('application/json')) {
             return await res.json();
@@ -1366,7 +1366,9 @@ export default function RoomSession() {
     setIsSearching(true);
 
     const handler = setTimeout(() => {
-      fetch(`/api/karaoke/search?q=${encodeURIComponent(searchQuery)}`, {
+      fetch(`/api/songs?query=${encodeURIComponent(searchQuery)}`, {
+        credentials: 'include',
+        headers: getGuestToken(sessionId) ? { Authorization: `Bearer ${getGuestToken(sessionId)}` } : {},
         signal: controller.signal,
       })
         .then(async res => {
@@ -1378,7 +1380,7 @@ export default function RoomSession() {
         .then(data => {
           if (cancelled) return;
           lastCompletedSearchQueryRef.current = trimmed;
-          setLibrarySearchResults(data.library || []);
+          setLibrarySearchResults(Array.isArray(data) ? data : data.songs || []);
           setExternalSearchResults(data.external || []);
         })
         .catch(err => {
@@ -3567,7 +3569,7 @@ export default function RoomSession() {
               />
               <audio
                 ref={bgmSecondaryAudioRef}
-                src={(bgmActiveDeck === 'secondary' ? bgmCurrentSong : bgmTransitionTrack) ? `/api/songs/${(bgmActiveDeck === 'secondary' ? bgmCurrentSong : bgmTransitionTrack)!.id}/audio?type=${bgmSettings.audioMode}` : undefined}
+                src={(bgmActiveDeck === 'secondary' ? bgmCurrentSong : bgmTransitionTrack) ? `/api/songs/${(bgmActiveDeck === 'secondary' ? bgmCurrentSong : bgmTransitionTrack)!.id}/audio?variant=${bgmSettings.audioMode}` : undefined}
                 preload="auto"
                 playsInline
                 onCanPlay={() => {
