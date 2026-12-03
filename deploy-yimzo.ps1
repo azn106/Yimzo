@@ -6,7 +6,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-Set-Location $scriptDir
+Set-Location -LiteralPath $scriptDir
 
 function Write-Step {
     param([string]$Message)
@@ -15,180 +15,174 @@ function Write-Step {
 
 function Stop-WithMessage {
     param([string]$Message)
-    Write-Host "`n[ERROR] $Message" -ForegroundColor Red
     throw $Message
 }
 
-Write-Host '========================================' -ForegroundColor Cyan
-Write-Host '      YIMZO DEPLOYMENT CONTROLLER' -ForegroundColor Cyan
-Write-Host '========================================'
-
-# 1. Prerequisites check
-Write-Step 'Checking Git, Docker and Compose...'
-if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
-    Stop-WithMessage 'Git for Windows is required. Install Git and make sure git.exe is on PATH.'
-}
-if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
-    Stop-WithMessage 'Docker Desktop is required. Install/start Docker Desktop and retry.'
-}
-& docker info *> $null
-if ($LASTEXITCODE -ne 0) {
-    Stop-WithMessage 'Docker Desktop is not running or the Docker engine is unavailable.'
-}
-& docker compose version *> $null
-if ($LASTEXITCODE -ne 0) {
-    Stop-WithMessage 'Docker Compose v2 is unavailable. Update Docker Desktop.'
-}
-
-# 2. Check local working tree modifications before pull
-Write-Step 'Inspecting Git working tree...'
-$currentBranch = (& git branch --show-current).Trim()
-if ($LASTEXITCODE -eq 0 -and $currentBranch) {
-    if ($currentBranch -ne $Branch) {
-        Write-Host "[WARN] Current branch is '$currentBranch', expected '$Branch'. Proceeding without forced switch." -ForegroundColor Yellow
+function Get-EnvMap {
+    param([string]$Path)
+    $map = @{}
+    if (-not (Test-Path -LiteralPath $Path)) { return $map }
+    foreach ($line in Get-Content -LiteralPath $Path) {
+        if ($line -match '^\s*([A-Z][A-Z0-9_]*)\s*=(.*)$') {
+            $map[$Matches[1]] = $Matches[2].Trim().Trim('"').Trim("'")
+        }
     }
-    $gitChanges = & git status --porcelain
-    if ($LASTEXITCODE -eq 0 -and $gitChanges) {
-        Stop-WithMessage 'The local Yimzo working tree has uncommitted modifications. Commit, stash, or back them up before deploying/updating.'
-    }
+    return $map
 }
 
-# 3. Pull latest main and execute updated controller script if modified
-Write-Step "Pulling latest code from origin/$Branch..."
-& git pull --ff-only origin $Branch
-if ($LASTEXITCODE -ne 0) {
-    Write-Host "[WARN] git pull failed or repository is detached. Continuing with local checkout..." -ForegroundColor Yellow
-} else {
-    # If deploy-yimzo.ps1 was updated by git pull, re-invoke the updated script from disk to ensure latest logic runs
-    $selfPath = $MyInvocation.MyCommand.Path
-    $gitDiffSelf = & git diff --name-only HEAD@{1} HEAD -- $selfPath
-    if ($LASTEXITCODE -eq 0 -and $gitDiffSelf -and (Test-Path -LiteralPath $selfPath)) {
-        Write-Host '[INFO] deploy-yimzo.ps1 was updated by git pull. Restarting updated deployment controller...' -ForegroundColor Cyan
-        & powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File $selfPath -Branch $Branch -ComposeProject $ComposeProject
-        exit $LASTEXITCODE
-    }
+function Test-PublicOrigin {
+    param([string]$Value)
+    if ([string]::IsNullOrWhiteSpace($Value)) { return $false }
+    try {
+        $uri = [System.Uri]$Value.Trim()
+        return ($uri.Scheme -eq 'https' -and
+            -not [string]::IsNullOrWhiteSpace($uri.Host) -and
+            -not $uri.UserInfo -and
+            ($uri.AbsolutePath -eq '/' -or [string]::IsNullOrEmpty($uri.AbsolutePath)) -and
+            -not $uri.Query -and -not $uri.Fragment)
+    } catch { return $false }
 }
-
-# 4. Environment (.env) existence and comprehensive validation
-$envPath = Join-Path $scriptDir '.env'
-$setupScript = Join-Path $scriptDir 'setup-yimzo.ps1'
 
 function Test-EnvComplete {
-    if (-not (Test-Path -LiteralPath $envPath)) {
-        return $false
-    }
-    $envContent = Get-Content -LiteralPath $envPath -Raw
-    $requiredVars = @(
-        'POSTGRES_USER',
-        'POSTGRES_PASSWORD',
-        'POSTGRES_DB',
-        'JWT_SECRET',
-        'GUEST_JWT_SECRET',
-        'APP_ORIGIN'
-    )
-    foreach ($var in $requiredVars) {
-        if ($envContent -notmatch "(?m)^$var\s*=\s*\S+") {
-            Write-Host "[INFO] .env is missing or missing value for required variable: $var" -ForegroundColor Yellow
+    param([string]$Path)
+    $env = Get-EnvMap -Path $Path
+    $required = @('POSTGRES_USER','POSTGRES_PASSWORD','POSTGRES_DB','JWT_SECRET','GUEST_JWT_SECRET','YIMLY_URL','YIMSTA_URL','YIMZO_URL','APP_ORIGIN')
+    foreach ($key in $required) {
+        if (-not $env.ContainsKey($key) -or [string]::IsNullOrWhiteSpace($env[$key])) {
+            Write-Host "[INFO] .env is missing $key." -ForegroundColor Yellow
             return $false
         }
     }
-    # Check that APP_ORIGIN contains at least three URLs or valid origins
-    if ($envContent -match '(?m)^APP_ORIGIN\s*=\s*(.+)$') {
-        $originVal = $Matches[1].Trim()
-        $origins = $originVal.Split(',') | ForEach-Object { $_.Trim() } | Where-Object { $_ }
-        if ($origins.Count -lt 1) {
-            Write-Host '[INFO] .env APP_ORIGIN is empty.' -ForegroundColor Yellow
+
+    foreach ($key in @('POSTGRES_PASSWORD','JWT_SECRET','GUEST_JWT_SECRET')) {
+        if ($env[$key] -match '(?i)replace-|changeme|your[-_ ]?(secret|password)|placeholder' -or $env[$key].Length -lt 32) {
+            Write-Host "[INFO] .env contains an invalid or placeholder value for $key." -ForegroundColor Yellow
             return $false
         }
-    } else {
+    }
+
+    $urls = @($env['YIMLY_URL'], $env['YIMSTA_URL'], $env['YIMZO_URL'])
+    foreach ($url in $urls) {
+        if (-not (Test-PublicOrigin -Value $url)) {
+            Write-Host '[INFO] One or more public app URLs are not valid HTTPS origins.' -ForegroundColor Yellow
+            return $false
+        }
+    }
+    if (@($urls | Select-Object -Unique).Count -ne 3) {
+        Write-Host '[INFO] Yimly, Yimsta and Yimzo must have three distinct public URLs.' -ForegroundColor Yellow
         return $false
+    }
+
+    $configuredOrigins = @($env['APP_ORIGIN'].Split(',') | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    foreach ($url in $urls) {
+        if ($configuredOrigins -notcontains $url) {
+            Write-Host "[INFO] APP_ORIGIN does not include $url." -ForegroundColor Yellow
+            return $false
+        }
     }
     return $true
 }
 
-Write-Step 'Validating .env configuration...'
-if (-not (Test-EnvComplete)) {
-    if (-not (Test-Path -LiteralPath $setupScript)) {
-        Stop-WithMessage "setup-yimzo.ps1 is missing. Cannot repair incomplete .env configuration."
+try {
+    Write-Host '========================================' -ForegroundColor Cyan
+    Write-Host '      YIMZO DEPLOYMENT CONTROLLER' -ForegroundColor Cyan
+    Write-Host '========================================'
+
+    Write-Step 'Checking Git, Docker and Docker Compose...'
+    if (-not (Get-Command git -ErrorAction SilentlyContinue)) { Stop-WithMessage 'Git for Windows is required and must be on PATH.' }
+    if (-not (Get-Command docker -ErrorAction SilentlyContinue)) { Stop-WithMessage 'Docker Desktop is required and must be on PATH.' }
+    & docker info *> $null
+    if ($LASTEXITCODE -ne 0) { Stop-WithMessage 'Docker Desktop is not running or the Docker engine is unavailable.' }
+    & docker compose version *> $null
+    if ($LASTEXITCODE -ne 0) { Stop-WithMessage 'Docker Compose v2 is unavailable.' }
+
+    Write-Step 'Verifying repository branch and working tree...'
+    $insideWorkTree = & git rev-parse --is-inside-work-tree 2>$null
+    if ($LASTEXITCODE -ne 0 -or $insideWorkTree -ne 'true') { Stop-WithMessage 'This folder is not a valid Git working tree. Clone the Yimzo repository first.' }
+    $currentBranch = (& git branch --show-current).Trim()
+    if ($LASTEXITCODE -ne 0 -or $currentBranch -ne $Branch) {
+        Stop-WithMessage "The current branch is '$currentBranch'; deployment requires '$Branch'. Switch branches explicitly and retry."
     }
-    Write-Host '[INFO] .env is missing or incomplete. Running setup-yimzo.ps1 to configure public URLs and secrets...' -ForegroundColor Cyan
-    & powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File $setupScript
-    if ($LASTEXITCODE -ne 0 -or -not (Test-EnvComplete)) {
-        Stop-WithMessage 'Environment setup or repair failed. Cannot proceed with deployment.'
-    }
-} else {
-    Write-Host '[OK] Valid .env configuration found. Preserving existing secrets and app URLs.' -ForegroundColor Green
-}
+    $gitChanges = & git status --porcelain --untracked-files=all
+    if ($LASTEXITCODE -ne 0) { Stop-WithMessage 'Could not inspect the Git working tree.' }
+    if ($gitChanges) { Stop-WithMessage 'Local tracked, staged or untracked changes were found. Commit, stash or back them up before updating.' }
 
-# 5. Check Compose overlays and validate configuration
-Write-Step 'Validating Docker Compose configuration...'
-$composeFile = Join-Path $scriptDir 'docker-compose.yml'
-if (-not (Test-Path -LiteralPath $composeFile)) {
-    Stop-WithMessage "docker-compose.yml was not found at $composeFile"
-}
-
-$composeOverlay = @()
-if (Test-Path -LiteralPath (Join-Path $scriptDir 'docker-compose.drives.yml')) {
-    $composeOverlay += '-f', 'docker-compose.drives.yml'
-    Write-Host '[INFO] Additional media drives overlay found.' -ForegroundColor Cyan
-}
-& docker network inspect cloudflared_bridge *> $null
-if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath (Join-Path $scriptDir 'docker-compose.cloudflare.yml'))) {
-    $composeOverlay += '-f', 'docker-compose.cloudflare.yml'
-    Write-Host '[INFO] Cloudflare tunnel network found. Attaching Caddy overlay.' -ForegroundColor Cyan
-}
-
-$composeArgs = @('-p', $ComposeProject, '-f', 'docker-compose.yml') + $composeOverlay
-
-& docker compose @composeArgs config --quiet
-if ($LASTEXITCODE -ne 0) {
-    Stop-WithMessage 'Docker Compose configuration validation failed. Check .env values.'
-}
-
-# 6. Build images and start services
-Write-Step 'Building Docker images (pulling base layers)...'
-& docker compose @composeArgs build --pull
-if ($LASTEXITCODE -ne 0) {
-    Stop-WithMessage 'Docker image build failed. Existing containers were not replaced.'
-}
-
-Write-Step 'Starting Yimzo services...'
-& docker compose @composeArgs up -d
-if ($LASTEXITCODE -ne 0) {
-    Stop-WithMessage 'Docker Compose up failed. Review recent container logs below.'
-}
-
-# 7. Health check loop (up to 240 seconds)
-Write-Step 'Waiting for all services to become healthy (up to 240 seconds)...'
-$elapsed = 0
-$services = @('postgres', 'redis', 'audio-engine', 'api', 'worker', 'web', 'caddy')
-
-while ($elapsed -lt 240) {
-    $allHealthy = $true
-    foreach ($svc in $services) {
-        $containerName = "$ComposeProject-$svc-1"
-        $statusJson = & docker inspect --format='{{if .State.Health}}{{.State.Health.Status}}{{else}}no-healthcheck{{end}}' $containerName 2>$null
-        if ($LASTEXITCODE -ne 0 -or $statusJson -ne 'healthy') {
-            $allHealthy = $false
-            break
+    Write-Step "Pulling latest code from origin/$Branch..."
+    $beforePull = (& git rev-parse HEAD).Trim()
+    if ($LASTEXITCODE -ne 0) { Stop-WithMessage 'Could not determine the current Git commit.' }
+    & git pull --ff-only origin $Branch
+    if ($LASTEXITCODE -ne 0) { Stop-WithMessage "git pull failed. Deployment stopped; the local checkout was not deployed as if it were current." }
+    $afterPull = (& git rev-parse HEAD).Trim()
+    if ($LASTEXITCODE -ne 0) { Stop-WithMessage 'Could not determine the updated Git commit.' }
+    if ($beforePull -ne $afterPull) {
+        $selfChange = & git diff --name-only $beforePull $afterPull -- deploy-yimzo.ps1
+        if ($LASTEXITCODE -ne 0) { Stop-WithMessage 'Could not determine whether the deployment controller changed during update.' }
+        if ($selfChange) {
+            Write-Host '[INFO] Deployment controller updated. Restarting the updated script from disk...' -ForegroundColor Cyan
+            & powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File (Join-Path $scriptDir 'deploy-yimzo.ps1') -Branch $Branch -ComposeProject $ComposeProject
+            exit $LASTEXITCODE
         }
     }
 
-    if ($allHealthy) {
-        Write-Host "`n[OK] All Yimzo services are healthy!" -ForegroundColor Green
-        & docker compose @composeArgs ps
-        Write-Host "`n========================================" -ForegroundColor Green
-        Write-Host "     YIMZO DEPLOYMENT COMPLETE" -ForegroundColor Green
-        Write-Host "========================================" -ForegroundColor Green
-        exit 0
+    $envPath = Join-Path $scriptDir '.env'
+    $setupScript = Join-Path $scriptDir 'setup-yimzo.ps1'
+    Write-Step 'Validating .env configuration...'
+    if (-not (Test-EnvComplete -Path $envPath)) {
+        if (-not (Test-Path -LiteralPath $setupScript)) { Stop-WithMessage 'setup-yimzo.ps1 is missing; cannot create or repair .env.' }
+        Write-Host '[INFO] Configuration is missing or invalid. Starting setup...' -ForegroundColor Cyan
+        & powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File $setupScript
+        if ($LASTEXITCODE -ne 0) { Stop-WithMessage "setup-yimzo.ps1 failed with exit code $LASTEXITCODE." }
+        if (-not (Test-EnvComplete -Path $envPath)) { Stop-WithMessage 'Setup finished but .env is still incomplete or invalid.' }
+    } else {
+        Write-Host '[OK] All required environment values are valid. Setup skipped.' -ForegroundColor Green
     }
 
-    Start-Sleep -Seconds 5
-    $elapsed += 5
-    Write-Host -NoNewline '.'
-}
+    Write-Step 'Validating Docker Compose configuration...'
+    $composeFile = Join-Path $scriptDir 'docker-compose.yml'
+    if (-not (Test-Path -LiteralPath $composeFile)) { Stop-WithMessage 'docker-compose.yml is missing.' }
+    $composeOverlay = @()
+    if (Test-Path -LiteralPath (Join-Path $scriptDir 'docker-compose.drives.yml')) { $composeOverlay += @('-f','docker-compose.drives.yml') }
+    & docker network inspect cloudflared_bridge *> $null
+    if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath (Join-Path $scriptDir 'docker-compose.cloudflare.yml'))) {
+        $composeOverlay += @('-f','docker-compose.cloudflare.yml')
+    }
+    $composeArgs = @('-p',$ComposeProject,'-f','docker-compose.yml') + $composeOverlay
+    & docker compose @composeArgs config --quiet
+    if ($LASTEXITCODE -ne 0) { Stop-WithMessage 'Docker Compose configuration validation failed.' }
 
-Write-Host "`n[ERROR] Not all Yimzo services became healthy within 240 seconds." -ForegroundColor Red
-& docker compose @composeArgs ps
-& docker compose @composeArgs logs --tail=100
-Stop-WithMessage 'Health check timeout exceeded.'
+    Write-Step 'Building Docker images...'
+    & docker compose @composeArgs build --pull
+    if ($LASTEXITCODE -ne 0) { Stop-WithMessage 'Docker image build failed. Existing containers were not replaced.' }
+
+    Write-Step 'Starting Yimzo services...'
+    & docker compose @composeArgs up -d
+    if ($LASTEXITCODE -ne 0) { Stop-WithMessage 'Docker Compose deployment failed.' }
+
+    Write-Step 'Waiting up to 240 seconds for all seven services...'
+    $services = @('postgres','redis','audio-engine','api','worker','web','caddy')
+    $elapsed = 0
+    while ($elapsed -lt 240) {
+        $allHealthy = $true
+        foreach ($service in $services) {
+            $containerName = "$ComposeProject-$service-1"
+            $health = & docker inspect --format='{{if .State.Health}}{{.State.Health.Status}}{{else}}no-healthcheck{{end}}' $containerName 2>$null
+            if ($LASTEXITCODE -ne 0 -or $health.Trim() -ne 'healthy') { $allHealthy = $false; break }
+        }
+        if ($allHealthy) {
+            Write-Host "`n[OK] All Yimzo services are healthy." -ForegroundColor Green
+            & docker compose @composeArgs ps
+            exit 0
+        }
+        Start-Sleep -Seconds 5
+        $elapsed += 5
+        Write-Host -NoNewline '.'
+    }
+    Write-Host "`n[ERROR] Service health timeout." -ForegroundColor Red
+    & docker compose @composeArgs ps
+    & docker compose @composeArgs logs --tail=100
+    Stop-WithMessage 'Not all services became healthy within 240 seconds.'
+}
+catch {
+    Write-Host "`n[ERROR] $($_.Exception.Message)" -ForegroundColor Red
+    exit 1
+}
