@@ -81,7 +81,7 @@ if ([Environment]::UserInteractive) {
 $yimly = Normalize-And-Validate-PublicUrl $yimlyRaw 'Yimly'
 $yimsta = Normalize-And-Validate-PublicUrl $yimstaRaw 'Yimsta'
 $yimzo = Normalize-And-Validate-PublicUrl $yimzoRaw 'Yimzo'
-if (@($yimly,$yimsta,$yimzo | Select-Object -Unique).Count -ne 3) { throw 'Yimly, Yimsta and Yimzo must use three distinct public URLs.' }
+if (@(@($yimly,$yimsta,$yimzo) | Select-Object -Unique).Count -ne 3) { throw 'Yimly, Yimsta and Yimzo must use three distinct public URLs.' }
 
 $map = Read-EnvMap -Content $content
 foreach ($key in @('JWT_SECRET','GUEST_JWT_SECRET','POSTGRES_PASSWORD')) {
