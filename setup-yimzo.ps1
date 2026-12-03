@@ -65,18 +65,24 @@ foreach ($key in $templateMap.Keys) {
     if (-not $existingMap.ContainsKey($key)) { $content = Set-EnvValue -Content $content -Key $key -Value $templateMap[$key] }
 }
 
-$defaults = @{
-    YIMLY_URL = if ($existingMap['YIMLY_URL']) { $existingMap['YIMLY_URL'] } else { 'yimly.robinhort.link' }
-    YIMSTA_URL = if ($existingMap['YIMSTA_URL']) { $existingMap['YIMSTA_URL'] } else { 'yimsta.robinhort.link' }
-    YIMZO_URL = if ($existingMap['YIMZO_URL']) { $existingMap['YIMZO_URL'] } else { 'yimzo.robinhort.link' }
+function Get-PublicUrlSetting {
+    param([string]$Key, [string]$Label, [string]$Fallback)
+    $raw = $existingMap[$Key]
+    if ($raw) {
+        try { return (Normalize-And-Validate-PublicUrl -InputUrl $raw -Label $Label) } catch { }
+    }
+    if ([Environment]::UserInteractive) {
+        $answer = Read-Host "Enter $Label public URL [$Fallback]"
+        if ([string]::IsNullOrWhiteSpace($answer)) { $answer = $Fallback }
+        return (Normalize-And-Validate-PublicUrl -InputUrl $answer -Label $Label)
+    }
+    return (Normalize-And-Validate-PublicUrl -InputUrl $Fallback -Label $Label)
 }
-if ([Environment]::UserInteractive) {
-    $yimlyRaw = Read-Host "Yimly Jukebox public URL [$($defaults.YIMLY_URL)]"; if (-not $yimlyRaw.Trim()) { $yimlyRaw = $defaults.YIMLY_URL }
-    $yimstaRaw = Read-Host "Yimsta Karaoke public URL [$($defaults.YIMSTA_URL)]"; if (-not $yimstaRaw.Trim()) { $yimstaRaw = $defaults.YIMSTA_URL }
-    $yimzoRaw = Read-Host "Yimzo Management public URL [$($defaults.YIMZO_URL)]"; if (-not $yimzoRaw.Trim()) { $yimzoRaw = $defaults.YIMZO_URL }
-} else {
-    $yimlyRaw = $defaults.YIMLY_URL; $yimstaRaw = $defaults.YIMSTA_URL; $yimzoRaw = $defaults.YIMZO_URL
-}
+
+# Reuse valid saved URLs. Only prompt for a URL that is missing or invalid.
+$yimlyRaw = Get-PublicUrlSetting -Key 'YIMLY_URL' -Label 'Yimly Jukebox' -Fallback 'yimly.robinhort.link'
+$yimstaRaw = Get-PublicUrlSetting -Key 'YIMSTA_URL' -Label 'Yimsta Karaoke' -Fallback 'yimsta.robinhort.link'
+$yimzoRaw = Get-PublicUrlSetting -Key 'YIMZO_URL' -Label 'Yimzo Management' -Fallback 'yimzo.robinhort.link'
 
 $yimly = Normalize-And-Validate-PublicUrl $yimlyRaw 'Yimly'
 $yimsta = Normalize-And-Validate-PublicUrl $yimstaRaw 'Yimsta'
