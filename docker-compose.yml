@@ -82,6 +82,9 @@ services:
       PORT: "3001"
       HOST: "0.0.0.0"
       APP_ORIGIN: ${APP_ORIGIN:-http://localhost}
+      YIMLY_URL: ${YIMLY_URL:-https://yimly.robinhort.link}
+      YIMZO_URL: ${YIMZO_URL:-https://yimzo.robinhort.link}
+      YIMSTA_URL: ${YIMSTA_URL:-https://yimsta.robinhort.link}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       DATABASE_URL: postgresql://${POSTGRES_USER:-yimzo}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-yimzo}
       REDIS_URL: redis://redis:6379
