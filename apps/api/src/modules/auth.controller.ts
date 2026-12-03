@@ -149,15 +149,14 @@ export class AuthController {
       await this.ctx.catalogService.scanLibrary(createdLibraryId).catch(() => {});
     }
 
-    if (appUrls) {
-      await this.ctx.settingsStore.setMany({ app_urls: appUrls });
-    }
+    // Public app URLs are deployment configuration in .env, never database settings.
+    void appUrls;
 
     setAuthCookie(res, req, this.ctx, result.token);
     return {
       user: result.user,
       libraryId: createdLibraryId,
-      appUrls: appUrls ?? null,
+      appUrls: this.ctx.config.appUrls,
     };
   }
 
