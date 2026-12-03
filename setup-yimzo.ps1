@@ -2,18 +2,15 @@
 param()
 
 $ErrorActionPreference = 'Stop'
-
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $templatePath = Join-Path $root '.env.example'
 $envPath = Join-Path $root '.env'
 
-if (-not (Test-Path -LiteralPath $templatePath)) {
-    throw '.env.example was not found. Cannot configure the Yimzo environment.'
-}
+if (-not (Test-Path -LiteralPath $templatePath)) { throw '.env.example was not found.' }
 
 Write-Host ''
 Write-Host 'YIMZO CONFIGURATION & REPAIR SETUP' -ForegroundColor Cyan
-Write-Host 'This configures secure database secrets, JWT keys, and public app URLs.'
+Write-Host 'Existing settings and secrets will be preserved unless a required value is missing or invalid.'
 Write-Host ''
 
 function New-Secret {
@@ -26,133 +23,87 @@ function New-Secret {
 
 function Normalize-And-Validate-PublicUrl {
     param([string]$InputUrl, [string]$Label)
-    $trimmed = $InputUrl.Trim()
-    if (-not $trimmed) {
-        throw "$Label public URL cannot be empty."
+    $candidate = $InputUrl.Trim()
+    if (-not $candidate) { throw "$Label public URL cannot be empty." }
+    if (-not ($candidate -match '^[a-zA-Z][a-zA-Z0-9+.-]*://')) { $candidate = "https://$candidate" }
+    try { $uri = [System.Uri]$candidate } catch { throw "$Label URL is invalid: $InputUrl" }
+    if ($uri.Scheme -notin @('http','https')) { throw "$Label URL must use HTTP or HTTPS." }
+    if (-not $uri.Host -or $uri.UserInfo -or ($uri.AbsolutePath -ne '/' -and $uri.AbsolutePath) -or $uri.Query -or $uri.Fragment) {
+        throw "$Label URL must be a hostname/origin only, without credentials, paths, query strings or fragments."
     }
-
-    $candidate = $trimmed
-    if (-not ($candidate -match '^[a-zA-Z][a-zA-Z0-9+.-]*://')) {
-        $candidate = "https://$candidate"
-    }
-
-    try {
-        $uri = [System.Uri]$candidate
-    } catch {
-        throw "$Label URL '$InputUrl' is invalid: $_"
-    }
-
-    if ($uri.Scheme -ne 'http' -and $uri.Scheme -ne 'https') {
-        throw "$Label URL scheme must be http or https. Received: $($uri.Scheme)"
-    }
-    if (-not $uri.Host) {
-        throw "$Label URL is missing a valid hostname."
-    }
-    if ($uri.UserInfo) {
-        throw "$Label URL must not contain credentials (username/password)."
-    }
-    if ($uri.AbsolutePath -and $uri.AbsolutePath -ne '/') {
-        throw "$Label URL must not contain path segments, query strings, or fragments. Received path: $($uri.AbsolutePath)"
-    }
-    if ($uri.Query -or $uri.Fragment) {
-        throw "$Label URL must not contain query strings or fragments."
-    }
-
-    $normalisedHost = $uri.Host.ToLowerInvariant()
-    $portPart = ''
-    if (-not $uri.IsDefaultPort) {
-        $portPart = ":$($uri.Port)"
-    }
-    return "https://$normalisedHost$portPart"
+    $port = if (-not $uri.IsDefaultPort) { ":$($uri.Port)" } else { '' }
+    return "https://$($uri.Host.ToLowerInvariant())$port"
 }
 
-# Load existing .env values if present to prefill or preserve during repair
-$existingEnv = @{}
-if (Test-Path -LiteralPath $envPath) {
-    foreach ($line in Get-Content -LiteralPath $envPath) {
-        if ($line -match '^\s*([A-Z0-9_]+)=(.*)$') {
-            $existingEnv[$Matches[1]] = $Matches[2].Trim()
-        }
+function Read-EnvMap {
+    param([string]$Content)
+    $values = @{}
+    foreach ($line in ($Content -split "`r?`n")) {
+        if ($line -match '^\s*([A-Z][A-Z0-9_]*)\s*=(.*)$') { $values[$Matches[1]] = $Matches[2].Trim().Trim('"').Trim("'") }
     }
+    return $values
 }
 
-$defaultYimly = if ($existingEnv['YIMLY_URL']) { $existingEnv['YIMLY_URL'] } else { 'yimly.robinhort.link' }
-$defaultYimsta = if ($existingEnv['YIMSTA_URL']) { $existingEnv['YIMSTA_URL'] } else { 'yimsta.robinhort.link' }
-$defaultYimzo = if ($existingEnv['YIMZO_URL']) { $existingEnv['YIMZO_URL'] } else { 'yimzo.robinhort.link' }
+function Set-EnvValue {
+    param([string]$Content, [string]$Key, [string]$Value)
+    $pattern = "(?m)^$([regex]::Escape($Key))=.*$"
+    if ([regex]::IsMatch($Content, $pattern)) {
+        return [regex]::Replace($Content, $pattern, [System.Text.RegularExpressions.MatchEvaluator]{ param($m) "$Key=$Value" })
+    }
+    return $Content.TrimEnd() + "`n$Key=$Value`n"
+}
 
-# If running interactively, prompt for the three public URLs; in non-interactive/automated runs, fallback to existing or defaults
-$yimlyRaw = $null
-$yimstaRaw = $null
-$yimzoRaw = $null
+$template = [System.IO.File]::ReadAllText($templatePath)
+$existing = if (Test-Path -LiteralPath $envPath) { [System.IO.File]::ReadAllText($envPath) } else { '' }
+$existingMap = Read-EnvMap -Content $existing
+$templateMap = Read-EnvMap -Content $template
 
+# Start from the existing file to retain every custom setting and comment.
+$content = $existing
+if (-not $content) { $content = $template }
+foreach ($key in $templateMap.Keys) {
+    if (-not $existingMap.ContainsKey($key)) { $content = Set-EnvValue -Content $content -Key $key -Value $templateMap[$key] }
+}
+
+$defaults = @{
+    YIMLY_URL = if ($existingMap['YIMLY_URL']) { $existingMap['YIMLY_URL'] } else { 'yimly.robinhort.link' }
+    YIMSTA_URL = if ($existingMap['YIMSTA_URL']) { $existingMap['YIMSTA_URL'] } else { 'yimsta.robinhort.link' }
+    YIMZO_URL = if ($existingMap['YIMZO_URL']) { $existingMap['YIMZO_URL'] } else { 'yimzo.robinhort.link' }
+}
 if ([Environment]::UserInteractive) {
-    $yimlyRaw = Read-Host "Enter public URL for Yimly (Jukebox) [$defaultYimly]"
-    if (-not $yimlyRaw.Trim()) { $yimlyRaw = $defaultYimly }
-
-    $yimstaRaw = Read-Host "Enter public URL for Yimsta (Karaoke) [$defaultYimsta]"
-    if (-not $yimstaRaw.Trim()) { $yimstaRaw = $defaultYimsta }
-
-    $yimzoRaw = Read-Host "Enter public URL for Yimzo (Management) [$defaultYimzo]"
-    if (-not $yimzoRaw.Trim()) { $yimzoRaw = $defaultYimzo }
+    $yimlyRaw = Read-Host "Yimly Jukebox public URL [$($defaults.YIMLY_URL)]"; if (-not $yimlyRaw.Trim()) { $yimlyRaw = $defaults.YIMLY_URL }
+    $yimstaRaw = Read-Host "Yimsta Karaoke public URL [$($defaults.YIMSTA_URL)]"; if (-not $yimstaRaw.Trim()) { $yimstaRaw = $defaults.YIMSTA_URL }
+    $yimzoRaw = Read-Host "Yimzo Management public URL [$($defaults.YIMZO_URL)]"; if (-not $yimzoRaw.Trim()) { $yimzoRaw = $defaults.YIMZO_URL }
 } else {
-    $yimlyRaw = $defaultYimly
-    $yimstaRaw = $defaultYimsta
-    $yimzoRaw = $defaultYimzo
+    $yimlyRaw = $defaults.YIMLY_URL; $yimstaRaw = $defaults.YIMSTA_URL; $yimzoRaw = $defaults.YIMZO_URL
 }
 
-$yimlyUrl = Normalize-And-Validate-PublicUrl -InputUrl $yimlyRaw -Label 'Yimly'
-$yimstaUrl = Normalize-And-Validate-PublicUrl -InputUrl $yimstaRaw -Label 'Yimsta'
-$yimzoUrl = Normalize-And-Validate-PublicUrl -InputUrl $yimzoRaw -Label 'Yimzo'
+$yimly = Normalize-And-Validate-PublicUrl $yimlyRaw 'Yimly'
+$yimsta = Normalize-And-Validate-PublicUrl $yimstaRaw 'Yimsta'
+$yimzo = Normalize-And-Validate-PublicUrl $yimzoRaw 'Yimzo'
+if (@($yimly,$yimsta,$yimzo | Select-Object -Unique).Count -ne 3) { throw 'Yimly, Yimsta and Yimzo must use three distinct public URLs.' }
 
-$content = [System.IO.File]::ReadAllText($templatePath)
-$requiredKeys = @('APP_ORIGIN', 'JWT_SECRET', 'GUEST_JWT_SECRET', 'POSTGRES_PASSWORD')
-foreach ($key in $requiredKeys) {
-    if ($content -notmatch "(?m)^$key=") {
-        throw "The .env.example template is missing required key: $key"
-    }
+$map = Read-EnvMap -Content $content
+foreach ($key in @('JWT_SECRET','GUEST_JWT_SECRET','POSTGRES_PASSWORD')) {
+    $value = $map[$key]
+    if (-not $value -or $value -match '(?i)replace-|changeme|placeholder' -or $value.Length -lt 32) { $content = Set-EnvValue $content $key (New-Secret) }
 }
+$content = Set-EnvValue $content 'YIMLY_URL' $yimly
+$content = Set-EnvValue $content 'YIMSTA_URL' $yimsta
+$content = Set-EnvValue $content 'YIMZO_URL' $yimzo
+$appOrigins = "$yimly,$yimsta,$yimzo,http://localhost,http://127.0.0.1,http://localhost:5173,http://127.0.0.1:5173"
+$content = Set-EnvValue $content 'APP_ORIGIN' $appOrigins
 
-$jwtSecret = if ($existingEnv['JWT_SECRET'] -and $existingEnv['JWT_SECRET'] -notmatch 'replace-') { $existingEnv['JWT_SECRET'] } else { New-Secret }
-$guestJwtSecret = if ($existingEnv['GUEST_JWT_SECRET'] -and $existingEnv['GUEST_JWT_SECRET'] -notmatch 'replace-') { $existingEnv['GUEST_JWT_SECRET'] } else { New-Secret }
-$postgresPassword = if ($existingEnv['POSTGRES_PASSWORD'] -and $existingEnv['POSTGRES_PASSWORD'] -notmatch 'replace-') { $existingEnv['POSTGRES_PASSWORD'] } else { New-Secret }
-
-$content = [regex]::Replace($content, '(?m)^JWT_SECRET=.*$', "JWT_SECRET=$jwtSecret")
-$content = [regex]::Replace($content, '(?m)^GUEST_JWT_SECRET=.*$', "GUEST_JWT_SECRET=$guestJwtSecret")
-$content = [regex]::Replace($content, '(?m)^POSTGRES_PASSWORD=.*$', "POSTGRES_PASSWORD=$postgresPassword")
-
-# Store individual URL markers as well as combined APP_ORIGIN for complete configuration tracking
-if ($content -notmatch '(?m)^YIMLY_URL=') {
-    $content += "`nYIMLY_URL=$yimlyUrl"
-} else {
-    $content = [regex]::Replace($content, '(?m)^YIMLY_URL=.*$', "YIMLY_URL=$yimlyUrl")
-}
-
-if ($content -notmatch '(?m)^YIMSTA_URL=') {
-    $content += "`nYIMSTA_URL=$yimstaUrl"
-} else {
-    $content = [regex]::Replace($content, '(?m)^YIMSTA_URL=.*$', "YIMSTA_URL=$yimstaUrl")
-}
-
-if ($content -notmatch '(?m)^YIMZO_URL=') {
-    $content += "`nYIMZO_URL=$yimzoUrl"
-} else {
-    $content = [regex]::Replace($content, '(?m)^YIMZO_URL=.*$', "YIMZO_URL=$yimzoUrl")
-}
-
-$appOriginValue = "$yimlyUrl,$yimstaUrl,$yimzoUrl,http://localhost,http://127.0.0.1,http://localhost:5173,http://127.0.0.1:5173"
-$content = [regex]::Replace($content, '(?m)^APP_ORIGIN=.*$', "APP_ORIGIN=$appOriginValue")
-
-if ($content -match '(?m)^([A-Z0-9_]*(?:SECRET|PASSWORD))=replace-') {
-    throw 'A placeholder secret remains in the generated environment. No .env was written.'
-}
-
+# Ensure the file ends with a newline and write atomically to avoid partial .env files.
+$content = $content.TrimEnd() + "`n"
+$tempPath = "$envPath.tmp"
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-[System.IO.File]::WriteAllText($envPath, $content, $utf8NoBom)
+[System.IO.File]::WriteAllText($tempPath, $content, $utf8NoBom)
+Move-Item -LiteralPath $tempPath -Destination $envPath -Force
 
 Write-Host ''
-Write-Host '[OK] Generated/repaired .env with validated HTTPS public app URLs and preserved secrets.' -ForegroundColor Green
-Write-Host "  Yimly:  $yimlyUrl"
-Write-Host "  Yimsta: $yimstaUrl"
-Write-Host "  Yimzo:  $yimzoUrl"
-Write-Host ''
+Write-Host '[OK] .env created/repaired. Existing custom settings and valid secrets were preserved.' -ForegroundColor Green
+Write-Host "  Yimly:  $yimly"
+Write-Host "  Yimsta: $yimsta"
+Write-Host "  Yimzo:  $yimzo"
 exit 0
