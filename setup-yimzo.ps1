@@ -97,8 +97,8 @@ foreach ($key in @('JWT_SECRET','GUEST_JWT_SECRET','POSTGRES_PASSWORD')) {
 $content = Set-EnvValue $content 'YIMLY_URL' $yimly
 $content = Set-EnvValue $content 'YIMSTA_URL' $yimsta
 $content = Set-EnvValue $content 'YIMZO_URL' $yimzo
-$appOrigins = "$yimly,$yimsta,$yimzo,http://localhost,http://127.0.0.1,http://localhost:5173,http://127.0.0.1:5173"
-$content = Set-EnvValue $content 'APP_ORIGIN' $appOrigins
+# APP_ORIGIN remains an optional list of additional allowed origins. The API
+# automatically includes YIMLY_URL, YIMZO_URL and YIMSTA_URL from this .env file.
 
 # Ensure the file ends with a newline and write atomically to avoid partial .env files.
 $content = $content.TrimEnd() + "`n"
