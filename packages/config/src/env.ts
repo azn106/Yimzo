@@ -14,6 +14,9 @@ const EnvInputSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(3001),
   HOST: z.string().default('0.0.0.0'),
   APP_ORIGIN: z.string().default('http://localhost:5173'),
+  YIMLY_URL: z.string().url().default('https://yimly.robinhort.link'),
+  YIMZO_URL: z.string().url().default('https://yimzo.robinhort.link'),
+  YIMSTA_URL: z.string().url().default('https://yimsta.robinhort.link'),
   TRUST_PROXY: BooleanFlagSchema.default(false),
 
   JWT_SECRET: z.string().optional(),
@@ -105,6 +108,7 @@ export interface YimstaConfig {
   port: number;
   host: string;
   appOrigin: string;
+  appUrls: { yimly: string; yimzo: string; yimsta: string };
   trustProxy: boolean;
   jwtSecret: string;
   guestJwtSecret: string;
@@ -257,6 +261,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): YimstaConfig {
     port: parsed.PORT,
     host: parsed.HOST,
     appOrigin: parsed.APP_ORIGIN,
+    appUrls: {
+      yimly: new URL(parsed.YIMLY_URL).origin,
+      yimzo: new URL(parsed.YIMZO_URL).origin,
+      yimsta: new URL(parsed.YIMSTA_URL).origin,
+    },
     trustProxy: parsed.TRUST_PROXY,
     jwtSecret,
     guestJwtSecret,
