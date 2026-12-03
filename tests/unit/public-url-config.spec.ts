@@ -16,6 +16,10 @@ describe('Yimzo Public URL, APP_ORIGIN and Multi-Origin Parsing Suite', () => {
       yimzo: 'https://manager.example.test',
       yimsta: 'https://karaoke.example.test',
     });
+    const allowedOrigins = parseAppOrigins(config.appOrigin);
+    expect(allowedOrigins.has('https://jukebox.example.test')).toBe(true);
+    expect(allowedOrigins.has('https://manager.example.test')).toBe(true);
+    expect(allowedOrigins.has('https://karaoke.example.test')).toBe(true);
   });
 
   it('uses documented defaults when public URL variables are omitted', () => {
