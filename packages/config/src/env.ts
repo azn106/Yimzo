@@ -260,7 +260,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): YimstaConfig {
     nodeEnv: parsed.NODE_ENV,
     port: parsed.PORT,
     host: parsed.HOST,
-    appOrigin: parsed.APP_ORIGIN,
+    // Keep APP_ORIGIN for any extra allowed origins, but always include the three
+    // public app URLs so changing one .env value never requires editing another.
+    appOrigin: [
+      parsed.APP_ORIGIN,
+      new URL(parsed.YIMLY_URL).origin,
+      new URL(parsed.YIMZO_URL).origin,
+      new URL(parsed.YIMSTA_URL).origin,
+    ].join(','),
     appUrls: {
       yimly: new URL(parsed.YIMLY_URL).origin,
       yimzo: new URL(parsed.YIMZO_URL).origin,
