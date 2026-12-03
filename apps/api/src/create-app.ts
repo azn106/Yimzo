@@ -139,13 +139,10 @@ async function verifyOutboxDeadLetterConsistency(
   };
 }
 
+import { parseAppOrigins } from '@yimsta/config';
+
 function getAllowedOrigins(configuredOrigins: string): Set<string> {
-  return new Set(
-    configuredOrigins
-      .split(',')
-      .map((origin) => origin.trim())
-      .filter(Boolean),
-  );
+  return parseAppOrigins(configuredOrigins);
 }
 
 function createOriginPolicy(configuredOrigins: string, previewMode?: boolean) {

@@ -5,9 +5,6 @@ import { Mic, ArrowRight, Lock, User, AlertCircle, ShieldCheck } from 'lucide-re
 export default function Setup({ onComplete }: { onComplete: () => void }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
-  const [yimlyUrl, setYimlyUrl] = useState('');
-  const [yimstaUrl, setYimstaUrl] = useState('');
-  const [yimzoUrl, setYimzoUrl] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
@@ -18,10 +15,6 @@ export default function Setup({ onComplete }: { onComplete: () => void }) {
 
     if (!password) {
       setError('Password is required');
-      return;
-    }
-    if (!yimlyUrl.trim() || !yimstaUrl.trim() || !yimzoUrl.trim()) {
-      setError('Enter a public URL for Yimly, Yimsta and Yimzo.');
       return;
     }
 
@@ -36,7 +29,6 @@ export default function Setup({ onComplete }: { onComplete: () => void }) {
           password,
           libraryName: 'Main Karaoke Library',
           libraryPath: '/media',
-          appUrls: { yimly: yimlyUrl, yimsta: yimstaUrl, yimzo: yimzoUrl },
         }),
       });
 
@@ -111,25 +103,6 @@ export default function Setup({ onComplete }: { onComplete: () => void }) {
                 className="w-full pl-10 pr-4 py-2.5 bg-[#0A0B10] border border-white/10 rounded-xl text-white placeholder-zinc-600 focus:outline-none focus:border-[#F472B6] focus:ring-1 focus:ring-[#F472B6] text-sm"
                 required
               />
-            </div>
-          </div>
-
-          <div className="space-y-3 rounded-2xl border border-white/10 bg-[#0A0B10]/70 p-4">
-            <div>
-              <h2 className="text-sm font-bold text-white">Public app addresses</h2>
-              <p className="mt-1 text-xs text-zinc-400">Enter a separate hostname for each experience. Bare domains and HTTP URLs are accepted; Yimzo saves all three as HTTPS.</p>
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-zinc-400">Yimly — Jukebox</label>
-              <input type="text" value={yimlyUrl} onChange={(e) => setYimlyUrl(e.target.value)} placeholder="jukebox.example.com" required className="w-full rounded-xl border border-white/10 bg-[#141622] px-3 py-2.5 text-sm text-white placeholder-zinc-600 focus:border-[#F472B6] focus:outline-none" />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-zinc-400">Yimsta — Karaoke</label>
-              <input type="text" value={yimstaUrl} onChange={(e) => setYimstaUrl(e.target.value)} placeholder="karaoke.example.com" required className="w-full rounded-xl border border-white/10 bg-[#141622] px-3 py-2.5 text-sm text-white placeholder-zinc-600 focus:border-[#F472B6] focus:outline-none" />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-zinc-400">Yimzo — Management</label>
-              <input type="text" value={yimzoUrl} onChange={(e) => setYimzoUrl(e.target.value)} placeholder="manage.example.com" required className="w-full rounded-xl border border-white/10 bg-[#141622] px-3 py-2.5 text-sm text-white placeholder-zinc-600 focus:border-[#F472B6] focus:outline-none" />
             </div>
           </div>
 

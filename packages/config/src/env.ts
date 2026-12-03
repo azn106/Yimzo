@@ -61,6 +61,32 @@ const EnvInputSchema = z.object({
   OUTBOX_MAX_RETRIES: z.coerce.number().int().min(1).max(50).default(8),
 });
 
+export function parseAppOrigins(configuredOrigins: string | undefined): Set<string> {
+  const allowed = new Set<string>();
+  if (!configuredOrigins) {
+    allowed.add('http://localhost:5173');
+    return allowed;
+  }
+  for (const rawEntry of configuredOrigins.split(',')) {
+    const entry = rawEntry.trim();
+    if (!entry) continue;
+    try {
+      const parsed = new URL(entry);
+      allowed.add(parsed.origin.toLowerCase());
+      allowed.add(parsed.host.toLowerCase());
+    } catch {
+      try {
+        const parsed = new URL(`http://${entry}`);
+        allowed.add(parsed.origin.toLowerCase());
+        allowed.add(parsed.host.toLowerCase());
+      } catch {
+        allowed.add(entry.toLowerCase());
+      }
+    }
+  }
+  return allowed;
+}
+
 export interface StoragePaths {
   dataDir: string;
   mediaRoot: string;
