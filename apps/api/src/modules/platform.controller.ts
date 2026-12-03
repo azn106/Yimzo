@@ -57,43 +57,10 @@ function validateFontMagicBytes(buf: Buffer): { valid: boolean; ext: string; mim
 export class PlatformController {
   constructor(@Inject(YIMSTA_CONTEXT) private readonly ctx: YimstaContext) {}
 
-  /** Public, non-secret bootstrap config used to select the app experience by hostname. */
+  /** Public, non-secret bootstrap config sourced exclusively from deployment environment. */
   @Get('app-config')
-  async getPublicAppConfig() {
-    const settings = await this.ctx.settingsStore.getAll();
-    if (settings.app_urls && typeof settings.app_urls === 'object') {
-      return { appUrls: settings.app_urls };
-    }
-
-    // Derive appUrls authoritatively from environment APP_ORIGIN if not set in DB
-    const origins = this.ctx.config.appOrigin.split(',').map((o) => o.trim()).filter(Boolean);
-    const appUrls: Record<string, string> = {};
-    for (const origin of origins) {
-      try {
-        const parsed = new URL(origin);
-        const host = parsed.hostname.toLowerCase();
-        if (host.includes('yimly') || host.includes('jukebox')) {
-          appUrls.yimly = origin;
-        } else if (host.includes('yimsta') || host.includes('karaoke')) {
-          appUrls.yimsta = origin;
-        } else if (host.includes('yimzo') || host.includes('manage') || host.includes('admin')) {
-          appUrls.yimzo = origin;
-        }
-      } catch {}
-    }
-
-    // Fallback assignment if host-matching didn't classify all three
-    if (origins.length >= 3) {
-      if (!appUrls.yimly) appUrls.yimly = origins[0];
-      if (!appUrls.yimsta) appUrls.yimsta = origins[1];
-      if (!appUrls.yimzo) appUrls.yimzo = origins[2];
-    } else if (origins.length > 0) {
-      if (!appUrls.yimly) appUrls.yimly = origins[0];
-      if (!appUrls.yimsta) appUrls.yimsta = origins[0];
-      if (!appUrls.yimzo) appUrls.yimzo = origins[0];
-    }
-
-    return { appUrls };
+  getPublicAppConfig() {
+    return { appUrls: this.ctx.config.appUrls };
   }
 
   @Get('health')
