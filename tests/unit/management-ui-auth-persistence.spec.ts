@@ -29,6 +29,9 @@ describe('Yimzo setup, public app configuration and cookie authentication', () =
         NODE_ENV: 'development',
         PREVIEW_MODE: 'true',
         APP_ORIGIN: 'http://localhost,http://localhost:5173,http://127.0.0.1',
+        YIMLY_URL: 'https://jukebox-env.example.com',
+        YIMZO_URL: 'https://manager-env.example.com',
+        YIMSTA_URL: 'https://karaoke-env.example.com',
         YIMSTA_DATA_DIR: path.join(tmpRoot, 'data'),
         JWT_SECRET: 'yimzo-test-user-secret-1234567890123456',
         GUEST_JWT_SECRET: 'yimzo-test-guest-secret-1234567890123456',
@@ -43,7 +46,7 @@ describe('Yimzo setup, public app configuration and cookie authentication', () =
     if (tmpRoot) await fs.rm(tmpRoot, { recursive: true, force: true });
   });
 
-  it('normalizes and persists all three public app URLs, exposes only public config, and authenticates with HttpOnly cookies', async () => {
+  it('uses environment URLs for public config regardless of submitted setup URLs, and authenticates with HttpOnly cookies', async () => {
     const setup = await request(httpServer)
       .post('/api/setup')
       .send({
@@ -60,9 +63,9 @@ describe('Yimzo setup, public app configuration and cookie authentication', () =
       .expect(201);
 
     expect(setup.body.appUrls).toEqual({
-      yimly: 'https://jukebox.example.com',
-      yimsta: 'https://karaoke.example.com',
-      yimzo: 'https://manage.example.com',
+      yimly: 'https://jukebox-env.example.com',
+      yimsta: 'https://karaoke-env.example.com',
+      yimzo: 'https://manager-env.example.com',
     });
 
     const setupCookie = cookieHeader(setup.headers['set-cookie']);
@@ -78,9 +81,9 @@ describe('Yimzo setup, public app configuration and cookie authentication', () =
     const publicConfig = await request(httpServer).get('/api/app-config').expect(200);
     expect(publicConfig.body).toEqual({
       appUrls: {
-        yimly: 'https://jukebox.example.com',
-        yimsta: 'https://karaoke.example.com',
-        yimzo: 'https://manage.example.com',
+        yimly: 'https://jukebox-env.example.com',
+        yimsta: 'https://karaoke-env.example.com',
+        yimzo: 'https://manager-env.example.com',
       },
     });
 
