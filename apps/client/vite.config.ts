@@ -29,6 +29,47 @@ function fixSafari12LegacyDetector(): any {
   };
 }
 
+const DEFAULT_ALLOWED_HOSTS = [
+  'localhost',
+  '127.0.0.1',
+  'yimly.robinhort.link',
+  'yimsta.robinhort.link',
+  'yimzo.robinhort.link',
+] as const;
+
+const PREVIEW_ALLOWED_HOST_SUFFIXES = ['.run.app', '.aistudio.google.com'] as const;
+
+export function resolveAllowedHosts(env: Record<string, string | undefined> = process.env): string[] {
+  const hosts = new Set<string>(DEFAULT_ALLOWED_HOSTS);
+
+  const configuredOrigins = env.APP_ORIGIN ?? '';
+  for (const rawEntry of configuredOrigins.split(',')) {
+    const entry = rawEntry.trim();
+    if (!entry) continue;
+    try {
+      const parsed = new URL(entry);
+      if (parsed.hostname) {
+        hosts.add(parsed.hostname.toLowerCase());
+        continue;
+      }
+    } catch {
+      // Fall through to bare host[:port] parsing when APP_ORIGIN entry is not a full URL.
+    }
+    const bareHost = entry.replace(/^https?:\/\//i, '').split('/')[0]?.split(':')[0]?.trim().toLowerCase();
+    if (bareHost) {
+      hosts.add(bareHost);
+    }
+  }
+
+  if (env.PREVIEW_MODE === 'true') {
+    for (const suffix of PREVIEW_ALLOWED_HOST_SUFFIXES) {
+      hosts.add(suffix);
+    }
+  }
+
+  return Array.from(hosts);
+}
+
 export default defineConfig(() => {
   return {
     plugins: [
@@ -56,7 +97,7 @@ export default defineConfig(() => {
     server: {
       host: '0.0.0.0',
       port: Number(process.env.PORT) || 5173,
-      allowedHosts: true as const,
+      allowedHosts: resolveAllowedHosts(),
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modifyâfile watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',

@@ -26,6 +26,15 @@ import { TrackPipelineProcessor, YtDlpTrackExecutor } from './download-processor
 import { withGlobalGpuLock } from './gpu-lock.js';
 import { LibraryWatcher } from './library-watcher.js';
 import { BullMqSeparationQueue } from './separation-queue.js';
+import {
+  DEFAULT_WORKER_REDIS_STARTUP_TIMEOUT_MS,
+  WorkerReadinessTracker,
+  WorkerRedisConnectionHandle,
+  closeWorkerRedis,
+  connectWorkerRedisWithTimeout,
+  resolvePositiveTimeoutMs,
+  runWithTimeout,
+} from './startup-health.js';
 
 export async function dispatchDownloadWorkerJob(
   processor: Pick<
@@ -315,8 +324,13 @@ async function bootstrap(): Promise<void> {
   const config = loadConfig();
   assertPreviewModeSafety(config);
   const logger = createLogger({ service: 'yimsta-worker', level: config.logLevel });
+  const redisStartupTimeoutMs = resolvePositiveTimeoutMs(
+    process.env.WORKER_REDIS_STARTUP_TIMEOUT_MS,
+    DEFAULT_WORKER_REDIS_STARTUP_TIMEOUT_MS,
+  );
 
   const dbHandle = createPgDbHandle(config.databaseUrl);
+  let redisHandle: WorkerRedisConnectionHandle | null = null;
   let redis: Redis | null = null;
   let artistArtworkQueue: Queue | null = null;
   let artistArtworkWorker: Worker | null = null;
@@ -331,29 +345,73 @@ async function bootstrap(): Promise<void> {
   let watcher: LibraryWatcher | null = null;
   const workerShutdownController = new AbortController();
 
-  const cleanupResources = async () => {
-    if (recoveryInterval) clearInterval(recoveryInterval);
-    if (artistArtworkRefreshInterval) clearInterval(artistArtworkRefreshInterval);
-    workerShutdownController.abort();
-    watcher?.stop();
-    await Promise.allSettled([
-      downloadWorker?.close(),
-      separationWorker?.close(),
-      scanWorker?.close(),
-      artistArtworkWorker?.close(),
-      artistArtworkQueue?.close(),
-      separationQueueEvents?.close(),
-      separationQueue?.close(),
-      downloadQueue?.close(),
-    ]);
-    if (redis) {
-      try {
-        await redis.quit();
-      } catch {
-        redis.disconnect();
+  const readiness = new WorkerReadinessTracker({
+    checkDependencies: async () => {
+      if (!redis || redis.status !== 'ready') return false;
+      if (
+        !artistArtworkWorker?.isRunning() ||
+        !downloadWorker?.isRunning() ||
+        !separationWorker?.isRunning() ||
+        !scanWorker?.isRunning()
+      ) {
+        return false;
       }
-    }
-    await dbHandle.close().catch(() => {});
+      const [pgOk, redisPong] = await runWithTimeout(
+        Promise.all([dbHandle.ping(), redis.ping()]),
+        3_000,
+        'Worker readiness dependency check',
+      );
+      return pgOk && redisPong === 'PONG';
+    },
+    onUnhealthy: (reason) => {
+      logger.warn({ reason }, 'Worker readiness transitioned to unhealthy');
+    },
+    onRecovered: () => {
+      logger.info('Worker readiness recovered');
+    },
+  });
+
+  // Remove any stale readiness marker from an earlier crash/restart before checks begin.
+  readiness.clearSync();
+
+  let cleanupPromise: Promise<void> | null = null;
+  const cleanupResources = async () => {
+    if (cleanupPromise) return cleanupPromise;
+    cleanupPromise = (async () => {
+      readiness.stopAndClearSync();
+      redisHandle?.markStopping();
+      if (recoveryInterval) {
+        clearInterval(recoveryInterval);
+        recoveryInterval = null;
+      }
+      if (artistArtworkRefreshInterval) {
+        clearInterval(artistArtworkRefreshInterval);
+        artistArtworkRefreshInterval = null;
+      }
+      workerShutdownController.abort();
+      watcher?.stop();
+      await runWithTimeout(
+        Promise.allSettled([
+          downloadWorker?.close(),
+          separationWorker?.close(),
+          scanWorker?.close(),
+          artistArtworkWorker?.close(),
+          artistArtworkQueue?.close(),
+          separationQueueEvents?.close(),
+          separationQueue?.close(),
+          downloadQueue?.close(),
+        ]),
+        5_000,
+        'Worker BullMQ resource shutdown',
+      ).catch(() => {});
+      if (redisHandle) {
+        await redisHandle.close().catch(() => {});
+      } else if (redis) {
+        await closeWorkerRedis(redis).catch(() => {});
+      }
+      await dbHandle.close().catch(() => {});
+    })();
+    return cleanupPromise;
   };
 
   try {
@@ -371,11 +429,12 @@ async function bootstrap(): Promise<void> {
       throw err;
     }
 
-    redis = new Redis(config.redisUrl, { maxRetriesPerRequest: null });
-    redis.on('error', (err) => {
-      logger.warn({ err }, 'Worker Redis client error');
+    redisHandle = await connectWorkerRedisWithTimeout({
+      redisUrl: config.redisUrl,
+      startupTimeoutMs: redisStartupTimeoutMs,
+      logger,
     });
-    await redis.ping();
+    redis = redisHandle.redis;
     logger.info('Worker Redis connection verified');
 
     const catalogRepo = new PgCatalogRepository(dbHandle);
@@ -387,8 +446,14 @@ async function bootstrap(): Promise<void> {
     artistArtworkQueue.on('error', (err) => {
       logger.warn({ err }, 'Artist artwork queue error');
     });
-    await artistArtworkQueue.waitUntilReady();
-    await artistArtworkQueue.setGlobalConcurrency(1);
+    await runWithTimeout(
+      (async () => {
+        await artistArtworkQueue!.waitUntilReady();
+        await artistArtworkQueue!.setGlobalConcurrency(1);
+      })(),
+      redisStartupTimeoutMs,
+      'Artist artwork queue initialization',
+    );
     const artistArtworkProviders = new ArtistArtworkProviders({
       fanartTvApiKey: config.fanartTvApiKey,
       fanartTvClientKey: config.fanartTvClientKey,
@@ -469,13 +534,19 @@ async function bootstrap(): Promise<void> {
     separationQueue.on('error', (err) => {
       logger.warn({ err }, 'Separation queue error');
     });
-    await separationQueue.waitUntilReady();
-    await separationQueue.setGlobalConcurrency(config.separationWorkerConcurrency);
     separationQueueEvents = new QueueEvents('yimsta-separation', { connection: redis });
     separationQueueEvents.on('error', (err) => {
       logger.warn({ err }, 'Separation queue events error');
     });
-    await separationQueueEvents.waitUntilReady();
+    await runWithTimeout(
+      (async () => {
+        await separationQueue!.waitUntilReady();
+        await separationQueue!.setGlobalConcurrency(config.separationWorkerConcurrency);
+        await separationQueueEvents!.waitUntilReady();
+      })(),
+      redisStartupTimeoutMs,
+      'Separation queue initialization',
+    );
 
     const activeRedis = redis;
     const trackProcessor = new TrackPipelineProcessor({
@@ -504,8 +575,14 @@ async function bootstrap(): Promise<void> {
     downloadQueue.on('error', (err) => {
       logger.warn({ err }, 'Download queue error');
     });
-    await downloadQueue.waitUntilReady();
-    await downloadQueue.setGlobalConcurrency(config.downloadWorkerConcurrency);
+    await runWithTimeout(
+      (async () => {
+        await downloadQueue!.waitUntilReady();
+        await downloadQueue!.setGlobalConcurrency(config.downloadWorkerConcurrency);
+      })(),
+      redisStartupTimeoutMs,
+      'Download queue initialization',
+    );
     await reEnqueueQueuedJobs({ pipelineRepo, downloadQueue, logger });
 
     let recoveryRunning = false;
@@ -574,12 +651,16 @@ async function bootstrap(): Promise<void> {
       logger.warn({ err }, 'Library scan worker error');
     });
 
-    await Promise.all([
-      artistArtworkWorker.waitUntilReady(),
-      downloadWorker.waitUntilReady(),
-      separationWorker.waitUntilReady(),
-      scanWorker.waitUntilReady(),
-    ]);
+    await runWithTimeout(
+      Promise.all([
+        artistArtworkWorker.waitUntilReady(),
+        downloadWorker.waitUntilReady(),
+        separationWorker.waitUntilReady(),
+        scanWorker.waitUntilReady(),
+      ]),
+      redisStartupTimeoutMs,
+      'BullMQ workers initialization',
+    );
 
     watcher = new LibraryWatcher(catalogService, logger);
     watcher.start(async () => {
@@ -587,20 +668,38 @@ async function bootstrap(): Promise<void> {
       return all.map((l) => ({ id: l.id, path: l.path }));
     });
 
-    logger.info('Yimsta Worker service started');
-
     let shuttingDown = false;
-    const shutdown = async () => {
+    const shutdown = async (exitCode = 0) => {
       if (shuttingDown) return;
       shuttingDown = true;
-      logger.info('Shutting down Yimsta Worker...');
+      logger.info({ exitCode }, 'Shutting down Yimsta Worker...');
+      readiness.stopAndClearSync();
       trackProcessor.abortAllActiveJobs();
       await cleanupResources();
-      process.exit(0);
+      process.exit(exitCode);
     };
 
-    process.on('SIGINT', shutdown);
-    process.on('SIGTERM', shutdown);
+    const onFatalError = (label: string, err: unknown) => {
+      logger.error({ err }, label);
+      readiness.stopAndClearSync();
+      void shutdown(1);
+    };
+
+    process.on('SIGINT', () => {
+      void shutdown(0);
+    });
+    process.on('SIGTERM', () => {
+      void shutdown(0);
+    });
+    process.on('uncaughtException', (err) => {
+      onFatalError('Worker uncaught exception', err);
+    });
+    process.on('unhandledRejection', (reason) => {
+      onFatalError('Worker unhandled rejection', reason);
+    });
+
+    readiness.markReady();
+    logger.info({ readyFile: readiness.filePath }, 'Yimsta Worker service started');
   } catch (err) {
     await cleanupResources();
     throw err;

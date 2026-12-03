@@ -137,10 +137,6 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-      api:
-        condition: service_healthy
-      audio-engine:
-        condition: service_healthy
     environment:
       NODE_ENV: production
       LOG_LEVEL: ${LOG_LEVEL:-info}
@@ -172,7 +168,11 @@ services:
         bind:
           create_host_path: true
     healthcheck:
-      test: ["CMD-SHELL", "grep -qa 'apps/worker/dist/main.js' /proc/1/cmdline || exit 1"]
+      test:
+        - CMD
+        - node
+        - -e
+        - import('/app/apps/worker/dist/startup-health.js').then((m)=>process.exit(m.verifyWorkerReadinessFile()?0:1)).catch(()=>process.exit(1))
       interval: 15s
       timeout: 5s
       retries: 5

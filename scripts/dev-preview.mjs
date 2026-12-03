@@ -74,6 +74,7 @@ await waitForApiReady();
 if (!shuttingDown) {
   spawnWorkspace(['--filter', '@yimzo/client', 'dev'], {
     PORT: clientPort,
+    PREVIEW_MODE: 'true',
     VITE_API_URL: apiBaseUrl,
   });
 }
