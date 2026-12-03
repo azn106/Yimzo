@@ -11,13 +11,20 @@ All three browser experiences use one shared Yimzo Core API, Socket.IO gateway, 
 ## First deployment (Windows / Docker Desktop)
 
 1. Clone the private Yimzo repository.
-2. Run `install-yimzo.ps1` from the cloned repository (default install path: `G:\Yimzo`). It creates the isolated `Yimzo Data` and `Yimzo Media` folders, preserves an existing `.env`, and calls the deployment script.
-3. The script creates `.env` with unique database, user-JWT and guest-JWT secrets. Existing `.env` files are never overwritten.
-4. Wait for the seven services to become healthy.
-5. Open the Management app and complete first-run setup. Enter a separate public URL for Yimly, Yimsta and Yimzo. Bare domains and HTTP(S) URLs are accepted; Yimzo Core validates and stores each as HTTPS.
-6. Create the first administrator account. The initial media library defaults to `/media`.
+2. Open the cloned repository folder and double-click **Yimzo.bat**. This is the only user-facing launcher.
+3. On first run, the launcher calls `setup-yimzo.ps1` when `.env` is missing or incomplete. Enter a separate public URL for Yimly, Yimsta and Yimzo when prompted.
+4. The deployment controller validates configuration, builds images, starts services and waits for health checks.
+5. Open the Management app and complete first-run setup. The initial media library defaults to `/media`.
 
-The public URLs identify the three app experiences. They do not create three APIs or three separate web containers: all three hostnames route to the same shared client and Core API/Socket.IO services.
+Public URLs identify the three app experiences. They do not create three APIs or three separate web containers: all three hostnames route to the same shared client and Core API/Socket.IO services.
+
+## Launcher workflow
+
+- `Yimzo.bat` — sole file users double-click; starts the deployment controller and propagates its exit code.
+- `deploy-yimzo.ps1` — checks prerequisites and a clean `main` checkout, fast-forwards from `origin/main`, validates `.env`, builds and deploys Docker Compose, and checks service health.
+- `setup-yimzo.ps1` — first-run configuration and repair helper. It preserves existing `.env` values and secrets while filling missing settings.
+
+Run the launcher from a clean checkout on `main`. Updates stop if the working tree contains tracked, staged or untracked changes, if the branch is not `main`, or if Git cannot fast-forward.
 
 ## Services
 
@@ -27,19 +34,13 @@ The public URLs identify the three app experiences. They do not create three API
 - `audio-engine` — Python / FFmpeg / Demucs processing
 - `postgres` — authoritative application state
 - `redis` — leases, fencing and queue coordination
-- `caddy` — reverse proxy; `/api/*` and `/socket.io/*` go to Core, browser routes go to the client
-
-Caddy listens only on the internal Docker port; it does not bind a host port. All three public hostnames (`yimly.robinhort.link`, `yimsta.robinhort.link`, `yimzo.robinhort.link`) target the same `http://yimzo-caddy:80` endpoint. The optional `docker-compose.cloudflare.yml` overlay attaches only Caddy to the existing `cloudflared_bridge` network. The shared client selects the correct experience from the configured hostname.
+- `caddy` — reverse proxy
 
 ## Persistent storage
 
 Default host folders are `Yimzo Data` and `Yimzo Media`, mounted as `/data` and `/media` in the containers. Override `YIMZO_DATA_PATH` and `YIMZO_MEDIA_PATH` in the private `.env` to use dedicated drives. Optional additional media drives can be configured by copying `docker-compose.drives.yml.example` to the gitignored `docker-compose.drives.yml`.
 
-The database and Redis use named Docker volumes. `infrastructure/database/backup.ps1` (Windows) and `backup.sh` create a PostgreSQL dump plus separate `/data` and `/media` archives; configured extra media-drive mounts are included. Restore scripts require the operator to type `RESTORE`, replace PostgreSQL contents, and overlay selected file archives without deleting files that are not present in the archive. Update scripts never prune or delete persistent volumes and never overwrite `.env`.
-
-## Updating
-
-Run `update-yimzo.bat` from a clean checkout on `main`. It verifies Git and Docker, rejects tracked/staged/untracked source changes, creates a pre-update PostgreSQL + `/data` + `/media` backup, fast-forwards from origin, validates Compose, builds images before replacing running containers, deploys, and waits for health checks.
+The database and Redis use named Docker volumes. **The deployment launcher never resets or deletes persistent volumes, media or application data.**
 
 ## Development
 
@@ -51,4 +52,4 @@ Run `update-yimzo.bat` from a clean checkout on `main`. It verifies Git and Dock
 - FFmpeg
 - NVIDIA Container Toolkit for CUDA Demucs processing
 
-Install dependencies with `pnpm install`, then use `pnpm build`, `pnpm typecheck` and `pnpm test`. CI also validates the Python audio engine.
+Install dependencies with `pnpm install`, then use `pnpm build`, `pnpm typecheck` and `pnpm test`.
