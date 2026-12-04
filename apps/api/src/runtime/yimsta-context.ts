@@ -209,7 +209,7 @@ function createSettingsStore(
       if (mode === 'memory' && memoryStore) {
         const out: Record<string, unknown> = {};
         for (const [k, v] of memoryStore.data.settings.entries()) {
-          if (k !== 'downloader_concurrency') out[k] = structuredClone(v);
+          if (k !== 'downloader_concurrency' && k !== 'app_urls') out[k] = structuredClone(v);
         }
         out.downloader = await this.getDownloaderSettings();
         out.karaokeDefaults = await this.getKaraokeDefaults();
@@ -219,7 +219,7 @@ function createSettingsStore(
       const res = await dbHandle!.query('SELECT key, value FROM settings');
       const out: Record<string, unknown> = {};
       for (const r of res.rows) {
-        if (r.key !== 'downloader_concurrency') out[r.key] = r.value;
+        if (r.key !== 'downloader_concurrency' && r.key !== 'app_urls') out[r.key] = r.value;
       }
       out.downloader = await this.getDownloaderSettings();
       out.karaokeDefaults = await this.getKaraokeDefaults();
@@ -229,7 +229,7 @@ function createSettingsStore(
 
     async setMany(entries) {
       for (const [k, v] of Object.entries(entries)) {
-        if (k === 'downloader_concurrency' || k === 'downloaderConcurrency') continue;
+        if (k === 'downloader_concurrency' || k === 'downloaderConcurrency' || k === 'app_urls') continue;
         if (k === 'downloader' && typeof v === 'object' && v !== null) {
           await this.setDownloaderSettings(v);
         } else {
