@@ -78,6 +78,17 @@ export default function App() {
   };
 
   useEffect(() => {
+    if (setupStatus !== true) return;
+
+    const titles: Record<AppExperience, string> = {
+      yimly: 'Yimly',
+      yimsta: 'Yimsta',
+      yimzo: 'Yimzo',
+    };
+    document.title = titles[appExperience];
+  }, [appExperience, setupStatus]);
+
+  useEffect(() => {
     void checkSetupStatus();
   }, []);
 
