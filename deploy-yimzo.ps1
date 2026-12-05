@@ -33,8 +33,10 @@ function Get-EnvMap {
 function Test-PublicOrigin {
     param([string]$Value)
     if ([string]::IsNullOrWhiteSpace($Value)) { return $false }
+    $trimmed = $Value.Trim()
+    if ($trimmed.Contains('?') -or $trimmed.Contains('#')) { return $false }
     try {
-        $uri = [System.Uri]$Value.Trim()
+        $uri = [System.Uri]$trimmed
         return ($uri.Scheme -eq 'https' -and
             -not [string]::IsNullOrWhiteSpace($uri.Host) -and
             -not $uri.UserInfo -and
@@ -46,7 +48,7 @@ function Test-PublicOrigin {
 function Test-EnvComplete {
     param([string]$Path)
     $env = Get-EnvMap -Path $Path
-    $required = @('POSTGRES_USER','POSTGRES_PASSWORD','POSTGRES_DB','JWT_SECRET','GUEST_JWT_SECRET','YIMLY_URL','YIMSTA_URL','YIMZO_URL','APP_ORIGIN')
+    $required = @('POSTGRES_USER','POSTGRES_PASSWORD','POSTGRES_DB','JWT_SECRET','GUEST_JWT_SECRET','YIMLY_URL','YIMSTA_URL','YIMZO_URL')
     foreach ($key in $required) {
         if (-not $env.ContainsKey($key) -or [string]::IsNullOrWhiteSpace($env[$key])) {
             Write-Host "[INFO] .env is missing $key." -ForegroundColor Yellow
@@ -61,6 +63,11 @@ function Test-EnvComplete {
         }
     }
 
+    if ($env['JWT_SECRET'] -eq $env['GUEST_JWT_SECRET']) {
+        Write-Host '[INFO] GUEST_JWT_SECRET must be distinct from JWT_SECRET.' -ForegroundColor Yellow
+        return $false
+    }
+
     $urls = @($env['YIMLY_URL'], $env['YIMSTA_URL'], $env['YIMZO_URL'])
     foreach ($url in $urls) {
         if (-not (Test-PublicOrigin -Value $url)) {
@@ -73,13 +80,8 @@ function Test-EnvComplete {
         return $false
     }
 
-    $configuredOrigins = @($env['APP_ORIGIN'].Split(',') | ForEach-Object { $_.Trim() } | Where-Object { $_ })
-    foreach ($url in $urls) {
-        if ($configuredOrigins -notcontains $url) {
-            Write-Host "[INFO] APP_ORIGIN does not include $url." -ForegroundColor Yellow
-            return $false
-        }
-    }
+    # APP_ORIGIN is optional for additional origins; @yimsta/config automatically
+    # includes YIMLY_URL, YIMSTA_URL and YIMZO_URL when loading configuration.
     return $true
 }
 

@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { loadConfig, parseAppOrigins } from '../../packages/config/dist/env.js';
 
@@ -20,6 +22,34 @@ describe('Yimzo Public URL, APP_ORIGIN and Multi-Origin Parsing Suite', () => {
     expect(allowedOrigins.has('https://jukebox.example.test')).toBe(true);
     expect(allowedOrigins.has('https://manager.example.test')).toBe(true);
     expect(allowedOrigins.has('https://karaoke.example.test')).toBe(true);
+  });
+
+  it('automatically includes YIMLY_URL, YIMSTA_URL and YIMZO_URL even when APP_ORIGIN is omitted or empty', () => {
+    const withEmptyOrigin = loadConfig({
+      NODE_ENV: 'test',
+      APP_ORIGIN: '',
+      YIMLY_URL: 'https://yimly.example.net',
+      YIMSTA_URL: 'https://yimsta.example.net',
+      YIMZO_URL: 'https://yimzo.example.net',
+    });
+
+    expect(withEmptyOrigin.appOrigin.startsWith(',')).toBe(false);
+    const parsedEmpty = parseAppOrigins(withEmptyOrigin.appOrigin);
+    expect(parsedEmpty.has('https://yimly.example.net')).toBe(true);
+    expect(parsedEmpty.has('https://yimsta.example.net')).toBe(true);
+    expect(parsedEmpty.has('https://yimzo.example.net')).toBe(true);
+
+    const withoutOrigin = loadConfig({
+      NODE_ENV: 'test',
+      YIMLY_URL: 'https://jukebox.example.org',
+      YIMSTA_URL: 'https://karaoke.example.org',
+      YIMZO_URL: 'https://manage.example.org',
+    });
+    const parsedOmitted = parseAppOrigins(withoutOrigin.appOrigin);
+    expect(parsedOmitted.has('http://localhost:5173')).toBe(true);
+    expect(parsedOmitted.has('https://jukebox.example.org')).toBe(true);
+    expect(parsedOmitted.has('https://karaoke.example.org')).toBe(true);
+    expect(parsedOmitted.has('https://manage.example.org')).toBe(true);
   });
 
   it('uses documented defaults when public URL variables are omitted', () => {
@@ -45,5 +75,44 @@ describe('Yimzo Public URL, APP_ORIGIN and Multi-Origin Parsing Suite', () => {
 
     const empty = parseAppOrigins(undefined);
     expect(empty.has('http://localhost:5173')).toBe(true);
+  });
+});
+
+describe('Yimzo deployment launcher & APP_ORIGIN validation consistency', () => {
+  const root = process.cwd();
+  const readRepoFile = (relPath: string) => fs.readFileSync(path.join(root, relPath), 'utf8');
+
+  it('aligns deploy-yimzo.ps1 Test-EnvComplete with setup-yimzo.ps1 and @yimsta/config without requiring APP_ORIGIN to duplicate public URLs', () => {
+    const deployPs1 = readRepoFile('deploy-yimzo.ps1');
+    const setupPs1 = readRepoFile('setup-yimzo.ps1');
+
+    const requiredMatch = deployPs1.match(/\$required\s*=\s*@\(([^)]+)\)/);
+    expect(requiredMatch).toBeTruthy();
+    expect(requiredMatch![1]).not.toContain('APP_ORIGIN');
+    expect(deployPs1).not.toContain('APP_ORIGIN does not include');
+
+    // Both setup and deploy reject identical JWT_SECRET and GUEST_JWT_SECRET and share placeholder detection
+    expect(deployPs1).toContain("$env['JWT_SECRET'] -eq $env['GUEST_JWT_SECRET']");
+    expect(setupPs1).toContain("$map['GUEST_JWT_SECRET'] -eq $map['JWT_SECRET']");
+    expect(setupPs1).toContain('your[-_ ]?(secret|password)|placeholder');
+    expect(deployPs1).toContain('your[-_ ]?(secret|password)|placeholder');
+
+    // Both reject query/fragment markers even when trailing '?' or '#' has empty Uri.Query/Fragment
+    expect(setupPs1).toContain(".Contains('?')");
+    expect(deployPs1).toContain(".Contains('?')");
+  });
+
+  it('uses the three-script launcher names consistently with no stale batch launcher references', () => {
+    const yimzoBat = readRepoFile('Yimzo.bat');
+    const compose = readRepoFile('docker-compose.yml');
+    const scriptsReadme = readRepoFile('scripts/README.md');
+    const archOverview = readRepoFile('docs/architecture/overview.md');
+
+    expect(yimzoBat).toContain('deploy-yimzo.ps1');
+    expect(compose).toContain('Run Yimzo.bat to generate .env secrets');
+
+    for (const content of [compose, scriptsReadme, archOverview, readRepoFile('README.md'), readRepoFile('.env.example')]) {
+      expect(content).not.toMatch(/\b(deploy-yimzo\.bat|update-yimzo\.bat|install-yimzo\.bat)\b/i);
+    }
   });
 });

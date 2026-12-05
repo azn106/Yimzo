@@ -267,7 +267,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): YimstaConfig {
       new URL(parsed.YIMLY_URL).origin,
       new URL(parsed.YIMZO_URL).origin,
       new URL(parsed.YIMSTA_URL).origin,
-    ].join(','),
+    ]
+      .filter((origin) => origin.trim().length > 0)
+      .join(','),
     appUrls: {
       yimly: new URL(parsed.YIMLY_URL).origin,
       yimzo: new URL(parsed.YIMZO_URL).origin,

@@ -78,7 +78,7 @@ Caddy must route the client application and API/realtime endpoints intentionally
 
 ## Installation and updates
 
-One `update-yimzo.bat` is the supported Windows entry point:
+`Yimzo.bat` is the supported Windows entry point (delegating deployment to `deploy-yimzo.ps1` and first-run/repair `.env` setup to `setup-yimzo.ps1`):
 
 - First run: validate prerequisites, configure environment/secrets, establish mounts, build/start services, migrate database and verify health.
 - Existing install: validate repository state, back up data, fetch approved updates, build, migrate safely, deploy and verify health.

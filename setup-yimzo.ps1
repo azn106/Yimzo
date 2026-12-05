@@ -25,6 +25,9 @@ function Normalize-And-Validate-PublicUrl {
     param([string]$InputUrl, [string]$Label)
     $candidate = $InputUrl.Trim()
     if (-not $candidate) { throw "$Label public URL cannot be empty." }
+    if ($candidate.Contains('?') -or $candidate.Contains('#')) {
+        throw "$Label URL must be a hostname/origin only, without credentials, paths, query strings or fragments."
+    }
     if (-not ($candidate -match '^[a-zA-Z][a-zA-Z0-9+.-]*://')) { $candidate = "https://$candidate" }
     try { $uri = [System.Uri]$candidate } catch { throw "$Label URL is invalid: $InputUrl" }
     if ($uri.Scheme -notin @('http','https')) { throw "$Label URL must use HTTP or HTTPS." }
@@ -46,7 +49,7 @@ function Read-EnvMap {
 
 function Set-EnvValue {
     param([string]$Content, [string]$Key, [string]$Value)
-    $pattern = "(?m)^$([regex]::Escape($Key))=.*$"
+    $pattern = "(?m)^$([regex]::Escape($Key))\s*=[^\r\n]*"
     if ([regex]::IsMatch($Content, $pattern)) {
         return [regex]::Replace($Content, $pattern, [System.Text.RegularExpressions.MatchEvaluator]{ param($m) "$Key=$Value" })
     }
@@ -90,9 +93,19 @@ $yimzo = Normalize-And-Validate-PublicUrl $yimzoRaw 'Yimzo'
 if (@(@($yimly,$yimsta,$yimzo) | Select-Object -Unique).Count -ne 3) { throw 'Yimly, Yimsta and Yimzo must use three distinct public URLs.' }
 
 $map = Read-EnvMap -Content $content
+$placeholderPattern = '(?i)replace-|changeme|your[-_ ]?(secret|password)|placeholder'
 foreach ($key in @('JWT_SECRET','GUEST_JWT_SECRET','POSTGRES_PASSWORD')) {
     $value = $map[$key]
-    if (-not $value -or $value -match '(?i)replace-|changeme|placeholder' -or $value.Length -lt 32) { $content = Set-EnvValue $content $key (New-Secret) }
+    if (-not $value -or $value -match $placeholderPattern -or $value.Length -lt 32) {
+        $nextSecret = New-Secret
+        $content = Set-EnvValue $content $key $nextSecret
+        $map[$key] = $nextSecret
+    }
+}
+while ($map['GUEST_JWT_SECRET'] -eq $map['JWT_SECRET']) {
+    $nextSecret = New-Secret
+    $content = Set-EnvValue $content 'GUEST_JWT_SECRET' $nextSecret
+    $map['GUEST_JWT_SECRET'] = $nextSecret
 }
 $content = Set-EnvValue $content 'YIMLY_URL' $yimly
 $content = Set-EnvValue $content 'YIMSTA_URL' $yimsta
