@@ -1341,18 +1341,40 @@ export class SessionCoordinatorService {
       }
 
       for (const sessionId of affectedSessions) {
+        const existingSession = await this.repo.findSessionById(sessionId);
+        if (!existingSession || existingSession.status !== 'active') {
+          continue;
+        }
+
         await this.coordinator.withRoomCoordination(sessionId, async (ctx) => {
-          const postCommit = await this.repo.withTransaction(async () => {
-            const queue = await this.repo.listQueue(sessionId);
-            const hasPlaying = queue.some((q) => q.status === 'playing' && q.songId !== null);
-            if (!hasPlaying) {
-              await ctx.assertLeaseValid?.({ verifyRemote: true });
-              await this.repo.advanceSessionFenceToken(sessionId, ctx.fenceToken);
-              return this.promoteNextReadyInRoom(sessionId, ctx.fenceToken);
+          try {
+            const postCommit = await this.repo.withTransaction(async () => {
+              const session = await this.repo.findSessionById(sessionId, { forUpdate: true });
+              if (!session || session.status !== 'active') {
+                return null;
+              }
+              const queue = await this.repo.listQueue(sessionId);
+              const hasPlaying = queue.some((q) => q.status === 'playing' && q.songId !== null);
+              if (!hasPlaying) {
+                await ctx.assertLeaseValid?.({ verifyRemote: true });
+                await this.repo.advanceSessionFenceToken(sessionId, ctx.fenceToken);
+                return this.promoteNextReadyInRoom(sessionId, ctx.fenceToken);
+              }
+              return null;
+            });
+            postCommit?.();
+          } catch (err) {
+            if (err instanceof SessionDomainError && err.code === 'SESSION_NOT_ACTIVE') {
+              return;
             }
-            return null;
-          });
-          postCommit?.();
+            if (err instanceof SessionDomainError && err.code === 'STALE_FENCE_TOKEN') {
+              const latestSession = await this.repo.findSessionById(sessionId);
+              if (!latestSession || latestSession.status !== 'active') {
+                return;
+              }
+            }
+            throw err;
+          }
         });
       }
     } else if (event.eventType === 'download.track.failed') {
