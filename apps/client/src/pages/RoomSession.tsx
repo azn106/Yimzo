@@ -41,6 +41,7 @@ import {
   hasPreparingQueueItems,
 } from '../lib/karaoke-queue-utils';
 import { getAuthToken, getGuestToken } from '../lib/auth';
+import { mergeFenceToken, sendHostHeartbeatRequest } from '../lib/room-heartbeat';
 import {
   getBackgroundMusicSettings,
   fetchServerBackgroundMusicSettings,
@@ -113,6 +114,7 @@ export default function RoomSession() {
   });
 
   const [session, setSession] = useState<any>(null);
+  const sessionFenceTokenRef = useRef<number>(0);
   const [queue, setQueue] = useState<any[]>([]);
   const [ws, setWs] = useState<Socket | null>(null);
   const roomSocketJoinedRef = useRef(false);
@@ -985,7 +987,9 @@ export default function RoomSession() {
             setErrorMessage('This karaoke room has ended.');
             return;
           }
-          setSession(state.session);
+          const nextFence = mergeFenceToken(sessionFenceTokenRef.current, state.session.fenceToken);
+          sessionFenceTokenRef.current = nextFence;
+          setSession({ ...state.session, fenceToken: nextFence });
           setQueue(state.queue || []);
           if (state.playback) {
             setPlaying(Boolean(state.playback.playing));
@@ -1041,7 +1045,11 @@ export default function RoomSession() {
       if (!res.ok) return;
       const data = await res.json();
       const state = data.state || data;
-      if (state.session) setSession(state.session);
+      if (state.session) {
+        const nextFence = mergeFenceToken(sessionFenceTokenRef.current, state.session.fenceToken);
+        sessionFenceTokenRef.current = nextFence;
+        setSession({ ...state.session, fenceToken: nextFence });
+      }
       setQueue(state.queue || []);
       const playback = state.playback;
       if (playback) {
@@ -1114,6 +1122,13 @@ export default function RoomSession() {
           return;
         }
         roomSocketJoinedRef.current = true;
+        if (typeof ack?.fenceToken === 'number') {
+          const nextFence = mergeFenceToken(sessionFenceTokenRef.current, ack.fenceToken);
+          sessionFenceTokenRef.current = nextFence;
+          setSession((prev: any) =>
+            prev ? { ...prev, fenceToken: mergeFenceToken(Number(prev.fenceToken ?? 0), nextFence) } : prev,
+          );
+        }
         void fetchState();
       });
     });
@@ -1191,25 +1206,62 @@ export default function RoomSession() {
     };
   }, [validationStatus, sessionId, isHost, isDisplay, controllerId]);
 
-  // 4. Host Heartbeat Loop to prevent session timeouts
+  // 4. Host Heartbeat Loop to prevent session timeouts & keep fenceToken synchronized
   useEffect(() => {
     if (!isHost || validationStatus !== 'valid' || !sessionId) return;
 
+    let cancelled = false;
+
     const sendHeartbeat = async () => {
-      try {
-        await fetch(`/api/karaoke/sessions/${sessionId}/heartbeat`, { method: 'POST' });
-      } catch (e) {
-        // ignore network glitches
+      const decision = await sendHostHeartbeatRequest({
+        sessionId,
+        fenceToken: sessionFenceTokenRef.current,
+      });
+      if (cancelled) return;
+
+      if (decision.kind === 'ok') {
+        if (decision.fenceToken !== null) {
+          const nextFence = mergeFenceToken(sessionFenceTokenRef.current, decision.fenceToken);
+          sessionFenceTokenRef.current = nextFence;
+          setSession((prev: any) =>
+            prev ? { ...prev, fenceToken: mergeFenceToken(Number(prev.fenceToken ?? 0), nextFence) } : prev,
+          );
+        }
+        return;
+      }
+
+      if (decision.kind === 'resync') {
+        await fetchState();
+        return;
+      }
+
+      if (decision.kind === 'expired') {
+        setValidationStatus('expired');
+        setErrorMessage(decision.message);
+        return;
+      }
+
+      if (decision.kind === 'not_found') {
+        setValidationStatus('not_found');
+        setErrorMessage(decision.message);
+        return;
+      }
+
+      if (decision.kind === 'unauthorized') {
+        setValidationStatus('invalid_controller');
+        setErrorMessage(decision.message);
       }
     };
 
-    sendHeartbeat();
-    const interval = setInterval(sendHeartbeat, 15000);
+    void sendHeartbeat();
+    const interval = setInterval(() => {
+      void sendHeartbeat();
+    }, 15000);
 
     const handleVisibilityOrFocus = () => {
       if (document.visibilityState === 'visible') {
-        sendHeartbeat();
-        fetchState();
+        void sendHeartbeat();
+        void fetchState();
       }
     };
 
@@ -1219,13 +1271,14 @@ export default function RoomSession() {
     window.addEventListener('online', handleVisibilityOrFocus);
 
     return () => {
+      cancelled = true;
       clearInterval(interval);
       document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
       window.removeEventListener('focus', handleVisibilityOrFocus);
       window.removeEventListener('pageshow', handleVisibilityOrFocus);
       window.removeEventListener('online', handleVisibilityOrFocus);
     };
-  }, [isHost, validationStatus, sessionId, ws]);
+  }, [isHost, validationStatus, sessionId]);
 
   // Determine current song: backend is authoritative — only select an item with status === 'playing' and a valid songId.
   const currentSong = selectCurrentPlayingSong(queue);
@@ -1573,7 +1626,10 @@ export default function RoomSession() {
     setShowEndSessionModal(false);
     if (!sessionId) return;
     try {
-      await fetch(`/api/karaoke/sessions/${sessionId}/close`, { method: 'POST' });
+      await fetch(`/api/karaoke/sessions/${sessionId}/close`, {
+        method: 'POST',
+        credentials: 'include',
+      });
     } catch (e) {
       console.error('Failed to end session:', e);
     }
@@ -3520,7 +3576,7 @@ export default function RoomSession() {
                       lyricsFormat,
                       lrcOffsetMs: lrcOffset,
                       elrcOffsetMs: elrcOffset,
-                      fenceToken: Number(session?.fenceToken ?? 0),
+                      fenceToken: mergeFenceToken(sessionFenceTokenRef.current, session?.fenceToken),
                       sentAtMs: Date.now(),
                     });
                   }

@@ -37,6 +37,11 @@ No task is marked complete without evidence. Changes to user data, migrations, d
 
 Phase 2 closes the shared backend and transport foundation; it does not claim that the three user-facing applications are visually complete. Remaining management workflows and approved media-layout work are tracked in Phases 4 and 5.
 
+### RM4 — Closed-session reconciliation & host heartbeat lifecycle
+
+- [x] Reconcile `media.track.ready` outbox updates for closed/reaped sessions without reopening rooms or promoting playback, and synchronize client host heartbeat `fenceToken` / session expiry handling (verified via workspace typecheck, `@yimzo/client` build, and Vitest unit suites `rm4-closed-session-reconciliation.spec.ts` and `rm4-host-heartbeat.spec.ts`).
+- [ ] Run `tests/integration/rm4-closed-session-reconciliation.spec.ts` against a live PostgreSQL instance (`TEST_DATABASE_URL`; skipped in environments without PostgreSQL).
+
 ## Phase 3 — Yimly and Yimsta client integration
 
 ### Implemented; browser acceptance still open
@@ -58,6 +63,7 @@ Phase 2 closes the shared backend and transport foundation; it does not claim th
 - [ ] Audit mobile navigation, library, room joining and guest controller flows.
 - [ ] Audit TV Stage fullscreen, lyrics readability, responsive layout and playback continuity.
 - [ ] Verify end-to-end queue, playback, lyric timing, calibration and reconnect behaviour in a running session.
+- [ ] Set and preserve experience-specific browser tab titles (`"Yimly"`, `"Yimsta"`, `"Yimzo"`) across routes, refreshes and Docker/Caddy deployment, with matching favicons.
 - [ ] Complete the visual/interaction diff audit and record acceptance evidence.
 
 **Latest client change:** Yimsta Home was reduced to the Start Session-focused screen in commit `aeb50757a6a6b5967a7e971a4beb8d9ab8dfe909`. CI run [#131](https://github.com/azn106/Yimzo/actions/runs/46803624908) is running. The previous full CI run [#130](https://github.com/azn106/Yimzo/actions/runs/46797639053) passed builds, type-checks, regression tests, PostgreSQL/Redis checks, Python audio-engine validation and deployment configuration checks.
