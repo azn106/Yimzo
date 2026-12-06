@@ -312,7 +312,17 @@ export class CatalogService {
 
   async querySongs(filter: SongFilterQuery, userId?: number): Promise<{ items: SongDto[]; total: number; nextCursor: string | null }> {
     if (this.repo.listSongsPage) {
-      type CursorPayload = { version: 1; sort: SongFilterQuery['sort']; order: SongFilterQuery['order']; value: string | number; id: number };
+      type CursorPayload = { version: 1; sort: SongFilterQuery['sort']; order: SongFilterQuery['order']; filterKey: string; value: string | number; id: number };
+      const filterKey = crypto.createHash('sha256').update(JSON.stringify({
+        playlistId: filter.playlistId ?? null,
+        artistId: filter.artistId ?? null,
+        albumId: filter.albumId ?? null,
+        favoritesOnly: Boolean(filter.favoritesOnly),
+        favoritesUserId: filter.favoritesOnly ? userId ?? null : null,
+        audioMode: filter.audioMode ?? null,
+        query: filter.query?.trim() ?? '',
+        startsWith: filter.startsWith?.trim().toLowerCase() ?? '',
+      })).digest('base64url');
       let cursor: CursorPayload | undefined;
       if (filter.cursor) {
         try {
@@ -321,6 +331,7 @@ export class CatalogService {
             decoded.version !== 1 ||
             decoded.sort !== filter.sort ||
             decoded.order !== filter.order ||
+            decoded.filterKey !== filterKey ||
             (typeof decoded.value !== 'string' && typeof decoded.value !== 'number') ||
             !Number.isSafeInteger(decoded.id) ||
             Number(decoded.id) <= 0
@@ -374,6 +385,7 @@ export class CatalogService {
           version: 1,
           sort: filter.sort,
           order: filter.order,
+          filterKey,
           value,
           id: row.id,
         })).toString('base64url');
