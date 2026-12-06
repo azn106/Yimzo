@@ -6,11 +6,13 @@ describe('non-destructive song catalogue deletion', () => {
   it('hides a song and removes playlist/favourite references without touching media paths', async () => {
     const store = new InMemoryYimstaStore();
     const repo = new InMemoryCatalogRepository(store);
+    store.data.artists.push({ id: 1, name: 'Artist', artworkPath: null });
+    store.data.albums.push({ id: 3, artistId: 1, title: 'Album', year: null, artworkPath: null });
     store.data.songs.push({
       id: 41,
       libraryId: 1,
       artistId: 1,
-      albumId: null,
+      albumId: 3,
       title: 'Keep the Audio',
       normalizedTitle: 'keep the audio',
       mainAudioPath: '/media/Artist/Keep the Audio.flac',
@@ -43,6 +45,8 @@ describe('non-destructive song catalogue deletion', () => {
     await expect(repo.listSongs()).resolves.toEqual([]);
     expect(store.data.playlistSongs).toEqual([]);
     expect(store.data.favorites).toEqual([]);
+    await expect(repo.listArtists()).resolves.toEqual([]);
+    await expect(repo.listAlbums()).resolves.toEqual([]);
 
     // A later library scan that rediscovers the same audio path must not
     // silently restore a song the user has deliberately hidden.
