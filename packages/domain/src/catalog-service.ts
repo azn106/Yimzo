@@ -130,6 +130,7 @@ export interface CatalogRepositoryPort {
     sort: 'title' | 'artist' | 'album' | 'recent' | 'duration';
     order: 'asc' | 'desc';
     limit: number;
+    offset?: number;
     cursorValue?: string | number;
     cursorId?: number;
   }): Promise<{ rows: SongRecord[]; total: number }>;
