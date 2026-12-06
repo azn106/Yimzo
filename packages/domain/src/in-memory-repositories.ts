@@ -1285,6 +1285,10 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
       }));
   }
 
+  async findPlaylistById(id: number): Promise<PlaylistRecord | null> {
+    return this.store.data.playlists.find((playlist) => playlist.id === id) ?? null;
+  }
+
   async getPlaylistWithSongs(playlistId: number, userId: number) {
     const pl = this.store.data.playlists.find((p) => p.id === playlistId);
     if (!pl) return null;
