@@ -478,19 +478,38 @@ export class CatalogService {
     }
 
     const variant = detectAudioVariant(baseName, rawTitle);
-    // Remove a trailing variant marker before interpreting "Artist - Title".
-    // Otherwise "Song Title - Instrumental" is incorrectly parsed as artist
-    // "Song Title" and title "Instrumental".
+    // Strip a trailing variant marker before parsing the filename. In an
+    // artist-folder layout, the folder is authoritative and the filename is
+    // the complete title (which itself may contain dashes).
     const filenameTitle = cleanSongTitle(baseName);
     const hasEmbeddedTitle = rawTitle !== baseName;
-    const dashMatch = filenameTitle.match(/^(.*?)\s*-\s*(.+)$/);
-    if (dashMatch) {
-      if (parsedArtists.length === 0 && dashMatch[1].trim()) {
-        parsedArtists = parseArtists(dashMatch[1]);
+    let usedFolderArtist = false;
+    if (parsedArtists.length === 0) {
+      const library = await this.repo.findLibraryById(libraryId);
+      if (library) {
+        const libraryRoot = path.resolve(library.path);
+        const parentDirectory = path.resolve(path.dirname(audioFullPath));
+        const relativeParent = path.relative(libraryRoot, parentDirectory);
+        const relativeSegments = relativeParent.split(path.sep).filter(Boolean);
+        const isDirectArtistFolder =
+          relativeSegments.length === 1 &&
+          !relativeParent.startsWith('..') &&
+          !path.isAbsolute(relativeParent);
+        if (isDirectArtistFolder) {
+          const folderArtist = path.basename(parentDirectory).trim();
+          if (folderArtist) {
+            parsedArtists = [folderArtist];
+            usedFolderArtist = true;
+          }
+        }
       }
-      if (!hasEmbeddedTitle) rawTitle = dashMatch[2].trim();
-    } else if (!hasEmbeddedTitle) {
-      rawTitle = filenameTitle;
+    }
+    const dashMatch = filenameTitle.match(/^(.*?)\s*-\s*(.+)$/);
+    if (!hasEmbeddedTitle) {
+      rawTitle = !usedFolderArtist && dashMatch ? dashMatch[2].trim() : filenameTitle;
+    }
+    if (!usedFolderArtist && parsedArtists.length === 0 && dashMatch?.[1].trim()) {
+      parsedArtists = parseArtists(dashMatch[1]);
     }
 
     if (canonical) {
@@ -512,25 +531,6 @@ export class CatalogService {
       }
     }
 
-    if (parsedArtists.length === 0) {
-      // In the authoritative <library>/<Artist>/<Song> layout, untagged
-      // originals and instrumentals inherit their artist from the folder.
-      const library = await this.repo.findLibraryById(libraryId);
-      if (library) {
-        const libraryRoot = path.resolve(library.path);
-        const parentDirectory = path.resolve(path.dirname(audioFullPath));
-        const relativeParent = path.relative(libraryRoot, parentDirectory);
-        const relativeSegments = relativeParent.split(path.sep).filter(Boolean);
-        const isDirectArtistFolder =
-          relativeSegments.length === 1 &&
-          !relativeParent.startsWith('..') &&
-          !path.isAbsolute(relativeParent);
-        if (isDirectArtistFolder) {
-          const folderArtist = path.basename(parentDirectory).trim();
-          if (folderArtist) parsedArtists = [folderArtist];
-        }
-      }
-    }
     if (parsedArtists.length === 0) parsedArtists = ['Unknown Artist'];
     const title = cleanSongTitle(rawTitle);
     const normalizedTitle = normalizeSongTitle(title);
