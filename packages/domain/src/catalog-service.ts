@@ -156,6 +156,7 @@ export interface CatalogRepositoryPort {
     source?: string | null;
   }): Promise<LyricAssetRecord>;
   deactivateMissingLocalLyricAssets(songId: number, presentPaths: string[]): Promise<number>;
+  deactivateAllLyricAssets(songId: number): Promise<number>;
 
   listPlaylistsForUser(userId: number): Promise<Array<PlaylistRecord & { songCount: number; shared: boolean }>>;
   getPlaylistWithSongs(playlistId: number, userId: number): Promise<{ playlist: PlaylistRecord; songIds: number[]; sharedUserIds: number[] } | null>;
