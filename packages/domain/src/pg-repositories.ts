@@ -1638,6 +1638,68 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
     const result = await this.db.query('SELECT s.* FROM songs s ' + joins + ' WHERE ' + where + cursorClause + ' ORDER BY ' + sortColumn + ' ' + direction + ', s.id ' + direction + ' LIMIT $' + pageParams.length, pageParams);
     return { rows: result.rows.map((row) => this.mapSong(row)), total };
   }
+  async searchInstant(query: string, limit: number): Promise<Array<{
+    type: 'song' | 'artist' | 'album'; id: string; title: string; subtitle: string; artworkUrl: string | null;
+  }>> {
+    const result = await this.db.query(
+      `WITH song_matches AS (
+        SELECT 'song'::text AS type, s.id::text AS id, s.title,
+               COALESCE(a.name, 'Unknown Artist') AS subtitle,
+               CASE WHEN s.artwork_path IS NOT NULL OR alb.artwork_path IS NOT NULL OR a.artwork_path IS NOT NULL
+                    THEN '/api/songs/' || s.id::text || '/artwork' ELSE NULL END AS artwork_url,
+               0 AS category_order, LOWER(s.title) AS sort_value
+          FROM songs s
+          LEFT JOIN artists a ON a.id = s.artist_id
+          LEFT JOIN albums alb ON alb.id = s.album_id
+         WHERE s.is_hidden = FALSE
+           AND (s.main_audio_path IS NOT NULL OR s.instrumental_audio_path IS NOT NULL)
+           AND (LOWER(s.title) LIKE LOWER($1) || '%'
+             OR EXISTS (
+               SELECT 1 FROM song_artists sa
+               INNER JOIN artists search_artist ON search_artist.id = sa.artist_id
+                WHERE sa.song_id = s.id AND LOWER(search_artist.name) LIKE LOWER($1) || '%'
+             ))
+         ORDER BY LOWER(s.title), s.id
+         LIMIT $2
+      ), artist_matches AS (
+        SELECT 'artist'::text AS type, a.id::text AS id, a.name AS title,
+               'Artist'::text AS subtitle,
+               CASE WHEN a.artwork_path IS NOT NULL THEN '/api/artists/' || a.id::text || '/artwork' ELSE NULL END AS artwork_url,
+               1 AS category_order, LOWER(a.name) AS sort_value
+          FROM artists a
+         WHERE LOWER(a.name) LIKE LOWER($1) || '%'
+         ORDER BY LOWER(a.name), a.id
+         LIMIT $2
+      ), album_matches AS (
+        SELECT 'album'::text AS type, alb.id::text AS id, alb.title,
+               COALESCE(a.name, 'Unknown Artist') AS subtitle,
+               CASE WHEN alb.artwork_path IS NOT NULL THEN '/api/albums/' || alb.id::text || '/artwork' ELSE NULL END AS artwork_url,
+               2 AS category_order, LOWER(alb.title) AS sort_value
+          FROM albums alb
+          LEFT JOIN artists a ON a.id = alb.artist_id
+         WHERE LOWER(alb.title) LIKE LOWER($1) || '%'
+         ORDER BY LOWER(alb.title), alb.id
+         LIMIT $2
+      )
+      SELECT type, id, title, subtitle, artwork_url
+        FROM (
+          SELECT * FROM song_matches
+          UNION ALL SELECT * FROM artist_matches
+          UNION ALL SELECT * FROM album_matches
+        ) suggestions
+       ORDER BY category_order, sort_value, id
+      `,
+      [query, Math.max(1, Math.min(limit, 8))],
+    );
+    return result.rows.map((row: any) => ({
+      type: row.type,
+      id: String(row.id),
+      title: row.title,
+      subtitle: row.subtitle,
+      artworkUrl: row.artwork_url ?? null,
+    }));
+  }
+
   async deleteSong(id: number): Promise<boolean> {
     return this.db.withTransaction(async (_tx, client) => {
       const locked = await client.query('SELECT id FROM songs WHERE id = $1 FOR UPDATE', [id]);
