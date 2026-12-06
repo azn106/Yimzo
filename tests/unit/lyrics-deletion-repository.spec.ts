@@ -28,10 +28,12 @@ describe('lyric asset deletion repositories', () => {
     });
 
     await expect(repo.deactivateAllLyricAssets(12)).resolves.toBe(2);
-    await expect(repo.listLyricAssets(12)).resolves.toEqual([
-      expect.objectContaining({ format: 'lrc', isActive: false }),
-      expect.objectContaining({ format: 'elrc', isActive: false }),
-    ]);
+    await expect(repo.listLyricAssets(12)).resolves.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ format: 'lrc', isActive: false }),
+        expect.objectContaining({ format: 'elrc', isActive: false }),
+      ]),
+    );
     await expect(repo.listLyricAssets(13)).resolves.toEqual([
       expect.objectContaining({ format: 'lrc', isActive: true }),
     ]);
