@@ -478,12 +478,38 @@ export class CatalogService {
     }
 
     const variant = detectAudioVariant(baseName, rawTitle);
-    const dashMatch = baseName.match(
-      /^(.*?)\s*-\s*(.*?)(?:\s*[\(\[\{](?:Instrumental|Karaoke|Vocals|Backing|Inst|Inst\.)[^\)\]\}]*[\)\]\}])?$/i,
-    );
-    if (dashMatch) {
-      if (parsedArtists.length === 0 && dashMatch[1]) parsedArtists = parseArtists(dashMatch[1]);
-      if (rawTitle === baseName && dashMatch[2]) rawTitle = dashMatch[2].trim();
+    // Strip a trailing variant marker before parsing the filename. In an
+    // artist-folder layout, the folder is authoritative and the filename is
+    // the complete title (which itself may contain dashes).
+    const filenameTitle = cleanSongTitle(baseName);
+    const hasEmbeddedTitle = rawTitle !== baseName;
+    let usedFolderArtist = false;
+    if (parsedArtists.length === 0) {
+      const library = await this.repo.findLibraryById(libraryId);
+      if (library) {
+        const libraryRoot = path.resolve(library.path);
+        const parentDirectory = path.resolve(path.dirname(audioFullPath));
+        const relativeParent = path.relative(libraryRoot, parentDirectory);
+        const relativeSegments = relativeParent.split(path.sep).filter(Boolean);
+        const isDirectArtistFolder =
+          relativeSegments.length === 1 &&
+          !relativeParent.startsWith('..') &&
+          !path.isAbsolute(relativeParent);
+        if (isDirectArtistFolder) {
+          const folderArtist = path.basename(parentDirectory).trim();
+          if (folderArtist) {
+            parsedArtists = [folderArtist];
+            usedFolderArtist = true;
+          }
+        }
+      }
+    }
+    const dashMatch = filenameTitle.match(/^(.*?)\s*-\s*(.+)$/);
+    if (!hasEmbeddedTitle) {
+      rawTitle = !usedFolderArtist && dashMatch ? dashMatch[2].trim() : filenameTitle;
+    }
+    if (!usedFolderArtist && parsedArtists.length === 0 && dashMatch?.[1].trim()) {
+      parsedArtists = parseArtists(dashMatch[1]);
     }
 
     if (canonical) {
