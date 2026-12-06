@@ -36,7 +36,7 @@ describe('playlist cover and public visibility repository support', () => {
     const updated = await repo.updatePlaylist(4, 7, { coverPath: 'abc123.webp' });
     expect(query).toHaveBeenCalledWith(
       expect.stringContaining('cover_path = CASE WHEN $5 THEN $6 ELSE cover_path END'),
-      [4, 7, null, null, true, 'abc123.webp'],
+      [4, 7, null, null, true, 'abc123.webp', null],
     );
     expect(updated?.coverPath).toBe('abc123.webp');
   });
