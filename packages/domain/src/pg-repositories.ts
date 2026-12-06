@@ -1887,6 +1887,17 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
     });
   }
 
+  async deactivateAllLyricAssets(songId: number): Promise<number> {
+    return this.db.withTransaction(async (_tx, client) => {
+      await client.query('SELECT id FROM songs WHERE id = $1 FOR UPDATE', [songId]);
+      const res = await client.query(
+        'UPDATE lyric_assets SET is_active = FALSE, updated_at = NOW() WHERE song_id = $1 AND is_active = TRUE',
+        [songId],
+      );
+      return res.rowCount ?? 0;
+    });
+  }
+
   async listPlaylistsForUser(
     userId: number,
   ): Promise<Array<PlaylistRecord & { songCount: number; shared: boolean }>> {

@@ -1249,6 +1249,18 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
     return changed;
   }
 
+  async deactivateAllLyricAssets(songId: number): Promise<number> {
+    let changed = 0;
+    for (const asset of this.store.data.lyricAssets) {
+      if (asset.songId === songId && asset.isActive) {
+        asset.isActive = false;
+        asset.updatedAt = new Date();
+        changed++;
+      }
+    }
+    return changed;
+  }
+
   async listPlaylistsForUser(userId: number): Promise<Array<PlaylistRecord & { songCount: number; shared: boolean }>> {
     const sharedIds = new Set(
       this.store.data.playlistShares.filter((ps) => ps.userId === userId).map((ps) => ps.playlistId),
