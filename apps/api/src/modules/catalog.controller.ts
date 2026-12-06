@@ -431,10 +431,30 @@ export class CatalogController {
     return { albums: await this.ctx.catalogRepo.listAlbums() };
   }
 
+  @Get('users/lookup')
+  async lookupUser(@Req() req: Request, @Query('username') rawUsername?: string) {
+    await requireUser(this.ctx, req);
+    const username = typeof rawUsername === 'string' ? rawUsername.trim() : '';
+    if (!/^[a-zA-Z0-9._-]{2,40}$/.test(username)) {
+      throw new BadRequestException('A valid username is required');
+    }
+    const user = await this.ctx.usersRepo.findByUsername(username);
+    if (!user) throw new NotFoundException('User not found');
+    return { user: { id: user.id, username: user.username } };
+  }
+
   @Get('playlists')
   async listPlaylists(@Req() req: Request) {
     const user = await requireUser(this.ctx, req);
-    return { playlists: await this.ctx.catalogRepo.listPlaylistsForUser(user.sub) };
+    const rows = await this.ctx.catalogRepo.listPlaylistsForUser(user.sub);
+    return {
+      playlists: rows.map((playlist) => ({
+        ...playlist,
+        isOwner: !playlist.shared,
+        canEdit: !playlist.shared,
+        permission: playlist.shared ? 'view' : 'owner',
+      })),
+    };
   }
 
   @Post('playlists')
@@ -457,11 +477,24 @@ export class CatalogController {
         return s ? this.ctx.catalogService.toSongDto(s) : null;
       }),
     );
+    const sharedUsers = await Promise.all(
+      found.sharedUserIds.map(async (userId) => {
+        const sharedUser = await this.ctx.usersRepo.findById(userId);
+        return sharedUser ? { id: sharedUser.id, username: sharedUser.username } : null;
+      }),
+    );
+    const isOwner = found.playlist.userId === user.sub;
     return {
-      playlist: found.playlist,
+      playlist: {
+        ...found.playlist,
+        isOwner,
+        canEdit: isOwner,
+        permission: isOwner ? 'owner' : 'view',
+      },
       songIds: found.songIds,
       songs: songs.filter(Boolean),
       sharedUserIds: found.sharedUserIds,
+      sharedUsers: sharedUsers.filter(Boolean),
     };
   }
 
