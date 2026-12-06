@@ -1316,11 +1316,12 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
     return pl;
   }
 
-  async updatePlaylist(playlistId: number, userId: number, patch: { name?: string; description?: string | null }) {
+  async updatePlaylist(playlistId: number, userId: number, patch: { name?: string; description?: string | null; coverPath?: string | null }) {
     const pl = this.store.data.playlists.find((p) => p.id === playlistId && p.userId === userId);
     if (!pl) return null;
     if (patch.name !== undefined) pl.name = patch.name;
     if (patch.description !== undefined) pl.description = patch.description;
+    if (Object.prototype.hasOwnProperty.call(patch, 'coverPath')) pl.coverPath = patch.coverPath ?? null;
     pl.updatedAt = new Date();
     return pl;
   }
