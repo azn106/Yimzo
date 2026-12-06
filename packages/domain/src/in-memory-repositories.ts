@@ -1047,9 +1047,11 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
 
   async deleteSong(id: number): Promise<boolean> {
     const song = await this.findSongById(id);
-    if (!song || song.isHidden) return false;
-    song.isHidden = true;
-    song.updatedAt = new Date();
+    if (!song) return false;
+    if (!song.isHidden) {
+      song.isHidden = true;
+      song.updatedAt = new Date();
+    }
     this.store.data.playlistSongs = this.store.data.playlistSongs.filter((entry) => entry.songId !== id);
     this.store.data.favorites = this.store.data.favorites.filter((entry) => entry.songId !== id);
     return true;
