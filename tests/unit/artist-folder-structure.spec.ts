@@ -218,6 +218,17 @@ describe('Phase 2: Authoritative Artist Folder Structure & Legacy Flat Compatibi
     expect(paired.mainAudioPath).toBe(originalPath);
     expect(paired.instrumentalAudioPath).toBe(instrumentalPath);
     expect((await catalogRepo.listSongs()).map((song) => song.id)).toEqual([original.id]);
+
+    // The artist folder is authoritative even when the song title itself contains a dash.
+    const dashedOriginalPath = path.join(artistDir, 'Love - Song.mp3');
+    const dashedInstrumentalPath = path.join(artistDir, 'Love - Song - Instrumental.mp3');
+    await fs.writeFile(dashedOriginalPath, Buffer.from('untagged-dashed-original'));
+    await fs.writeFile(dashedInstrumentalPath, Buffer.from('untagged-dashed-instrumental'));
+    const dashedOriginal = await catalogService.importAudioFile(library.id, dashedOriginalPath);
+    const dashedPair = await catalogService.importAudioFile(library.id, dashedInstrumentalPath);
+    expect(dashedPair.id).toBe(dashedOriginal.id);
+    expect(dashedPair.title).toBe('Love - Song');
+    expect((await catalogRepo.getSongArtists(dashedPair.id)).map((artist) => artist.name)).toEqual(['SZA']);
   });
 
   it('never writes replacement instrumental inside MEDIA_ROOT/songs when song.mainAudioPath is missing on disk', async () => {
