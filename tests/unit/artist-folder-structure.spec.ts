@@ -167,7 +167,7 @@ describe('Phase 2: Authoritative Artist Folder Structure & Legacy Flat Compatibi
     });
 
     expect(path.basename(writtenLrc)).toBe('SZA - Snooze.lrc');
-    expect(path.basename(writtenElrc)).toBe('SZA - Snooze.elrc.lrc');
+    expect(path.basename(writtenElrc)).toBe('SZA - Snooze.elrc');
     expect(resolveSidecarStemPath(instPath)).toBe(path.join(artistDir, 'SZA - Snooze'));
     expect(matchesSidecarLyricStem('SZA - Snooze', 'SZA - Snooze (Instrumental)', 'snooze')).toBe(
       true,
