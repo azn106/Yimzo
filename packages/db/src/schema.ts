@@ -156,6 +156,7 @@ export const songs = pgTable(
   },
   (table) => [
     index('songs_library_idx').on(table.libraryId),
+    index('songs_visible_library_idx').on(table.libraryId, table.id).where(sql`${table.isHidden} = FALSE`),
     index('songs_norm_title_idx').on(table.normalizedTitle),
     index('idx_songs_artist_id').on(table.artistId),
     index('idx_songs_album_id').on(table.albumId),
