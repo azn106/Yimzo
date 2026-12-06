@@ -109,6 +109,8 @@ export interface CatalogRepositoryPort {
   }): Promise<AlbumRecord>;
   listArtists(): Promise<Array<ArtistRecord & { songCount: number }>>;
   listAlbums(): Promise<Array<AlbumRecord & { artistName: string; songCount: number }>>;
+  listArtistsPage(filter: { limit: number; afterName?: string; afterId?: number }): Promise<{ rows: Array<ArtistRecord & { songCount: number }>; total: number }>;
+  listAlbumsPage(filter: { limit: number; afterTitle?: string; afterId?: number }): Promise<{ rows: Array<AlbumRecord & { artistName: string; songCount: number; artistArtworkPath?: string | null }>; total: number }>;
 
   searchInstant?(query: string, limit: number): Promise<Array<{
     type: 'song' | 'artist' | 'album'; id: string; title: string; subtitle: string; artworkUrl: string | null;
