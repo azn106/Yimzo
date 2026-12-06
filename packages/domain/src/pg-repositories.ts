@@ -1634,7 +1634,7 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
       pageParams.push(filter.cursorId); const idParam = pageParams.length;
       cursorClause = ' AND (' + sortColumn + ', s.id) ' + comparison + ' ($' + valueParam + ', $' + idParam + ')';
     }
-    pageParams.push(Math.max(1, Math.min(filter.limit, 100)));
+    pageParams.push(Math.max(1, Math.min(filter.limit, 500)));
     const result = await this.db.query('SELECT s.* FROM songs s ' + joins + ' WHERE ' + where + cursorClause + ' ORDER BY ' + sortColumn + ' ' + direction + ', s.id ' + direction + ' LIMIT $' + pageParams.length, pageParams);
     return { rows: result.rows.map((row) => this.mapSong(row)), total };
   }
