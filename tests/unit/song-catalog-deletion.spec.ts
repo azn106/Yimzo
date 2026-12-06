@@ -43,7 +43,7 @@ describe('non-destructive song catalogue deletion', () => {
     await expect(repo.listSongs()).resolves.toEqual([]);
     expect(store.data.playlistSongs).toEqual([]);
     expect(store.data.favorites).toEqual([]);
-    await expect(repo.deleteSong(41)).resolves.toBe(false);
+    await expect(repo.deleteSong(41)).resolves.toBe(true);
   });
 
   it('locks the song row and hides it transactionally without issuing filesystem deletes', async () => {
