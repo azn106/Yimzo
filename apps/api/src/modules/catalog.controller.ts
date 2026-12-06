@@ -163,12 +163,9 @@ export class CatalogController {
       return { ...song, hasInstrumental: true };
     }
 
-    // Keep legacy/library-scanned instrumental paths working as well.
-    const record = await this.ctx.catalogRepo.findSongById(song.id);
-    const legacyPath = record?.instrumentalAudioPath ?? null;
-    return legacyPath && fsSync.existsSync(legacyPath)
-      ? { ...song, hasInstrumental: true }
-      : song;
+    // The DTO already checks the legacy songs.instrumental_audio_path.
+    // Only the active-asset pointer is additional information here.
+    return song;
   }
 
   @Post('songs/:id/stream-ticket')
