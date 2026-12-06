@@ -43,6 +43,24 @@ describe('non-destructive song catalogue deletion', () => {
     await expect(repo.listSongs()).resolves.toEqual([]);
     expect(store.data.playlistSongs).toEqual([]);
     expect(store.data.favorites).toEqual([]);
+
+    // A later library scan that rediscovers the same audio path must not
+    // silently restore a song the user has deliberately hidden.
+    await repo.upsertSongFromScan({
+      libraryId: 1,
+      primaryArtistId: 1,
+      artistIds: [1],
+      albumId: null,
+      title: 'Keep the Audio',
+      normalizedTitle: 'keep the audio',
+      audioPath: '/media/Artist/Keep the Audio.flac',
+      isInstrumental: false,
+      duration: 180,
+      fileSize: 1000,
+      format: 'flac',
+    });
+    expect((await repo.findSongById(41))?.isHidden).toBe(true);
+    await expect(repo.listSongs()).resolves.toEqual([]);
     await expect(repo.deleteSong(41)).resolves.toBe(true);
   });
 
