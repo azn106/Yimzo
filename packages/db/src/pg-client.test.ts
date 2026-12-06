@@ -77,7 +77,7 @@ describe('lyrics asset schema', () => {
 describe('runMigrations', () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it('applies all numbered migrations 0000-0015 in order and records checksums', async () => {
+  it('applies all numbered migrations 0000-0016 in order and records checksums', async () => {
     const fake = createFakePool();
     await runMigrations(fake.pool);
 
@@ -98,6 +98,7 @@ describe('runMigrations', () => {
       '0013_artist_artwork_metadata.sql',
       '0014_remove_legacy_app_urls.sql',
       '0015_song_catalog_soft_delete.sql',
+      '0016_catalogue_keyset_indexes.sql',
     ]);
 
     const migrationSql = fake.statements.filter(
@@ -117,9 +118,10 @@ describe('runMigrations', () => {
         sql.startsWith('-- 0012_lyrics_asset_history.sql') ||
         sql.startsWith('-- 0013_artist_artwork_metadata.sql') ||
         sql.startsWith("DELETE FROM settings WHERE key = 'app_urls'") ||
-        sql.startsWith('-- 0015_song_catalog_soft_delete.sql'),
+        sql.startsWith('-- 0015_song_catalog_soft_delete.sql') ||
+        sql.startsWith('-- Indexes supporting server-side catalogue ordering and keyset pagination.'),
     );
-    expect(migrationSql).toHaveLength(16);
+    expect(migrationSql).toHaveLength(17);
 
     expect(fake.client.release).toHaveBeenCalledOnce();
     expect(fake.client.query).toHaveBeenCalledWith('SELECT pg_advisory_lock($1, $2)', [190352, 1]);
