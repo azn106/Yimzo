@@ -287,16 +287,20 @@ export class CatalogController {
     const requestedVariant: 'original' | 'instrumental' =
       variantQuery === 'instrumental' ? 'instrumental' : 'original';
 
-    let filePath = this.ctx.mediaStorage.resolveActivePath(song.id, requestedVariant);
-    if (!filePath) {
-      filePath =
-        requestedVariant === 'instrumental'
-          ? song.instrumentalAudioPath || song.mainAudioPath
-          : song.mainAudioPath || song.instrumentalAudioPath;
-    }
+    // Never substitute vocals for an instrumental request (or vice versa).
+    // A successful response must always contain the exact requested variant.
+    const filePath =
+      this.ctx.mediaStorage.resolveActivePath(song.id, requestedVariant) ??
+      (requestedVariant === 'instrumental' ? song.instrumentalAudioPath : song.mainAudioPath);
 
     if (!filePath || !fsSync.existsSync(filePath)) {
-      res.status(404).json({ error: 'Audio file missing from disk', code: 'AUDIO_MISSING' });
+      const instrumentalRequested = requestedVariant === 'instrumental';
+      res.status(404).json({
+        error: instrumentalRequested ? 'Instrumental audio is not available for this song' : 'Original audio is not available for this song',
+        code: instrumentalRequested ? 'INSTRUMENTAL_AUDIO_MISSING' : 'ORIGINAL_AUDIO_MISSING',
+        songId,
+        variant: requestedVariant,
+      });
       return;
     }
 
