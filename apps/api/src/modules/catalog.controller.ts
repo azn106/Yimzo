@@ -26,6 +26,7 @@ import {
   CreatePlaylistSchema,
   SharePlaylistSchema,
   SongFilterQuerySchema,
+  InstantSearchQuerySchema,
   type SongDto,
   UpdatePlaylistSchema,
 } from '@yimsta/contracts';
@@ -105,6 +106,26 @@ export class CatalogController {
     const deleted = await this.ctx.catalogRepo.deleteLibrary(id);
     if (!deleted) throw new NotFoundException(`Library ${id} not found`);
     return { ok: true };
+  }
+
+  @Get('search/instant')
+  async instantSearch(@Req() req: Request, @Query() query: Record<string, unknown>) {
+    const user = await tryOptionalUser(this.ctx, req);
+    if (!user) {
+      const guestJwt = extractGuestToken(req);
+      if (!guestJwt) {
+        await requireUser(this.ctx, req);
+      } else {
+        const claims = this.ctx.authService.verifyGuestToken(guestJwt);
+        await this.ctx.sessionCoordinator.assertValidGuestController(
+          claims.sessionId,
+          claims.controllerId,
+          claims.jti,
+        );
+      }
+    }
+    const parsed = InstantSearchQuerySchema.parse(query);
+    return { items: await this.ctx.catalogService.instantSearch(parsed.q, parsed.limit) };
   }
 
   @Get('songs')
