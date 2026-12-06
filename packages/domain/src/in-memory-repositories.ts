@@ -999,7 +999,7 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
         if (sa.artistId === a.id && this.store.data.songs.some((song) => song.id === sa.songId && !song.isHidden)) songIds.add(sa.songId);
       }
       return { ...a, songCount: songIds.size };
-    }).filter((artist) => artist.songCount > 0);
+    });
   }
 
   async listAlbums(): Promise<Array<AlbumRecord & { artistName: string; songCount: number }>> {
@@ -1007,7 +1007,7 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
       const artist = this.store.data.artists.find((a) => a.id === alb.artistId);
       const songCount = this.store.data.songs.filter((s) => s.albumId === alb.id && !s.isHidden).length;
       return { ...alb, artistName: artist?.name ?? 'Unknown Artist', songCount };
-    }).filter((album) => album.songCount > 0);
+    });
   }
 
   async listSongs(filter?: {
