@@ -125,6 +125,7 @@ export interface PlaylistRecord {
   userId: number;
   name: string;
   description: string | null;
+  coverPath?: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
