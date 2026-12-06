@@ -26,7 +26,7 @@ import {
   CreatePlaylistSchema,
   SharePlaylistSchema,
   SongFilterQuerySchema,
-  SongDto,
+  type SongDto,
   UpdatePlaylistSchema,
 } from '@yimsta/contracts';
 import { DomainAuthError, validateMediaLibraryPath } from '@yimsta/domain';
