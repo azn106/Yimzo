@@ -190,6 +190,36 @@ describe('Phase 2: Authoritative Artist Folder Structure & Legacy Flat Compatibi
     expect(dto.hasElrc).toBe(true);
   });
 
+  it('infers untagged artists from the artist folder and pairs Song Title - Instrumental files', async () => {
+    const dir = path.join(tmpRoot, 'untagged-instrumental-pair');
+    const libDir = path.join(dir, 'library');
+    const artistDir = path.join(libDir, 'SZA');
+    await fs.mkdir(artistDir, { recursive: true });
+
+    // Invalid media bytes make music-metadata fall back to filename parsing.
+    const originalPath = path.join(artistDir, 'Snooze.mp3');
+    const instrumentalPath = path.join(artistDir, 'Snooze - Instrumental.mp3');
+    await fs.writeFile(originalPath, Buffer.from('untagged-original-fixture'));
+    await fs.writeFile(instrumentalPath, Buffer.from('untagged-instrumental-fixture'));
+
+    const store = new InMemoryYimstaStore();
+    const catalogRepo = new InMemoryCatalogRepository(store);
+    const catalogService = new CatalogService(catalogRepo, path.join(dir, 'artwork'));
+    const library = await catalogRepo.createLibrary('Main', libDir);
+
+    const original = await catalogService.importAudioFile(library.id, originalPath);
+    expect(original.title).toBe('Snooze');
+    expect((await catalogRepo.getSongArtists(original.id)).map((artist) => artist.name)).toEqual(['SZA']);
+
+    const paired = await catalogService.importAudioFile(library.id, instrumentalPath);
+    expect(paired.id).toBe(original.id);
+    expect(paired.title).toBe('Snooze');
+    expect(paired.variant).toBe('original');
+    expect(paired.mainAudioPath).toBe(originalPath);
+    expect(paired.instrumentalAudioPath).toBe(instrumentalPath);
+    expect((await catalogRepo.listSongs()).map((song) => song.id)).toEqual([original.id]);
+  });
+
   it('never writes replacement instrumental inside MEDIA_ROOT/songs when song.mainAudioPath is missing on disk', async () => {
     const dir = path.join(tmpRoot, 'replace-inst-media-root-guard');
     const libDir = path.join(dir, 'library');
