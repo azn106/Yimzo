@@ -151,8 +151,18 @@ export class CatalogController {
       }
     }
     const song = await this.ctx.catalogRepo.findSongById(id);
-    if (!song) throw new NotFoundException(`Song ${id} not found`);
+    if (!song || song.isHidden) throw new NotFoundException(`Song ${id} not found`);
     return { song: await this.withInstrumentalAvailability(await this.ctx.catalogService.toSongDto(song)) };
+  }
+
+  @Delete('songs/:id')
+  async deleteSong(@Req() req: Request, @Param('id', ParseIntPipe) id: number) {
+    // Deleting from the shared catalogue is an administrative action. The song's
+    // original/instrumental files remain untouched on disk for recovery.
+    await requireAdmin(this.ctx, req);
+    const deleted = await this.ctx.catalogRepo.deleteSong(id);
+    if (!deleted) throw new NotFoundException(`Song ${id} not found`);
+    return { ok: true, songId: id, mediaDeleted: false };
   }
 
   private async withInstrumentalAvailability(song: SongDto): Promise<SongDto> {
@@ -209,7 +219,7 @@ export class CatalogController {
     }
 
     const song = await this.ctx.catalogRepo.findSongById(id);
-    if (!song) {
+    if (!song || song.isHidden) {
       throw new NotFoundException(`Song ${id} not found`);
     }
 
@@ -299,7 +309,7 @@ export class CatalogController {
     }
 
     const song = await this.ctx.catalogRepo.findSongById(songId);
-    if (!song) {
+    if (!song || song.isHidden) {
       res.status(404).json({ error: `Song ${songId} not found`, code: 'SONG_NOT_FOUND' });
       return;
     }
