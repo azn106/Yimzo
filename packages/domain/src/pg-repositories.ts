@@ -1599,6 +1599,103 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
     return res.rows.map((r) => this.mapSong(r));
   }
 
+
+  async listSongsPage(filter: {
+    playlistId?: number; artistId?: number; albumId?: number; favoritesForUserId?: number;
+    query?: string; startsWith?: string; audioMode?: 'original' | 'instrumental';
+    sort: 'title' | 'artist' | 'album' | 'recent' | 'duration'; order: 'asc' | 'desc'; limit: number;
+    offset?: number; cursorValue?: string | number; cursorId?: number;
+  }): Promise<{ rows: SongRecord[]; total: number }> {
+    const conditions: string[] = ['s.is_hidden = FALSE', '(s.main_audio_path IS NOT NULL OR s.instrumental_audio_path IS NOT NULL)'];
+    const params: unknown[] = [];
+    const joins = 'LEFT JOIN artists a ON a.id = s.artist_id LEFT JOIN albums alb ON alb.id = s.album_id';
+    const add = (value: unknown): string => { params.push(value); return '$' + params.length; };
+    if (filter.playlistId !== undefined) conditions.push('EXISTS (SELECT 1 FROM playlist_songs ps WHERE ps.song_id = s.id AND ps.playlist_id = ' + add(filter.playlistId) + ')');
+    if (filter.favoritesForUserId !== undefined) conditions.push('EXISTS (SELECT 1 FROM favorites fav WHERE fav.song_id = s.id AND fav.user_id = ' + add(filter.favoritesForUserId) + ')');
+    if (filter.albumId !== undefined) conditions.push('s.album_id = ' + add(filter.albumId));
+    if (filter.artistId !== undefined) {
+      const id = add(filter.artistId);
+      conditions.push('(s.artist_id = ' + id + ' OR EXISTS (SELECT 1 FROM song_artists sa WHERE sa.song_id = s.id AND sa.artist_id = ' + id + '))');
+    }
+    if (filter.audioMode === 'original') conditions.push('s.main_audio_path IS NOT NULL');
+    if (filter.audioMode === 'instrumental') conditions.push('s.instrumental_audio_path IS NOT NULL');
+    if (filter.query?.trim()) {
+      const q = add('%' + filter.query.trim() + '%');
+      conditions.push('(s.title ILIKE ' + q + " OR COALESCE(a.name, '') ILIKE " + q + " OR COALESCE(alb.title, '') ILIKE " + q + ' OR EXISTS (SELECT 1 FROM song_artists search_sa INNER JOIN artists search_a ON search_a.id = search_sa.artist_id WHERE search_sa.song_id = s.id AND search_a.name ILIKE ' + q + '))');
+    }
+    if (filter.startsWith?.trim()) conditions.push('s.title ILIKE ' + add(filter.startsWith.trim()) + " || '%'");
+    const sortExpression: Record<typeof filter.sort, string> = {
+      title: 'LOWER(s.title)',
+      artist: "LOWER(COALESCE(a.name, ''))",
+      album: "LOWER(COALESCE(alb.title, ''))",
+      recent: 's.created_at',
+      duration: 's.duration',
+    };
+    const sortColumn = sortExpression[filter.sort];
+    const direction = filter.order === 'desc' ? 'DESC' : 'ASC';
+    const comparison = filter.order === 'desc' ? '<' : '>';
+    const where = conditions.join(' AND ');
+    const count = await this.db.query('SELECT COUNT(*)::int AS total FROM songs s ' + joins + ' WHERE ' + where, params);
+    const total = Number(count.rows[0]?.total ?? 0);
+    const pageParams = [...params];
+    let cursorClause = '';
+    if (filter.cursorValue !== undefined && filter.cursorId !== undefined) {
+      pageParams.push(filter.cursorValue);
+      const valueParam = pageParams.length;
+      pageParams.push(filter.cursorId);
+      const idParam = pageParams.length;
+      cursorClause = ' AND (' + sortColumn + ', s.id) ' + comparison + ' ($' + valueParam + ', $' + idParam + ')';
+    }
+    pageParams.push(Math.max(1, Math.min(filter.limit, 500)));
+    const limitParam = pageParams.length;
+    let offsetClause = '';
+    if (filter.cursorValue === undefined && (filter.offset ?? 0) > 0) {
+      pageParams.push(Math.max(0, filter.offset ?? 0));
+      offsetClause = ' OFFSET $' + pageParams.length;
+    }
+    const pageSql = 'SELECT s.* FROM songs s ' + joins + ' WHERE ' + where + cursorClause +
+      ' ORDER BY ' + sortColumn + ' ' + direction + ', s.id ' + direction + ' LIMIT $' + limitParam + offsetClause;
+    const result = await this.db.query(pageSql, pageParams);
+    return { rows: result.rows.map((row) => this.mapSong(row)), total };
+  }
+
+  async searchInstant(query: string, limit: number): Promise<Array<{
+    type: 'song' | 'artist' | 'album'; id: string; title: string; subtitle: string; artworkUrl: string | null;
+  }>> {
+    const sql = [
+      'WITH song_matches AS (',
+      " SELECT 'song'::text AS type, s.id::text AS id, s.title, COALESCE(a.name, 'Unknown Artist') AS subtitle,",
+      " CASE WHEN s.artwork_path IS NOT NULL OR alb.artwork_path IS NOT NULL OR a.artwork_path IS NOT NULL THEN '/api/songs/' || s.id::text || '/artwork' ELSE NULL END AS artwork_url,",
+      ' 0 AS category_order, LOWER(s.title) AS sort_value',
+      ' FROM songs s LEFT JOIN artists a ON a.id = s.artist_id LEFT JOIN albums alb ON alb.id = s.album_id',
+      ' WHERE s.is_hidden = FALSE AND (s.main_audio_path IS NOT NULL OR s.instrumental_audio_path IS NOT NULL)',
+      " AND (LOWER(s.title) LIKE LOWER($1) || '%' OR EXISTS (SELECT 1 FROM song_artists sa INNER JOIN artists search_artist ON search_artist.id = sa.artist_id WHERE sa.song_id = s.id AND LOWER(search_artist.name) LIKE LOWER($1) || '%'))",
+      ' ORDER BY LOWER(s.title), s.id LIMIT GREATEST(1, $2 / 2)',
+      '), artist_matches AS (',
+      " SELECT 'artist'::text AS type, a.id::text AS id, a.name AS title, 'Artist'::text AS subtitle,",
+      " CASE WHEN a.artwork_path IS NOT NULL THEN '/api/artists/' || a.id::text || '/artwork' ELSE NULL END AS artwork_url,",
+      ' 1 AS category_order, LOWER(a.name) AS sort_value FROM artists a',
+      " WHERE LOWER(a.name) LIKE LOWER($1) || '%' ORDER BY LOWER(a.name), a.id LIMIT GREATEST(0, $2 / 4)",
+      '), album_matches AS (',
+      " SELECT 'album'::text AS type, alb.id::text AS id, alb.title, COALESCE(a.name, 'Unknown Artist') AS subtitle,",
+      " CASE WHEN alb.artwork_path IS NOT NULL THEN '/api/albums/' || alb.id::text || '/artwork' ELSE NULL END AS artwork_url,",
+      ' 2 AS category_order, LOWER(alb.title) AS sort_value FROM albums alb LEFT JOIN artists a ON a.id = alb.artist_id',
+      " WHERE LOWER(alb.title) LIKE LOWER($1) || '%' ORDER BY LOWER(alb.title), alb.id LIMIT GREATEST(0, $2 - GREATEST(1, $2 / 2) - GREATEST(0, $2 / 4))",
+      ')',
+      'SELECT type, id, title, subtitle, artwork_url FROM (',
+      ' SELECT * FROM song_matches UNION ALL SELECT * FROM artist_matches UNION ALL SELECT * FROM album_matches',
+      ') suggestions ORDER BY category_order, sort_value, id',
+    ].join('\n');
+    const result = await this.db.query(sql, [query, Math.max(1, Math.min(limit, 8))]);
+    return result.rows.map((row: any) => ({
+      type: row.type,
+      id: String(row.id),
+      title: row.title,
+      subtitle: row.subtitle,
+      artworkUrl: row.artwork_url ?? null,
+    }));
+  }
+
   async deleteSong(id: number): Promise<boolean> {
     return this.db.withTransaction(async (_tx, client) => {
       const locked = await client.query('SELECT id FROM songs WHERE id = $1 FOR UPDATE', [id]);
