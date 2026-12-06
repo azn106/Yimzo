@@ -509,7 +509,7 @@ export class CatalogController {
     const songs = await Promise.all(
       found.songIds.map(async (sid) => {
         const s = await this.ctx.catalogRepo.findSongById(sid);
-        return s ? this.ctx.catalogService.toSongDto(s) : null;
+        return s ? this.withInstrumentalAvailability(await this.ctx.catalogService.toSongDto(s)) : null;
       }),
     );
     const sharedUsers = await Promise.all(
