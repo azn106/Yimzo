@@ -497,7 +497,7 @@ export class CatalogController {
     const user = await requireUser(this.ctx, req);
     const input = CreatePlaylistSchema.parse(body);
     return {
-      playlist: await this.ctx.catalogRepo.createPlaylist(user.sub, input.name, input.description),
+      playlist: await this.ctx.catalogRepo.createPlaylist(user.sub, input.name, input.description, input.isPublic),
     };
   }
 
@@ -542,9 +542,10 @@ export class CatalogController {
   ) {
     const user = await requireUser(this.ctx, req);
     const input = UpdatePlaylistSchema.parse(body);
-    const patch: { name?: string; description?: string | null; coverPath?: string | null } = {
+    const patch: { name?: string; description?: string | null; coverPath?: string | null; isPublic?: boolean } = {
       name: input.name,
       description: input.description,
+      isPublic: input.isPublic,
     };
     if (input.coverUrl === null) patch.coverPath = null;
     const updated = await this.ctx.catalogRepo.updatePlaylist(id, user.sub, patch);
