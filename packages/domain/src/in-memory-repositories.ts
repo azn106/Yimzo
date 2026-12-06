@@ -1277,7 +1277,7 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
       this.store.data.playlistShares.filter((ps) => ps.userId === userId).map((ps) => ps.playlistId),
     );
     return this.store.data.playlists
-      .filter((p) => p.userId === userId || sharedIds.has(p.id))
+      .filter((p) => p.userId === userId || p.isPublic === true || sharedIds.has(p.id))
       .map((p) => ({
         ...p,
         songCount: this.store.data.playlistSongs.filter((ps) => ps.playlistId === p.id).length,
@@ -1295,7 +1295,7 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
     const isShared = this.store.data.playlistShares.some(
       (ps) => ps.playlistId === playlistId && ps.userId === userId,
     );
-    if (pl.userId !== userId && !isShared) return null;
+    if (pl.userId !== userId && !isShared && pl.isPublic !== true) return null;
     const songIds = this.store.data.playlistSongs
       .filter((ps) => ps.playlistId === playlistId)
       .sort((a, b) => a.position - b.position)
@@ -1306,13 +1306,14 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
     return { playlist: pl, songIds, sharedUserIds };
   }
 
-  async createPlaylist(userId: number, name: string, description?: string | null): Promise<PlaylistRecord> {
+  async createPlaylist(userId: number, name: string, description?: string | null, isPublic = false): Promise<PlaylistRecord> {
     const now = new Date();
     const pl: PlaylistRecord = {
       id: this.store.data.counters.playlist++,
       userId,
       name,
       description: description ?? null,
+      isPublic,
       createdAt: now,
       updatedAt: now,
     };
@@ -1320,12 +1321,13 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
     return pl;
   }
 
-  async updatePlaylist(playlistId: number, userId: number, patch: { name?: string; description?: string | null; coverPath?: string | null }) {
+  async updatePlaylist(playlistId: number, userId: number, patch: { name?: string; description?: string | null; coverPath?: string | null; isPublic?: boolean }) {
     const pl = this.store.data.playlists.find((p) => p.id === playlistId && p.userId === userId);
     if (!pl) return null;
     if (patch.name !== undefined) pl.name = patch.name;
     if (patch.description !== undefined) pl.description = patch.description;
     if (Object.prototype.hasOwnProperty.call(patch, 'coverPath')) pl.coverPath = patch.coverPath ?? null;
+    if (patch.isPublic !== undefined) pl.isPublic = patch.isPublic;
     pl.updatedAt = new Date();
     return pl;
   }
