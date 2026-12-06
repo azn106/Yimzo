@@ -110,6 +110,7 @@ export interface CatalogRepositoryPort {
     favoritesForUserId?: number;
   }): Promise<SongRecord[]>;
   findSongById(id: number): Promise<SongRecord | null>;
+  deleteSong(id: number): Promise<boolean>;
   findSongsByLibrary(libraryId: number): Promise<SongRecord[]>;
   upsertSongFromScan(params: {
     libraryId: number;
