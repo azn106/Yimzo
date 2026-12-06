@@ -1674,6 +1674,7 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
           `UPDATE songs SET
             main_audio_path = CASE WHEN $2::boolean THEN main_audio_path ELSE $3 END,
             instrumental_audio_path = CASE WHEN $2::boolean THEN $3 ELSE instrumental_audio_path END,
+            variant = CASE WHEN $2::boolean THEN variant ELSE 'original' END,
             duration = CASE WHEN duration = 0 THEN $4 ELSE duration END,
             track_number = COALESCE(track_number, $5),
             disc_number = COALESCE(disc_number, $6),

@@ -503,6 +503,25 @@ export class CatalogService {
       }
     }
 
+    if (parsedArtists.length === 0) {
+      // Yimly's library layout stores tracks directly in an artist-named folder.
+      // Use that folder as the fallback artist so an untagged
+      // "Song Title - Instrumental" file pairs with its original recording.
+      const library = await this.repo.findLibraryById(libraryId);
+      if (library) {
+        const libraryRoot = path.resolve(library.path);
+        const parentDirectory = path.resolve(path.dirname(audioFullPath));
+        const relativeParent = path.relative(libraryRoot, parentDirectory);
+        const isArtistFolder =
+          relativeParent !== '' &&
+          !relativeParent.startsWith('..') &&
+          !path.isAbsolute(relativeParent);
+        if (isArtistFolder) {
+          const folderArtist = path.basename(parentDirectory).trim();
+          if (folderArtist) parsedArtists = [folderArtist];
+        }
+      }
+    }
     if (parsedArtists.length === 0) parsedArtists = ['Unknown Artist'];
     const title = cleanSongTitle(rawTitle);
     const normalizedTitle = normalizeSongTitle(title);
