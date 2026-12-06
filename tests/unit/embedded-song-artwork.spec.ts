@@ -14,6 +14,48 @@ import {
 const execFileAsync = promisify(execFile);
 
 describe('Embedded song artwork catalogue import', () => {
+  it('imports adjacent song.jpg and artist.jpg covers when embedded art is absent', async () => {
+    const source = path.resolve(process.cwd(), 'sample', 'SZA', 'SZA - Snooze.mp3');
+    await fs.access(source);
+
+    const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'yimzo-sidecar-artwork-'));
+    try {
+      const artistDir = path.join(temp, 'library', 'SZA');
+      await fs.mkdir(artistDir, { recursive: true });
+      const audioPath = path.join(artistDir, 'Snooze.mp3');
+      await execFileAsync('ffmpeg', [
+        '-y', '-v', 'error', '-i', source,
+        '-map_metadata', '-1', '-vn', '-codec:a', 'copy', audioPath,
+      ]);
+
+      const imagePath = path.join(temp, 'cover.jpg');
+      await execFileAsync('ffmpeg', [
+        '-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=cyan:s=64x64',
+        '-frames:v', '1', imagePath,
+      ]);
+      const imageBytes = await fs.readFile(imagePath);
+      await fs.writeFile(path.join(artistDir, 'Snooze.jpg'), imageBytes);
+      const artistImagePath = path.join(artistDir, 'artist.jpg');
+      await fs.writeFile(artistImagePath, imageBytes);
+
+      const repo = new InMemoryCatalogRepository(new InMemoryYimstaStore());
+      const library = await repo.createLibrary('Sidecar artwork test', path.join(temp, 'library'));
+      const catalog = new CatalogService(repo, path.join(temp, 'artwork'));
+      await catalog.scanLibrary(library.id);
+
+      const songs = await repo.findSongsByLibrary(library.id);
+      expect(songs).toHaveLength(1);
+      expect(songs[0].artworkPath).toMatch(/\.jpg$/);
+      const artists = await repo.getSongArtists(songs[0].id);
+      expect(artists).toHaveLength(1);
+      expect(artists[0].artworkPath).toBe(path.join('SZA', 'artist.jpg'));
+      expect(artists[0].artworkLibraryId).toBe(library.id);
+      await expect(catalog.resolveArtistArtworkFile(artists[0])).resolves.toBe(artistImagePath);
+    } finally {
+      await fs.rm(temp, { recursive: true, force: true });
+    }
+  });
+
   it('extracts embedded MP3 front-cover art, persists it, and exposes an artwork API route', async () => {
     const source = path.resolve(process.cwd(), 'sample', 'SZA', 'SZA - Snooze.mp3');
     await fs.access(source);
