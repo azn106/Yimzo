@@ -409,7 +409,10 @@ export class CatalogService {
       const imageMime = detectArtworkMime(imageBytes);
       if (!imageMime) continue;
 
+      const folderArtistName = path.basename(artistDirectory).trim().toLowerCase();
       for (const artist of await this.repo.getSongArtists(song.id)) {
+        // An artist-folder image belongs only to the artist represented by that folder.
+        if (artist.name.trim().toLowerCase() !== folderArtistName) continue;
         if (processedArtistIds.has(artist.id)) continue;
         processedArtistIds.add(artist.id);
         await this.repo.updateArtistMetadata(artist.id, {
