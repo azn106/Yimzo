@@ -153,6 +153,20 @@ export function resolveSidecarStemPath(audioFilePath: string): string {
 }
 
 /**
+ * Recognizes canonical LRC/eLRC sidecars and the legacy double-extension eLRC name.
+ */
+export function parseLyricSidecarFilename(
+  filename: string,
+): { format: 'lrc' | 'elrc' | 'txt'; suffixLength: number } | null {
+  const lower = filename.toLowerCase();
+  if (lower.endsWith('.elrc.lrc')) return { format: 'elrc', suffixLength: 9 };
+  if (lower.endsWith('.elrc')) return { format: 'elrc', suffixLength: 5 };
+  if (lower.endsWith('.lrc')) return { format: 'lrc', suffixLength: 4 };
+  if (lower.endsWith('.txt')) return { format: 'txt', suffixLength: 4 };
+  return null;
+}
+
+/**
  * Matches a candidate lyric sidecar filename stem against an audio file stem or normalized title.
  */
 export function matchesSidecarLyricStem(
