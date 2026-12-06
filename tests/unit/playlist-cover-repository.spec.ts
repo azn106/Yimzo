@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { InMemoryYimstaStore, type DbHandle } from '@yimsta/db';
 import { InMemoryCatalogRepository, PgCatalogRepository } from '@yimsta/domain';
 
-describe('playlist cover repository support', () => {
+describe('playlist cover and public visibility repository support', () => {
   it('stores and clears a playlist cover path in memory', async () => {
     const repo = new InMemoryCatalogRepository(new InMemoryYimstaStore());
     const playlist = await repo.createPlaylist(7, 'My playlist');
@@ -13,6 +13,15 @@ describe('playlist cover repository support', () => {
     await repo.updatePlaylist(playlist.id, 7, { coverPath: null });
     found = await repo.getPlaylistWithSongs(playlist.id, 7);
     expect(found?.playlist.coverPath).toBeNull();
+  });
+
+  it('makes public playlists discoverable and readable by other users', async () => {
+    const repo = new InMemoryCatalogRepository(new InMemoryYimstaStore());
+    const playlist = await repo.createPlaylist(7, 'Community mix', null, true);
+    const visible = await repo.listPlaylistsForUser(9);
+    expect(visible).toEqual([expect.objectContaining({ id: playlist.id, isPublic: true, shared: true })]);
+    const detail = await repo.getPlaylistWithSongs(playlist.id, 9);
+    expect(detail?.playlist.isPublic).toBe(true);
   });
 
   it('persists coverPath with an explicit clear flag in PostgreSQL', async () => {
