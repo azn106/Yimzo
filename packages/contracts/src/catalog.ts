@@ -50,6 +50,21 @@ export const SongFilterQuerySchema = z.object({
 });
 export type SongFilterQuery = z.infer<typeof SongFilterQuerySchema>;
 
+export const InstantSearchQuerySchema = z.object({
+  q: z.string().trim().min(2).max(100),
+  limit: z.coerce.number().int().min(1).max(8).default(8),
+});
+export type InstantSearchQuery = z.infer<typeof InstantSearchQuerySchema>;
+
+export const InstantSearchSuggestionSchema = z.object({
+  type: z.enum(['song', 'artist', 'album']),
+  id: z.string().min(1),
+  title: z.string(),
+  subtitle: z.string(),
+  artworkUrl: z.string().nullable(),
+});
+export type InstantSearchSuggestion = z.infer<typeof InstantSearchSuggestionSchema>;
+
 export const SongDtoSchema = z.object({
   id: z.number().int().positive(),
   libraryId: z.number().int().positive(),
