@@ -1660,7 +1660,7 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
                 WHERE sa.song_id = s.id AND LOWER(search_artist.name) LIKE LOWER($1) || '%'
              ))
          ORDER BY LOWER(s.title), s.id
-         LIMIT $2
+         LIMIT GREATEST(1, $2 / 2)
       ), artist_matches AS (
         SELECT 'artist'::text AS type, a.id::text AS id, a.name AS title,
                'Artist'::text AS subtitle,
@@ -1669,7 +1669,7 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
           FROM artists a
          WHERE LOWER(a.name) LIKE LOWER($1) || '%'
          ORDER BY LOWER(a.name), a.id
-         LIMIT $2
+         LIMIT GREATEST(0, $2 / 4)
       ), album_matches AS (
         SELECT 'album'::text AS type, alb.id::text AS id, alb.title,
                COALESCE(a.name, 'Unknown Artist') AS subtitle,
@@ -1679,7 +1679,7 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
           LEFT JOIN artists a ON a.id = alb.artist_id
          WHERE LOWER(alb.title) LIKE LOWER($1) || '%'
          ORDER BY LOWER(alb.title), alb.id
-         LIMIT $2
+         LIMIT GREATEST(0, $2 - GREATEST(1, $2 / 2) - GREATEST(0, $2 / 4))
       )
       SELECT type, id, title, subtitle, artwork_url
         FROM (
