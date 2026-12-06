@@ -58,6 +58,6 @@ describe('PostgreSQL catalogue keyset pagination', () => {
     await repo.listSongsPage({ sort: 'duration', order: 'asc', limit: 5000 });
     const [sql, params] = query.mock.calls[1];
     expect(sql).toContain('ORDER BY s.duration ASC, s.id ASC');
-    expect(params.at(-1)).toBe(100);
+    expect(params.at(-1)).toBe(500);
   });
 });
