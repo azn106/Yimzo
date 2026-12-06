@@ -138,11 +138,15 @@ export function stripAudioVariantSuffix(stem: string): string {
       /\s*[\(\[\{]\s*(?:official\s+)?(?:instrumental|inst\.?|karaoke|backing\s+version|backing\s+track|backing|vocals?|vocal|acapella|acappella)\s*(?:version|track)?\s*[\)\]\}]\s*$/gi,
       '',
     )
+    .replace(
+      /\s+-\s*(?:official\s+)?(?:instrumental|inst\.?|karaoke|backing\s+version|backing\s+track|backing|vocals?|vocal|acapella|acappella)\s*(?:version|track)?\s*$/gi,
+      '',
+    )
     .trim();
 }
 
 /**
- * Computes the canonical sidecar base path (without extension) for .lrc / .elrc.lrc files.
+ * Computes the canonical sidecar base path (without extension) for .lrc / .elrc files.
  * Ensures instrumental paths write `<Artist> - <Song>.lrc` rather than `<Artist> - <Song> (Instrumental).lrc`.
  */
 export function resolveSidecarStemPath(audioFilePath: string): string {
@@ -150,6 +154,20 @@ export function resolveSidecarStemPath(audioFilePath: string): string {
   const rawBase = path.basename(audioFilePath, path.extname(audioFilePath));
   const cleanBase = stripAudioVariantSuffix(rawBase) || rawBase;
   return path.join(dir, cleanBase);
+}
+
+/**
+ * Recognizes canonical LRC/eLRC sidecars and the legacy double-extension eLRC name.
+ */
+export function parseLyricSidecarFilename(
+  filename: string,
+): { format: 'lrc' | 'elrc' | 'txt'; suffixLength: number } | null {
+  const lower = filename.toLowerCase();
+  if (lower.endsWith('.elrc.lrc')) return { format: 'elrc', suffixLength: 9 };
+  if (lower.endsWith('.elrc')) return { format: 'elrc', suffixLength: 5 };
+  if (lower.endsWith('.lrc')) return { format: 'lrc', suffixLength: 4 };
+  if (lower.endsWith('.txt')) return { format: 'txt', suffixLength: 4 };
+  return null;
 }
 
 /**

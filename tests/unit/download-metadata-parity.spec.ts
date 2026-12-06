@@ -304,7 +304,7 @@ describe('Phase 3: Download & Instrumental Metadata, Artwork & Lyrics Parity', (
       path.join(libDir, 'SZA', 'SZA, Justin Bieber - Snooze (Instrumental).mp3'),
     );
     expect(fsSync.existsSync(path.join(libDir, 'SZA', 'SZA, Justin Bieber - Snooze.lrc'))).toBe(true);
-    expect(fsSync.existsSync(path.join(libDir, 'SZA', 'SZA, Justin Bieber - Snooze.elrc.lrc'))).toBe(
+    expect(fsSync.existsSync(path.join(libDir, 'SZA', 'SZA, Justin Bieber - Snooze.elrc'))).toBe(
       true,
     );
 

@@ -9,7 +9,7 @@ import {
   parseArtists,
   isLrcContentValid,
 } from '@yimsta/shared';
-import { isPathWithinRoot, matchesSidecarLyricStem } from './library-paths.js';
+import { isPathWithinRoot, matchesSidecarLyricStem, parseLyricSidecarFilename } from './library-paths.js';
 import type {
   SongDto,
   SongFilterQuery,
@@ -23,6 +23,13 @@ import type {
   PlaylistRecord,
   SongRecord,
 } from '@yimsta/db';
+
+function detectArtworkMime(data: Buffer): string | null {
+  if (data.length >= 3 && data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff) return 'image/jpeg';
+  if (data.length >= 8 && data.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png';
+  if (data.length >= 12 && data.toString('ascii', 0, 4) === 'RIFF' && data.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
+  return null;
+}
 
 export const SUPPORTED_AUDIO_EXTENSIONS = new Set([
   '.mp3',
@@ -270,7 +277,12 @@ export class CatalogService {
       hasElrc,
       lrcOffsetMs: song.lrcOffsetMs,
       elrcOffsetMs: song.elrcOffsetMs,
-      artworkUrl: song.artworkPath ? `/api/songs/${song.id}/artwork` : null,
+      // A song artwork URL is a universal fallback endpoint: it serves the song
+      // cover first, then album art, then artist art. This also keeps Now Playing
+      // and Android media-session metadata on one stable artwork URL.
+      artworkUrl: song.artworkPath || album?.artworkPath || artistRows.some((artist) => artist.artworkPath)
+        ? `/api/songs/${song.id}/artwork`
+        : null,
       artistArtworkUrl: artistRows[0]?.artworkPath ? `/api/artists/${artistRows[0].id}/artwork` : null,
       albumArtworkUrl: album?.artworkPath ? `/api/albums/${album.id}/artwork` : null,
       year: song.year ?? null,
@@ -355,12 +367,12 @@ export class CatalogService {
           const ext = path.extname(entry.name).toLowerCase();
           if (SUPPORTED_AUDIO_EXTENSIONS.has(ext)) {
             audioFiles.push(full);
-          } else if (ext === '.lrc' || ext === '.txt') {
+          } else if (parseLyricSidecarFilename(entry.name)) {
             // Only valid sidecars count as present. Empty, malformed, or unreadable
             // files must retire an older active asset rather than leave stale lyrics.
             try {
               const sidecar = await fs.readFile(full, 'utf8');
-              const isPlainText = ext === '.txt';
+              const isPlainText = parseLyricSidecarFilename(entry.name)?.format === 'txt';
               if (isPlainText ? sidecar.trim().length > 0 : isLrcContentValid(sidecar)) {
                 sidecarFiles.push(full);
               }
@@ -380,11 +392,44 @@ export class CatalogService {
       importedSongs++;
     }
 
+    // Resolve the conventional artist-folder image without copying or renaming it.
+    // artist.jpg remains in the media library and is referenced by a safe relative path.
+    const knownSongs = await this.repo.findSongsByLibrary(libraryId);
+    const processedArtistIds = new Set<number>();
+    for (const song of knownSongs) {
+      const audioPath = song.mainAudioPath || song.instrumentalAudioPath;
+      if (!audioPath) continue;
+      const artistDirectory = path.dirname(audioPath);
+      const relativeDirectory = path.relative(lib.path, artistDirectory);
+      const segments = relativeDirectory.split(path.sep).filter(Boolean);
+      if (segments.length !== 1 || relativeDirectory.startsWith('..') || path.isAbsolute(relativeDirectory)) continue;
+      const artistImagePath = path.join(artistDirectory, 'artist.jpg');
+      if (!fsSync.existsSync(artistImagePath)) continue;
+      const imageBytes = await fs.readFile(artistImagePath);
+      const imageMime = detectArtworkMime(imageBytes);
+      if (!imageMime) continue;
+
+      const folderArtistName = path.basename(artistDirectory).trim().toLowerCase();
+      for (const artist of await this.repo.getSongArtists(song.id)) {
+        // An artist-folder image belongs only to the artist represented by that folder.
+        if (artist.name.trim().toLowerCase() !== folderArtistName) continue;
+        if (processedArtistIds.has(artist.id)) continue;
+        processedArtistIds.add(artist.id);
+        await this.repo.updateArtistMetadata(artist.id, {
+          artworkPath: path.relative(lib.path, artistImagePath),
+          artworkLibraryId: libraryId,
+          artworkSource: 'local',
+          artworkVerified: true,
+          artworkFetchedAt: new Date(),
+          artworkRefreshAfter: null,
+        });
+      }
+    }
+
     // Reconcile missing local lyric sidecars only after every original/instrumental
     // file has been imported. Both variants can point to the same logical song.
     let reconciledSongs = 0;
     let unavailableSongs = 0;
-    const knownSongs = await this.repo.findSongsByLibrary(libraryId);
     for (const song of knownSongs) {
       const hasOriginal = Boolean(song.mainAudioPath && fsSync.existsSync(song.mainAudioPath));
       const hasInstrumental = Boolean(song.instrumentalAudioPath && fsSync.existsSync(song.instrumentalAudioPath));
@@ -526,9 +571,33 @@ export class CatalogService {
       if (canonical.releaseDate) releaseDate = canonical.releaseDate;
       if (canonical.isrc) isrc = canonical.isrc;
       if (canonical.provenance) metadataProvenance = canonical.provenance;
-      if (!artworkPath && canonical.artworkBuffer) {
-        artworkPath = await this.saveArtworkBuffer(canonical.artworkBuffer, canonical.artworkMime);
+    }
+
+    // Import an adjacent <Song Title>.jpg/.jpeg/.png/.webp when the audio file
+    // has no embedded cover. Instrumental suffixes are ignored so both variants
+    // resolve the same logical song image. Ambiguous matches are deliberately skipped.
+    if (!artworkPath) {
+      const normalizedArtworkTitle = normalizeSongTitle(cleanSongTitle(rawTitle));
+      const entries = await fs.readdir(path.dirname(audioFullPath), { withFileTypes: true });
+      const imageMatches = entries.filter((entry) => {
+        if (!entry.isFile()) return false;
+        const ext = path.extname(entry.name).toLowerCase();
+        if (!['.jpg', '.jpeg', '.png', '.webp'].includes(ext)) return false;
+        const stem = path.basename(entry.name, path.extname(entry.name));
+        return matchesSidecarLyricStem(stem, baseName, normalizedArtworkTitle);
+      });
+      if (imageMatches.length === 1) {
+        const imagePath = path.join(path.dirname(audioFullPath), imageMatches[0].name);
+        const imageBytes = await fs.readFile(imagePath);
+        const imageMime = detectArtworkMime(imageBytes);
+        if (imageMime) artworkPath = await this.saveArtworkBuffer(imageBytes, imageMime);
       }
+    }
+
+    // External canonical metadata is the last artwork fallback after embedded
+    // and user-managed sidecar images.
+    if (!artworkPath && canonical?.artworkBuffer) {
+      artworkPath = await this.saveArtworkBuffer(canonical.artworkBuffer, canonical.artworkMime);
     }
 
     if (parsedArtists.length === 0) parsedArtists = ['Unknown Artist'];
@@ -578,11 +647,9 @@ export class CatalogService {
     for (const entry of entries) {
       if (!entry.isFile()) continue;
       const lower = entry.name.toLowerCase();
-      const format: 'lrc' | 'elrc' | 'txt' | null = lower.endsWith('.elrc.lrc')
-        ? 'elrc'
-        : lower.endsWith('.lrc') ? 'lrc' : lower.endsWith('.txt') ? 'txt' : null;
-      if (!format) continue;
-      const suffixLength = format === 'elrc' ? 9 : 4;
+      const sidecarFormat = parseLyricSidecarFilename(entry.name);
+      if (!sidecarFormat) continue;
+      const { format, suffixLength } = sidecarFormat;
       const sideBase = entry.name.slice(0, -suffixLength);
       if (!matchesSidecarLyricStem(sideBase, baseName, normalizedTitle)) continue;
       const candidate = path.join(dir, entry.name);
