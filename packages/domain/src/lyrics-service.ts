@@ -397,7 +397,9 @@ export class LyricsService {
     const stemPath = resolveSidecarStemPath(params.audioFilePath);
     const dir = path.dirname(stemPath);
     const base = path.basename(stemPath);
-    const ext = params.format === 'elrc' ? '.elrc.lrc' : '.lrc';
+    // Keep the user's canonical media layout: <Song Title>.elrc and <Song Title>.lrc.
+    // The scanner continues to accept legacy .elrc.lrc files for existing libraries.
+    const ext = params.format === 'elrc' ? '.elrc' : '.lrc';
     const target = `${stemPath}${ext}`;
     await fs.mkdir(dir, { recursive: true });
     const tmp = path.join(dir, `.${base}${ext}.tmp-${process.pid}-${Date.now()}`);
