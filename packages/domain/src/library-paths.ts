@@ -142,7 +142,7 @@ export function stripAudioVariantSuffix(stem: string): string {
 }
 
 /**
- * Computes the canonical sidecar base path (without extension) for .lrc / .elrc.lrc files.
+ * Computes the canonical sidecar base path (without extension) for .lrc / .elrc files.
  * Ensures instrumental paths write `<Artist> - <Song>.lrc` rather than `<Artist> - <Song> (Instrumental).lrc`.
  */
 export function resolveSidecarStemPath(audioFilePath: string): string {
