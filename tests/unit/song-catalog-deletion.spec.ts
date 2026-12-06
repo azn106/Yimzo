@@ -32,8 +32,8 @@ describe('non-destructive song catalogue deletion', () => {
       createdAt: new Date(),
       updatedAt: new Date(),
     });
-    store.data.playlistSongs.push({ id: 1, playlistId: 7, songId: 41, position: 0, addedAt: new Date() });
-    store.data.favorites.push({ id: 1, userId: 9, songId: 41, createdAt: new Date() });
+    store.data.playlistSongs.push({ playlistId: 7, songId: 41, position: 0 });
+    store.data.favorites.push({ userId: 9, songId: 41 });
 
     await expect(repo.deleteSong(41)).resolves.toBe(true);
     const retained = await repo.findSongById(41);
