@@ -534,7 +534,7 @@ export class PgMediaAssetRepository implements MediaAssetRepositoryPort {
     songId?: number;
     replacementJobId?: string;
   }): Promise<MediaActivationJournalRecord[]> {
-    const conditions: string[] = ['s.is_hidden = FALSE'];
+    const conditions: string[] = [];
     const params: unknown[] = [];
     if (filter?.songId !== undefined) {
       params.push(filter.songId);
@@ -1253,7 +1253,6 @@ export class PgSessionRepository implements SessionRepositoryPort {
         lrcOffsetMs: r.lrc_offset_ms,
         elrcOffsetMs: r.elrc_offset_ms,
         activeAssetVersion: r.active_asset_version,
-      isHidden: Boolean(r.is_hidden),
         createdAt: new Date(r.created_at),
         updatedAt: new Date(r.updated_at),
       },
@@ -1572,7 +1571,7 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
     albumId?: number;
     favoritesForUserId?: number;
   }): Promise<SongRecord[]> {
-    const conditions: string[] = [];
+    const conditions: string[] = ['s.is_hidden = FALSE'];
     const params: unknown[] = [];
     let joinClause = '';
 
@@ -2123,6 +2122,7 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
       lrcOffsetMs: r.lrc_offset_ms,
       elrcOffsetMs: r.elrc_offset_ms,
       activeAssetVersion: r.active_asset_version,
+      isHidden: Boolean(r.is_hidden),
       createdAt: new Date(r.created_at),
       updatedAt: new Date(r.updated_at),
     };
