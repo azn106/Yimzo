@@ -356,6 +356,7 @@ export class CatalogService {
         sort: filter.sort,
         order: filter.order,
         limit: filter.limit,
+        offset: filter.cursor ? 0 : filter.offset,
         cursorValue: cursor?.value,
         cursorId: cursor?.id,
       });
