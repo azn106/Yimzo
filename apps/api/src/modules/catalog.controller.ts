@@ -484,6 +484,7 @@ export class CatalogController {
     return {
       playlists: rows.map((playlist) => ({
         ...playlist,
+        coverUrl: playlist.coverPath ? `/api/playlists/${playlist.id}/cover` : null,
         isOwner: !playlist.shared,
         canEdit: !playlist.shared,
         permission: playlist.shared ? 'view' : 'owner',
@@ -521,6 +522,7 @@ export class CatalogController {
     return {
       playlist: {
         ...found.playlist,
+        coverUrl: found.playlist.coverPath ? `/api/playlists/${id}/cover` : null,
         isOwner,
         canEdit: isOwner,
         permission: isOwner ? 'owner' : 'view',
@@ -540,9 +542,70 @@ export class CatalogController {
   ) {
     const user = await requireUser(this.ctx, req);
     const input = UpdatePlaylistSchema.parse(body);
-    const updated = await this.ctx.catalogRepo.updatePlaylist(id, user.sub, input);
+    const patch: { name?: string; description?: string | null; coverPath?: string | null } = {
+      name: input.name,
+      description: input.description,
+    };
+    if (input.coverUrl === null) patch.coverPath = null;
+    const updated = await this.ctx.catalogRepo.updatePlaylist(id, user.sub, patch);
     if (!updated) throw new NotFoundException(`Playlist ${id} not found or access denied`);
-    return { playlist: updated };
+    return { playlist: { ...updated, coverUrl: updated.coverPath ? `/api/playlists/${id}/cover` : null } };
+  }
+
+  @Get('playlists/:id/cover')
+  async getPlaylistCover(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    const user = await requireUser(this.ctx, req);
+    const found = await this.ctx.catalogRepo.getPlaylistWithSongs(id, user.sub);
+    if (!found?.playlist.coverPath) throw new NotFoundException('Playlist cover not found');
+    const resolved = await this.ctx.catalogService.resolveArtworkFile(found.playlist.coverPath);
+    if (!resolved) throw new NotFoundException('Playlist cover file not found');
+    const ext = path.extname(resolved).toLowerCase();
+    const mime = ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg';
+    res.setHeader('Content-Type', mime);
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.sendFile(resolved);
+  }
+
+  @Post('playlists/:id/cover')
+  async uploadPlaylistCover(
+    @Req() req: Request,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    const user = await requireUser(this.ctx, req);
+    const found = await this.ctx.catalogRepo.getPlaylistWithSongs(id, user.sub);
+    if (!found || found.playlist.userId !== user.sub) {
+      throw new NotFoundException('Playlist not found or access denied');
+    }
+
+    const mime = String(req.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(mime)) {
+      throw new BadRequestException('Playlist cover must be JPEG, PNG, or WebP');
+    }
+    const chunks: Buffer[] = [];
+    let size = 0;
+    for await (const chunk of req as unknown as AsyncIterable<Uint8Array>) {
+      const bytes = Buffer.from(chunk);
+      size += bytes.length;
+      if (size > 5 * 1024 * 1024) {
+        throw new BadRequestException('Playlist cover exceeds the 5 MB limit');
+      }
+      chunks.push(bytes);
+    }
+    const data = Buffer.concat(chunks);
+    const validSignature =
+      (mime === 'image/jpeg' && data.length >= 3 && data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff) ||
+      (mime === 'image/png' && data.length >= 8 && data.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) ||
+      (mime === 'image/webp' && data.length >= 12 && data.toString('ascii', 0, 4) === 'RIFF' && data.toString('ascii', 8, 12) === 'WEBP');
+    if (!validSignature) throw new BadRequestException('Uploaded playlist cover is not a valid image');
+    const coverPath = await this.ctx.catalogService.saveArtworkBuffer(data, mime);
+    const updated = await this.ctx.catalogRepo.updatePlaylist(id, user.sub, { coverPath });
+    if (!updated) throw new NotFoundException('Playlist not found or access denied');
+    return { ...updated, coverUrl: `/api/playlists/${id}/cover` };
   }
 
   @Delete('playlists/:id')
