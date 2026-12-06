@@ -116,6 +116,20 @@ export interface CatalogRepositoryPort {
     albumId?: number;
     favoritesForUserId?: number;
   }): Promise<SongRecord[]>;
+  listSongsPage?(filter: {
+    playlistId?: number;
+    artistId?: number;
+    albumId?: number;
+    favoritesForUserId?: number;
+    query?: string;
+    startsWith?: string;
+    audioMode?: 'original' | 'instrumental';
+    sort: 'title' | 'artist' | 'album' | 'recent' | 'duration';
+    order: 'asc' | 'desc';
+    limit: number;
+    cursorValue?: string | number;
+    cursorId?: number;
+  }): Promise<{ rows: SongRecord[]; total: number }>;
   findSongById(id: number): Promise<SongRecord | null>;
   deleteSong(id: number): Promise<boolean>;
   findSongsByLibrary(libraryId: number): Promise<SongRecord[]>;
