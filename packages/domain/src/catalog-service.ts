@@ -9,7 +9,7 @@ import {
   parseArtists,
   isLrcContentValid,
 } from '@yimsta/shared';
-import { isPathWithinRoot, matchesSidecarLyricStem } from './library-paths.js';
+import { isPathWithinRoot, matchesSidecarLyricStem, parseLyricSidecarFilename } from './library-paths.js';
 import type {
   SongDto,
   SongFilterQuery,
@@ -355,12 +355,12 @@ export class CatalogService {
           const ext = path.extname(entry.name).toLowerCase();
           if (SUPPORTED_AUDIO_EXTENSIONS.has(ext)) {
             audioFiles.push(full);
-          } else if (ext === '.lrc' || ext === '.elrc' || ext === '.txt') {
+          } else if (parseLyricSidecarFilename(entry.name)) {
             // Only valid sidecars count as present. Empty, malformed, or unreadable
             // files must retire an older active asset rather than leave stale lyrics.
             try {
               const sidecar = await fs.readFile(full, 'utf8');
-              const isPlainText = ext === '.txt';
+              const isPlainText = parseLyricSidecarFilename(entry.name)?.format === 'txt';
               if (isPlainText ? sidecar.trim().length > 0 : isLrcContentValid(sidecar)) {
                 sidecarFiles.push(full);
               }
@@ -578,15 +578,9 @@ export class CatalogService {
     for (const entry of entries) {
       if (!entry.isFile()) continue;
       const lower = entry.name.toLowerCase();
-      // Canonical eLRC uses .elrc. Also accept the previous .elrc.lrc suffix
-      // so existing libraries remain indexed without renaming user files.
-      const format: 'lrc' | 'elrc' | 'txt' | null = lower.endsWith('.elrc.lrc')
-        ? 'elrc'
-        : lower.endsWith('.elrc')
-          ? 'elrc'
-          : lower.endsWith('.lrc') ? 'lrc' : lower.endsWith('.txt') ? 'txt' : null;
-      if (!format) continue;
-      const suffixLength = lower.endsWith('.elrc.lrc') ? 9 : format === 'elrc' ? 5 : 4;
+      const sidecarFormat = parseLyricSidecarFilename(entry.name);
+      if (!sidecarFormat) continue;
+      const { format, suffixLength } = sidecarFormat;
       const sideBase = entry.name.slice(0, -suffixLength);
       if (!matchesSidecarLyricStem(sideBase, baseName, normalizedTitle)) continue;
       const candidate = path.join(dir, entry.name);
