@@ -24,6 +24,29 @@ describe('playlist cover and public visibility repository support', () => {
     expect(detail?.playlist.isPublic).toBe(true);
   });
 
+  it('persists public visibility in PostgreSQL playlist writes', async () => {
+    const query = vi.fn().mockResolvedValue({
+      rows: [{
+        id: 4, user_id: 7, name: 'Community mix', description: null,
+        is_public: true, created_at: new Date(), updated_at: new Date(),
+      }],
+      rowCount: 1,
+    });
+    const repo = new PgCatalogRepository({ query } as unknown as DbHandle);
+    const created = await repo.createPlaylist(7, 'Community mix', null, true);
+    expect(query).toHaveBeenCalledWith(
+      'INSERT INTO playlists (user_id, name, description, is_public) VALUES ($1, $2, $3, $4) RETURNING *',
+      [7, 'Community mix', null, true],
+    );
+    expect(created.isPublic).toBe(true);
+    const updated = await repo.updatePlaylist(4, 7, { isPublic: false });
+    expect(query).toHaveBeenLastCalledWith(
+      expect.stringContaining('is_public = COALESCE($7, is_public)'),
+      [4, 7, null, null, false, null, false],
+    );
+    expect(updated?.isPublic).toBe(true);
+  });
+
   it('persists coverPath with an explicit clear flag in PostgreSQL', async () => {
     const query = vi.fn().mockResolvedValue({
       rows: [{
