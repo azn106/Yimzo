@@ -45,7 +45,7 @@ export class LyricsController {
     }
 
     const song = await this.ctx.catalogRepo.findSongById(id);
-    if (!song) throw new NotFoundException(`Song ${id} not found`);
+    if (!song || song.isHidden) throw new NotFoundException(`Song ${id} not found`);
     const rec = await this.ctx.catalogRepo.getLyricsBySongId(id);
 
     let lrc: string | null = null;
@@ -77,7 +77,7 @@ export class LyricsController {
     await requireUser(this.ctx, req);
     const input = SaveSongLyricsSchema.parse(body);
     const song = await this.ctx.catalogRepo.findSongById(id);
-    if (!song) throw new NotFoundException(`Song ${id} not found`);
+    if (!song || song.isHidden) throw new NotFoundException(`Song ${id} not found`);
 
     const audioBase = song.mainAudioPath || song.instrumentalAudioPath;
     if (!audioBase) throw new NotFoundException(`Song ${id} has no backing audio path`);
@@ -103,7 +103,7 @@ export class LyricsController {
   async deleteSongLyrics(@Req() req: Request, @Param('id', ParseIntPipe) id: number) {
     await requireUser(this.ctx, req);
     const song = await this.ctx.catalogRepo.findSongById(id);
-    if (!song) throw new NotFoundException(`Song ${id} not found`);
+    if (!song || song.isHidden) throw new NotFoundException(`Song ${id} not found`);
 
     const record = await this.ctx.catalogRepo.getLyricsBySongId(id);
     const library = await this.ctx.catalogRepo.findLibraryById(song.libraryId);
@@ -154,7 +154,7 @@ export class LyricsController {
     await requireUser(this.ctx, req);
     const input = UpdateLyricsOffsetSchema.parse(body);
     const song = await this.ctx.catalogRepo.findSongById(id);
-    if (!song) throw new NotFoundException(`Song ${id} not found`);
+    if (!song || song.isHidden) throw new NotFoundException(`Song ${id} not found`);
 
     const updated = await this.ctx.catalogRepo.updateSongPathsAndVersion(id, {
       lrcOffsetMs: input.format === 'lrc' ? input.offsetMs : song.lrcOffsetMs,
@@ -172,7 +172,7 @@ export class LyricsController {
   async fetchSongLyrics(@Req() req: Request, @Param('id', ParseIntPipe) id: number) {
     await requireUser(this.ctx, req);
     const song = await this.ctx.catalogRepo.findSongById(id);
-    if (!song) throw new NotFoundException(`Song ${id} not found`);
+    if (!song || song.isHidden) throw new NotFoundException(`Song ${id} not found`);
     const dto = await this.ctx.catalogService.toSongDto(song);
     const settings = await this.ctx.settingsStore.getLyricProviderSettings();
     const cascade = await this.ctx.lyricsService.runProviderCascade(

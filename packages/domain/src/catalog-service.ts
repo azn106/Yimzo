@@ -110,6 +110,7 @@ export interface CatalogRepositoryPort {
     favoritesForUserId?: number;
   }): Promise<SongRecord[]>;
   findSongById(id: number): Promise<SongRecord | null>;
+  deleteSong(id: number): Promise<boolean>;
   findSongsByLibrary(libraryId: number): Promise<SongRecord[]>;
   upsertSongFromScan(params: {
     libraryId: number;
@@ -159,9 +160,10 @@ export interface CatalogRepositoryPort {
   deactivateAllLyricAssets(songId: number): Promise<number>;
 
   listPlaylistsForUser(userId: number): Promise<Array<PlaylistRecord & { songCount: number; shared: boolean }>>;
+  findPlaylistById(id: number): Promise<PlaylistRecord | null>;
   getPlaylistWithSongs(playlistId: number, userId: number): Promise<{ playlist: PlaylistRecord; songIds: number[]; sharedUserIds: number[] } | null>;
-  createPlaylist(userId: number, name: string, description?: string | null): Promise<PlaylistRecord>;
-  updatePlaylist(playlistId: number, userId: number, patch: { name?: string; description?: string | null }): Promise<PlaylistRecord | null>;
+  createPlaylist(userId: number, name: string, description?: string | null, isPublic?: boolean): Promise<PlaylistRecord>;
+  updatePlaylist(playlistId: number, userId: number, patch: { name?: string; description?: string | null; coverPath?: string | null; isPublic?: boolean }): Promise<PlaylistRecord | null>;
   deletePlaylist(playlistId: number, userId: number): Promise<boolean>;
   addSongsToPlaylist(playlistId: number, userId: number, songIds: number[]): Promise<void>;
   removeSongFromPlaylist(playlistId: number, userId: number, songId: number): Promise<void>;

@@ -9,12 +9,17 @@ export type CreateLibraryRequest = z.infer<typeof CreateLibrarySchema>;
 export const CreatePlaylistSchema = z.object({
   name: z.string().trim().min(1).max(100),
   description: z.string().trim().max(500).optional().nullable(),
+  isPublic: z.boolean().optional().default(false),
 });
 export type CreatePlaylistRequest = z.infer<typeof CreatePlaylistSchema>;
 
 export const UpdatePlaylistSchema = z.object({
   name: z.string().trim().min(1).max(100).optional(),
   description: z.string().trim().max(500).optional().nullable(),
+  // Cover bytes are uploaded through POST /api/playlists/:id/cover.
+  // PATCH accepts null only to clear the existing cover.
+  coverUrl: z.null().optional(),
+  isPublic: z.boolean().optional(),
 });
 export type UpdatePlaylistRequest = z.infer<typeof UpdatePlaylistSchema>;
 

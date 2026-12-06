@@ -165,7 +165,7 @@ export class PipelineController {
   ) {
     await requireAdmin(this.ctx, req);
     const song = await this.ctx.catalogRepo.findSongById(id);
-    if (!song) throw new NotFoundException(`Song ${id} not found`);
+    if (!song || song.isHidden) throw new NotFoundException(`Song ${id} not found`);
     const input = ReplaceAudioRequestSchema.parse(body);
     const job = await this.ctx.pipelineService.scheduleReplacement(id, input);
     return { job };
@@ -179,7 +179,7 @@ export class PipelineController {
   ) {
     await requireAdmin(this.ctx, req);
     const song = await this.ctx.catalogRepo.findSongById(id);
-    if (!song) throw new NotFoundException(`Song ${id} not found`);
+    if (!song || song.isHidden) throw new NotFoundException(`Song ${id} not found`);
     const input = ReplaceInstrumentalRequestSchema.parse(body ?? {});
     const job = await this.ctx.pipelineService.scheduleInstrumentalReplacement(id, input);
     return { job };

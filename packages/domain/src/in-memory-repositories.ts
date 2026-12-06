@@ -993,10 +993,10 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
     return this.store.data.artists.map((a) => {
       const songIds = new Set<number>();
       for (const s of this.store.data.songs) {
-        if (s.artistId === a.id) songIds.add(s.id);
+        if (!s.isHidden && s.artistId === a.id) songIds.add(s.id);
       }
       for (const sa of this.store.data.songArtists) {
-        if (sa.artistId === a.id) songIds.add(sa.songId);
+        if (sa.artistId === a.id && this.store.data.songs.some((song) => song.id === sa.songId && !song.isHidden)) songIds.add(sa.songId);
       }
       return { ...a, songCount: songIds.size };
     });
@@ -1005,7 +1005,7 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
   async listAlbums(): Promise<Array<AlbumRecord & { artistName: string; songCount: number }>> {
     return this.store.data.albums.map((alb) => {
       const artist = this.store.data.artists.find((a) => a.id === alb.artistId);
-      const songCount = this.store.data.songs.filter((s) => s.albumId === alb.id).length;
+      const songCount = this.store.data.songs.filter((s) => s.albumId === alb.id && !s.isHidden).length;
       return { ...alb, artistName: artist?.name ?? 'Unknown Artist', songCount };
     });
   }
@@ -1016,7 +1016,7 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
     albumId?: number;
     favoritesForUserId?: number;
   }): Promise<SongRecord[]> {
-    let rows = [...this.store.data.songs];
+    let rows = this.store.data.songs.filter((song) => !song.isHidden);
     if (filter?.albumId) rows = rows.filter((s) => s.albumId === filter.albumId);
     if (filter?.artistId) {
       const linkedIds = new Set(
@@ -1043,6 +1043,18 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
       rows = rows.filter((s) => favIds.has(s.id));
     }
     return rows;
+  }
+
+  async deleteSong(id: number): Promise<boolean> {
+    const song = await this.findSongById(id);
+    if (!song) return false;
+    if (!song.isHidden) {
+      song.isHidden = true;
+      song.updatedAt = new Date();
+    }
+    this.store.data.playlistSongs = this.store.data.playlistSongs.filter((entry) => entry.songId !== id);
+    this.store.data.favorites = this.store.data.favorites.filter((entry) => entry.songId !== id);
+    return true;
   }
 
   async findSongById(id: number): Promise<SongRecord | null> {
@@ -1112,6 +1124,7 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
         lrcOffsetMs: 0,
         elrcOffsetMs: 0,
         activeAssetVersion: 1,
+        isHidden: false,
         createdAt: now,
         updatedAt: now,
       };
@@ -1266,12 +1279,16 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
       this.store.data.playlistShares.filter((ps) => ps.userId === userId).map((ps) => ps.playlistId),
     );
     return this.store.data.playlists
-      .filter((p) => p.userId === userId || sharedIds.has(p.id))
+      .filter((p) => p.userId === userId || p.isPublic === true || sharedIds.has(p.id))
       .map((p) => ({
         ...p,
         songCount: this.store.data.playlistSongs.filter((ps) => ps.playlistId === p.id).length,
         shared: p.userId !== userId,
       }));
+  }
+
+  async findPlaylistById(id: number): Promise<PlaylistRecord | null> {
+    return this.store.data.playlists.find((playlist) => playlist.id === id) ?? null;
   }
 
   async getPlaylistWithSongs(playlistId: number, userId: number) {
@@ -1280,7 +1297,7 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
     const isShared = this.store.data.playlistShares.some(
       (ps) => ps.playlistId === playlistId && ps.userId === userId,
     );
-    if (pl.userId !== userId && !isShared) return null;
+    if (pl.userId !== userId && !isShared && pl.isPublic !== true) return null;
     const songIds = this.store.data.playlistSongs
       .filter((ps) => ps.playlistId === playlistId)
       .sort((a, b) => a.position - b.position)
@@ -1291,13 +1308,14 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
     return { playlist: pl, songIds, sharedUserIds };
   }
 
-  async createPlaylist(userId: number, name: string, description?: string | null): Promise<PlaylistRecord> {
+  async createPlaylist(userId: number, name: string, description?: string | null, isPublic = false): Promise<PlaylistRecord> {
     const now = new Date();
     const pl: PlaylistRecord = {
       id: this.store.data.counters.playlist++,
       userId,
       name,
       description: description ?? null,
+      isPublic,
       createdAt: now,
       updatedAt: now,
     };
@@ -1305,11 +1323,13 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
     return pl;
   }
 
-  async updatePlaylist(playlistId: number, userId: number, patch: { name?: string; description?: string | null }) {
+  async updatePlaylist(playlistId: number, userId: number, patch: { name?: string; description?: string | null; coverPath?: string | null; isPublic?: boolean }) {
     const pl = this.store.data.playlists.find((p) => p.id === playlistId && p.userId === userId);
     if (!pl) return null;
     if (patch.name !== undefined) pl.name = patch.name;
     if (patch.description !== undefined) pl.description = patch.description;
+    if (Object.prototype.hasOwnProperty.call(patch, 'coverPath')) pl.coverPath = patch.coverPath ?? null;
+    if (patch.isPublic !== undefined) pl.isPublic = patch.isPublic;
     pl.updatedAt = new Date();
     return pl;
   }

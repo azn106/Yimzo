@@ -91,6 +91,7 @@ export interface SongRecord {
   lrcOffsetMs: number;
   elrcOffsetMs: number;
   activeAssetVersion: number;
+  isHidden?: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -124,6 +125,8 @@ export interface PlaylistRecord {
   userId: number;
   name: string;
   description: string | null;
+  coverPath?: string | null;
+  isPublic?: boolean;
   createdAt: Date;
   updatedAt: Date;
 }

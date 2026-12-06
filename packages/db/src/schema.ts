@@ -150,11 +150,13 @@ export const songs = pgTable(
     lrcOffsetMs: integer('lrc_offset_ms').notNull().default(0),
     elrcOffsetMs: integer('elrc_offset_ms').notNull().default(0),
     activeAssetVersion: integer('active_asset_version').notNull().default(1),
+    isHidden: boolean('is_hidden').notNull().default(false),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
     index('songs_library_idx').on(table.libraryId),
+    index('songs_visible_library_idx').on(table.libraryId, table.id).where(sql`${table.isHidden} = FALSE`),
     index('songs_norm_title_idx').on(table.normalizedTitle),
     index('idx_songs_artist_id').on(table.artistId),
     index('idx_songs_album_id').on(table.albumId),

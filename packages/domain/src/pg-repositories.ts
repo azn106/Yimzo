@@ -1523,9 +1523,9 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
       `SELECT a.*,
               (SELECT COUNT(*)::int
                  FROM (
-                   SELECT s.id AS song_id FROM songs s WHERE s.artist_id = a.id
+                   SELECT s.id AS song_id FROM songs s WHERE s.artist_id = a.id AND s.is_hidden = FALSE
                    UNION
-                   SELECT sa.song_id FROM song_artists sa WHERE sa.artist_id = a.id
+                   SELECT sa.song_id FROM song_artists sa INNER JOIN songs s ON s.id = sa.song_id WHERE sa.artist_id = a.id AND s.is_hidden = FALSE
                  ) artist_songs) AS song_count
          FROM artists a
         ORDER BY a.name ASC`,
@@ -1550,7 +1550,7 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
       `SELECT alb.*, a.name AS artist_name, COUNT(s.id)::int AS song_count
        FROM albums alb
        LEFT JOIN artists a ON a.id = alb.artist_id
-       LEFT JOIN songs s ON s.album_id = alb.id
+       LEFT JOIN songs s ON s.album_id = alb.id AND s.is_hidden = FALSE
        GROUP BY alb.id, a.name
        ORDER BY alb.title ASC`,
     );
@@ -1571,7 +1571,7 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
     albumId?: number;
     favoritesForUserId?: number;
   }): Promise<SongRecord[]> {
-    const conditions: string[] = [];
+    const conditions: string[] = ['s.is_hidden = FALSE'];
     const params: unknown[] = [];
     let joinClause = '';
 
@@ -1597,6 +1597,20 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
     const whereClause = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
     const res = await this.db.query(`SELECT s.* FROM songs s ${joinClause} ${whereClause}`, params);
     return res.rows.map((r) => this.mapSong(r));
+  }
+
+  async deleteSong(id: number): Promise<boolean> {
+    return this.db.withTransaction(async (_tx, client) => {
+      const locked = await client.query('SELECT id FROM songs WHERE id = $1 FOR UPDATE', [id]);
+      if (!locked.rows[0]) return false;
+      await client.query(
+        'UPDATE songs SET is_hidden = TRUE, updated_at = NOW() WHERE id = $1 AND is_hidden = FALSE',
+        [id],
+      );
+      await client.query('DELETE FROM playlist_songs WHERE song_id = $1', [id]);
+      await client.query('DELETE FROM favorites WHERE song_id = $1', [id]);
+      return true;
+    });
   }
 
   async findSongById(id: number): Promise<SongRecord | null> {
@@ -1905,7 +1919,7 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
       `SELECT p.*, (p.user_id <> $1) AS shared, COUNT(ps.id)::int AS song_count
        FROM playlists p
        LEFT JOIN playlist_songs ps ON ps.playlist_id = p.id
-       WHERE p.user_id = $1 OR EXISTS (SELECT 1 FROM playlist_shares sh WHERE sh.playlist_id = p.id AND sh.user_id = $1)
+       WHERE p.user_id = $1 OR p.is_public = TRUE OR EXISTS (SELECT 1 FROM playlist_shares sh WHERE sh.playlist_id = p.id AND sh.user_id = $1)
        GROUP BY p.id ORDER BY p.updated_at DESC`,
       [userId],
     );
@@ -1914,6 +1928,8 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
       userId: r.user_id,
       name: r.name,
       description: r.description,
+      coverPath: r.cover_path ?? null,
+      isPublic: Boolean(r.is_public),
       createdAt: new Date(r.created_at),
       updatedAt: new Date(r.updated_at),
       songCount: r.song_count,
@@ -1921,10 +1937,25 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
     }));
   }
 
+  async findPlaylistById(id: number): Promise<PlaylistRecord | null> {
+    const res = await this.db.query('SELECT * FROM playlists WHERE id = $1 LIMIT 1', [id]);
+    const p = res.rows[0];
+    return p ? {
+      id: p.id,
+      userId: p.user_id,
+      name: p.name,
+      description: p.description,
+      coverPath: p.cover_path ?? null,
+      isPublic: Boolean(p.is_public),
+      createdAt: new Date(p.created_at),
+      updatedAt: new Date(p.updated_at),
+    } : null;
+  }
+
   async getPlaylistWithSongs(playlistId: number, userId: number) {
     const res = await this.db.query(
       `SELECT p.* FROM playlists p
-       WHERE p.id = $1 AND (p.user_id = $2 OR EXISTS (SELECT 1 FROM playlist_shares sh WHERE sh.playlist_id = p.id AND sh.user_id = $2))
+       WHERE p.id = $1 AND (p.user_id = $2 OR p.is_public = TRUE OR EXISTS (SELECT 1 FROM playlist_shares sh WHERE sh.playlist_id = p.id AND sh.user_id = $2))
        LIMIT 1`,
       [playlistId, userId],
     );
@@ -1944,6 +1975,8 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
         userId: p.user_id,
         name: p.name,
         description: p.description,
+        coverPath: p.cover_path ?? null,
+        isPublic: Boolean(p.is_public),
         createdAt: new Date(p.created_at),
         updatedAt: new Date(p.updated_at),
       },
@@ -1956,10 +1989,11 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
     userId: number,
     name: string,
     description?: string | null,
+    isPublic = false,
   ): Promise<PlaylistRecord> {
     const res = await this.db.query(
-      'INSERT INTO playlists (user_id, name, description) VALUES ($1, $2, $3) RETURNING *',
-      [userId, name, description ?? null],
+      'INSERT INTO playlists (user_id, name, description, is_public) VALUES ($1, $2, $3, $4) RETURNING *',
+      [userId, name, description ?? null, isPublic],
     );
     const p = res.rows[0];
     return {
@@ -1967,6 +2001,8 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
       userId: p.user_id,
       name: p.name,
       description: p.description,
+      coverPath: p.cover_path ?? null,
+      isPublic: Boolean(p.is_public),
       createdAt: new Date(p.created_at),
       updatedAt: new Date(p.updated_at),
     };
@@ -1975,12 +2011,18 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
   async updatePlaylist(
     playlistId: number,
     userId: number,
-    patch: { name?: string; description?: string | null },
+    patch: { name?: string; description?: string | null; coverPath?: string | null; isPublic?: boolean },
   ): Promise<PlaylistRecord | null> {
     const res = await this.db.query(
-      `UPDATE playlists SET name = COALESCE($3, name), description = COALESCE($4, description), updated_at = NOW()
+      `UPDATE playlists SET
+         name = COALESCE($3, name),
+         description = COALESCE($4, description),
+         cover_path = CASE WHEN $5 THEN $6 ELSE cover_path END,
+         is_public = COALESCE($7, is_public),
+         updated_at = NOW()
        WHERE id = $1 AND user_id = $2 RETURNING *`,
-      [playlistId, userId, patch.name ?? null, patch.description ?? null],
+      [playlistId, userId, patch.name ?? null, patch.description ?? null,
+        Object.prototype.hasOwnProperty.call(patch, 'coverPath'), patch.coverPath ?? null, patch.isPublic ?? null],
     );
     const p = res.rows[0];
     return p
@@ -1989,6 +2031,8 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
           userId: p.user_id,
           name: p.name,
           description: p.description,
+          coverPath: p.cover_path ?? null,
+          isPublic: Boolean(p.is_public),
           createdAt: new Date(p.created_at),
           updatedAt: new Date(p.updated_at),
         }
@@ -2098,6 +2142,7 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
       lrcOffsetMs: r.lrc_offset_ms,
       elrcOffsetMs: r.elrc_offset_ms,
       activeAssetVersion: r.active_asset_version,
+      isHidden: Boolean(r.is_hidden),
       createdAt: new Date(r.created_at),
       updatedAt: new Date(r.updated_at),
     };
