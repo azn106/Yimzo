@@ -74,6 +74,19 @@ describe('PostgreSQL catalogue keyset pagination', () => {
     expect(sql).toContain('ORDER BY s.created_at DESC, s.id DESC');
   });
 
+  it('preserves offset pagination for older clients when no cursor is supplied', async () => {
+    const query = vi.fn()
+      .mockResolvedValueOnce({ rows: [{ total: 101 }], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [], rowCount: 0 });
+    const repo = new PgCatalogRepository({ query } as unknown as DbHandle);
+
+    await repo.listSongsPage({ sort: 'title', order: 'asc', limit: 20, offset: 40 });
+
+    const [sql, params] = query.mock.calls[1];
+    expect(sql).toContain('LIMIT $1 OFFSET $2');
+    expect(params).toEqual([20, 40]);
+  });
+
   it('clamps page sizes to the API maximum', async () => {
     const query = vi.fn()
       .mockResolvedValueOnce({ rows: [{ total: 0 }], rowCount: 1 })
