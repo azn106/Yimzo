@@ -1603,11 +1603,10 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
     return this.db.withTransaction(async (_tx, client) => {
       const locked = await client.query('SELECT id FROM songs WHERE id = $1 FOR UPDATE', [id]);
       if (!locked.rows[0]) return false;
-      const updated = await client.query(
+      await client.query(
         'UPDATE songs SET is_hidden = TRUE, updated_at = NOW() WHERE id = $1 AND is_hidden = FALSE',
         [id],
       );
-      if ((updated.rowCount ?? 0) === 0) return false;
       await client.query('DELETE FROM playlist_songs WHERE song_id = $1', [id]);
       await client.query('DELETE FROM favorites WHERE song_id = $1', [id]);
       return true;
