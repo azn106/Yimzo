@@ -1937,6 +1937,20 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
     }));
   }
 
+  async findPlaylistById(id: number): Promise<PlaylistRecord | null> {
+    const res = await this.db.query('SELECT * FROM playlists WHERE id = $1 LIMIT 1', [id]);
+    const p = res.rows[0];
+    return p ? {
+      id: p.id,
+      userId: p.user_id,
+      name: p.name,
+      description: p.description,
+      coverPath: p.cover_path ?? null,
+      createdAt: new Date(p.created_at),
+      updatedAt: new Date(p.updated_at),
+    } : null;
+  }
+
   async getPlaylistWithSongs(playlistId: number, userId: number) {
     const res = await this.db.query(
       `SELECT p.* FROM playlists p
