@@ -26,6 +26,7 @@ import {
   CreatePlaylistSchema,
   SharePlaylistSchema,
   SongFilterQuerySchema,
+  type SongDto,
   UpdatePlaylistSchema,
 } from '@yimsta/contracts';
 import { DomainAuthError, validateMediaLibraryPath } from '@yimsta/domain';
@@ -124,7 +125,13 @@ export class CatalogController {
       }
     }
     const parsed = SongFilterQuerySchema.parse(query);
-    return this.ctx.catalogService.querySongs(parsed, user?.sub);
+    const page = await this.ctx.catalogService.querySongs(parsed, user?.sub);
+    return {
+      ...page,
+      // Availability must agree with the audio endpoint, which also resolves
+      // committed media-asset pointers (not only songs.instrumental_audio_path).
+      items: await Promise.all(page.items.map((song) => this.withInstrumentalAvailability(song))),
+    };
   }
 
   @Get('songs/:id')
@@ -145,7 +152,20 @@ export class CatalogController {
     }
     const song = await this.ctx.catalogRepo.findSongById(id);
     if (!song) throw new NotFoundException(`Song ${id} not found`);
-    return { song: await this.ctx.catalogService.toSongDto(song) };
+    return { song: await this.withInstrumentalAvailability(await this.ctx.catalogService.toSongDto(song)) };
+  }
+
+  private async withInstrumentalAvailability(song: SongDto): Promise<SongDto> {
+    if (song.hasInstrumental) return song;
+
+    const activeAssetPath = this.ctx.mediaStorage.resolveActivePath(song.id, 'instrumental');
+    if (activeAssetPath && fsSync.existsSync(activeAssetPath)) {
+      return { ...song, hasInstrumental: true };
+    }
+
+    // The DTO already checks the legacy songs.instrumental_audio_path.
+    // Only the active-asset pointer is additional information here.
+    return song;
   }
 
   @Post('songs/:id/stream-ticket')
