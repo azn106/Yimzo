@@ -993,10 +993,10 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
     return this.store.data.artists.map((a) => {
       const songIds = new Set<number>();
       for (const s of this.store.data.songs) {
-        if (s.artistId === a.id) songIds.add(s.id);
+        if (!s.isHidden && s.artistId === a.id) songIds.add(s.id);
       }
       for (const sa of this.store.data.songArtists) {
-        if (sa.artistId === a.id) songIds.add(sa.songId);
+        if (sa.artistId === a.id && this.store.data.songs.some((song) => song.id === sa.songId && !song.isHidden)) songIds.add(sa.songId);
       }
       return { ...a, songCount: songIds.size };
     });
@@ -1005,7 +1005,7 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
   async listAlbums(): Promise<Array<AlbumRecord & { artistName: string; songCount: number }>> {
     return this.store.data.albums.map((alb) => {
       const artist = this.store.data.artists.find((a) => a.id === alb.artistId);
-      const songCount = this.store.data.songs.filter((s) => s.albumId === alb.id).length;
+      const songCount = this.store.data.songs.filter((s) => s.albumId === alb.id && !s.isHidden).length;
       return { ...alb, artistName: artist?.name ?? 'Unknown Artist', songCount };
     });
   }
@@ -1016,7 +1016,7 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
     albumId?: number;
     favoritesForUserId?: number;
   }): Promise<SongRecord[]> {
-    let rows = [...this.store.data.songs];
+    let rows = this.store.data.songs.filter((song) => !song.isHidden);
     if (filter?.albumId) rows = rows.filter((s) => s.albumId === filter.albumId);
     if (filter?.artistId) {
       const linkedIds = new Set(
@@ -1043,6 +1043,16 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
       rows = rows.filter((s) => favIds.has(s.id));
     }
     return rows;
+  }
+
+  async deleteSong(id: number): Promise<boolean> {
+    const song = await this.findSongById(id);
+    if (!song || song.isHidden) return false;
+    song.isHidden = true;
+    song.updatedAt = new Date();
+    this.store.data.playlistSongs = this.store.data.playlistSongs.filter((entry) => entry.songId !== id);
+    this.store.data.favorites = this.store.data.favorites.filter((entry) => entry.songId !== id);
+    return true;
   }
 
   async findSongById(id: number): Promise<SongRecord | null> {
@@ -1112,6 +1122,7 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
         lrcOffsetMs: 0,
         elrcOffsetMs: 0,
         activeAssetVersion: 1,
+        isHidden: false,
         createdAt: now,
         updatedAt: now,
       };
