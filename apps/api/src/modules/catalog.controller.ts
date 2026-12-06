@@ -393,15 +393,43 @@ export class CatalogController {
   @Get('songs/:id/artwork')
   async getArtwork(@Param('id', ParseIntPipe) id: number, @Res() res: Response) {
     const song = await this.ctx.catalogRepo.findSongById(id);
-    if (!song || song.isHidden || !song.artworkPath) {
+    if (!song || song.isHidden) {
       res.status(404).json({ error: 'Artwork not found', code: 'ARTWORK_NOT_FOUND' });
       return;
     }
-    const resolved = await this.ctx.catalogService.resolveArtworkFile(song.artworkPath);
+
+    // Keep one stable song artwork URL usable by Compose, Media3 notifications and
+    // external media controls. If the song-level cover is absent or stale, fall
+    // back to its album cover and then the primary artist's cover.
+    let resolved = song.artworkPath
+      ? await this.ctx.catalogService.resolveArtworkFile(song.artworkPath)
+      : null;
+
+    if (!resolved && song.albumId) {
+      const album = await this.ctx.catalogRepo.getAlbumById(song.albumId);
+      if (album?.artworkPath) {
+        resolved = await this.ctx.catalogService.resolveArtworkFile(album.artworkPath);
+      }
+    }
+
     if (!resolved) {
-      res.status(404).json({ error: 'Artwork file missing', code: 'ARTWORK_MISSING' });
+      const artists = await this.ctx.catalogRepo.getSongArtists(song.id);
+      for (const artist of artists) {
+        resolved = await this.ctx.catalogService.resolveArtistArtworkFile(artist);
+        if (resolved) break;
+      }
+    }
+
+    if (!resolved) {
+      res.status(404).json({ error: 'Artwork not found', code: 'ARTWORK_MISSING' });
       return;
     }
+
+    const ext = path.extname(resolved).toLowerCase();
+    const mime = ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg';
+    res.setHeader('Content-Type', mime);
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     res.sendFile(resolved);
   }
 
