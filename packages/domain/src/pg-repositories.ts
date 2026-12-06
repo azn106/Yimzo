@@ -1930,6 +1930,7 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
       userId: r.user_id,
       name: r.name,
       description: r.description,
+      coverPath: r.cover_path ?? null,
       createdAt: new Date(r.created_at),
       updatedAt: new Date(r.updated_at),
       songCount: r.song_count,
@@ -2012,6 +2013,7 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
           userId: p.user_id,
           name: p.name,
           description: p.description,
+          coverPath: p.cover_path ?? null,
           createdAt: new Date(p.created_at),
           updatedAt: new Date(p.updated_at),
         }
