@@ -110,6 +110,9 @@ export interface CatalogRepositoryPort {
   listArtists(): Promise<Array<ArtistRecord & { songCount: number }>>;
   listAlbums(): Promise<Array<AlbumRecord & { artistName: string; songCount: number }>>;
 
+  searchInstant?(query: string, limit: number): Promise<Array<{
+    type: 'song' | 'artist' | 'album'; id: string; title: string; subtitle: string; artworkUrl: string | null;
+  }>>;
   listSongs(filter?: {
     playlistId?: number;
     artistId?: number;
@@ -424,6 +427,15 @@ export class CatalogService {
     const start = filter.offset;
     const items = dtos.slice(start, start + filter.limit);
     return { items, total, nextCursor: null };
+  }
+
+  async instantSearch(query: string, limit = 8): Promise<Array<{
+    type: 'song' | 'artist' | 'album'; id: string; title: string; subtitle: string; artworkUrl: string | null;
+  }>> {
+    const normalized = query.trim();
+    if (normalized.length < 2) return [];
+    if (!this.repo.searchInstant) throw new Error('Instant catalogue search is not supported by this repository');
+    return this.repo.searchInstant(normalized, Math.max(1, Math.min(limit, 8)));
   }
 
   async scanLibrary(libraryId: number): Promise<{
