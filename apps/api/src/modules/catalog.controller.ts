@@ -554,7 +554,6 @@ export class CatalogController {
 
   @Get('playlists/:id/cover')
   async getPlaylistCover(
-    @Req() req: Request,
     @Res() res: Response,
     @Param('id', ParseIntPipe) id: number,
   ) {
