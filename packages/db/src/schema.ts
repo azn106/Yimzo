@@ -150,6 +150,7 @@ export const songs = pgTable(
     lrcOffsetMs: integer('lrc_offset_ms').notNull().default(0),
     elrcOffsetMs: integer('elrc_offset_ms').notNull().default(0),
     activeAssetVersion: integer('active_asset_version').notNull().default(1),
+    isHidden: boolean('is_hidden').notNull().default(false),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
