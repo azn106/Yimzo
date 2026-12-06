@@ -355,7 +355,7 @@ export class CatalogService {
           const ext = path.extname(entry.name).toLowerCase();
           if (SUPPORTED_AUDIO_EXTENSIONS.has(ext)) {
             audioFiles.push(full);
-          } else if (ext === '.lrc' || ext === '.txt') {
+          } else if (ext === '.lrc' || ext === '.elrc' || ext === '.txt') {
             // Only valid sidecars count as present. Empty, malformed, or unreadable
             // files must retire an older active asset rather than leave stale lyrics.
             try {
@@ -578,11 +578,15 @@ export class CatalogService {
     for (const entry of entries) {
       if (!entry.isFile()) continue;
       const lower = entry.name.toLowerCase();
+      // Canonical eLRC uses .elrc. Also accept the previous .elrc.lrc suffix
+      // so existing libraries remain indexed without renaming user files.
       const format: 'lrc' | 'elrc' | 'txt' | null = lower.endsWith('.elrc.lrc')
         ? 'elrc'
-        : lower.endsWith('.lrc') ? 'lrc' : lower.endsWith('.txt') ? 'txt' : null;
+        : lower.endsWith('.elrc')
+          ? 'elrc'
+          : lower.endsWith('.lrc') ? 'lrc' : lower.endsWith('.txt') ? 'txt' : null;
       if (!format) continue;
-      const suffixLength = format === 'elrc' ? 9 : 4;
+      const suffixLength = lower.endsWith('.elrc.lrc') ? 9 : format === 'elrc' ? 5 : 4;
       const sideBase = entry.name.slice(0, -suffixLength);
       if (!matchesSidecarLyricStem(sideBase, baseName, normalizedTitle)) continue;
       const candidate = path.join(dir, entry.name);
