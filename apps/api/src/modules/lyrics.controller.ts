@@ -123,7 +123,7 @@ export class LyricsController {
           relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative);
         if (
           isInsideLibrary &&
-          target.toLowerCase().endsWith('.lrc') &&
+          /\.(?:lrc|elrc)$/i.test(target) &&
           !protectedAudioPaths.has(target)
         ) {
           try {
