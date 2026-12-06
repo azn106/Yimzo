@@ -393,7 +393,7 @@ export class CatalogController {
   @Get('songs/:id/artwork')
   async getArtwork(@Param('id', ParseIntPipe) id: number, @Res() res: Response) {
     const song = await this.ctx.catalogRepo.findSongById(id);
-    if (!song || !song.artworkPath) {
+    if (!song || song.isHidden || !song.artworkPath) {
       res.status(404).json({ error: 'Artwork not found', code: 'ARTWORK_NOT_FOUND' });
       return;
     }
@@ -449,7 +449,7 @@ export class CatalogController {
   async getVerifiedSource(@Req() req: Request, @Param('id', ParseIntPipe) id: number) {
     await requireAdmin(this.ctx, req);
     const song = await this.ctx.catalogRepo.findSongById(id);
-    if (!song) throw new NotFoundException(`Song ${id} not found`);
+    if (!song || song.isHidden) throw new NotFoundException(`Song ${id} not found`);
     return { verifiedSource: await this.ctx.pipelineRepo.getSongVerifiedSource(id) };
   }
 
