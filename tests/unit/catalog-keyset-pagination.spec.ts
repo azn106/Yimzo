@@ -23,7 +23,8 @@ describe('PostgreSQL catalogue keyset pagination', () => {
     expect(sql).toContain('LOWER(s.title) LIKE LOWER($1) || \'%\'');
     expect(sql).toContain('LOWER(a.name) LIKE LOWER($1) || \'%\'');
     expect(sql).toContain('LOWER(alb.title) LIKE LOWER($1) || \'%\'');
-    expect(sql).toContain('LIMIT $2');
+    expect(sql).toContain('LIMIT GREATEST(1, $2 / 2)');
+    expect(sql).toContain('LIMIT GREATEST(0, $2 / 4)');
     expect(params).toEqual(['bo', 8]);
   });
 
