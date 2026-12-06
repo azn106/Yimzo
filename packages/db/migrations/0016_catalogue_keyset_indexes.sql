@@ -18,5 +18,4 @@ CREATE INDEX IF NOT EXISTS idx_artists_name_keyset
 CREATE INDEX IF NOT EXISTS idx_albums_title_keyset
   ON albums (LOWER(title), id);
 
-CREATE INDEX IF NOT EXISTS idx_song_artists_song_artist
-  ON song_artists (song_id, artist_id);
+-- song_artists already has a unique (song_id, artist_id) index; reuse it.
