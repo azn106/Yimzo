@@ -1518,6 +1518,74 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
     };
   }
 
+  async listArtistsPage(filter: { limit: number; afterName?: string; afterId?: number }): Promise<{ rows: Array<ArtistRecord & { songCount: number }>; total: number }> {
+    const params: unknown[] = [];
+    let cursorClause = '';
+    if (filter.afterName !== undefined && filter.afterId !== undefined) {
+      params.push(filter.afterName.toLowerCase(), filter.afterId);
+      cursorClause = 'WHERE (LOWER(a.name), a.id) > ($1, $2)';
+    }
+    const [countResult, pageResult] = await Promise.all([
+      this.db.query('SELECT COUNT(*)::int AS total FROM artists'),
+      this.db.query(
+        `SELECT a.*,
+                (SELECT COUNT(*)::int
+                   FROM (
+                     SELECT s.id AS song_id FROM songs s WHERE s.artist_id = a.id AND s.is_hidden = FALSE
+                     UNION
+                     SELECT sa.song_id FROM song_artists sa INNER JOIN songs s ON s.id = sa.song_id WHERE sa.artist_id = a.id AND s.is_hidden = FALSE
+                   ) artist_songs) AS song_count
+           FROM artists a
+           ${cursorClause}
+          ORDER BY LOWER(a.name) ASC, a.id ASC
+          LIMIT ${params.length ? '$3' : '$1'}`,
+        [...params, filter.limit + 1],
+      ),
+    ]);
+    return {
+      total: Number(countResult.rows[0]?.total ?? 0),
+      rows: pageResult.rows.map((r) => ({
+        id: r.id, name: r.name, artworkPath: r.artwork_path,
+        artworkSource: r.artwork_source ?? null, artworkSourceUrl: r.artwork_source_url ?? null,
+        artworkVerified: Boolean(r.artwork_verified), artworkFetchedAt: r.artwork_fetched_at ?? null,
+        artworkRefreshAfter: r.artwork_refresh_after ?? null, artworkLibraryId: r.artwork_library_id ?? null,
+        musicbrainzId: r.musicbrainz_id ?? null, songCount: Number(r.song_count ?? 0),
+      })),
+    };
+  }
+
+  async listAlbumsPage(filter: { limit: number; afterTitle?: string; afterId?: number }): Promise<{ rows: Array<AlbumRecord & { artistName: string; songCount: number; artistArtworkPath?: string | null }>; total: number }> {
+    const params: unknown[] = [];
+    let cursorClause = '';
+    if (filter.afterTitle !== undefined && filter.afterId !== undefined) {
+      params.push(filter.afterTitle.toLowerCase(), filter.afterId);
+      cursorClause = 'WHERE (LOWER(alb.title), alb.id) > ($1, $2)';
+    }
+    const [countResult, pageResult] = await Promise.all([
+      this.db.query('SELECT COUNT(*)::int AS total FROM albums'),
+      this.db.query(
+        `SELECT alb.*, a.name AS artist_name, a.artwork_path AS artist_artwork_path,
+                COUNT(s.id)::int AS song_count
+           FROM albums alb
+           LEFT JOIN artists a ON a.id = alb.artist_id
+           LEFT JOIN songs s ON s.album_id = alb.id AND s.is_hidden = FALSE
+           ${cursorClause}
+          GROUP BY alb.id, a.name, a.artwork_path
+          ORDER BY LOWER(alb.title) ASC, alb.id ASC
+          LIMIT ${params.length ? '$3' : '$1'}`,
+        [...params, filter.limit + 1],
+      ),
+    ]);
+    return {
+      total: Number(countResult.rows[0]?.total ?? 0),
+      rows: pageResult.rows.map((r) => ({
+        id: r.id, artistId: r.artist_id, title: r.title, year: r.year, artworkPath: r.artwork_path,
+        artistName: r.artist_name ?? 'Unknown Artist', artistArtworkPath: r.artist_artwork_path ?? null,
+        songCount: Number(r.song_count ?? 0),
+      })),
+    };
+  }
+
   async listArtists(): Promise<Array<ArtistRecord & { songCount: number }>> {
     const res = await this.db.query(
       `SELECT a.*,
