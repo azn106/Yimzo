@@ -45,8 +45,8 @@ describe('non-destructive song catalogue deletion', () => {
     await expect(repo.listSongs()).resolves.toEqual([]);
     expect(store.data.playlistSongs).toEqual([]);
     expect(store.data.favorites).toEqual([]);
-    await expect(repo.listArtists()).resolves.toEqual([]);
-    await expect(repo.listAlbums()).resolves.toEqual([]);
+    expect((await repo.listArtists()).map((artist) => artist.songCount)).toEqual([0]);
+    expect((await repo.listAlbums()).map((album) => album.songCount)).toEqual([0]);
 
     // A later library scan that rediscovers the same audio path must not
     // silently restore a song the user has deliberately hidden.
