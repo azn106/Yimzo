@@ -446,7 +446,15 @@ export class CatalogController {
   @Get('playlists')
   async listPlaylists(@Req() req: Request) {
     const user = await requireUser(this.ctx, req);
-    return { playlists: await this.ctx.catalogRepo.listPlaylistsForUser(user.sub) };
+    const rows = await this.ctx.catalogRepo.listPlaylistsForUser(user.sub);
+    return {
+      playlists: rows.map((playlist) => ({
+        ...playlist,
+        isOwner: !playlist.shared,
+        canEdit: !playlist.shared,
+        permission: playlist.shared ? 'view' : 'owner',
+      })),
+    };
   }
 
   @Post('playlists')
@@ -475,8 +483,14 @@ export class CatalogController {
         return sharedUser ? { id: sharedUser.id, username: sharedUser.username } : null;
       }),
     );
+    const isOwner = found.playlist.userId === user.sub;
     return {
-      playlist: found.playlist,
+      playlist: {
+        ...found.playlist,
+        isOwner,
+        canEdit: isOwner,
+        permission: isOwner ? 'owner' : 'view',
+      },
       songIds: found.songIds,
       songs: songs.filter(Boolean),
       sharedUserIds: found.sharedUserIds,
