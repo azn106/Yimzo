@@ -38,6 +38,9 @@ export const SongFilterQuerySchema = z.object({
   sort: z.enum(['title', 'artist', 'album', 'recent', 'duration']).default('title'),
   order: z.enum(['asc', 'desc']).default('asc'),
   limit: z.coerce.number().int().min(1).max(500).default(100),
+  // Cursor is an opaque, server-issued keyset bookmark. Offset remains for older clients.
+  cursor: z.string().min(1).max(2048).optional(),
+  startsWith: z.string().trim().min(1).max(4).optional(),
   offset: z.coerce.number().int().min(0).default(0),
   playlistId: z.coerce.number().int().positive().optional(),
   artistId: z.coerce.number().int().positive().optional(),
