@@ -2003,6 +2003,7 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
       name: p.name,
       description: p.description,
       coverPath: p.cover_path ?? null,
+      isPublic: Boolean(p.is_public),
       createdAt: new Date(p.created_at),
       updatedAt: new Date(p.updated_at),
     };
@@ -2032,6 +2033,7 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
           name: p.name,
           description: p.description,
           coverPath: p.cover_path ?? null,
+          isPublic: Boolean(p.is_public),
           createdAt: new Date(p.created_at),
           updatedAt: new Date(p.updated_at),
         }
