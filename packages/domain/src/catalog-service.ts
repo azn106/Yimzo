@@ -310,51 +310,108 @@ export class CatalogService {
     };
   }
 
-  async querySongs(filter: SongFilterQuery, userId?: number): Promise<{ items: SongDto[]; total: number }> {
+  async querySongs(filter: SongFilterQuery, userId?: number): Promise<{ items: SongDto[]; total: number; nextCursor: string | null }> {
+    if (this.repo.listSongsPage) {
+      type CursorPayload = { version: 1; sort: SongFilterQuery['sort']; order: SongFilterQuery['order']; value: string | number; id: number };
+      let cursor: CursorPayload | undefined;
+      if (filter.cursor) {
+        try {
+          const decoded = JSON.parse(Buffer.from(filter.cursor, 'base64url').toString('utf8')) as Partial<CursorPayload>;
+          if (
+            decoded.version !== 1 ||
+            decoded.sort !== filter.sort ||
+            decoded.order !== filter.order ||
+            (typeof decoded.value !== 'string' && typeof decoded.value !== 'number') ||
+            !Number.isSafeInteger(decoded.id) ||
+            Number(decoded.id) <= 0
+          ) throw new Error('Invalid cursor');
+          cursor = decoded as CursorPayload;
+        } catch {
+          throw new Error('Invalid or incompatible song catalogue cursor');
+        }
+      }
+
+      const page = await this.repo.listSongsPage({
+        playlistId: filter.playlistId,
+        artistId: filter.artistId,
+        albumId: filter.albumId,
+        favoritesForUserId: filter.favoritesOnly ? userId : undefined,
+        query: filter.query,
+        startsWith: filter.startsWith,
+        audioMode: filter.audioMode,
+        sort: filter.sort,
+        order: filter.order,
+        limit: filter.limit,
+        cursorValue: cursor?.value,
+        cursorId: cursor?.id,
+      });
+      const items = await Promise.all(page.rows.map((song) => this.toSongDto(song)));
+      let nextCursor: string | null = null;
+      if (page.rows.length === filter.limit && items.length > 0) {
+        const lastIndex = items.length - 1;
+        const last = items[lastIndex];
+        const row = page.rows[lastIndex];
+        let value: string | number;
+        switch (filter.sort) {
+          case 'artist':
+            value = (last.artists.find((artist) => artist.id === row.artistId)?.name ?? '').toLowerCase();
+            break;
+          case 'album':
+            value = (last.album ?? '').toLowerCase();
+            break;
+          case 'duration':
+            value = last.duration;
+            break;
+          case 'recent':
+            value = last.createdAt;
+            break;
+          case 'title':
+          default:
+            value = last.title.toLowerCase();
+            break;
+        }
+        nextCursor = Buffer.from(JSON.stringify({
+          version: 1,
+          sort: filter.sort,
+          order: filter.order,
+          value,
+          id: row.id,
+        })).toString('base64url');
+      }
+      return { items, total: page.total, nextCursor };
+    }
+
+    // Compatibility fallback for repository implementations that have not yet
+    // implemented database-backed keyset pagination (for example, test stores).
     const rows = await this.repo.listSongs({
       playlistId: filter.playlistId,
       artistId: filter.artistId,
       albumId: filter.albumId,
       favoritesForUserId: filter.favoritesOnly ? userId : undefined,
     });
-
-    // Keep metadata-only tombstones out of the active library while retaining their
-    // database identity for download history and future re-download matching.
     const availableRows = rows.filter((song) =>
       Boolean(song.mainAudioPath || song.instrumentalAudioPath),
     );
-    let dtos = await Promise.all(availableRows.map((s) => this.toSongDto(s)));
-
-    if (filter.audioMode === 'instrumental') {
-      dtos = dtos.filter((d) => d.hasInstrumental);
-    } else if (filter.audioMode === 'original') {
-      dtos = dtos.filter((d) => d.hasOriginal);
-    }
-
-    if (filter.query?.trim()) {
-      dtos = dtos.filter((d) => matchSong(d, filter.query!));
-    }
-
+    let dtos = await Promise.all(availableRows.map((song) => this.toSongDto(song)));
+    if (filter.audioMode === 'instrumental') dtos = dtos.filter((dto) => dto.hasInstrumental);
+    else if (filter.audioMode === 'original') dtos = dtos.filter((dto) => dto.hasOriginal);
+    if (filter.query?.trim()) dtos = dtos.filter((dto) => matchSong(dto, filter.query!));
+    if (filter.startsWith?.trim()) dtos = dtos.filter((dto) => dto.title.toLowerCase().startsWith(filter.startsWith!.toLowerCase()));
     const dir = filter.order === 'desc' ? -1 : 1;
     dtos.sort((a, b) => {
       switch (filter.sort) {
-        case 'artist':
-          return a.artist.localeCompare(b.artist) * dir;
-        case 'album':
-          return (a.album ?? '').localeCompare(b.album ?? '') * dir;
-        case 'duration':
-          return (a.duration - b.duration) * dir;
-        case 'recent':
-          return a.createdAt.localeCompare(b.createdAt) * dir;
+        case 'artist': return a.artist.localeCompare(b.artist) * dir || (a.id - b.id) * dir;
+        case 'album': return (a.album ?? '').localeCompare(b.album ?? '') * dir || (a.id - b.id) * dir;
+        case 'duration': return (a.duration - b.duration) * dir || (a.id - b.id) * dir;
+        case 'recent': return a.createdAt.localeCompare(b.createdAt) * dir || (a.id - b.id) * dir;
         case 'title':
-        default:
-          return a.title.localeCompare(b.title) * dir;
+        default: return a.title.localeCompare(b.title) * dir || (a.id - b.id) * dir;
       }
     });
-
     const total = dtos.length;
-    const items = dtos.slice(filter.offset, filter.offset + filter.limit);
-    return { items, total };
+    const start = filter.offset;
+    const items = dtos.slice(start, start + filter.limit);
+    return { items, total, nextCursor: null };
   }
 
   async scanLibrary(libraryId: number): Promise<{
