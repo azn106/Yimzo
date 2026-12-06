@@ -30,12 +30,12 @@ describe('canonical lyric sidecar layout', () => {
       await fs.copyFile(source, path.join(artistDir, 'Snooze.mp3'));
       await fs.writeFile(
         path.join(artistDir, 'Snooze.lrc'),
-        '[00:01.00]First line\\n[00:03.00]Second line\\n[00:05.00]Third line',
+        '[00:01.00]First line\n[00:03.00]Second line\n[00:05.00]Third line',
         'utf8',
       );
       await fs.writeFile(
         path.join(artistDir, 'Snooze.elrc'),
-        '[00:01.00]<00:01.20>First <00:01.60>line\\n[00:03.00]<00:03.20>Second <00:03.60>line\\n[00:05.00]<00:05.20>Third <00:05.60>line',
+        '[00:01.00]<00:01.20>First <00:01.60>line\n[00:03.00]<00:03.20>Second <00:03.60>line\n[00:05.00]<00:05.20>Third <00:05.60>line',
         'utf8',
       );
 
