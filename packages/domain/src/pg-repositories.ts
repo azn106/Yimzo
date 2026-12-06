@@ -1599,6 +1599,5437 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
     return res.rows.map((r) => this.mapSong(r));
   }
 
+  async listSongsPage(filter: {
+    playlistId?: number; artistId?: number; albumId?: number; favoritesForUserId?: number;
+    query?: string; startsWith?: string; audioMode?: 'original' | 'instrumental';
+    sort: 'title' | 'artist' | 'album' | 'recent' | 'duration'; order: 'asc' | 'desc'; limit: number;
+    cursorValue?: string | number; cursorId?: number;
+  }): Promise<{ rows: SongRecord[]; total: number }> {
+    const conditions: string[] = ['s.is_hidden = FALSE', '(s.main_audio_path IS NOT NULL OR s.instrumental_audio_path IS NOT NULL)'];
+    const params: unknown[] = [];
+    let joins = 'LEFT JOIN artists a ON a.id = s.artist_id LEFT JOIN albums alb ON alb.id = s.album_id';
+    const add = (value: unknown): string => { params.push(value); return '
+    return this.db.withTransaction(async (_tx, client) => {
+      const locked = await client.query('SELECT id FROM songs WHERE id = $1 FOR UPDATE', [id]);
+      if (!locked.rows[0]) return false;
+      await client.query(
+        'UPDATE songs SET is_hidden = TRUE, updated_at = NOW() WHERE id = $1 AND is_hidden = FALSE',
+        [id],
+      );
+      await client.query('DELETE FROM playlist_songs WHERE song_id = $1', [id]);
+      await client.query('DELETE FROM favorites WHERE song_id = $1', [id]);
+      return true;
+    });
+  }
+
+  async findSongById(id: number): Promise<SongRecord | null> {
+    const res = await this.db.query('SELECT * FROM songs WHERE id = $1 LIMIT 1', [id]);
+    return res.rows[0] ? this.mapSong(res.rows[0]) : null;
+  }
+
+  async findSongsByLibrary(libraryId: number): Promise<SongRecord[]> {
+    const res = await this.db.query('SELECT * FROM songs WHERE library_id = $1', [libraryId]);
+    return res.rows.map((r) => this.mapSong(r));
+  }
+
+  async upsertSongFromScan(params: {
+    libraryId: number;
+    primaryArtistId: number;
+    artistIds: number[];
+    albumId: number | null;
+    title: string;
+    normalizedTitle: string;
+    audioPath: string;
+    isInstrumental: boolean;
+    duration: number;
+    fileSize: number;
+    format: string;
+    year?: number | null;
+    trackNumber?: number | null;
+    discNumber?: number | null;
+    genre?: string | null;
+    albumArtist?: string | null;
+    releaseDate?: string | null;
+    isrc?: string | null;
+    metadataProvenance?: string | null;
+    artworkPath?: string | null;
+  }): Promise<SongRecord> {
+    return this.db.withTransaction(async (_tx, client) => {
+      const existing = await client.query(
+        `SELECT * FROM songs
+         WHERE library_id = $1 AND (main_audio_path = $2 OR instrumental_audio_path = $2 OR (normalized_title = $3 AND artist_id = $4))
+         LIMIT 1`,
+        [params.libraryId, params.audioPath, params.normalizedTitle, params.primaryArtistId],
+      );
+
+      let songRow: any;
+      if (!existing.rows[0]) {
+        const ins = await client.query(
+          `INSERT INTO songs
+            (library_id, artist_id, album_id, title, normalized_title, main_audio_path, instrumental_audio_path, duration, track_number, disc_number, genre, year, album_artist, release_date, isrc, metadata_provenance, variant, file_size, format, artwork_path)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20) RETURNING *`,
+          [
+            params.libraryId,
+            params.primaryArtistId,
+            params.albumId,
+            params.title,
+            params.normalizedTitle,
+            params.isInstrumental ? null : params.audioPath,
+            params.isInstrumental ? params.audioPath : null,
+            params.duration,
+            params.trackNumber ?? null,
+            params.discNumber ?? null,
+            params.genre ?? null,
+            params.year ?? null,
+            params.albumArtist ?? null,
+            params.releaseDate ?? null,
+            params.isrc ?? null,
+            params.metadataProvenance ?? null,
+            params.isInstrumental ? 'instrumental' : 'original',
+            params.fileSize,
+            params.format,
+            params.artworkPath ?? null,
+          ],
+        );
+        songRow = ins.rows[0];
+      } else {
+        const upd = await client.query(
+          `UPDATE songs SET
+            main_audio_path = CASE WHEN $2::boolean THEN main_audio_path ELSE $3 END,
+            instrumental_audio_path = CASE WHEN $2::boolean THEN $3 ELSE instrumental_audio_path END,
+            variant = CASE WHEN $2::boolean THEN variant ELSE 'original' END,
+            duration = CASE WHEN duration = 0 THEN $4 ELSE duration END,
+            track_number = COALESCE(track_number, $5),
+            disc_number = COALESCE(disc_number, $6),
+            genre = COALESCE(genre, $7),
+            year = COALESCE(year, $8),
+            album_artist = COALESCE(album_artist, $9),
+            release_date = COALESCE(release_date, $10),
+            isrc = COALESCE(isrc, $11),
+            metadata_provenance = COALESCE(metadata_provenance, $12),
+            artwork_path = COALESCE(artwork_path, $13),
+            updated_at = NOW()
+           WHERE id = $1 RETURNING *`,
+          [
+            existing.rows[0].id,
+            params.isInstrumental,
+            params.audioPath,
+            params.duration,
+            params.trackNumber ?? null,
+            params.discNumber ?? null,
+            params.genre ?? null,
+            params.year ?? null,
+            params.albumArtist ?? null,
+            params.releaseDate ?? null,
+            params.isrc ?? null,
+            params.metadataProvenance ?? null,
+            params.artworkPath ?? null,
+          ],
+        );
+        songRow = upd.rows[0];
+      }
+
+      await client.query('DELETE FROM song_artists WHERE song_id = $1', [songRow.id]);
+      for (let i = 0; i < params.artistIds.length; i++) {
+        await client.query(
+          'INSERT INTO song_artists (song_id, artist_id, position) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
+          [songRow.id, params.artistIds[i], i],
+        );
+      }
+      return this.mapSong(songRow);
+    });
+  }
+
+  async updateSongPathsAndVersion(
+    songId: number,
+    patch: Partial<SongRecord>,
+  ): Promise<SongRecord | null> {
+    const cur = await this.findSongById(songId);
+    if (!cur) return null;
+    const next = { ...cur, ...patch };
+    const res = await this.db.query(
+      `UPDATE songs SET main_audio_path = $2, instrumental_audio_path = $3, active_asset_version = $4,
+       lrc_offset_ms = $5, elrc_offset_ms = $6, updated_at = NOW() WHERE id = $1 RETURNING *`,
+      [
+        songId,
+        next.mainAudioPath,
+        next.instrumentalAudioPath,
+        next.activeAssetVersion,
+        next.lrcOffsetMs,
+        next.elrcOffsetMs,
+      ],
+    );
+    return res.rows[0] ? this.mapSong(res.rows[0]) : null;
+  }
+
+  async getSongArtists(songId: number): Promise<ArtistRecord[]> {
+    const res = await this.db.query(
+      `SELECT a.* FROM artists a INNER JOIN song_artists sa ON sa.artist_id = a.id WHERE sa.song_id = $1 ORDER BY sa.position ASC`,
+      [songId],
+    );
+    return res.rows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      artworkPath: r.artwork_path,
+      artworkSource: r.artwork_source ?? null,
+      artworkSourceUrl: r.artwork_source_url ?? null,
+      artworkVerified: Boolean(r.artwork_verified),
+      artworkFetchedAt: r.artwork_fetched_at ?? null,
+      artworkRefreshAfter: r.artwork_refresh_after ?? null,
+      artworkLibraryId: r.artwork_library_id ?? null,
+      musicbrainzId: r.musicbrainz_id ?? null,
+    }));
+  }
+
+  async getAlbumById(albumId: number): Promise<AlbumRecord | null> {
+    const res = await this.db.query('SELECT * FROM albums WHERE id = $1 LIMIT 1', [albumId]);
+    const r = res.rows[0];
+    return r
+      ? { id: r.id, artistId: r.artist_id, title: r.title, year: r.year, artworkPath: r.artwork_path }
+      : null;
+  }
+
+  async getLyricsBySongId(songId: number): Promise<LyricRecord | null> {
+    const res = await this.db.query('SELECT * FROM lyrics WHERE song_id = $1 LIMIT 1', [
+      songId,
+    ]);
+    const r = res.rows[0];
+    return r
+      ? {
+          id: r.id,
+          songId: r.song_id,
+          lrcPath: r.lrc_path,
+          elrcPath: r.elrc_path,
+          source: r.source,
+          updatedAt: new Date(r.updated_at),
+        }
+      : null;
+  }
+
+  async upsertLyricsPaths(params: {
+    songId: number;
+    lrcPath?: string | null;
+    elrcPath?: string | null;
+    source?: string | null;
+  }): Promise<LyricRecord> {
+    const hasLrcPath = Object.prototype.hasOwnProperty.call(params, 'lrcPath');
+    const hasElrcPath = Object.prototype.hasOwnProperty.call(params, 'elrcPath');
+    const res = await this.db.query(
+      `INSERT INTO lyrics (song_id, lrc_path, elrc_path, source)
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT (song_id) DO UPDATE SET
+         lrc_path = CASE WHEN $5 THEN EXCLUDED.lrc_path ELSE lyrics.lrc_path END,
+         elrc_path = CASE WHEN $6 THEN EXCLUDED.elrc_path ELSE lyrics.elrc_path END,
+         source = COALESCE(EXCLUDED.source, lyrics.source),
+         updated_at = NOW()
+       RETURNING *`,
+      [params.songId, params.lrcPath ?? '', params.elrcPath ?? null, params.source ?? null, hasLrcPath, hasElrcPath],
+    );
+    const r = res.rows[0];
+    return {
+      id: r.id,
+      songId: r.song_id,
+      lrcPath: r.lrc_path,
+      elrcPath: r.elrc_path,
+      source: r.source,
+      updatedAt: new Date(r.updated_at),
+    };
+  }
+
+  async listLyricAssets(songId: number): Promise<LyricAssetRecord[]> {
+    const res = await this.db.query(
+      'SELECT * FROM lyric_assets WHERE song_id = $1 ORDER BY format, language, revision',
+      [songId],
+    );
+    return res.rows.map((r) => ({
+      id: r.id, songId: r.song_id, format: r.format, language: r.language,
+      filePath: r.file_path, source: r.source, sourceUrl: r.source_url,
+      checksum: r.checksum, revision: r.revision, isActive: r.is_active,
+      createdAt: new Date(r.created_at), updatedAt: new Date(r.updated_at),
+    }));
+  }
+
+  async reconcileLocalLyricAsset(params: {
+    songId: number; format: 'lrc' | 'elrc' | 'txt'; language?: string;
+    filePath: string; checksum: string; source?: string | null;
+  }): Promise<LyricAssetRecord> {
+    return this.db.withTransaction(async (_tx, client) => {
+      await client.query('SELECT id FROM songs WHERE id = $1 FOR UPDATE', [params.songId]);
+      const language = params.language?.trim() || 'und';
+      const active = await client.query(
+        'SELECT * FROM lyric_assets WHERE song_id = $1 AND format = $2 AND language = $3 AND is_active = TRUE FOR UPDATE',
+        [params.songId, params.format, language],
+      );
+      const current = active.rows[0];
+      if (current && current.checksum === params.checksum) {
+        if (current.file_path !== params.filePath || current.source !== (params.source ?? 'local')) {
+          const updated = await client.query(
+            'UPDATE lyric_assets SET file_path = $2, source = $3, updated_at = NOW() WHERE id = $1 RETURNING *',
+            [current.id, params.filePath, params.source ?? 'local'],
+          );
+          const r = updated.rows[0];
+          return { id: r.id, songId: r.song_id, format: r.format, language: r.language,
+            filePath: r.file_path, source: r.source, sourceUrl: r.source_url,
+            checksum: r.checksum, revision: r.revision, isActive: r.is_active,
+            createdAt: new Date(r.created_at), updatedAt: new Date(r.updated_at) };
+        }
+        return { id: current.id, songId: current.song_id, format: current.format,
+          language: current.language, filePath: current.file_path, source: current.source,
+          sourceUrl: current.source_url, checksum: current.checksum, revision: current.revision,
+          isActive: current.is_active, createdAt: new Date(current.created_at),
+          updatedAt: new Date(current.updated_at) };
+      }
+      if (current) {
+        await client.query('UPDATE lyric_assets SET is_active = FALSE, updated_at = NOW() WHERE id = $1', [current.id]);
+      }
+      const next = await client.query(
+        `INSERT INTO lyric_assets (song_id, format, language, file_path, source, checksum, revision, is_active)
+         SELECT $1, $2, $3, $4, $5, $6,
+           COALESCE(MAX(revision), 0) + 1, TRUE
+         FROM lyric_assets WHERE song_id = $1 AND format = $2 AND language = $3
+         RETURNING *`,
+        [params.songId, params.format, language, params.filePath, params.source ?? 'local', params.checksum],
+      );
+      const r = next.rows[0];
+      return { id: r.id, songId: r.song_id, format: r.format, language: r.language,
+        filePath: r.file_path, source: r.source, sourceUrl: r.source_url,
+        checksum: r.checksum, revision: r.revision, isActive: r.is_active,
+        createdAt: new Date(r.created_at), updatedAt: new Date(r.updated_at) };
+    });
+  }
+
+  async deactivateMissingLocalLyricAssets(songId: number, presentPaths: string[]): Promise<number> {
+    return this.db.withTransaction(async (_tx, client) => {
+      await client.query('SELECT id FROM songs WHERE id = $1 FOR UPDATE', [songId]);
+      const res = await client.query(
+        `UPDATE lyric_assets SET is_active = FALSE, updated_at = NOW()
+         WHERE song_id = $1 AND source = 'local' AND is_active = TRUE
+           AND NOT (file_path = ANY($2::text[]))`,
+        [songId, presentPaths],
+      );
+      return res.rowCount ?? 0;
+    });
+  }
+
+  async deactivateAllLyricAssets(songId: number): Promise<number> {
+    return this.db.withTransaction(async (_tx, client) => {
+      await client.query('SELECT id FROM songs WHERE id = $1 FOR UPDATE', [songId]);
+      const res = await client.query(
+        'UPDATE lyric_assets SET is_active = FALSE, updated_at = NOW() WHERE song_id = $1 AND is_active = TRUE',
+        [songId],
+      );
+      return res.rowCount ?? 0;
+    });
+  }
+
+  async listPlaylistsForUser(
+    userId: number,
+  ): Promise<Array<PlaylistRecord & { songCount: number; shared: boolean }>> {
+    const res = await this.db.query(
+      `SELECT p.*, (p.user_id <> $1) AS shared, COUNT(ps.id)::int AS song_count
+       FROM playlists p
+       LEFT JOIN playlist_songs ps ON ps.playlist_id = p.id
+       WHERE p.user_id = $1 OR p.is_public = TRUE OR EXISTS (SELECT 1 FROM playlist_shares sh WHERE sh.playlist_id = p.id AND sh.user_id = $1)
+       GROUP BY p.id ORDER BY p.updated_at DESC`,
+      [userId],
+    );
+    return res.rows.map((r) => ({
+      id: r.id,
+      userId: r.user_id,
+      name: r.name,
+      description: r.description,
+      coverPath: r.cover_path ?? null,
+      isPublic: Boolean(r.is_public),
+      createdAt: new Date(r.created_at),
+      updatedAt: new Date(r.updated_at),
+      songCount: r.song_count,
+      shared: r.shared,
+    }));
+  }
+
+  async findPlaylistById(id: number): Promise<PlaylistRecord | null> {
+    const res = await this.db.query('SELECT * FROM playlists WHERE id = $1 LIMIT 1', [id]);
+    const p = res.rows[0];
+    return p ? {
+      id: p.id,
+      userId: p.user_id,
+      name: p.name,
+      description: p.description,
+      coverPath: p.cover_path ?? null,
+      isPublic: Boolean(p.is_public),
+      createdAt: new Date(p.created_at),
+      updatedAt: new Date(p.updated_at),
+    } : null;
+  }
+
+  async getPlaylistWithSongs(playlistId: number, userId: number) {
+    const res = await this.db.query(
+      `SELECT p.* FROM playlists p
+       WHERE p.id = $1 AND (p.user_id = $2 OR p.is_public = TRUE OR EXISTS (SELECT 1 FROM playlist_shares sh WHERE sh.playlist_id = p.id AND sh.user_id = $2))
+       LIMIT 1`,
+      [playlistId, userId],
+    );
+    if (!res.rows[0]) return null;
+    const p = res.rows[0];
+    const songsRes = await this.db.query(
+      'SELECT song_id FROM playlist_songs WHERE playlist_id = $1 ORDER BY position ASC',
+      [playlistId],
+    );
+    const sharesRes = await this.db.query(
+      'SELECT user_id FROM playlist_shares WHERE playlist_id = $1',
+      [playlistId],
+    );
+    return {
+      playlist: {
+        id: p.id,
+        userId: p.user_id,
+        name: p.name,
+        description: p.description,
+        coverPath: p.cover_path ?? null,
+        isPublic: Boolean(p.is_public),
+        createdAt: new Date(p.created_at),
+        updatedAt: new Date(p.updated_at),
+      },
+      songIds: songsRes.rows.map((r) => r.song_id),
+      sharedUserIds: sharesRes.rows.map((r) => r.user_id),
+    };
+  }
+
+  async createPlaylist(
+    userId: number,
+    name: string,
+    description?: string | null,
+    isPublic = false,
+  ): Promise<PlaylistRecord> {
+    const res = await this.db.query(
+      'INSERT INTO playlists (user_id, name, description, is_public) VALUES ($1, $2, $3, $4) RETURNING *',
+      [userId, name, description ?? null, isPublic],
+    );
+    const p = res.rows[0];
+    return {
+      id: p.id,
+      userId: p.user_id,
+      name: p.name,
+      description: p.description,
+      coverPath: p.cover_path ?? null,
+      isPublic: Boolean(p.is_public),
+      createdAt: new Date(p.created_at),
+      updatedAt: new Date(p.updated_at),
+    };
+  }
+
+  async updatePlaylist(
+    playlistId: number,
+    userId: number,
+    patch: { name?: string; description?: string | null; coverPath?: string | null; isPublic?: boolean },
+  ): Promise<PlaylistRecord | null> {
+    const res = await this.db.query(
+      `UPDATE playlists SET
+         name = COALESCE($3, name),
+         description = COALESCE($4, description),
+         cover_path = CASE WHEN $5 THEN $6 ELSE cover_path END,
+         is_public = COALESCE($7, is_public),
+         updated_at = NOW()
+       WHERE id = $1 AND user_id = $2 RETURNING *`,
+      [playlistId, userId, patch.name ?? null, patch.description ?? null,
+        Object.prototype.hasOwnProperty.call(patch, 'coverPath'), patch.coverPath ?? null, patch.isPublic ?? null],
+    );
+    const p = res.rows[0];
+    return p
+      ? {
+          id: p.id,
+          userId: p.user_id,
+          name: p.name,
+          description: p.description,
+          coverPath: p.cover_path ?? null,
+          isPublic: Boolean(p.is_public),
+          createdAt: new Date(p.created_at),
+          updatedAt: new Date(p.updated_at),
+        }
+      : null;
+  }
+
+  async deletePlaylist(playlistId: number, userId: number): Promise<boolean> {
+    const res = await this.db.query('DELETE FROM playlists WHERE id = $1 AND user_id = $2', [
+      playlistId,
+      userId,
+    ]);
+    return (res.rowCount ?? 0) > 0;
+  }
+
+  async addSongsToPlaylist(playlistId: number, userId: number, songIds: number[]): Promise<void> {
+    const own = await this.db.query(
+      'SELECT 1 FROM playlists WHERE id = $1 AND user_id = $2 LIMIT 1',
+      [playlistId, userId],
+    );
+    if (!own.rows[0]) throw new Error('Playlist not found or access denied');
+    for (let i = 0; i < songIds.length; i++) {
+      await this.db.query(
+        `INSERT INTO playlist_songs (playlist_id, song_id, position)
+         VALUES ($1, $2, COALESCE((SELECT MAX(position) + 1 FROM playlist_songs WHERE playlist_id = $1), 0))
+         ON CONFLICT DO NOTHING`,
+        [playlistId, songIds[i]],
+      );
+    }
+  }
+
+  async removeSongFromPlaylist(playlistId: number, userId: number, songId: number): Promise<void> {
+    const own = await this.db.query(
+      'SELECT 1 FROM playlists WHERE id = $1 AND user_id = $2 LIMIT 1',
+      [playlistId, userId],
+    );
+    if (!own.rows[0]) throw new Error('Playlist not found or access denied');
+    await this.db.query('DELETE FROM playlist_songs WHERE playlist_id = $1 AND song_id = $2', [
+      playlistId,
+      songId,
+    ]);
+  }
+
+  async sharePlaylist(playlistId: number, userId: number, targetUserIds: number[]): Promise<void> {
+    const own = await this.db.query(
+      'SELECT 1 FROM playlists WHERE id = $1 AND user_id = $2 LIMIT 1',
+      [playlistId, userId],
+    );
+    if (!own.rows[0]) throw new Error('Playlist not found or access denied');
+    await this.db.withTransaction(async (_tx, client) => {
+      await client.query('DELETE FROM playlist_shares WHERE playlist_id = $1', [playlistId]);
+      for (const tid of targetUserIds) {
+        if (tid !== userId) {
+          await client.query(
+            'INSERT INTO playlist_shares (playlist_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
+            [playlistId, tid],
+          );
+        }
+      }
+    });
+  }
+
+  async addFavorite(userId: number, songId: number): Promise<void> {
+    await this.db.query(
+      'INSERT INTO favorites (user_id, song_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
+      [userId, songId],
+    );
+  }
+
+  async removeFavorite(userId: number, songId: number): Promise<void> {
+    await this.db.query('DELETE FROM favorites WHERE user_id = $1 AND song_id = $2', [
+      userId,
+      songId,
+    ]);
+  }
+
+  async listFavoriteSongIds(userId: number): Promise<number[]> {
+    const res = await this.db.query('SELECT song_id FROM favorites WHERE user_id = $1', [
+      userId,
+    ]);
+    return res.rows.map((r) => r.song_id);
+  }
+
+  private mapSong(r: any): SongRecord {
+    return {
+      id: r.id,
+      libraryId: r.library_id,
+      artistId: r.artist_id,
+      albumId: r.album_id,
+      title: r.title,
+      normalizedTitle: r.normalized_title,
+      mainAudioPath: r.main_audio_path,
+      instrumentalAudioPath: r.instrumental_audio_path,
+      duration: r.duration,
+      trackNumber: r.track_number ?? null,
+      discNumber: r.disc_number ?? null,
+      genre: r.genre ?? null,
+      year: r.year ?? null,
+      albumArtist: r.album_artist ?? null,
+      releaseDate: r.release_date ?? null,
+      isrc: r.isrc ?? null,
+      metadataProvenance: r.metadata_provenance ?? null,
+      variant: r.variant,
+      fileSize: Number(r.file_size),
+      format: r.format,
+      artworkPath: r.artwork_path,
+      lyricOffsetMs: r.lyric_offset_ms,
+      lrcOffsetMs: r.lrc_offset_ms,
+      elrcOffsetMs: r.elrc_offset_ms,
+      activeAssetVersion: r.active_asset_version,
+      isHidden: Boolean(r.is_hidden),
+      createdAt: new Date(r.created_at),
+      updatedAt: new Date(r.updated_at),
+    };
+  }
+}
+
+export class PgPipelineRepository implements PipelineRepositoryPort {
+  private readonly outboxStore: PgOutboxStore;
+  private readonly replacementSongLocks = new Map<
+    number,
+    {
+      client: ReplacementLockClient;
+      abortController: AbortController;
+      onConnectionFailure: () => void;
+    }
+  >();
+
+  constructor(private readonly db: DbHandle) {
+    this.outboxStore = new PgOutboxStore(db);
+  }
+
+  async createDownloadJobWithTracksAndOutbox(params: {
+    job: DownloadJobRecord;
+    tracks: DownloadTrackJobRecord[];
+    outboxEvents: OutboxEventEnvelope[];
+    admissionLimits?: import('./pipeline-service.js').DownloadAdmissionLimits;
+  }): Promise<void> {
+    const limits = params.admissionLimits ?? DEFAULT_DOWNLOAD_ADMISSION_LIMITS;
+    if (params.tracks.length > limits.maxTracksPerJob) {
+      throw new PipelineValidationError(
+        400,
+        'DOWNLOAD_TRACK_LIMIT_EXCEEDED',
+        `A download request may contain at most ${limits.maxTracksPerJob} tracks`,
+      );
+    }
+    await this.db.withTransaction(async (_tx, client) => {
+      if (params.job.admissionKey) {
+        const admissionKey = params.job.admissionKey;
+        const userId = params.job.userId;
+        await acquirePgAdvisoryXactLock(client, `yimsta:download-admission:${admissionKey}`);
+        const activeJobs = await client.query<{ count: number }>(
+          `SELECT COUNT(*)::int AS count FROM download_jobs
+           WHERE admission_key = $1 AND status IN ('queued', 'downloading', 'processing', 'cancelling')`,
+          [admissionKey],
+        );
+        if (Number(activeJobs.rows[0]?.count ?? 0) >= limits.maxActiveJobsPerUser) {
+          throw new DownloadAdmissionLimitError(
+            'DOWNLOAD_ACTIVE_JOB_LIMIT',
+            `You may have at most ${limits.maxActiveJobsPerUser} active download jobs`,
+          );
+        }
+
+        const activeTracks = await client.query<{ count: number }>(
+          `SELECT COUNT(*)::int AS count
+           FROM download_track_jobs t
+           INNER JOIN download_jobs j ON j.id = t.download_job_id
+           WHERE j.admission_key = $1
+             AND j.status IN ('queued', 'downloading', 'processing', 'cancelling')
+             AND t.status IN ('queued', 'downloading', 'processing', 'cancelling')`,
+          [admissionKey],
+        );
+        const activeTrackCount = Number(activeTracks.rows[0]?.count ?? 0);
+        if (activeTrackCount + params.tracks.length > limits.maxActiveTracksPerUser) {
+          throw new DownloadAdmissionLimitError(
+            'DOWNLOAD_ACTIVE_TRACK_LIMIT',
+            `You may have at most ${limits.maxActiveTracksPerUser} queued or processing tracks`,
+          );
+        }
+
+        await client.query(
+          `DELETE FROM download_job_admissions
+           WHERE admission_key = $1 AND admitted_at < clock_timestamp() - INTERVAL '1 minute'`,
+          [admissionKey],
+        );
+        const recentAdmissions = await client.query<{ count: number }>(
+          `SELECT COUNT(*)::int AS count
+           FROM download_job_admissions
+           WHERE admission_key = $1 AND admitted_at > clock_timestamp() - INTERVAL '1 minute'`,
+          [admissionKey],
+        );
+        if (Number(recentAdmissions.rows[0]?.count ?? 0) >= limits.jobCreationsPerMinute) {
+          throw new DownloadAdmissionLimitError(
+            'DOWNLOAD_JOB_RATE_LIMIT',
+            `You may create at most ${limits.jobCreationsPerMinute} download jobs per minute`,
+          );
+        }
+        await client.query('INSERT INTO download_job_admissions (user_id, admission_key, admitted_at) VALUES ($1, $2, clock_timestamp())', [userId, admissionKey]);
+      }
+
+      await client.query(
+        `INSERT INTO download_jobs (id, user_id, admission_key, library_id, source_url_or_query, status, total_tracks)
+         VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+        [
+          params.job.id,
+          params.job.userId,
+          params.job.admissionKey ?? null,
+          params.job.libraryId,
+          params.job.sourceUrlOrQuery,
+          params.job.status,
+          params.job.totalTracks,
+        ],
+      );
+      for (const t of params.tracks) {
+        await client.query(
+          `INSERT INTO download_track_jobs
+            (id, download_job_id, title, artist, album, duration, spotify_url, youtube_url, artwork_url, metadata, status, session_id, queue_item_id, position, aggregate_version)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+          [
+            t.id,
+            t.downloadJobId,
+            t.title,
+            t.artist,
+            t.album,
+            t.duration,
+            t.spotifyUrl,
+            t.youtubeUrl,
+            t.artworkUrl,
+            t.metadata ? JSON.stringify(t.metadata) : null,
+            t.status,
+            t.sessionId,
+            t.queueItemId,
+            t.position ?? 0,
+            t.aggregateVersion,
+          ],
+        );
+      }
+      for (const ev of params.outboxEvents) {
+        await this.outboxStore.appendOutboxEvent(ev, client);
+      }
+    });
+  }
+
+  async listDownloadJobs(): Promise<
+    Array<{ job: DownloadJobRecord; tracks: DownloadTrackJobRecord[] }>
+  > {
+    const jobs = await this.db.query('SELECT * FROM download_jobs ORDER BY created_at DESC LIMIT 50');
+    const tracks = await this.db.query('SELECT * FROM download_track_jobs');
+    return jobs.rows.map((j) => ({
+      job: this.mapJob(j),
+      tracks: tracks.rows.filter((t) => t.download_job_id === j.id).map((t) => this.mapTrack(t)),
+    }));
+  }
+
+  async listDownloadJobsForUser(userId: number): Promise<
+    Array<{ job: DownloadJobRecord; tracks: DownloadTrackJobRecord[] }>
+  > {
+    const jobs = await this.db.query(
+      'SELECT * FROM download_jobs WHERE user_id = $1 ORDER BY created_at DESC LIMIT 50',
+      [userId],
+    );
+    const tracks = await this.db.query(
+      `SELECT dtj.* FROM download_track_jobs dtj
+       INNER JOIN download_jobs dj ON dj.id = dtj.download_job_id
+       WHERE dj.user_id = $1`,
+      [userId],
+    );
+    return jobs.rows.map((j) => ({
+      job: this.mapJob(j),
+      tracks: tracks.rows.filter((t) => t.download_job_id === j.id).map((t) => this.mapTrack(t)),
+    }));
+  }
+
+  async findDownloadJobForUser(jobId: string, userId: number) {
+    const jobRes = await this.db.query(
+      'SELECT * FROM download_jobs WHERE id = $1 AND user_id = $2 LIMIT 1',
+      [jobId, userId],
+    );
+    if (!jobRes.rows[0]) return null;
+    const tRes = await this.db.query(
+      'SELECT * FROM download_track_jobs WHERE download_job_id = $1',
+      [jobId],
+    );
+    return { job: this.mapJob(jobRes.rows[0]), tracks: tRes.rows.map((t) => this.mapTrack(t)) };
+  }
+
+  async findDownloadJob(jobId: string) {
+    const jobRes = await this.db.query('SELECT * FROM download_jobs WHERE id = $1 LIMIT 1', [
+      jobId,
+    ]);
+    if (!jobRes.rows[0]) return null;
+    const tRes = await this.db.query(
+      'SELECT * FROM download_track_jobs WHERE download_job_id = $1',
+      [jobId],
+    );
+    return { job: this.mapJob(jobRes.rows[0]), tracks: tRes.rows.map((t) => this.mapTrack(t)) };
+  }
+
+  async findDownloadTrackJob(trackJobId: string) {
+    const tRes = await this.db.query('SELECT * FROM download_track_jobs WHERE id = $1 LIMIT 1', [
+      trackJobId,
+    ]);
+    const trackRow = tRes.rows[0];
+    if (!trackRow) return null;
+    const jobRes = await this.db.query('SELECT * FROM download_jobs WHERE id = $1 LIMIT 1', [
+      trackRow.download_job_id,
+    ]);
+    if (!jobRes.rows[0]) return null;
+    return { job: this.mapJob(jobRes.rows[0]), track: this.mapTrack(trackRow) };
+  }
+
+  async cancelDownloadJob(jobId: string): Promise<boolean> {
+    return this.cancelDownloadJobInternal(jobId);
+  }
+
+  async cancelDownloadJobForUser(jobId: string, userId: number): Promise<boolean> {
+    return this.cancelDownloadJobInternal(jobId, userId);
+  }
+
+  private async cancelDownloadJobInternal(jobId: string, userId?: number): Promise<boolean> {
+    return this.db.withTransaction(async (_tx, client) => {
+      const parentRes = await client.query<{ status: DownloadJobRecord['status'] }>(
+        `SELECT status FROM download_jobs WHERE id = $1${userId === undefined ? '' : ' AND user_id = $2'} FOR UPDATE`,
+        userId === undefined ? [jobId] : [jobId, userId],
+      );
+      const parent = parentRes.rows[0];
+      if (!parent) return false;
+      if (parent.status === 'ready' || parent.status === 'failed' || parent.status === 'cancelled') {
+        return false;
+      }
+
+      const tracksRes = await client.query<{ id: string; status: DownloadTrackJobRecord['status'] }>(
+        `SELECT id, status FROM download_track_jobs WHERE download_job_id = $1 FOR UPDATE`,
+        [jobId],
+      );
+
+      let hasCancelling = false;
+      for (const track of tracksRes.rows) {
+        if (track.status === 'queued') {
+          await client.query(
+            `UPDATE download_track_jobs SET status = 'cancelled', updated_at = NOW() WHERE id = $1`,
+            [track.id],
+          );
+        } else if (track.status === 'downloading' || track.status === 'processing') {
+          hasCancelling = true;
+          await client.query(
+            `UPDATE download_track_jobs SET status = 'cancelling', updated_at = NOW() WHERE id = $1`,
+            [track.id],
+          );
+        } else if (track.status === 'cancelling') {
+          hasCancelling = true;
+        }
+      }
+
+      const nextParentStatus =
+        hasCancelling || parent.status === 'cancelling' ? 'cancelling' : 'cancelled';
+      await client.query(
+        `UPDATE download_jobs SET status = $2, updated_at = NOW() WHERE id = $1`,
+        [jobId, nextParentStatus],
+      );
+      return true;
+    });
+  }
+
+  async finalizeCancelledDownloadTrack(trackJobId: string): Promise<void> {
+    await this.db.withTransaction(async (_tx, client) => {
+      const parentRes = await client.query<{ id: string; status: DownloadJobRecord['status'] }>(
+        `SELECT dj.id, dj.status
+         FROM download_jobs dj
+         INNER JOIN download_track_jobs dtj ON dtj.download_job_id = dj.id
+         WHERE dtj.id = $1
+         FOR UPDATE OF dj`,
+        [trackJobId],
+      );
+      const parent = parentRes.rows[0];
+      if (!parent) return;
+
+      await client.query(
+        `UPDATE download_track_jobs
+         SET status = 'cancelled', updated_at = NOW()
+         WHERE id = $1 AND status IN ('queued', 'downloading', 'processing', 'cancelling')`,
+        [trackJobId],
+      );
+
+      if (parent.status === 'ready' || parent.status === 'failed' || parent.status === 'cancelled') {
+        return;
+      }
+
+      await client.query(
+        `UPDATE download_jobs dj
+         SET completed_tracks = agg.completed_tracks,
+             failed_tracks = agg.failed_tracks,
+             status = CASE
+               WHEN agg.has_cancelling THEN 'cancelling'
+               WHEN dj.status = 'cancelling' AND NOT agg.has_processing AND NOT agg.has_downloading AND NOT agg.has_queued THEN 'cancelled'
+               WHEN dj.status = 'cancelling' THEN 'cancelling'
+               WHEN agg.has_processing THEN 'processing'
+               WHEN agg.has_downloading THEN 'downloading'
+               WHEN agg.has_queued THEN 'queued'
+               WHEN agg.has_cancelled AND agg.completed_tracks = 0 AND agg.failed_tracks = 0 THEN 'cancelled'
+               WHEN agg.completed_tracks > 0 THEN 'ready'
+               ELSE 'failed'
+             END,
+             updated_at = NOW()
+         FROM (
+           SELECT
+             COUNT(*) FILTER (WHERE status = 'ready')::int AS completed_tracks,
+             COUNT(*) FILTER (WHERE status = 'failed')::int AS failed_tracks,
+             COALESCE(BOOL_OR(status = 'cancelling'), FALSE) AS has_cancelling,
+             COALESCE(BOOL_OR(status = 'cancelled'), FALSE) AS has_cancelled,
+             COALESCE(BOOL_OR(status = 'processing'), FALSE) AS has_processing,
+             COALESCE(BOOL_OR(status = 'downloading'), FALSE) AS has_downloading,
+             COALESCE(BOOL_OR(status = 'queued'), FALSE) AS has_queued
+           FROM download_track_jobs
+           WHERE download_job_id = $1
+         ) agg
+         WHERE dj.id = $1`,
+        [parent.id],
+      );
+    });
+  }
+
+  async deleteDownloadJobArtifacts(jobId: string): Promise<void> {
+    await this.db.withTransaction(async (_tx, client) => {
+      await client.query(`DELETE FROM outbox_events WHERE trace_id = $1`, [jobId]);
+      await client.query(`DELETE FROM download_track_jobs WHERE download_job_id = $1`, [jobId]);
+      await client.query(`DELETE FROM download_jobs WHERE id = $1`, [jobId]);
+    });
+  }
+
+  async clearTerminalDownloadHistory(): Promise<number> {
+    // Active jobs are deliberately preserved. The FK cascade removes their
+    // track-history rows only for terminal parent jobs.
+    const res = await this.db.query(
+      `DELETE FROM download_jobs WHERE status IN ('ready', 'failed', 'cancelled') RETURNING id`,
+    );
+    return res.rowCount ?? res.rows.length;
+  }
+
+  async clearTerminalDownloadHistoryForUser(userId: number): Promise<number> {
+    const res = await this.db.query(
+      `DELETE FROM download_jobs
+       WHERE user_id = $1 AND status IN ('ready', 'failed', 'cancelled')
+       RETURNING id`,
+      [userId],
+    );
+    return res.rowCount ?? res.rows.length;
+  }
+
+  async updateDownloadTrackStatusWithOutbox(params: {
+    trackJobId: string;
+    status: DownloadTrackJobRecord['status'];
+    songId?: number | null;
+    error?: string | null;
+    outboxEvent: OutboxEventEnvelope;
+  }): Promise<DownloadTrackJobRecord | null> {
+    const allowedSources = getAllowedDownloadTrackSourceStatuses(params.status);
+    if (allowedSources.length === 0) {
+      return null;
+    }
+
+    return this.db.withTransaction(async (_tx, client) => {
+      // Acquire parent download_jobs lock before updating download_track_jobs
+      // (matching cancelDownloadJob lock order) to avoid deadlocks and serialize
+      // visibility of parent job cancellation.
+      const parentRes = await client.query(
+        `SELECT dj.id, dj.status
+         FROM download_jobs dj
+         INNER JOIN download_track_jobs dtj ON dtj.download_job_id = dj.id
+         WHERE dtj.id = $1
+         FOR UPDATE OF dj`,
+        [params.trackJobId],
+      );
+      const parent = parentRes.rows[0];
+      if (!parent || parent.status === 'cancelled' || parent.status === 'cancelling') {
+        return null;
+      }
+
+      const upd = await client.query(
+        `UPDATE download_track_jobs
+         SET status = $2,
+             song_id = COALESCE($3, song_id),
+             error = $4,
+             aggregate_version = $5,
+             updated_at = NOW()
+         WHERE id = $1
+           AND status = ANY($6::text[])
+           AND status NOT IN ('cancelling', 'cancelled')
+           AND EXISTS (
+             SELECT 1 FROM download_jobs dj
+             WHERE dj.id = download_track_jobs.download_job_id
+               AND dj.status NOT IN ('cancelling', 'cancelled')
+           )
+         RETURNING *`,
+        [
+          params.trackJobId,
+          params.status,
+          params.songId ?? null,
+          params.error ?? null,
+          params.outboxEvent.aggregateVersion,
+          [...allowedSources],
+        ],
+      );
+      if (!upd.rows[0]) return null;
+      const track = this.mapTrack(upd.rows[0]);
+      await client.query(
+        `UPDATE download_jobs dj
+         SET completed_tracks = agg.completed_tracks,
+             failed_tracks = agg.failed_tracks,
+             status = CASE
+               WHEN agg.has_cancelling THEN 'cancelling'
+               WHEN agg.has_processing THEN 'processing'
+               WHEN agg.has_downloading THEN 'downloading'
+               WHEN agg.has_queued THEN 'queued'
+               WHEN agg.completed_tracks > 0 THEN 'ready'
+               ELSE 'failed'
+             END,
+             updated_at = NOW()
+         FROM (
+           SELECT
+             COUNT(*) FILTER (WHERE status = 'ready')::int AS completed_tracks,
+             COUNT(*) FILTER (WHERE status = 'failed')::int AS failed_tracks,
+             COALESCE(BOOL_OR(status = 'cancelling'), FALSE) AS has_cancelling,
+             COALESCE(BOOL_OR(status = 'processing'), FALSE) AS has_processing,
+             COALESCE(BOOL_OR(status = 'downloading'), FALSE) AS has_downloading,
+             COALESCE(BOOL_OR(status = 'queued'), FALSE) AS has_queued
+           FROM download_track_jobs
+           WHERE download_job_id = $1
+         ) agg
+         WHERE dj.id = $1 AND dj.status NOT IN ('cancelling', 'cancelled')`,
+        [track.downloadJobId],
+      );
+      await this.outboxStore.appendOutboxEvent(params.outboxEvent, client);
+      return track;
+    });
+  }
+
+  async listQueuedDownloadTracks(): Promise<DownloadTrackJobRecord[]> {
+    const res = await this.db.query(
+      `SELECT t.*
+       FROM download_track_jobs t
+       JOIN download_jobs j ON j.id = t.download_job_id
+       WHERE t.status = 'queued' AND j.status NOT IN ('cancelling', 'cancelled')
+       ORDER BY t.created_at ASC, t.download_job_id ASC, t.position ASC, t.id ASC`,
+    );
+    return res.rows.map((r) => this.mapTrack(r));
+  }
+
+  async listDownloadTracksForScheduling(): Promise<DownloadTrackJobRecord[]> {
+    const res = await this.db.query(
+      `SELECT t.*
+       FROM download_track_jobs t
+       JOIN download_jobs j ON j.id = t.download_job_id
+       WHERE t.status IN ('queued', 'downloading', 'processing', 'cancelling')
+         AND j.status IN ('queued', 'downloading', 'processing', 'cancelling')
+       ORDER BY t.created_at ASC, t.download_job_id ASC, t.position ASC, t.id ASC`,
+    );
+    return res.rows.map((r) => this.mapTrack(r));
+  }
+
+  async createReplacementJob(job: ReplacementJobRecord): Promise<ReplacementJobRecord> {
+    return this.db.withTransaction(async (_tx, client) => {
+      // Serialize admission per song. The partial unique index remains the
+      // final invariant for writes that do not use this repository.
+      await acquirePgAdvisoryXactLock(client, `yimsta:replacement-admission:${job.songId}`);
+      const active = await client.query<{ id: string }>(
+        `SELECT id FROM replacement_jobs
+         WHERE song_id = $1
+           AND status IN ('queued','downloading','processing','separating','finalising','cancelling')
+         ORDER BY created_at DESC
+         LIMIT 1
+         FOR UPDATE`,
+        [job.songId],
+      );
+      if (active.rows[0]) {
+        throw new ActiveReplacementConflictError(job.songId, active.rows[0].id);
+      }
+      const res = await client.query(
+        `INSERT INTO replacement_jobs (
+          id, song_id, type, youtube_url, re_separate_instrumental, refetch_lyrics,
+          status, progress, message, error, rollback_error, post_commit_error
+        )
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+         RETURNING *`,
+        [
+          job.id,
+          job.songId,
+          job.type ?? 'replace_audio',
+          job.youtubeUrl ?? null,
+          job.reSeparateInstrumental,
+          job.refetchLyrics,
+          job.status,
+          job.progress ?? 0,
+          job.message ?? null,
+          job.error ?? null,
+          job.rollbackError ?? null,
+          job.postCommitError ?? null,
+        ],
+      );
+      return this.mapReplacementJob(res.rows[0]);
+    });
+  }
+
+  async acquireReplacementSongLock(songId: number): Promise<AbortSignal> {
+    let client: ReplacementLockClient | null = null;
+    let onConnectionFailure: (() => void) | null = null;
+    const abortController = new AbortController();
+    try {
+      client = await this.db.pool.connect();
+      onConnectionFailure = () => abortController.abort();
+      client.on('error', onConnectionFailure);
+      client.on('end', onConnectionFailure);
+      const [classId, objectId] = deriveAdvisoryLockPair(`yimsta:replacement-worker:${songId}`);
+      // Wait on PostgreSQL rather than acknowledging a queued replacement while
+      // the previous job is still releasing its lock during final cleanup.
+      await client.query('SELECT pg_advisory_lock($1, $2)', [classId, objectId]);
+      this.replacementSongLocks.set(songId, { client, abortController, onConnectionFailure });
+      return abortController.signal;
+    } catch (error) {
+      if (client && onConnectionFailure) {
+        client.removeListener('error', onConnectionFailure);
+        client.removeListener('end', onConnectionFailure);
+      }
+      client?.release();
+      throw error;
+    }
+  }
+
+  async releaseReplacementSongLock(songId: number): Promise<void> {
+    const lock = this.replacementSongLocks.get(songId);
+    if (!lock) return;
+    this.replacementSongLocks.delete(songId);
+    lock.client.removeListener('error', lock.onConnectionFailure);
+    lock.client.removeListener('end', lock.onConnectionFailure);
+    try {
+      const [classId, objectId] = deriveAdvisoryLockPair(`yimsta:replacement-worker:${songId}`);
+      await lock.client.query('SELECT pg_advisory_unlock($1, $2)', [classId, objectId]);
+    } finally {
+      lock.client.release();
+    }
+  }
+
+  async listReplacementJobs(songId?: number): Promise<ReplacementJobRecord[]> {
+    const res =
+      songId !== undefined
+        ? await this.db.query(
+            'SELECT * FROM replacement_jobs WHERE song_id = $1 ORDER BY created_at DESC',
+            [songId],
+          )
+        : await this.db.query('SELECT * FROM replacement_jobs ORDER BY created_at DESC');
+    return res.rows.map((r) => this.mapReplacementJob(r));
+  }
+
+  async findReplacementJob(jobId: string): Promise<ReplacementJobRecord | null> {
+    const res = await this.db.query('SELECT * FROM replacement_jobs WHERE id = $1 LIMIT 1', [
+      jobId,
+    ]);
+    return res.rows[0] ? this.mapReplacementJob(res.rows[0]) : null;
+  }
+
+  async findActiveReplacementBySong(songId: number): Promise<ReplacementJobRecord | null> {
+    const res = await this.db.query(
+      `SELECT * FROM replacement_jobs
+       WHERE song_id = $1 AND status IN ('queued','downloading','processing','separating','finalising','cancelling')
+       ORDER BY created_at DESC
+       LIMIT 1`,
+      [songId],
+    );
+    return res.rows[0] ? this.mapReplacementJob(res.rows[0]) : null;
+  }
+
+  async listInterruptedReplacementJobs(): Promise<ReplacementJobRecord[]> {
+    const res = await this.db.query(
+      `SELECT * FROM replacement_jobs
+       WHERE status IN ('downloading','processing','separating','finalising','cancelling')
+       ORDER BY created_at ASC`,
+    );
+    return res.rows.map((r) => this.mapReplacementJob(r));
+  }
+
+  async listQueuedReplacementJobs(): Promise<ReplacementJobRecord[]> {
+    const res = await this.db.query(
+      `SELECT * FROM replacement_jobs WHERE status = 'queued' ORDER BY created_at ASC`,
+    );
+    return res.rows.map((r) => this.mapReplacementJob(r));
+  }
+
+  async updateReplacementJob(
+    jobId: string,
+    patch: {
+      status?: ReplacementJobRecord['status'];
+      progress?: number;
+      message?: string | null;
+      error?: string | null;
+      rollbackError?: string | null;
+      postCommitError?: string | null;
+    },
+  ): Promise<ReplacementJobRecord | null> {
+    const res = await this.db.query(
+      `UPDATE replacement_jobs
+       SET status = COALESCE($2, status),
+           progress = COALESCE($3, progress),
+           message = CASE WHEN $4::boolean THEN $5 ELSE message END,
+           error = CASE WHEN $6::boolean THEN $7 ELSE error END,
+           rollback_error = CASE WHEN $8::boolean THEN $9 ELSE rollback_error END,
+           post_commit_error = CASE WHEN $10::boolean THEN $11 ELSE post_commit_error END,
+           updated_at = NOW()
+       WHERE id = $1
+         AND status NOT IN ('ready', 'completed', 'failed', 'cancelled')
+         AND (
+           status <> 'cancelling'
+           OR $2::text IN ('cancelled', 'failed')
+         )
+       RETURNING *`,
+      [
+        jobId,
+        patch.status ?? null,
+        patch.progress ?? null,
+        patch.message !== undefined,
+        patch.message ?? null,
+        patch.error !== undefined,
+        patch.error ?? null,
+        patch.rollbackError !== undefined,
+        patch.rollbackError ?? null,
+        patch.postCommitError !== undefined,
+        patch.postCommitError ?? null,
+      ],
+    );
+    return res.rows[0] ? this.mapReplacementJob(res.rows[0]) : null;
+  }
+
+  async cancelReplacementJob(jobId: string): Promise<boolean> {
+    return this.db.withTransaction(async (_tx, client) => {
+      const curRes = await client.query<{ status: ReplacementJobRecord['status'] }>(
+        `SELECT status FROM replacement_jobs WHERE id = $1 FOR UPDATE`,
+        [jobId],
+      );
+      const cur = curRes.rows[0];
+      if (!cur) return false;
+      if (cur.status === 'queued') {
+        await client.query(
+          `UPDATE replacement_jobs
+           SET status = 'cancelled', message = 'Cancelled by user', updated_at = NOW()
+           WHERE id = $1`,
+          [jobId],
+        );
+        return true;
+      }
+      if (
+        cur.status === 'downloading' ||
+        cur.status === 'processing' ||
+        cur.status === 'separating' ||
+        cur.status === 'finalising'
+      ) {
+        await client.query(
+          `UPDATE replacement_jobs
+           SET status = 'cancelling', message = 'Cancellation requested', updated_at = NOW()
+           WHERE id = $1`,
+          [jobId],
+        );
+        return true;
+      }
+      if (cur.status === 'cancelling') {
+        return true;
+      }
+      return false;
+    });
+  }
+
+  async upsertSongVerifiedSource(params: {
+    songId: number;
+    youtubeUrl: string;
+    videoId?: string | null;
+    sourceTitle?: string | null;
+    sourceArtist?: string | null;
+  }): Promise<SongVerifiedSourceRecord> {
+    const res = await this.db.query(
+      `INSERT INTO song_verified_sources (song_id, youtube_url, video_id, source_title, source_artist, verified_at)
+       VALUES ($1,$2,$3,$4,$5,NOW())
+       ON CONFLICT (song_id) DO UPDATE SET
+         youtube_url = EXCLUDED.youtube_url,
+         video_id = EXCLUDED.video_id,
+         source_title = EXCLUDED.source_title,
+         source_artist = EXCLUDED.source_artist,
+         verified_at = NOW()
+       RETURNING *`,
+      [
+        params.songId,
+        params.youtubeUrl,
+        params.videoId ?? null,
+        params.sourceTitle ?? null,
+        params.sourceArtist ?? null,
+      ],
+    );
+    const r = res.rows[0];
+    return {
+      songId: r.song_id,
+      youtubeUrl: r.youtube_url,
+      videoId: r.video_id ?? null,
+      sourceTitle: r.source_title ?? null,
+      sourceArtist: r.source_artist ?? null,
+      verifiedAt: new Date(r.verified_at),
+    };
+  }
+
+  async getSongVerifiedSource(songId: number): Promise<SongVerifiedSourceRecord | null> {
+    const res = await this.db.query(
+      'SELECT * FROM song_verified_sources WHERE song_id = $1 LIMIT 1',
+      [songId],
+    );
+    const r = res.rows[0];
+    if (!r) return null;
+    return {
+      songId: r.song_id,
+      youtubeUrl: r.youtube_url,
+      videoId: r.video_id ?? null,
+      sourceTitle: r.source_title ?? null,
+      sourceArtist: r.source_artist ?? null,
+      verifiedAt: new Date(r.verified_at),
+    };
+  }
+
+  async getRuntimePipelineSettings(): Promise<RuntimePipelineSettings> {
+    const res = await this.db.query(
+      `SELECT key, value FROM settings WHERE key IN ('downloader', 'lyricProviders')`,
+    );
+    const map = new Map<string, unknown>();
+    for (const r of res.rows) {
+      map.set(r.key, typeof r.value === 'string' ? JSON.parse(r.value) : r.value);
+    }
+    const dlParsed = DownloaderSettingsSchema.safeParse(map.get('downloader') ?? {});
+    const rawLyr = map.get('lyricProviders') as
+      | { providers?: LyricProviderId[]; leadInMs?: number }
+      | undefined;
+
+    return {
+      downloader: dlParsed.success
+        ? dlParsed.data
+        : { ...DEFAULT_RUNTIME_PIPELINE_SETTINGS.downloader },
+      lyricProviders: {
+        providers: rawLyr?.providers?.length
+          ? rawLyr.providers
+          : [...DEFAULT_RUNTIME_PIPELINE_SETTINGS.lyricProviders.providers],
+        leadInMs:
+          typeof rawLyr?.leadInMs === 'number'
+            ? rawLyr.leadInMs
+            : DEFAULT_RUNTIME_PIPELINE_SETTINGS.lyricProviders.leadInMs,
+      },
+    };
+  }
+
+  private mapReplacementJob(r: any): ReplacementJobRecord {
+    return {
+      id: r.id,
+      songId: r.song_id,
+      type: r.type || 'replace_audio',
+      youtubeUrl: r.youtube_url ?? null,
+      reSeparateInstrumental: Boolean(r.re_separate_instrumental),
+      refetchLyrics: Boolean(r.refetch_lyrics),
+      status: r.status,
+      progress: typeof r.progress === 'number' ? r.progress : 0,
+      message: r.message ?? null,
+      error: r.error ?? null,
+      rollbackError: r.rollback_error ?? null,
+      postCommitError: r.post_commit_error ?? null,
+      createdAt: new Date(r.created_at),
+      updatedAt: new Date(r.updated_at),
+    };
+  }
+
+  private mapJob(r: any): DownloadJobRecord {
+    return {
+      id: r.id,
+      userId: r.user_id,
+      admissionKey: r.admission_key ?? null,
+      libraryId: r.library_id,
+      sourceUrlOrQuery: r.source_url_or_query,
+      status: r.status,
+      totalTracks: r.total_tracks,
+      completedTracks: r.completed_tracks,
+      failedTracks: r.failed_tracks,
+      error: r.error,
+      createdAt: new Date(r.created_at),
+      updatedAt: new Date(r.updated_at),
+    };
+  }
+
+  private mapTrack(r: any): DownloadTrackJobRecord {
+    return {
+      id: r.id,
+      downloadJobId: r.download_job_id,
+      title: r.title,
+      artist: r.artist,
+      album: r.album,
+      duration: r.duration,
+      spotifyUrl: r.spotify_url,
+      youtubeUrl: r.youtube_url,
+      artworkUrl: r.artwork_url,
+      metadata:
+        typeof r.metadata === 'string'
+          ? JSON.parse(r.metadata)
+          : r.metadata ?? null,
+      status: r.status,
+      songId: r.song_id,
+      sessionId: r.session_id,
+      queueItemId: r.queue_item_id,
+      position: Number(r.position ?? 0),
+      error: r.error,
+      aggregateVersion: r.aggregate_version,
+      createdAt: new Date(r.created_at),
+      updatedAt: new Date(r.updated_at),
+    };
+  }
+}
+ + params.length; };
+    if (filter.playlistId !== undefined) joins += ' INNER JOIN playlist_songs ps ON ps.song_id = s.id AND ps.playlist_id = ' + add(filter.playlistId);
+    if (filter.favoritesForUserId !== undefined) joins += ' INNER JOIN favorites fav ON fav.song_id = s.id AND fav.user_id = ' + add(filter.favoritesForUserId);
+    if (filter.albumId !== undefined) conditions.push('s.album_id = ' + add(filter.albumId));
+    if (filter.artistId !== undefined) { const id = add(filter.artistId); conditions.push('(s.artist_id = ' + id + ' OR EXISTS (SELECT 1 FROM song_artists sa WHERE sa.song_id = s.id AND sa.artist_id = ' + id + '))'); }
+    if (filter.audioMode === 'original') conditions.push('s.main_audio_path IS NOT NULL');
+    if (filter.audioMode === 'instrumental') conditions.push('s.instrumental_audio_path IS NOT NULL');
+    if (filter.query?.trim()) {
+      const q = add('%' + filter.query.trim() + '%');
+      conditions.push('(s.title ILIKE ' + q + " OR COALESCE(a.name, '') ILIKE " + q + " OR COALESCE(alb.title, '') ILIKE " + q + ' OR EXISTS (SELECT 1 FROM song_artists search_sa INNER JOIN artists search_a ON search_a.id = search_sa.artist_id WHERE search_sa.song_id = s.id AND search_a.name ILIKE ' + q + '))');
+    }
+    if (filter.startsWith?.trim()) conditions.push('s.title ILIKE ' + add(filter.startsWith.trim()) + " || '%'");
+    const sortExpression: Record<typeof filter.sort, string> = { title: 'LOWER(s.title)', artist: "LOWER(COALESCE(a.name, ''))", album: "LOWER(COALESCE(alb.title, ''))", recent: 's.created_at', duration: 's.duration' };
+    const sortColumn = sortExpression[filter.sort];
+    const direction = filter.order === 'desc' ? 'DESC' : 'ASC';
+    const comparison = filter.order === 'desc' ? '<' : '>';
+    const where = conditions.join(' AND ');
+    const count = await this.db.query('SELECT COUNT(*)::int AS total FROM songs s ' + joins + ' WHERE ' + where, params);
+    const total = Number(count.rows[0]?.total ?? 0);
+    const pageParams = [...params];
+    let cursorClause = '';
+    if (filter.cursorValue !== undefined && filter.cursorId !== undefined) {
+      pageParams.push(filter.cursorValue); const valueParam = pageParams.length;
+      pageParams.push(filter.cursorId); const idParam = pageParams.length;
+      cursorClause = ' AND (' + sortColumn + ', s.id) ' + comparison + ' (
+    return this.db.withTransaction(async (_tx, client) => {
+      const locked = await client.query('SELECT id FROM songs WHERE id = $1 FOR UPDATE', [id]);
+      if (!locked.rows[0]) return false;
+      await client.query(
+        'UPDATE songs SET is_hidden = TRUE, updated_at = NOW() WHERE id = $1 AND is_hidden = FALSE',
+        [id],
+      );
+      await client.query('DELETE FROM playlist_songs WHERE song_id = $1', [id]);
+      await client.query('DELETE FROM favorites WHERE song_id = $1', [id]);
+      return true;
+    });
+  }
+
+  async findSongById(id: number): Promise<SongRecord | null> {
+    const res = await this.db.query('SELECT * FROM songs WHERE id = $1 LIMIT 1', [id]);
+    return res.rows[0] ? this.mapSong(res.rows[0]) : null;
+  }
+
+  async findSongsByLibrary(libraryId: number): Promise<SongRecord[]> {
+    const res = await this.db.query('SELECT * FROM songs WHERE library_id = $1', [libraryId]);
+    return res.rows.map((r) => this.mapSong(r));
+  }
+
+  async upsertSongFromScan(params: {
+    libraryId: number;
+    primaryArtistId: number;
+    artistIds: number[];
+    albumId: number | null;
+    title: string;
+    normalizedTitle: string;
+    audioPath: string;
+    isInstrumental: boolean;
+    duration: number;
+    fileSize: number;
+    format: string;
+    year?: number | null;
+    trackNumber?: number | null;
+    discNumber?: number | null;
+    genre?: string | null;
+    albumArtist?: string | null;
+    releaseDate?: string | null;
+    isrc?: string | null;
+    metadataProvenance?: string | null;
+    artworkPath?: string | null;
+  }): Promise<SongRecord> {
+    return this.db.withTransaction(async (_tx, client) => {
+      const existing = await client.query(
+        `SELECT * FROM songs
+         WHERE library_id = $1 AND (main_audio_path = $2 OR instrumental_audio_path = $2 OR (normalized_title = $3 AND artist_id = $4))
+         LIMIT 1`,
+        [params.libraryId, params.audioPath, params.normalizedTitle, params.primaryArtistId],
+      );
+
+      let songRow: any;
+      if (!existing.rows[0]) {
+        const ins = await client.query(
+          `INSERT INTO songs
+            (library_id, artist_id, album_id, title, normalized_title, main_audio_path, instrumental_audio_path, duration, track_number, disc_number, genre, year, album_artist, release_date, isrc, metadata_provenance, variant, file_size, format, artwork_path)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20) RETURNING *`,
+          [
+            params.libraryId,
+            params.primaryArtistId,
+            params.albumId,
+            params.title,
+            params.normalizedTitle,
+            params.isInstrumental ? null : params.audioPath,
+            params.isInstrumental ? params.audioPath : null,
+            params.duration,
+            params.trackNumber ?? null,
+            params.discNumber ?? null,
+            params.genre ?? null,
+            params.year ?? null,
+            params.albumArtist ?? null,
+            params.releaseDate ?? null,
+            params.isrc ?? null,
+            params.metadataProvenance ?? null,
+            params.isInstrumental ? 'instrumental' : 'original',
+            params.fileSize,
+            params.format,
+            params.artworkPath ?? null,
+          ],
+        );
+        songRow = ins.rows[0];
+      } else {
+        const upd = await client.query(
+          `UPDATE songs SET
+            main_audio_path = CASE WHEN $2::boolean THEN main_audio_path ELSE $3 END,
+            instrumental_audio_path = CASE WHEN $2::boolean THEN $3 ELSE instrumental_audio_path END,
+            variant = CASE WHEN $2::boolean THEN variant ELSE 'original' END,
+            duration = CASE WHEN duration = 0 THEN $4 ELSE duration END,
+            track_number = COALESCE(track_number, $5),
+            disc_number = COALESCE(disc_number, $6),
+            genre = COALESCE(genre, $7),
+            year = COALESCE(year, $8),
+            album_artist = COALESCE(album_artist, $9),
+            release_date = COALESCE(release_date, $10),
+            isrc = COALESCE(isrc, $11),
+            metadata_provenance = COALESCE(metadata_provenance, $12),
+            artwork_path = COALESCE(artwork_path, $13),
+            updated_at = NOW()
+           WHERE id = $1 RETURNING *`,
+          [
+            existing.rows[0].id,
+            params.isInstrumental,
+            params.audioPath,
+            params.duration,
+            params.trackNumber ?? null,
+            params.discNumber ?? null,
+            params.genre ?? null,
+            params.year ?? null,
+            params.albumArtist ?? null,
+            params.releaseDate ?? null,
+            params.isrc ?? null,
+            params.metadataProvenance ?? null,
+            params.artworkPath ?? null,
+          ],
+        );
+        songRow = upd.rows[0];
+      }
+
+      await client.query('DELETE FROM song_artists WHERE song_id = $1', [songRow.id]);
+      for (let i = 0; i < params.artistIds.length; i++) {
+        await client.query(
+          'INSERT INTO song_artists (song_id, artist_id, position) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
+          [songRow.id, params.artistIds[i], i],
+        );
+      }
+      return this.mapSong(songRow);
+    });
+  }
+
+  async updateSongPathsAndVersion(
+    songId: number,
+    patch: Partial<SongRecord>,
+  ): Promise<SongRecord | null> {
+    const cur = await this.findSongById(songId);
+    if (!cur) return null;
+    const next = { ...cur, ...patch };
+    const res = await this.db.query(
+      `UPDATE songs SET main_audio_path = $2, instrumental_audio_path = $3, active_asset_version = $4,
+       lrc_offset_ms = $5, elrc_offset_ms = $6, updated_at = NOW() WHERE id = $1 RETURNING *`,
+      [
+        songId,
+        next.mainAudioPath,
+        next.instrumentalAudioPath,
+        next.activeAssetVersion,
+        next.lrcOffsetMs,
+        next.elrcOffsetMs,
+      ],
+    );
+    return res.rows[0] ? this.mapSong(res.rows[0]) : null;
+  }
+
+  async getSongArtists(songId: number): Promise<ArtistRecord[]> {
+    const res = await this.db.query(
+      `SELECT a.* FROM artists a INNER JOIN song_artists sa ON sa.artist_id = a.id WHERE sa.song_id = $1 ORDER BY sa.position ASC`,
+      [songId],
+    );
+    return res.rows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      artworkPath: r.artwork_path,
+      artworkSource: r.artwork_source ?? null,
+      artworkSourceUrl: r.artwork_source_url ?? null,
+      artworkVerified: Boolean(r.artwork_verified),
+      artworkFetchedAt: r.artwork_fetched_at ?? null,
+      artworkRefreshAfter: r.artwork_refresh_after ?? null,
+      artworkLibraryId: r.artwork_library_id ?? null,
+      musicbrainzId: r.musicbrainz_id ?? null,
+    }));
+  }
+
+  async getAlbumById(albumId: number): Promise<AlbumRecord | null> {
+    const res = await this.db.query('SELECT * FROM albums WHERE id = $1 LIMIT 1', [albumId]);
+    const r = res.rows[0];
+    return r
+      ? { id: r.id, artistId: r.artist_id, title: r.title, year: r.year, artworkPath: r.artwork_path }
+      : null;
+  }
+
+  async getLyricsBySongId(songId: number): Promise<LyricRecord | null> {
+    const res = await this.db.query('SELECT * FROM lyrics WHERE song_id = $1 LIMIT 1', [
+      songId,
+    ]);
+    const r = res.rows[0];
+    return r
+      ? {
+          id: r.id,
+          songId: r.song_id,
+          lrcPath: r.lrc_path,
+          elrcPath: r.elrc_path,
+          source: r.source,
+          updatedAt: new Date(r.updated_at),
+        }
+      : null;
+  }
+
+  async upsertLyricsPaths(params: {
+    songId: number;
+    lrcPath?: string | null;
+    elrcPath?: string | null;
+    source?: string | null;
+  }): Promise<LyricRecord> {
+    const hasLrcPath = Object.prototype.hasOwnProperty.call(params, 'lrcPath');
+    const hasElrcPath = Object.prototype.hasOwnProperty.call(params, 'elrcPath');
+    const res = await this.db.query(
+      `INSERT INTO lyrics (song_id, lrc_path, elrc_path, source)
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT (song_id) DO UPDATE SET
+         lrc_path = CASE WHEN $5 THEN EXCLUDED.lrc_path ELSE lyrics.lrc_path END,
+         elrc_path = CASE WHEN $6 THEN EXCLUDED.elrc_path ELSE lyrics.elrc_path END,
+         source = COALESCE(EXCLUDED.source, lyrics.source),
+         updated_at = NOW()
+       RETURNING *`,
+      [params.songId, params.lrcPath ?? '', params.elrcPath ?? null, params.source ?? null, hasLrcPath, hasElrcPath],
+    );
+    const r = res.rows[0];
+    return {
+      id: r.id,
+      songId: r.song_id,
+      lrcPath: r.lrc_path,
+      elrcPath: r.elrc_path,
+      source: r.source,
+      updatedAt: new Date(r.updated_at),
+    };
+  }
+
+  async listLyricAssets(songId: number): Promise<LyricAssetRecord[]> {
+    const res = await this.db.query(
+      'SELECT * FROM lyric_assets WHERE song_id = $1 ORDER BY format, language, revision',
+      [songId],
+    );
+    return res.rows.map((r) => ({
+      id: r.id, songId: r.song_id, format: r.format, language: r.language,
+      filePath: r.file_path, source: r.source, sourceUrl: r.source_url,
+      checksum: r.checksum, revision: r.revision, isActive: r.is_active,
+      createdAt: new Date(r.created_at), updatedAt: new Date(r.updated_at),
+    }));
+  }
+
+  async reconcileLocalLyricAsset(params: {
+    songId: number; format: 'lrc' | 'elrc' | 'txt'; language?: string;
+    filePath: string; checksum: string; source?: string | null;
+  }): Promise<LyricAssetRecord> {
+    return this.db.withTransaction(async (_tx, client) => {
+      await client.query('SELECT id FROM songs WHERE id = $1 FOR UPDATE', [params.songId]);
+      const language = params.language?.trim() || 'und';
+      const active = await client.query(
+        'SELECT * FROM lyric_assets WHERE song_id = $1 AND format = $2 AND language = $3 AND is_active = TRUE FOR UPDATE',
+        [params.songId, params.format, language],
+      );
+      const current = active.rows[0];
+      if (current && current.checksum === params.checksum) {
+        if (current.file_path !== params.filePath || current.source !== (params.source ?? 'local')) {
+          const updated = await client.query(
+            'UPDATE lyric_assets SET file_path = $2, source = $3, updated_at = NOW() WHERE id = $1 RETURNING *',
+            [current.id, params.filePath, params.source ?? 'local'],
+          );
+          const r = updated.rows[0];
+          return { id: r.id, songId: r.song_id, format: r.format, language: r.language,
+            filePath: r.file_path, source: r.source, sourceUrl: r.source_url,
+            checksum: r.checksum, revision: r.revision, isActive: r.is_active,
+            createdAt: new Date(r.created_at), updatedAt: new Date(r.updated_at) };
+        }
+        return { id: current.id, songId: current.song_id, format: current.format,
+          language: current.language, filePath: current.file_path, source: current.source,
+          sourceUrl: current.source_url, checksum: current.checksum, revision: current.revision,
+          isActive: current.is_active, createdAt: new Date(current.created_at),
+          updatedAt: new Date(current.updated_at) };
+      }
+      if (current) {
+        await client.query('UPDATE lyric_assets SET is_active = FALSE, updated_at = NOW() WHERE id = $1', [current.id]);
+      }
+      const next = await client.query(
+        `INSERT INTO lyric_assets (song_id, format, language, file_path, source, checksum, revision, is_active)
+         SELECT $1, $2, $3, $4, $5, $6,
+           COALESCE(MAX(revision), 0) + 1, TRUE
+         FROM lyric_assets WHERE song_id = $1 AND format = $2 AND language = $3
+         RETURNING *`,
+        [params.songId, params.format, language, params.filePath, params.source ?? 'local', params.checksum],
+      );
+      const r = next.rows[0];
+      return { id: r.id, songId: r.song_id, format: r.format, language: r.language,
+        filePath: r.file_path, source: r.source, sourceUrl: r.source_url,
+        checksum: r.checksum, revision: r.revision, isActive: r.is_active,
+        createdAt: new Date(r.created_at), updatedAt: new Date(r.updated_at) };
+    });
+  }
+
+  async deactivateMissingLocalLyricAssets(songId: number, presentPaths: string[]): Promise<number> {
+    return this.db.withTransaction(async (_tx, client) => {
+      await client.query('SELECT id FROM songs WHERE id = $1 FOR UPDATE', [songId]);
+      const res = await client.query(
+        `UPDATE lyric_assets SET is_active = FALSE, updated_at = NOW()
+         WHERE song_id = $1 AND source = 'local' AND is_active = TRUE
+           AND NOT (file_path = ANY($2::text[]))`,
+        [songId, presentPaths],
+      );
+      return res.rowCount ?? 0;
+    });
+  }
+
+  async deactivateAllLyricAssets(songId: number): Promise<number> {
+    return this.db.withTransaction(async (_tx, client) => {
+      await client.query('SELECT id FROM songs WHERE id = $1 FOR UPDATE', [songId]);
+      const res = await client.query(
+        'UPDATE lyric_assets SET is_active = FALSE, updated_at = NOW() WHERE song_id = $1 AND is_active = TRUE',
+        [songId],
+      );
+      return res.rowCount ?? 0;
+    });
+  }
+
+  async listPlaylistsForUser(
+    userId: number,
+  ): Promise<Array<PlaylistRecord & { songCount: number; shared: boolean }>> {
+    const res = await this.db.query(
+      `SELECT p.*, (p.user_id <> $1) AS shared, COUNT(ps.id)::int AS song_count
+       FROM playlists p
+       LEFT JOIN playlist_songs ps ON ps.playlist_id = p.id
+       WHERE p.user_id = $1 OR p.is_public = TRUE OR EXISTS (SELECT 1 FROM playlist_shares sh WHERE sh.playlist_id = p.id AND sh.user_id = $1)
+       GROUP BY p.id ORDER BY p.updated_at DESC`,
+      [userId],
+    );
+    return res.rows.map((r) => ({
+      id: r.id,
+      userId: r.user_id,
+      name: r.name,
+      description: r.description,
+      coverPath: r.cover_path ?? null,
+      isPublic: Boolean(r.is_public),
+      createdAt: new Date(r.created_at),
+      updatedAt: new Date(r.updated_at),
+      songCount: r.song_count,
+      shared: r.shared,
+    }));
+  }
+
+  async findPlaylistById(id: number): Promise<PlaylistRecord | null> {
+    const res = await this.db.query('SELECT * FROM playlists WHERE id = $1 LIMIT 1', [id]);
+    const p = res.rows[0];
+    return p ? {
+      id: p.id,
+      userId: p.user_id,
+      name: p.name,
+      description: p.description,
+      coverPath: p.cover_path ?? null,
+      isPublic: Boolean(p.is_public),
+      createdAt: new Date(p.created_at),
+      updatedAt: new Date(p.updated_at),
+    } : null;
+  }
+
+  async getPlaylistWithSongs(playlistId: number, userId: number) {
+    const res = await this.db.query(
+      `SELECT p.* FROM playlists p
+       WHERE p.id = $1 AND (p.user_id = $2 OR p.is_public = TRUE OR EXISTS (SELECT 1 FROM playlist_shares sh WHERE sh.playlist_id = p.id AND sh.user_id = $2))
+       LIMIT 1`,
+      [playlistId, userId],
+    );
+    if (!res.rows[0]) return null;
+    const p = res.rows[0];
+    const songsRes = await this.db.query(
+      'SELECT song_id FROM playlist_songs WHERE playlist_id = $1 ORDER BY position ASC',
+      [playlistId],
+    );
+    const sharesRes = await this.db.query(
+      'SELECT user_id FROM playlist_shares WHERE playlist_id = $1',
+      [playlistId],
+    );
+    return {
+      playlist: {
+        id: p.id,
+        userId: p.user_id,
+        name: p.name,
+        description: p.description,
+        coverPath: p.cover_path ?? null,
+        isPublic: Boolean(p.is_public),
+        createdAt: new Date(p.created_at),
+        updatedAt: new Date(p.updated_at),
+      },
+      songIds: songsRes.rows.map((r) => r.song_id),
+      sharedUserIds: sharesRes.rows.map((r) => r.user_id),
+    };
+  }
+
+  async createPlaylist(
+    userId: number,
+    name: string,
+    description?: string | null,
+    isPublic = false,
+  ): Promise<PlaylistRecord> {
+    const res = await this.db.query(
+      'INSERT INTO playlists (user_id, name, description, is_public) VALUES ($1, $2, $3, $4) RETURNING *',
+      [userId, name, description ?? null, isPublic],
+    );
+    const p = res.rows[0];
+    return {
+      id: p.id,
+      userId: p.user_id,
+      name: p.name,
+      description: p.description,
+      coverPath: p.cover_path ?? null,
+      isPublic: Boolean(p.is_public),
+      createdAt: new Date(p.created_at),
+      updatedAt: new Date(p.updated_at),
+    };
+  }
+
+  async updatePlaylist(
+    playlistId: number,
+    userId: number,
+    patch: { name?: string; description?: string | null; coverPath?: string | null; isPublic?: boolean },
+  ): Promise<PlaylistRecord | null> {
+    const res = await this.db.query(
+      `UPDATE playlists SET
+         name = COALESCE($3, name),
+         description = COALESCE($4, description),
+         cover_path = CASE WHEN $5 THEN $6 ELSE cover_path END,
+         is_public = COALESCE($7, is_public),
+         updated_at = NOW()
+       WHERE id = $1 AND user_id = $2 RETURNING *`,
+      [playlistId, userId, patch.name ?? null, patch.description ?? null,
+        Object.prototype.hasOwnProperty.call(patch, 'coverPath'), patch.coverPath ?? null, patch.isPublic ?? null],
+    );
+    const p = res.rows[0];
+    return p
+      ? {
+          id: p.id,
+          userId: p.user_id,
+          name: p.name,
+          description: p.description,
+          coverPath: p.cover_path ?? null,
+          isPublic: Boolean(p.is_public),
+          createdAt: new Date(p.created_at),
+          updatedAt: new Date(p.updated_at),
+        }
+      : null;
+  }
+
+  async deletePlaylist(playlistId: number, userId: number): Promise<boolean> {
+    const res = await this.db.query('DELETE FROM playlists WHERE id = $1 AND user_id = $2', [
+      playlistId,
+      userId,
+    ]);
+    return (res.rowCount ?? 0) > 0;
+  }
+
+  async addSongsToPlaylist(playlistId: number, userId: number, songIds: number[]): Promise<void> {
+    const own = await this.db.query(
+      'SELECT 1 FROM playlists WHERE id = $1 AND user_id = $2 LIMIT 1',
+      [playlistId, userId],
+    );
+    if (!own.rows[0]) throw new Error('Playlist not found or access denied');
+    for (let i = 0; i < songIds.length; i++) {
+      await this.db.query(
+        `INSERT INTO playlist_songs (playlist_id, song_id, position)
+         VALUES ($1, $2, COALESCE((SELECT MAX(position) + 1 FROM playlist_songs WHERE playlist_id = $1), 0))
+         ON CONFLICT DO NOTHING`,
+        [playlistId, songIds[i]],
+      );
+    }
+  }
+
+  async removeSongFromPlaylist(playlistId: number, userId: number, songId: number): Promise<void> {
+    const own = await this.db.query(
+      'SELECT 1 FROM playlists WHERE id = $1 AND user_id = $2 LIMIT 1',
+      [playlistId, userId],
+    );
+    if (!own.rows[0]) throw new Error('Playlist not found or access denied');
+    await this.db.query('DELETE FROM playlist_songs WHERE playlist_id = $1 AND song_id = $2', [
+      playlistId,
+      songId,
+    ]);
+  }
+
+  async sharePlaylist(playlistId: number, userId: number, targetUserIds: number[]): Promise<void> {
+    const own = await this.db.query(
+      'SELECT 1 FROM playlists WHERE id = $1 AND user_id = $2 LIMIT 1',
+      [playlistId, userId],
+    );
+    if (!own.rows[0]) throw new Error('Playlist not found or access denied');
+    await this.db.withTransaction(async (_tx, client) => {
+      await client.query('DELETE FROM playlist_shares WHERE playlist_id = $1', [playlistId]);
+      for (const tid of targetUserIds) {
+        if (tid !== userId) {
+          await client.query(
+            'INSERT INTO playlist_shares (playlist_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
+            [playlistId, tid],
+          );
+        }
+      }
+    });
+  }
+
+  async addFavorite(userId: number, songId: number): Promise<void> {
+    await this.db.query(
+      'INSERT INTO favorites (user_id, song_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
+      [userId, songId],
+    );
+  }
+
+  async removeFavorite(userId: number, songId: number): Promise<void> {
+    await this.db.query('DELETE FROM favorites WHERE user_id = $1 AND song_id = $2', [
+      userId,
+      songId,
+    ]);
+  }
+
+  async listFavoriteSongIds(userId: number): Promise<number[]> {
+    const res = await this.db.query('SELECT song_id FROM favorites WHERE user_id = $1', [
+      userId,
+    ]);
+    return res.rows.map((r) => r.song_id);
+  }
+
+  private mapSong(r: any): SongRecord {
+    return {
+      id: r.id,
+      libraryId: r.library_id,
+      artistId: r.artist_id,
+      albumId: r.album_id,
+      title: r.title,
+      normalizedTitle: r.normalized_title,
+      mainAudioPath: r.main_audio_path,
+      instrumentalAudioPath: r.instrumental_audio_path,
+      duration: r.duration,
+      trackNumber: r.track_number ?? null,
+      discNumber: r.disc_number ?? null,
+      genre: r.genre ?? null,
+      year: r.year ?? null,
+      albumArtist: r.album_artist ?? null,
+      releaseDate: r.release_date ?? null,
+      isrc: r.isrc ?? null,
+      metadataProvenance: r.metadata_provenance ?? null,
+      variant: r.variant,
+      fileSize: Number(r.file_size),
+      format: r.format,
+      artworkPath: r.artwork_path,
+      lyricOffsetMs: r.lyric_offset_ms,
+      lrcOffsetMs: r.lrc_offset_ms,
+      elrcOffsetMs: r.elrc_offset_ms,
+      activeAssetVersion: r.active_asset_version,
+      isHidden: Boolean(r.is_hidden),
+      createdAt: new Date(r.created_at),
+      updatedAt: new Date(r.updated_at),
+    };
+  }
+}
+
+export class PgPipelineRepository implements PipelineRepositoryPort {
+  private readonly outboxStore: PgOutboxStore;
+  private readonly replacementSongLocks = new Map<
+    number,
+    {
+      client: ReplacementLockClient;
+      abortController: AbortController;
+      onConnectionFailure: () => void;
+    }
+  >();
+
+  constructor(private readonly db: DbHandle) {
+    this.outboxStore = new PgOutboxStore(db);
+  }
+
+  async createDownloadJobWithTracksAndOutbox(params: {
+    job: DownloadJobRecord;
+    tracks: DownloadTrackJobRecord[];
+    outboxEvents: OutboxEventEnvelope[];
+    admissionLimits?: import('./pipeline-service.js').DownloadAdmissionLimits;
+  }): Promise<void> {
+    const limits = params.admissionLimits ?? DEFAULT_DOWNLOAD_ADMISSION_LIMITS;
+    if (params.tracks.length > limits.maxTracksPerJob) {
+      throw new PipelineValidationError(
+        400,
+        'DOWNLOAD_TRACK_LIMIT_EXCEEDED',
+        `A download request may contain at most ${limits.maxTracksPerJob} tracks`,
+      );
+    }
+    await this.db.withTransaction(async (_tx, client) => {
+      if (params.job.admissionKey) {
+        const admissionKey = params.job.admissionKey;
+        const userId = params.job.userId;
+        await acquirePgAdvisoryXactLock(client, `yimsta:download-admission:${admissionKey}`);
+        const activeJobs = await client.query<{ count: number }>(
+          `SELECT COUNT(*)::int AS count FROM download_jobs
+           WHERE admission_key = $1 AND status IN ('queued', 'downloading', 'processing', 'cancelling')`,
+          [admissionKey],
+        );
+        if (Number(activeJobs.rows[0]?.count ?? 0) >= limits.maxActiveJobsPerUser) {
+          throw new DownloadAdmissionLimitError(
+            'DOWNLOAD_ACTIVE_JOB_LIMIT',
+            `You may have at most ${limits.maxActiveJobsPerUser} active download jobs`,
+          );
+        }
+
+        const activeTracks = await client.query<{ count: number }>(
+          `SELECT COUNT(*)::int AS count
+           FROM download_track_jobs t
+           INNER JOIN download_jobs j ON j.id = t.download_job_id
+           WHERE j.admission_key = $1
+             AND j.status IN ('queued', 'downloading', 'processing', 'cancelling')
+             AND t.status IN ('queued', 'downloading', 'processing', 'cancelling')`,
+          [admissionKey],
+        );
+        const activeTrackCount = Number(activeTracks.rows[0]?.count ?? 0);
+        if (activeTrackCount + params.tracks.length > limits.maxActiveTracksPerUser) {
+          throw new DownloadAdmissionLimitError(
+            'DOWNLOAD_ACTIVE_TRACK_LIMIT',
+            `You may have at most ${limits.maxActiveTracksPerUser} queued or processing tracks`,
+          );
+        }
+
+        await client.query(
+          `DELETE FROM download_job_admissions
+           WHERE admission_key = $1 AND admitted_at < clock_timestamp() - INTERVAL '1 minute'`,
+          [admissionKey],
+        );
+        const recentAdmissions = await client.query<{ count: number }>(
+          `SELECT COUNT(*)::int AS count
+           FROM download_job_admissions
+           WHERE admission_key = $1 AND admitted_at > clock_timestamp() - INTERVAL '1 minute'`,
+          [admissionKey],
+        );
+        if (Number(recentAdmissions.rows[0]?.count ?? 0) >= limits.jobCreationsPerMinute) {
+          throw new DownloadAdmissionLimitError(
+            'DOWNLOAD_JOB_RATE_LIMIT',
+            `You may create at most ${limits.jobCreationsPerMinute} download jobs per minute`,
+          );
+        }
+        await client.query('INSERT INTO download_job_admissions (user_id, admission_key, admitted_at) VALUES ($1, $2, clock_timestamp())', [userId, admissionKey]);
+      }
+
+      await client.query(
+        `INSERT INTO download_jobs (id, user_id, admission_key, library_id, source_url_or_query, status, total_tracks)
+         VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+        [
+          params.job.id,
+          params.job.userId,
+          params.job.admissionKey ?? null,
+          params.job.libraryId,
+          params.job.sourceUrlOrQuery,
+          params.job.status,
+          params.job.totalTracks,
+        ],
+      );
+      for (const t of params.tracks) {
+        await client.query(
+          `INSERT INTO download_track_jobs
+            (id, download_job_id, title, artist, album, duration, spotify_url, youtube_url, artwork_url, metadata, status, session_id, queue_item_id, position, aggregate_version)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+          [
+            t.id,
+            t.downloadJobId,
+            t.title,
+            t.artist,
+            t.album,
+            t.duration,
+            t.spotifyUrl,
+            t.youtubeUrl,
+            t.artworkUrl,
+            t.metadata ? JSON.stringify(t.metadata) : null,
+            t.status,
+            t.sessionId,
+            t.queueItemId,
+            t.position ?? 0,
+            t.aggregateVersion,
+          ],
+        );
+      }
+      for (const ev of params.outboxEvents) {
+        await this.outboxStore.appendOutboxEvent(ev, client);
+      }
+    });
+  }
+
+  async listDownloadJobs(): Promise<
+    Array<{ job: DownloadJobRecord; tracks: DownloadTrackJobRecord[] }>
+  > {
+    const jobs = await this.db.query('SELECT * FROM download_jobs ORDER BY created_at DESC LIMIT 50');
+    const tracks = await this.db.query('SELECT * FROM download_track_jobs');
+    return jobs.rows.map((j) => ({
+      job: this.mapJob(j),
+      tracks: tracks.rows.filter((t) => t.download_job_id === j.id).map((t) => this.mapTrack(t)),
+    }));
+  }
+
+  async listDownloadJobsForUser(userId: number): Promise<
+    Array<{ job: DownloadJobRecord; tracks: DownloadTrackJobRecord[] }>
+  > {
+    const jobs = await this.db.query(
+      'SELECT * FROM download_jobs WHERE user_id = $1 ORDER BY created_at DESC LIMIT 50',
+      [userId],
+    );
+    const tracks = await this.db.query(
+      `SELECT dtj.* FROM download_track_jobs dtj
+       INNER JOIN download_jobs dj ON dj.id = dtj.download_job_id
+       WHERE dj.user_id = $1`,
+      [userId],
+    );
+    return jobs.rows.map((j) => ({
+      job: this.mapJob(j),
+      tracks: tracks.rows.filter((t) => t.download_job_id === j.id).map((t) => this.mapTrack(t)),
+    }));
+  }
+
+  async findDownloadJobForUser(jobId: string, userId: number) {
+    const jobRes = await this.db.query(
+      'SELECT * FROM download_jobs WHERE id = $1 AND user_id = $2 LIMIT 1',
+      [jobId, userId],
+    );
+    if (!jobRes.rows[0]) return null;
+    const tRes = await this.db.query(
+      'SELECT * FROM download_track_jobs WHERE download_job_id = $1',
+      [jobId],
+    );
+    return { job: this.mapJob(jobRes.rows[0]), tracks: tRes.rows.map((t) => this.mapTrack(t)) };
+  }
+
+  async findDownloadJob(jobId: string) {
+    const jobRes = await this.db.query('SELECT * FROM download_jobs WHERE id = $1 LIMIT 1', [
+      jobId,
+    ]);
+    if (!jobRes.rows[0]) return null;
+    const tRes = await this.db.query(
+      'SELECT * FROM download_track_jobs WHERE download_job_id = $1',
+      [jobId],
+    );
+    return { job: this.mapJob(jobRes.rows[0]), tracks: tRes.rows.map((t) => this.mapTrack(t)) };
+  }
+
+  async findDownloadTrackJob(trackJobId: string) {
+    const tRes = await this.db.query('SELECT * FROM download_track_jobs WHERE id = $1 LIMIT 1', [
+      trackJobId,
+    ]);
+    const trackRow = tRes.rows[0];
+    if (!trackRow) return null;
+    const jobRes = await this.db.query('SELECT * FROM download_jobs WHERE id = $1 LIMIT 1', [
+      trackRow.download_job_id,
+    ]);
+    if (!jobRes.rows[0]) return null;
+    return { job: this.mapJob(jobRes.rows[0]), track: this.mapTrack(trackRow) };
+  }
+
+  async cancelDownloadJob(jobId: string): Promise<boolean> {
+    return this.cancelDownloadJobInternal(jobId);
+  }
+
+  async cancelDownloadJobForUser(jobId: string, userId: number): Promise<boolean> {
+    return this.cancelDownloadJobInternal(jobId, userId);
+  }
+
+  private async cancelDownloadJobInternal(jobId: string, userId?: number): Promise<boolean> {
+    return this.db.withTransaction(async (_tx, client) => {
+      const parentRes = await client.query<{ status: DownloadJobRecord['status'] }>(
+        `SELECT status FROM download_jobs WHERE id = $1${userId === undefined ? '' : ' AND user_id = $2'} FOR UPDATE`,
+        userId === undefined ? [jobId] : [jobId, userId],
+      );
+      const parent = parentRes.rows[0];
+      if (!parent) return false;
+      if (parent.status === 'ready' || parent.status === 'failed' || parent.status === 'cancelled') {
+        return false;
+      }
+
+      const tracksRes = await client.query<{ id: string; status: DownloadTrackJobRecord['status'] }>(
+        `SELECT id, status FROM download_track_jobs WHERE download_job_id = $1 FOR UPDATE`,
+        [jobId],
+      );
+
+      let hasCancelling = false;
+      for (const track of tracksRes.rows) {
+        if (track.status === 'queued') {
+          await client.query(
+            `UPDATE download_track_jobs SET status = 'cancelled', updated_at = NOW() WHERE id = $1`,
+            [track.id],
+          );
+        } else if (track.status === 'downloading' || track.status === 'processing') {
+          hasCancelling = true;
+          await client.query(
+            `UPDATE download_track_jobs SET status = 'cancelling', updated_at = NOW() WHERE id = $1`,
+            [track.id],
+          );
+        } else if (track.status === 'cancelling') {
+          hasCancelling = true;
+        }
+      }
+
+      const nextParentStatus =
+        hasCancelling || parent.status === 'cancelling' ? 'cancelling' : 'cancelled';
+      await client.query(
+        `UPDATE download_jobs SET status = $2, updated_at = NOW() WHERE id = $1`,
+        [jobId, nextParentStatus],
+      );
+      return true;
+    });
+  }
+
+  async finalizeCancelledDownloadTrack(trackJobId: string): Promise<void> {
+    await this.db.withTransaction(async (_tx, client) => {
+      const parentRes = await client.query<{ id: string; status: DownloadJobRecord['status'] }>(
+        `SELECT dj.id, dj.status
+         FROM download_jobs dj
+         INNER JOIN download_track_jobs dtj ON dtj.download_job_id = dj.id
+         WHERE dtj.id = $1
+         FOR UPDATE OF dj`,
+        [trackJobId],
+      );
+      const parent = parentRes.rows[0];
+      if (!parent) return;
+
+      await client.query(
+        `UPDATE download_track_jobs
+         SET status = 'cancelled', updated_at = NOW()
+         WHERE id = $1 AND status IN ('queued', 'downloading', 'processing', 'cancelling')`,
+        [trackJobId],
+      );
+
+      if (parent.status === 'ready' || parent.status === 'failed' || parent.status === 'cancelled') {
+        return;
+      }
+
+      await client.query(
+        `UPDATE download_jobs dj
+         SET completed_tracks = agg.completed_tracks,
+             failed_tracks = agg.failed_tracks,
+             status = CASE
+               WHEN agg.has_cancelling THEN 'cancelling'
+               WHEN dj.status = 'cancelling' AND NOT agg.has_processing AND NOT agg.has_downloading AND NOT agg.has_queued THEN 'cancelled'
+               WHEN dj.status = 'cancelling' THEN 'cancelling'
+               WHEN agg.has_processing THEN 'processing'
+               WHEN agg.has_downloading THEN 'downloading'
+               WHEN agg.has_queued THEN 'queued'
+               WHEN agg.has_cancelled AND agg.completed_tracks = 0 AND agg.failed_tracks = 0 THEN 'cancelled'
+               WHEN agg.completed_tracks > 0 THEN 'ready'
+               ELSE 'failed'
+             END,
+             updated_at = NOW()
+         FROM (
+           SELECT
+             COUNT(*) FILTER (WHERE status = 'ready')::int AS completed_tracks,
+             COUNT(*) FILTER (WHERE status = 'failed')::int AS failed_tracks,
+             COALESCE(BOOL_OR(status = 'cancelling'), FALSE) AS has_cancelling,
+             COALESCE(BOOL_OR(status = 'cancelled'), FALSE) AS has_cancelled,
+             COALESCE(BOOL_OR(status = 'processing'), FALSE) AS has_processing,
+             COALESCE(BOOL_OR(status = 'downloading'), FALSE) AS has_downloading,
+             COALESCE(BOOL_OR(status = 'queued'), FALSE) AS has_queued
+           FROM download_track_jobs
+           WHERE download_job_id = $1
+         ) agg
+         WHERE dj.id = $1`,
+        [parent.id],
+      );
+    });
+  }
+
+  async deleteDownloadJobArtifacts(jobId: string): Promise<void> {
+    await this.db.withTransaction(async (_tx, client) => {
+      await client.query(`DELETE FROM outbox_events WHERE trace_id = $1`, [jobId]);
+      await client.query(`DELETE FROM download_track_jobs WHERE download_job_id = $1`, [jobId]);
+      await client.query(`DELETE FROM download_jobs WHERE id = $1`, [jobId]);
+    });
+  }
+
+  async clearTerminalDownloadHistory(): Promise<number> {
+    // Active jobs are deliberately preserved. The FK cascade removes their
+    // track-history rows only for terminal parent jobs.
+    const res = await this.db.query(
+      `DELETE FROM download_jobs WHERE status IN ('ready', 'failed', 'cancelled') RETURNING id`,
+    );
+    return res.rowCount ?? res.rows.length;
+  }
+
+  async clearTerminalDownloadHistoryForUser(userId: number): Promise<number> {
+    const res = await this.db.query(
+      `DELETE FROM download_jobs
+       WHERE user_id = $1 AND status IN ('ready', 'failed', 'cancelled')
+       RETURNING id`,
+      [userId],
+    );
+    return res.rowCount ?? res.rows.length;
+  }
+
+  async updateDownloadTrackStatusWithOutbox(params: {
+    trackJobId: string;
+    status: DownloadTrackJobRecord['status'];
+    songId?: number | null;
+    error?: string | null;
+    outboxEvent: OutboxEventEnvelope;
+  }): Promise<DownloadTrackJobRecord | null> {
+    const allowedSources = getAllowedDownloadTrackSourceStatuses(params.status);
+    if (allowedSources.length === 0) {
+      return null;
+    }
+
+    return this.db.withTransaction(async (_tx, client) => {
+      // Acquire parent download_jobs lock before updating download_track_jobs
+      // (matching cancelDownloadJob lock order) to avoid deadlocks and serialize
+      // visibility of parent job cancellation.
+      const parentRes = await client.query(
+        `SELECT dj.id, dj.status
+         FROM download_jobs dj
+         INNER JOIN download_track_jobs dtj ON dtj.download_job_id = dj.id
+         WHERE dtj.id = $1
+         FOR UPDATE OF dj`,
+        [params.trackJobId],
+      );
+      const parent = parentRes.rows[0];
+      if (!parent || parent.status === 'cancelled' || parent.status === 'cancelling') {
+        return null;
+      }
+
+      const upd = await client.query(
+        `UPDATE download_track_jobs
+         SET status = $2,
+             song_id = COALESCE($3, song_id),
+             error = $4,
+             aggregate_version = $5,
+             updated_at = NOW()
+         WHERE id = $1
+           AND status = ANY($6::text[])
+           AND status NOT IN ('cancelling', 'cancelled')
+           AND EXISTS (
+             SELECT 1 FROM download_jobs dj
+             WHERE dj.id = download_track_jobs.download_job_id
+               AND dj.status NOT IN ('cancelling', 'cancelled')
+           )
+         RETURNING *`,
+        [
+          params.trackJobId,
+          params.status,
+          params.songId ?? null,
+          params.error ?? null,
+          params.outboxEvent.aggregateVersion,
+          [...allowedSources],
+        ],
+      );
+      if (!upd.rows[0]) return null;
+      const track = this.mapTrack(upd.rows[0]);
+      await client.query(
+        `UPDATE download_jobs dj
+         SET completed_tracks = agg.completed_tracks,
+             failed_tracks = agg.failed_tracks,
+             status = CASE
+               WHEN agg.has_cancelling THEN 'cancelling'
+               WHEN agg.has_processing THEN 'processing'
+               WHEN agg.has_downloading THEN 'downloading'
+               WHEN agg.has_queued THEN 'queued'
+               WHEN agg.completed_tracks > 0 THEN 'ready'
+               ELSE 'failed'
+             END,
+             updated_at = NOW()
+         FROM (
+           SELECT
+             COUNT(*) FILTER (WHERE status = 'ready')::int AS completed_tracks,
+             COUNT(*) FILTER (WHERE status = 'failed')::int AS failed_tracks,
+             COALESCE(BOOL_OR(status = 'cancelling'), FALSE) AS has_cancelling,
+             COALESCE(BOOL_OR(status = 'processing'), FALSE) AS has_processing,
+             COALESCE(BOOL_OR(status = 'downloading'), FALSE) AS has_downloading,
+             COALESCE(BOOL_OR(status = 'queued'), FALSE) AS has_queued
+           FROM download_track_jobs
+           WHERE download_job_id = $1
+         ) agg
+         WHERE dj.id = $1 AND dj.status NOT IN ('cancelling', 'cancelled')`,
+        [track.downloadJobId],
+      );
+      await this.outboxStore.appendOutboxEvent(params.outboxEvent, client);
+      return track;
+    });
+  }
+
+  async listQueuedDownloadTracks(): Promise<DownloadTrackJobRecord[]> {
+    const res = await this.db.query(
+      `SELECT t.*
+       FROM download_track_jobs t
+       JOIN download_jobs j ON j.id = t.download_job_id
+       WHERE t.status = 'queued' AND j.status NOT IN ('cancelling', 'cancelled')
+       ORDER BY t.created_at ASC, t.download_job_id ASC, t.position ASC, t.id ASC`,
+    );
+    return res.rows.map((r) => this.mapTrack(r));
+  }
+
+  async listDownloadTracksForScheduling(): Promise<DownloadTrackJobRecord[]> {
+    const res = await this.db.query(
+      `SELECT t.*
+       FROM download_track_jobs t
+       JOIN download_jobs j ON j.id = t.download_job_id
+       WHERE t.status IN ('queued', 'downloading', 'processing', 'cancelling')
+         AND j.status IN ('queued', 'downloading', 'processing', 'cancelling')
+       ORDER BY t.created_at ASC, t.download_job_id ASC, t.position ASC, t.id ASC`,
+    );
+    return res.rows.map((r) => this.mapTrack(r));
+  }
+
+  async createReplacementJob(job: ReplacementJobRecord): Promise<ReplacementJobRecord> {
+    return this.db.withTransaction(async (_tx, client) => {
+      // Serialize admission per song. The partial unique index remains the
+      // final invariant for writes that do not use this repository.
+      await acquirePgAdvisoryXactLock(client, `yimsta:replacement-admission:${job.songId}`);
+      const active = await client.query<{ id: string }>(
+        `SELECT id FROM replacement_jobs
+         WHERE song_id = $1
+           AND status IN ('queued','downloading','processing','separating','finalising','cancelling')
+         ORDER BY created_at DESC
+         LIMIT 1
+         FOR UPDATE`,
+        [job.songId],
+      );
+      if (active.rows[0]) {
+        throw new ActiveReplacementConflictError(job.songId, active.rows[0].id);
+      }
+      const res = await client.query(
+        `INSERT INTO replacement_jobs (
+          id, song_id, type, youtube_url, re_separate_instrumental, refetch_lyrics,
+          status, progress, message, error, rollback_error, post_commit_error
+        )
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+         RETURNING *`,
+        [
+          job.id,
+          job.songId,
+          job.type ?? 'replace_audio',
+          job.youtubeUrl ?? null,
+          job.reSeparateInstrumental,
+          job.refetchLyrics,
+          job.status,
+          job.progress ?? 0,
+          job.message ?? null,
+          job.error ?? null,
+          job.rollbackError ?? null,
+          job.postCommitError ?? null,
+        ],
+      );
+      return this.mapReplacementJob(res.rows[0]);
+    });
+  }
+
+  async acquireReplacementSongLock(songId: number): Promise<AbortSignal> {
+    let client: ReplacementLockClient | null = null;
+    let onConnectionFailure: (() => void) | null = null;
+    const abortController = new AbortController();
+    try {
+      client = await this.db.pool.connect();
+      onConnectionFailure = () => abortController.abort();
+      client.on('error', onConnectionFailure);
+      client.on('end', onConnectionFailure);
+      const [classId, objectId] = deriveAdvisoryLockPair(`yimsta:replacement-worker:${songId}`);
+      // Wait on PostgreSQL rather than acknowledging a queued replacement while
+      // the previous job is still releasing its lock during final cleanup.
+      await client.query('SELECT pg_advisory_lock($1, $2)', [classId, objectId]);
+      this.replacementSongLocks.set(songId, { client, abortController, onConnectionFailure });
+      return abortController.signal;
+    } catch (error) {
+      if (client && onConnectionFailure) {
+        client.removeListener('error', onConnectionFailure);
+        client.removeListener('end', onConnectionFailure);
+      }
+      client?.release();
+      throw error;
+    }
+  }
+
+  async releaseReplacementSongLock(songId: number): Promise<void> {
+    const lock = this.replacementSongLocks.get(songId);
+    if (!lock) return;
+    this.replacementSongLocks.delete(songId);
+    lock.client.removeListener('error', lock.onConnectionFailure);
+    lock.client.removeListener('end', lock.onConnectionFailure);
+    try {
+      const [classId, objectId] = deriveAdvisoryLockPair(`yimsta:replacement-worker:${songId}`);
+      await lock.client.query('SELECT pg_advisory_unlock($1, $2)', [classId, objectId]);
+    } finally {
+      lock.client.release();
+    }
+  }
+
+  async listReplacementJobs(songId?: number): Promise<ReplacementJobRecord[]> {
+    const res =
+      songId !== undefined
+        ? await this.db.query(
+            'SELECT * FROM replacement_jobs WHERE song_id = $1 ORDER BY created_at DESC',
+            [songId],
+          )
+        : await this.db.query('SELECT * FROM replacement_jobs ORDER BY created_at DESC');
+    return res.rows.map((r) => this.mapReplacementJob(r));
+  }
+
+  async findReplacementJob(jobId: string): Promise<ReplacementJobRecord | null> {
+    const res = await this.db.query('SELECT * FROM replacement_jobs WHERE id = $1 LIMIT 1', [
+      jobId,
+    ]);
+    return res.rows[0] ? this.mapReplacementJob(res.rows[0]) : null;
+  }
+
+  async findActiveReplacementBySong(songId: number): Promise<ReplacementJobRecord | null> {
+    const res = await this.db.query(
+      `SELECT * FROM replacement_jobs
+       WHERE song_id = $1 AND status IN ('queued','downloading','processing','separating','finalising','cancelling')
+       ORDER BY created_at DESC
+       LIMIT 1`,
+      [songId],
+    );
+    return res.rows[0] ? this.mapReplacementJob(res.rows[0]) : null;
+  }
+
+  async listInterruptedReplacementJobs(): Promise<ReplacementJobRecord[]> {
+    const res = await this.db.query(
+      `SELECT * FROM replacement_jobs
+       WHERE status IN ('downloading','processing','separating','finalising','cancelling')
+       ORDER BY created_at ASC`,
+    );
+    return res.rows.map((r) => this.mapReplacementJob(r));
+  }
+
+  async listQueuedReplacementJobs(): Promise<ReplacementJobRecord[]> {
+    const res = await this.db.query(
+      `SELECT * FROM replacement_jobs WHERE status = 'queued' ORDER BY created_at ASC`,
+    );
+    return res.rows.map((r) => this.mapReplacementJob(r));
+  }
+
+  async updateReplacementJob(
+    jobId: string,
+    patch: {
+      status?: ReplacementJobRecord['status'];
+      progress?: number;
+      message?: string | null;
+      error?: string | null;
+      rollbackError?: string | null;
+      postCommitError?: string | null;
+    },
+  ): Promise<ReplacementJobRecord | null> {
+    const res = await this.db.query(
+      `UPDATE replacement_jobs
+       SET status = COALESCE($2, status),
+           progress = COALESCE($3, progress),
+           message = CASE WHEN $4::boolean THEN $5 ELSE message END,
+           error = CASE WHEN $6::boolean THEN $7 ELSE error END,
+           rollback_error = CASE WHEN $8::boolean THEN $9 ELSE rollback_error END,
+           post_commit_error = CASE WHEN $10::boolean THEN $11 ELSE post_commit_error END,
+           updated_at = NOW()
+       WHERE id = $1
+         AND status NOT IN ('ready', 'completed', 'failed', 'cancelled')
+         AND (
+           status <> 'cancelling'
+           OR $2::text IN ('cancelled', 'failed')
+         )
+       RETURNING *`,
+      [
+        jobId,
+        patch.status ?? null,
+        patch.progress ?? null,
+        patch.message !== undefined,
+        patch.message ?? null,
+        patch.error !== undefined,
+        patch.error ?? null,
+        patch.rollbackError !== undefined,
+        patch.rollbackError ?? null,
+        patch.postCommitError !== undefined,
+        patch.postCommitError ?? null,
+      ],
+    );
+    return res.rows[0] ? this.mapReplacementJob(res.rows[0]) : null;
+  }
+
+  async cancelReplacementJob(jobId: string): Promise<boolean> {
+    return this.db.withTransaction(async (_tx, client) => {
+      const curRes = await client.query<{ status: ReplacementJobRecord['status'] }>(
+        `SELECT status FROM replacement_jobs WHERE id = $1 FOR UPDATE`,
+        [jobId],
+      );
+      const cur = curRes.rows[0];
+      if (!cur) return false;
+      if (cur.status === 'queued') {
+        await client.query(
+          `UPDATE replacement_jobs
+           SET status = 'cancelled', message = 'Cancelled by user', updated_at = NOW()
+           WHERE id = $1`,
+          [jobId],
+        );
+        return true;
+      }
+      if (
+        cur.status === 'downloading' ||
+        cur.status === 'processing' ||
+        cur.status === 'separating' ||
+        cur.status === 'finalising'
+      ) {
+        await client.query(
+          `UPDATE replacement_jobs
+           SET status = 'cancelling', message = 'Cancellation requested', updated_at = NOW()
+           WHERE id = $1`,
+          [jobId],
+        );
+        return true;
+      }
+      if (cur.status === 'cancelling') {
+        return true;
+      }
+      return false;
+    });
+  }
+
+  async upsertSongVerifiedSource(params: {
+    songId: number;
+    youtubeUrl: string;
+    videoId?: string | null;
+    sourceTitle?: string | null;
+    sourceArtist?: string | null;
+  }): Promise<SongVerifiedSourceRecord> {
+    const res = await this.db.query(
+      `INSERT INTO song_verified_sources (song_id, youtube_url, video_id, source_title, source_artist, verified_at)
+       VALUES ($1,$2,$3,$4,$5,NOW())
+       ON CONFLICT (song_id) DO UPDATE SET
+         youtube_url = EXCLUDED.youtube_url,
+         video_id = EXCLUDED.video_id,
+         source_title = EXCLUDED.source_title,
+         source_artist = EXCLUDED.source_artist,
+         verified_at = NOW()
+       RETURNING *`,
+      [
+        params.songId,
+        params.youtubeUrl,
+        params.videoId ?? null,
+        params.sourceTitle ?? null,
+        params.sourceArtist ?? null,
+      ],
+    );
+    const r = res.rows[0];
+    return {
+      songId: r.song_id,
+      youtubeUrl: r.youtube_url,
+      videoId: r.video_id ?? null,
+      sourceTitle: r.source_title ?? null,
+      sourceArtist: r.source_artist ?? null,
+      verifiedAt: new Date(r.verified_at),
+    };
+  }
+
+  async getSongVerifiedSource(songId: number): Promise<SongVerifiedSourceRecord | null> {
+    const res = await this.db.query(
+      'SELECT * FROM song_verified_sources WHERE song_id = $1 LIMIT 1',
+      [songId],
+    );
+    const r = res.rows[0];
+    if (!r) return null;
+    return {
+      songId: r.song_id,
+      youtubeUrl: r.youtube_url,
+      videoId: r.video_id ?? null,
+      sourceTitle: r.source_title ?? null,
+      sourceArtist: r.source_artist ?? null,
+      verifiedAt: new Date(r.verified_at),
+    };
+  }
+
+  async getRuntimePipelineSettings(): Promise<RuntimePipelineSettings> {
+    const res = await this.db.query(
+      `SELECT key, value FROM settings WHERE key IN ('downloader', 'lyricProviders')`,
+    );
+    const map = new Map<string, unknown>();
+    for (const r of res.rows) {
+      map.set(r.key, typeof r.value === 'string' ? JSON.parse(r.value) : r.value);
+    }
+    const dlParsed = DownloaderSettingsSchema.safeParse(map.get('downloader') ?? {});
+    const rawLyr = map.get('lyricProviders') as
+      | { providers?: LyricProviderId[]; leadInMs?: number }
+      | undefined;
+
+    return {
+      downloader: dlParsed.success
+        ? dlParsed.data
+        : { ...DEFAULT_RUNTIME_PIPELINE_SETTINGS.downloader },
+      lyricProviders: {
+        providers: rawLyr?.providers?.length
+          ? rawLyr.providers
+          : [...DEFAULT_RUNTIME_PIPELINE_SETTINGS.lyricProviders.providers],
+        leadInMs:
+          typeof rawLyr?.leadInMs === 'number'
+            ? rawLyr.leadInMs
+            : DEFAULT_RUNTIME_PIPELINE_SETTINGS.lyricProviders.leadInMs,
+      },
+    };
+  }
+
+  private mapReplacementJob(r: any): ReplacementJobRecord {
+    return {
+      id: r.id,
+      songId: r.song_id,
+      type: r.type || 'replace_audio',
+      youtubeUrl: r.youtube_url ?? null,
+      reSeparateInstrumental: Boolean(r.re_separate_instrumental),
+      refetchLyrics: Boolean(r.refetch_lyrics),
+      status: r.status,
+      progress: typeof r.progress === 'number' ? r.progress : 0,
+      message: r.message ?? null,
+      error: r.error ?? null,
+      rollbackError: r.rollback_error ?? null,
+      postCommitError: r.post_commit_error ?? null,
+      createdAt: new Date(r.created_at),
+      updatedAt: new Date(r.updated_at),
+    };
+  }
+
+  private mapJob(r: any): DownloadJobRecord {
+    return {
+      id: r.id,
+      userId: r.user_id,
+      admissionKey: r.admission_key ?? null,
+      libraryId: r.library_id,
+      sourceUrlOrQuery: r.source_url_or_query,
+      status: r.status,
+      totalTracks: r.total_tracks,
+      completedTracks: r.completed_tracks,
+      failedTracks: r.failed_tracks,
+      error: r.error,
+      createdAt: new Date(r.created_at),
+      updatedAt: new Date(r.updated_at),
+    };
+  }
+
+  private mapTrack(r: any): DownloadTrackJobRecord {
+    return {
+      id: r.id,
+      downloadJobId: r.download_job_id,
+      title: r.title,
+      artist: r.artist,
+      album: r.album,
+      duration: r.duration,
+      spotifyUrl: r.spotify_url,
+      youtubeUrl: r.youtube_url,
+      artworkUrl: r.artwork_url,
+      metadata:
+        typeof r.metadata === 'string'
+          ? JSON.parse(r.metadata)
+          : r.metadata ?? null,
+      status: r.status,
+      songId: r.song_id,
+      sessionId: r.session_id,
+      queueItemId: r.queue_item_id,
+      position: Number(r.position ?? 0),
+      error: r.error,
+      aggregateVersion: r.aggregate_version,
+      createdAt: new Date(r.created_at),
+      updatedAt: new Date(r.updated_at),
+    };
+  }
+}
+ + valueParam + ', 
+    return this.db.withTransaction(async (_tx, client) => {
+      const locked = await client.query('SELECT id FROM songs WHERE id = $1 FOR UPDATE', [id]);
+      if (!locked.rows[0]) return false;
+      await client.query(
+        'UPDATE songs SET is_hidden = TRUE, updated_at = NOW() WHERE id = $1 AND is_hidden = FALSE',
+        [id],
+      );
+      await client.query('DELETE FROM playlist_songs WHERE song_id = $1', [id]);
+      await client.query('DELETE FROM favorites WHERE song_id = $1', [id]);
+      return true;
+    });
+  }
+
+  async findSongById(id: number): Promise<SongRecord | null> {
+    const res = await this.db.query('SELECT * FROM songs WHERE id = $1 LIMIT 1', [id]);
+    return res.rows[0] ? this.mapSong(res.rows[0]) : null;
+  }
+
+  async findSongsByLibrary(libraryId: number): Promise<SongRecord[]> {
+    const res = await this.db.query('SELECT * FROM songs WHERE library_id = $1', [libraryId]);
+    return res.rows.map((r) => this.mapSong(r));
+  }
+
+  async upsertSongFromScan(params: {
+    libraryId: number;
+    primaryArtistId: number;
+    artistIds: number[];
+    albumId: number | null;
+    title: string;
+    normalizedTitle: string;
+    audioPath: string;
+    isInstrumental: boolean;
+    duration: number;
+    fileSize: number;
+    format: string;
+    year?: number | null;
+    trackNumber?: number | null;
+    discNumber?: number | null;
+    genre?: string | null;
+    albumArtist?: string | null;
+    releaseDate?: string | null;
+    isrc?: string | null;
+    metadataProvenance?: string | null;
+    artworkPath?: string | null;
+  }): Promise<SongRecord> {
+    return this.db.withTransaction(async (_tx, client) => {
+      const existing = await client.query(
+        `SELECT * FROM songs
+         WHERE library_id = $1 AND (main_audio_path = $2 OR instrumental_audio_path = $2 OR (normalized_title = $3 AND artist_id = $4))
+         LIMIT 1`,
+        [params.libraryId, params.audioPath, params.normalizedTitle, params.primaryArtistId],
+      );
+
+      let songRow: any;
+      if (!existing.rows[0]) {
+        const ins = await client.query(
+          `INSERT INTO songs
+            (library_id, artist_id, album_id, title, normalized_title, main_audio_path, instrumental_audio_path, duration, track_number, disc_number, genre, year, album_artist, release_date, isrc, metadata_provenance, variant, file_size, format, artwork_path)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20) RETURNING *`,
+          [
+            params.libraryId,
+            params.primaryArtistId,
+            params.albumId,
+            params.title,
+            params.normalizedTitle,
+            params.isInstrumental ? null : params.audioPath,
+            params.isInstrumental ? params.audioPath : null,
+            params.duration,
+            params.trackNumber ?? null,
+            params.discNumber ?? null,
+            params.genre ?? null,
+            params.year ?? null,
+            params.albumArtist ?? null,
+            params.releaseDate ?? null,
+            params.isrc ?? null,
+            params.metadataProvenance ?? null,
+            params.isInstrumental ? 'instrumental' : 'original',
+            params.fileSize,
+            params.format,
+            params.artworkPath ?? null,
+          ],
+        );
+        songRow = ins.rows[0];
+      } else {
+        const upd = await client.query(
+          `UPDATE songs SET
+            main_audio_path = CASE WHEN $2::boolean THEN main_audio_path ELSE $3 END,
+            instrumental_audio_path = CASE WHEN $2::boolean THEN $3 ELSE instrumental_audio_path END,
+            variant = CASE WHEN $2::boolean THEN variant ELSE 'original' END,
+            duration = CASE WHEN duration = 0 THEN $4 ELSE duration END,
+            track_number = COALESCE(track_number, $5),
+            disc_number = COALESCE(disc_number, $6),
+            genre = COALESCE(genre, $7),
+            year = COALESCE(year, $8),
+            album_artist = COALESCE(album_artist, $9),
+            release_date = COALESCE(release_date, $10),
+            isrc = COALESCE(isrc, $11),
+            metadata_provenance = COALESCE(metadata_provenance, $12),
+            artwork_path = COALESCE(artwork_path, $13),
+            updated_at = NOW()
+           WHERE id = $1 RETURNING *`,
+          [
+            existing.rows[0].id,
+            params.isInstrumental,
+            params.audioPath,
+            params.duration,
+            params.trackNumber ?? null,
+            params.discNumber ?? null,
+            params.genre ?? null,
+            params.year ?? null,
+            params.albumArtist ?? null,
+            params.releaseDate ?? null,
+            params.isrc ?? null,
+            params.metadataProvenance ?? null,
+            params.artworkPath ?? null,
+          ],
+        );
+        songRow = upd.rows[0];
+      }
+
+      await client.query('DELETE FROM song_artists WHERE song_id = $1', [songRow.id]);
+      for (let i = 0; i < params.artistIds.length; i++) {
+        await client.query(
+          'INSERT INTO song_artists (song_id, artist_id, position) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
+          [songRow.id, params.artistIds[i], i],
+        );
+      }
+      return this.mapSong(songRow);
+    });
+  }
+
+  async updateSongPathsAndVersion(
+    songId: number,
+    patch: Partial<SongRecord>,
+  ): Promise<SongRecord | null> {
+    const cur = await this.findSongById(songId);
+    if (!cur) return null;
+    const next = { ...cur, ...patch };
+    const res = await this.db.query(
+      `UPDATE songs SET main_audio_path = $2, instrumental_audio_path = $3, active_asset_version = $4,
+       lrc_offset_ms = $5, elrc_offset_ms = $6, updated_at = NOW() WHERE id = $1 RETURNING *`,
+      [
+        songId,
+        next.mainAudioPath,
+        next.instrumentalAudioPath,
+        next.activeAssetVersion,
+        next.lrcOffsetMs,
+        next.elrcOffsetMs,
+      ],
+    );
+    return res.rows[0] ? this.mapSong(res.rows[0]) : null;
+  }
+
+  async getSongArtists(songId: number): Promise<ArtistRecord[]> {
+    const res = await this.db.query(
+      `SELECT a.* FROM artists a INNER JOIN song_artists sa ON sa.artist_id = a.id WHERE sa.song_id = $1 ORDER BY sa.position ASC`,
+      [songId],
+    );
+    return res.rows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      artworkPath: r.artwork_path,
+      artworkSource: r.artwork_source ?? null,
+      artworkSourceUrl: r.artwork_source_url ?? null,
+      artworkVerified: Boolean(r.artwork_verified),
+      artworkFetchedAt: r.artwork_fetched_at ?? null,
+      artworkRefreshAfter: r.artwork_refresh_after ?? null,
+      artworkLibraryId: r.artwork_library_id ?? null,
+      musicbrainzId: r.musicbrainz_id ?? null,
+    }));
+  }
+
+  async getAlbumById(albumId: number): Promise<AlbumRecord | null> {
+    const res = await this.db.query('SELECT * FROM albums WHERE id = $1 LIMIT 1', [albumId]);
+    const r = res.rows[0];
+    return r
+      ? { id: r.id, artistId: r.artist_id, title: r.title, year: r.year, artworkPath: r.artwork_path }
+      : null;
+  }
+
+  async getLyricsBySongId(songId: number): Promise<LyricRecord | null> {
+    const res = await this.db.query('SELECT * FROM lyrics WHERE song_id = $1 LIMIT 1', [
+      songId,
+    ]);
+    const r = res.rows[0];
+    return r
+      ? {
+          id: r.id,
+          songId: r.song_id,
+          lrcPath: r.lrc_path,
+          elrcPath: r.elrc_path,
+          source: r.source,
+          updatedAt: new Date(r.updated_at),
+        }
+      : null;
+  }
+
+  async upsertLyricsPaths(params: {
+    songId: number;
+    lrcPath?: string | null;
+    elrcPath?: string | null;
+    source?: string | null;
+  }): Promise<LyricRecord> {
+    const hasLrcPath = Object.prototype.hasOwnProperty.call(params, 'lrcPath');
+    const hasElrcPath = Object.prototype.hasOwnProperty.call(params, 'elrcPath');
+    const res = await this.db.query(
+      `INSERT INTO lyrics (song_id, lrc_path, elrc_path, source)
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT (song_id) DO UPDATE SET
+         lrc_path = CASE WHEN $5 THEN EXCLUDED.lrc_path ELSE lyrics.lrc_path END,
+         elrc_path = CASE WHEN $6 THEN EXCLUDED.elrc_path ELSE lyrics.elrc_path END,
+         source = COALESCE(EXCLUDED.source, lyrics.source),
+         updated_at = NOW()
+       RETURNING *`,
+      [params.songId, params.lrcPath ?? '', params.elrcPath ?? null, params.source ?? null, hasLrcPath, hasElrcPath],
+    );
+    const r = res.rows[0];
+    return {
+      id: r.id,
+      songId: r.song_id,
+      lrcPath: r.lrc_path,
+      elrcPath: r.elrc_path,
+      source: r.source,
+      updatedAt: new Date(r.updated_at),
+    };
+  }
+
+  async listLyricAssets(songId: number): Promise<LyricAssetRecord[]> {
+    const res = await this.db.query(
+      'SELECT * FROM lyric_assets WHERE song_id = $1 ORDER BY format, language, revision',
+      [songId],
+    );
+    return res.rows.map((r) => ({
+      id: r.id, songId: r.song_id, format: r.format, language: r.language,
+      filePath: r.file_path, source: r.source, sourceUrl: r.source_url,
+      checksum: r.checksum, revision: r.revision, isActive: r.is_active,
+      createdAt: new Date(r.created_at), updatedAt: new Date(r.updated_at),
+    }));
+  }
+
+  async reconcileLocalLyricAsset(params: {
+    songId: number; format: 'lrc' | 'elrc' | 'txt'; language?: string;
+    filePath: string; checksum: string; source?: string | null;
+  }): Promise<LyricAssetRecord> {
+    return this.db.withTransaction(async (_tx, client) => {
+      await client.query('SELECT id FROM songs WHERE id = $1 FOR UPDATE', [params.songId]);
+      const language = params.language?.trim() || 'und';
+      const active = await client.query(
+        'SELECT * FROM lyric_assets WHERE song_id = $1 AND format = $2 AND language = $3 AND is_active = TRUE FOR UPDATE',
+        [params.songId, params.format, language],
+      );
+      const current = active.rows[0];
+      if (current && current.checksum === params.checksum) {
+        if (current.file_path !== params.filePath || current.source !== (params.source ?? 'local')) {
+          const updated = await client.query(
+            'UPDATE lyric_assets SET file_path = $2, source = $3, updated_at = NOW() WHERE id = $1 RETURNING *',
+            [current.id, params.filePath, params.source ?? 'local'],
+          );
+          const r = updated.rows[0];
+          return { id: r.id, songId: r.song_id, format: r.format, language: r.language,
+            filePath: r.file_path, source: r.source, sourceUrl: r.source_url,
+            checksum: r.checksum, revision: r.revision, isActive: r.is_active,
+            createdAt: new Date(r.created_at), updatedAt: new Date(r.updated_at) };
+        }
+        return { id: current.id, songId: current.song_id, format: current.format,
+          language: current.language, filePath: current.file_path, source: current.source,
+          sourceUrl: current.source_url, checksum: current.checksum, revision: current.revision,
+          isActive: current.is_active, createdAt: new Date(current.created_at),
+          updatedAt: new Date(current.updated_at) };
+      }
+      if (current) {
+        await client.query('UPDATE lyric_assets SET is_active = FALSE, updated_at = NOW() WHERE id = $1', [current.id]);
+      }
+      const next = await client.query(
+        `INSERT INTO lyric_assets (song_id, format, language, file_path, source, checksum, revision, is_active)
+         SELECT $1, $2, $3, $4, $5, $6,
+           COALESCE(MAX(revision), 0) + 1, TRUE
+         FROM lyric_assets WHERE song_id = $1 AND format = $2 AND language = $3
+         RETURNING *`,
+        [params.songId, params.format, language, params.filePath, params.source ?? 'local', params.checksum],
+      );
+      const r = next.rows[0];
+      return { id: r.id, songId: r.song_id, format: r.format, language: r.language,
+        filePath: r.file_path, source: r.source, sourceUrl: r.source_url,
+        checksum: r.checksum, revision: r.revision, isActive: r.is_active,
+        createdAt: new Date(r.created_at), updatedAt: new Date(r.updated_at) };
+    });
+  }
+
+  async deactivateMissingLocalLyricAssets(songId: number, presentPaths: string[]): Promise<number> {
+    return this.db.withTransaction(async (_tx, client) => {
+      await client.query('SELECT id FROM songs WHERE id = $1 FOR UPDATE', [songId]);
+      const res = await client.query(
+        `UPDATE lyric_assets SET is_active = FALSE, updated_at = NOW()
+         WHERE song_id = $1 AND source = 'local' AND is_active = TRUE
+           AND NOT (file_path = ANY($2::text[]))`,
+        [songId, presentPaths],
+      );
+      return res.rowCount ?? 0;
+    });
+  }
+
+  async deactivateAllLyricAssets(songId: number): Promise<number> {
+    return this.db.withTransaction(async (_tx, client) => {
+      await client.query('SELECT id FROM songs WHERE id = $1 FOR UPDATE', [songId]);
+      const res = await client.query(
+        'UPDATE lyric_assets SET is_active = FALSE, updated_at = NOW() WHERE song_id = $1 AND is_active = TRUE',
+        [songId],
+      );
+      return res.rowCount ?? 0;
+    });
+  }
+
+  async listPlaylistsForUser(
+    userId: number,
+  ): Promise<Array<PlaylistRecord & { songCount: number; shared: boolean }>> {
+    const res = await this.db.query(
+      `SELECT p.*, (p.user_id <> $1) AS shared, COUNT(ps.id)::int AS song_count
+       FROM playlists p
+       LEFT JOIN playlist_songs ps ON ps.playlist_id = p.id
+       WHERE p.user_id = $1 OR p.is_public = TRUE OR EXISTS (SELECT 1 FROM playlist_shares sh WHERE sh.playlist_id = p.id AND sh.user_id = $1)
+       GROUP BY p.id ORDER BY p.updated_at DESC`,
+      [userId],
+    );
+    return res.rows.map((r) => ({
+      id: r.id,
+      userId: r.user_id,
+      name: r.name,
+      description: r.description,
+      coverPath: r.cover_path ?? null,
+      isPublic: Boolean(r.is_public),
+      createdAt: new Date(r.created_at),
+      updatedAt: new Date(r.updated_at),
+      songCount: r.song_count,
+      shared: r.shared,
+    }));
+  }
+
+  async findPlaylistById(id: number): Promise<PlaylistRecord | null> {
+    const res = await this.db.query('SELECT * FROM playlists WHERE id = $1 LIMIT 1', [id]);
+    const p = res.rows[0];
+    return p ? {
+      id: p.id,
+      userId: p.user_id,
+      name: p.name,
+      description: p.description,
+      coverPath: p.cover_path ?? null,
+      isPublic: Boolean(p.is_public),
+      createdAt: new Date(p.created_at),
+      updatedAt: new Date(p.updated_at),
+    } : null;
+  }
+
+  async getPlaylistWithSongs(playlistId: number, userId: number) {
+    const res = await this.db.query(
+      `SELECT p.* FROM playlists p
+       WHERE p.id = $1 AND (p.user_id = $2 OR p.is_public = TRUE OR EXISTS (SELECT 1 FROM playlist_shares sh WHERE sh.playlist_id = p.id AND sh.user_id = $2))
+       LIMIT 1`,
+      [playlistId, userId],
+    );
+    if (!res.rows[0]) return null;
+    const p = res.rows[0];
+    const songsRes = await this.db.query(
+      'SELECT song_id FROM playlist_songs WHERE playlist_id = $1 ORDER BY position ASC',
+      [playlistId],
+    );
+    const sharesRes = await this.db.query(
+      'SELECT user_id FROM playlist_shares WHERE playlist_id = $1',
+      [playlistId],
+    );
+    return {
+      playlist: {
+        id: p.id,
+        userId: p.user_id,
+        name: p.name,
+        description: p.description,
+        coverPath: p.cover_path ?? null,
+        isPublic: Boolean(p.is_public),
+        createdAt: new Date(p.created_at),
+        updatedAt: new Date(p.updated_at),
+      },
+      songIds: songsRes.rows.map((r) => r.song_id),
+      sharedUserIds: sharesRes.rows.map((r) => r.user_id),
+    };
+  }
+
+  async createPlaylist(
+    userId: number,
+    name: string,
+    description?: string | null,
+    isPublic = false,
+  ): Promise<PlaylistRecord> {
+    const res = await this.db.query(
+      'INSERT INTO playlists (user_id, name, description, is_public) VALUES ($1, $2, $3, $4) RETURNING *',
+      [userId, name, description ?? null, isPublic],
+    );
+    const p = res.rows[0];
+    return {
+      id: p.id,
+      userId: p.user_id,
+      name: p.name,
+      description: p.description,
+      coverPath: p.cover_path ?? null,
+      isPublic: Boolean(p.is_public),
+      createdAt: new Date(p.created_at),
+      updatedAt: new Date(p.updated_at),
+    };
+  }
+
+  async updatePlaylist(
+    playlistId: number,
+    userId: number,
+    patch: { name?: string; description?: string | null; coverPath?: string | null; isPublic?: boolean },
+  ): Promise<PlaylistRecord | null> {
+    const res = await this.db.query(
+      `UPDATE playlists SET
+         name = COALESCE($3, name),
+         description = COALESCE($4, description),
+         cover_path = CASE WHEN $5 THEN $6 ELSE cover_path END,
+         is_public = COALESCE($7, is_public),
+         updated_at = NOW()
+       WHERE id = $1 AND user_id = $2 RETURNING *`,
+      [playlistId, userId, patch.name ?? null, patch.description ?? null,
+        Object.prototype.hasOwnProperty.call(patch, 'coverPath'), patch.coverPath ?? null, patch.isPublic ?? null],
+    );
+    const p = res.rows[0];
+    return p
+      ? {
+          id: p.id,
+          userId: p.user_id,
+          name: p.name,
+          description: p.description,
+          coverPath: p.cover_path ?? null,
+          isPublic: Boolean(p.is_public),
+          createdAt: new Date(p.created_at),
+          updatedAt: new Date(p.updated_at),
+        }
+      : null;
+  }
+
+  async deletePlaylist(playlistId: number, userId: number): Promise<boolean> {
+    const res = await this.db.query('DELETE FROM playlists WHERE id = $1 AND user_id = $2', [
+      playlistId,
+      userId,
+    ]);
+    return (res.rowCount ?? 0) > 0;
+  }
+
+  async addSongsToPlaylist(playlistId: number, userId: number, songIds: number[]): Promise<void> {
+    const own = await this.db.query(
+      'SELECT 1 FROM playlists WHERE id = $1 AND user_id = $2 LIMIT 1',
+      [playlistId, userId],
+    );
+    if (!own.rows[0]) throw new Error('Playlist not found or access denied');
+    for (let i = 0; i < songIds.length; i++) {
+      await this.db.query(
+        `INSERT INTO playlist_songs (playlist_id, song_id, position)
+         VALUES ($1, $2, COALESCE((SELECT MAX(position) + 1 FROM playlist_songs WHERE playlist_id = $1), 0))
+         ON CONFLICT DO NOTHING`,
+        [playlistId, songIds[i]],
+      );
+    }
+  }
+
+  async removeSongFromPlaylist(playlistId: number, userId: number, songId: number): Promise<void> {
+    const own = await this.db.query(
+      'SELECT 1 FROM playlists WHERE id = $1 AND user_id = $2 LIMIT 1',
+      [playlistId, userId],
+    );
+    if (!own.rows[0]) throw new Error('Playlist not found or access denied');
+    await this.db.query('DELETE FROM playlist_songs WHERE playlist_id = $1 AND song_id = $2', [
+      playlistId,
+      songId,
+    ]);
+  }
+
+  async sharePlaylist(playlistId: number, userId: number, targetUserIds: number[]): Promise<void> {
+    const own = await this.db.query(
+      'SELECT 1 FROM playlists WHERE id = $1 AND user_id = $2 LIMIT 1',
+      [playlistId, userId],
+    );
+    if (!own.rows[0]) throw new Error('Playlist not found or access denied');
+    await this.db.withTransaction(async (_tx, client) => {
+      await client.query('DELETE FROM playlist_shares WHERE playlist_id = $1', [playlistId]);
+      for (const tid of targetUserIds) {
+        if (tid !== userId) {
+          await client.query(
+            'INSERT INTO playlist_shares (playlist_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
+            [playlistId, tid],
+          );
+        }
+      }
+    });
+  }
+
+  async addFavorite(userId: number, songId: number): Promise<void> {
+    await this.db.query(
+      'INSERT INTO favorites (user_id, song_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
+      [userId, songId],
+    );
+  }
+
+  async removeFavorite(userId: number, songId: number): Promise<void> {
+    await this.db.query('DELETE FROM favorites WHERE user_id = $1 AND song_id = $2', [
+      userId,
+      songId,
+    ]);
+  }
+
+  async listFavoriteSongIds(userId: number): Promise<number[]> {
+    const res = await this.db.query('SELECT song_id FROM favorites WHERE user_id = $1', [
+      userId,
+    ]);
+    return res.rows.map((r) => r.song_id);
+  }
+
+  private mapSong(r: any): SongRecord {
+    return {
+      id: r.id,
+      libraryId: r.library_id,
+      artistId: r.artist_id,
+      albumId: r.album_id,
+      title: r.title,
+      normalizedTitle: r.normalized_title,
+      mainAudioPath: r.main_audio_path,
+      instrumentalAudioPath: r.instrumental_audio_path,
+      duration: r.duration,
+      trackNumber: r.track_number ?? null,
+      discNumber: r.disc_number ?? null,
+      genre: r.genre ?? null,
+      year: r.year ?? null,
+      albumArtist: r.album_artist ?? null,
+      releaseDate: r.release_date ?? null,
+      isrc: r.isrc ?? null,
+      metadataProvenance: r.metadata_provenance ?? null,
+      variant: r.variant,
+      fileSize: Number(r.file_size),
+      format: r.format,
+      artworkPath: r.artwork_path,
+      lyricOffsetMs: r.lyric_offset_ms,
+      lrcOffsetMs: r.lrc_offset_ms,
+      elrcOffsetMs: r.elrc_offset_ms,
+      activeAssetVersion: r.active_asset_version,
+      isHidden: Boolean(r.is_hidden),
+      createdAt: new Date(r.created_at),
+      updatedAt: new Date(r.updated_at),
+    };
+  }
+}
+
+export class PgPipelineRepository implements PipelineRepositoryPort {
+  private readonly outboxStore: PgOutboxStore;
+  private readonly replacementSongLocks = new Map<
+    number,
+    {
+      client: ReplacementLockClient;
+      abortController: AbortController;
+      onConnectionFailure: () => void;
+    }
+  >();
+
+  constructor(private readonly db: DbHandle) {
+    this.outboxStore = new PgOutboxStore(db);
+  }
+
+  async createDownloadJobWithTracksAndOutbox(params: {
+    job: DownloadJobRecord;
+    tracks: DownloadTrackJobRecord[];
+    outboxEvents: OutboxEventEnvelope[];
+    admissionLimits?: import('./pipeline-service.js').DownloadAdmissionLimits;
+  }): Promise<void> {
+    const limits = params.admissionLimits ?? DEFAULT_DOWNLOAD_ADMISSION_LIMITS;
+    if (params.tracks.length > limits.maxTracksPerJob) {
+      throw new PipelineValidationError(
+        400,
+        'DOWNLOAD_TRACK_LIMIT_EXCEEDED',
+        `A download request may contain at most ${limits.maxTracksPerJob} tracks`,
+      );
+    }
+    await this.db.withTransaction(async (_tx, client) => {
+      if (params.job.admissionKey) {
+        const admissionKey = params.job.admissionKey;
+        const userId = params.job.userId;
+        await acquirePgAdvisoryXactLock(client, `yimsta:download-admission:${admissionKey}`);
+        const activeJobs = await client.query<{ count: number }>(
+          `SELECT COUNT(*)::int AS count FROM download_jobs
+           WHERE admission_key = $1 AND status IN ('queued', 'downloading', 'processing', 'cancelling')`,
+          [admissionKey],
+        );
+        if (Number(activeJobs.rows[0]?.count ?? 0) >= limits.maxActiveJobsPerUser) {
+          throw new DownloadAdmissionLimitError(
+            'DOWNLOAD_ACTIVE_JOB_LIMIT',
+            `You may have at most ${limits.maxActiveJobsPerUser} active download jobs`,
+          );
+        }
+
+        const activeTracks = await client.query<{ count: number }>(
+          `SELECT COUNT(*)::int AS count
+           FROM download_track_jobs t
+           INNER JOIN download_jobs j ON j.id = t.download_job_id
+           WHERE j.admission_key = $1
+             AND j.status IN ('queued', 'downloading', 'processing', 'cancelling')
+             AND t.status IN ('queued', 'downloading', 'processing', 'cancelling')`,
+          [admissionKey],
+        );
+        const activeTrackCount = Number(activeTracks.rows[0]?.count ?? 0);
+        if (activeTrackCount + params.tracks.length > limits.maxActiveTracksPerUser) {
+          throw new DownloadAdmissionLimitError(
+            'DOWNLOAD_ACTIVE_TRACK_LIMIT',
+            `You may have at most ${limits.maxActiveTracksPerUser} queued or processing tracks`,
+          );
+        }
+
+        await client.query(
+          `DELETE FROM download_job_admissions
+           WHERE admission_key = $1 AND admitted_at < clock_timestamp() - INTERVAL '1 minute'`,
+          [admissionKey],
+        );
+        const recentAdmissions = await client.query<{ count: number }>(
+          `SELECT COUNT(*)::int AS count
+           FROM download_job_admissions
+           WHERE admission_key = $1 AND admitted_at > clock_timestamp() - INTERVAL '1 minute'`,
+          [admissionKey],
+        );
+        if (Number(recentAdmissions.rows[0]?.count ?? 0) >= limits.jobCreationsPerMinute) {
+          throw new DownloadAdmissionLimitError(
+            'DOWNLOAD_JOB_RATE_LIMIT',
+            `You may create at most ${limits.jobCreationsPerMinute} download jobs per minute`,
+          );
+        }
+        await client.query('INSERT INTO download_job_admissions (user_id, admission_key, admitted_at) VALUES ($1, $2, clock_timestamp())', [userId, admissionKey]);
+      }
+
+      await client.query(
+        `INSERT INTO download_jobs (id, user_id, admission_key, library_id, source_url_or_query, status, total_tracks)
+         VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+        [
+          params.job.id,
+          params.job.userId,
+          params.job.admissionKey ?? null,
+          params.job.libraryId,
+          params.job.sourceUrlOrQuery,
+          params.job.status,
+          params.job.totalTracks,
+        ],
+      );
+      for (const t of params.tracks) {
+        await client.query(
+          `INSERT INTO download_track_jobs
+            (id, download_job_id, title, artist, album, duration, spotify_url, youtube_url, artwork_url, metadata, status, session_id, queue_item_id, position, aggregate_version)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+          [
+            t.id,
+            t.downloadJobId,
+            t.title,
+            t.artist,
+            t.album,
+            t.duration,
+            t.spotifyUrl,
+            t.youtubeUrl,
+            t.artworkUrl,
+            t.metadata ? JSON.stringify(t.metadata) : null,
+            t.status,
+            t.sessionId,
+            t.queueItemId,
+            t.position ?? 0,
+            t.aggregateVersion,
+          ],
+        );
+      }
+      for (const ev of params.outboxEvents) {
+        await this.outboxStore.appendOutboxEvent(ev, client);
+      }
+    });
+  }
+
+  async listDownloadJobs(): Promise<
+    Array<{ job: DownloadJobRecord; tracks: DownloadTrackJobRecord[] }>
+  > {
+    const jobs = await this.db.query('SELECT * FROM download_jobs ORDER BY created_at DESC LIMIT 50');
+    const tracks = await this.db.query('SELECT * FROM download_track_jobs');
+    return jobs.rows.map((j) => ({
+      job: this.mapJob(j),
+      tracks: tracks.rows.filter((t) => t.download_job_id === j.id).map((t) => this.mapTrack(t)),
+    }));
+  }
+
+  async listDownloadJobsForUser(userId: number): Promise<
+    Array<{ job: DownloadJobRecord; tracks: DownloadTrackJobRecord[] }>
+  > {
+    const jobs = await this.db.query(
+      'SELECT * FROM download_jobs WHERE user_id = $1 ORDER BY created_at DESC LIMIT 50',
+      [userId],
+    );
+    const tracks = await this.db.query(
+      `SELECT dtj.* FROM download_track_jobs dtj
+       INNER JOIN download_jobs dj ON dj.id = dtj.download_job_id
+       WHERE dj.user_id = $1`,
+      [userId],
+    );
+    return jobs.rows.map((j) => ({
+      job: this.mapJob(j),
+      tracks: tracks.rows.filter((t) => t.download_job_id === j.id).map((t) => this.mapTrack(t)),
+    }));
+  }
+
+  async findDownloadJobForUser(jobId: string, userId: number) {
+    const jobRes = await this.db.query(
+      'SELECT * FROM download_jobs WHERE id = $1 AND user_id = $2 LIMIT 1',
+      [jobId, userId],
+    );
+    if (!jobRes.rows[0]) return null;
+    const tRes = await this.db.query(
+      'SELECT * FROM download_track_jobs WHERE download_job_id = $1',
+      [jobId],
+    );
+    return { job: this.mapJob(jobRes.rows[0]), tracks: tRes.rows.map((t) => this.mapTrack(t)) };
+  }
+
+  async findDownloadJob(jobId: string) {
+    const jobRes = await this.db.query('SELECT * FROM download_jobs WHERE id = $1 LIMIT 1', [
+      jobId,
+    ]);
+    if (!jobRes.rows[0]) return null;
+    const tRes = await this.db.query(
+      'SELECT * FROM download_track_jobs WHERE download_job_id = $1',
+      [jobId],
+    );
+    return { job: this.mapJob(jobRes.rows[0]), tracks: tRes.rows.map((t) => this.mapTrack(t)) };
+  }
+
+  async findDownloadTrackJob(trackJobId: string) {
+    const tRes = await this.db.query('SELECT * FROM download_track_jobs WHERE id = $1 LIMIT 1', [
+      trackJobId,
+    ]);
+    const trackRow = tRes.rows[0];
+    if (!trackRow) return null;
+    const jobRes = await this.db.query('SELECT * FROM download_jobs WHERE id = $1 LIMIT 1', [
+      trackRow.download_job_id,
+    ]);
+    if (!jobRes.rows[0]) return null;
+    return { job: this.mapJob(jobRes.rows[0]), track: this.mapTrack(trackRow) };
+  }
+
+  async cancelDownloadJob(jobId: string): Promise<boolean> {
+    return this.cancelDownloadJobInternal(jobId);
+  }
+
+  async cancelDownloadJobForUser(jobId: string, userId: number): Promise<boolean> {
+    return this.cancelDownloadJobInternal(jobId, userId);
+  }
+
+  private async cancelDownloadJobInternal(jobId: string, userId?: number): Promise<boolean> {
+    return this.db.withTransaction(async (_tx, client) => {
+      const parentRes = await client.query<{ status: DownloadJobRecord['status'] }>(
+        `SELECT status FROM download_jobs WHERE id = $1${userId === undefined ? '' : ' AND user_id = $2'} FOR UPDATE`,
+        userId === undefined ? [jobId] : [jobId, userId],
+      );
+      const parent = parentRes.rows[0];
+      if (!parent) return false;
+      if (parent.status === 'ready' || parent.status === 'failed' || parent.status === 'cancelled') {
+        return false;
+      }
+
+      const tracksRes = await client.query<{ id: string; status: DownloadTrackJobRecord['status'] }>(
+        `SELECT id, status FROM download_track_jobs WHERE download_job_id = $1 FOR UPDATE`,
+        [jobId],
+      );
+
+      let hasCancelling = false;
+      for (const track of tracksRes.rows) {
+        if (track.status === 'queued') {
+          await client.query(
+            `UPDATE download_track_jobs SET status = 'cancelled', updated_at = NOW() WHERE id = $1`,
+            [track.id],
+          );
+        } else if (track.status === 'downloading' || track.status === 'processing') {
+          hasCancelling = true;
+          await client.query(
+            `UPDATE download_track_jobs SET status = 'cancelling', updated_at = NOW() WHERE id = $1`,
+            [track.id],
+          );
+        } else if (track.status === 'cancelling') {
+          hasCancelling = true;
+        }
+      }
+
+      const nextParentStatus =
+        hasCancelling || parent.status === 'cancelling' ? 'cancelling' : 'cancelled';
+      await client.query(
+        `UPDATE download_jobs SET status = $2, updated_at = NOW() WHERE id = $1`,
+        [jobId, nextParentStatus],
+      );
+      return true;
+    });
+  }
+
+  async finalizeCancelledDownloadTrack(trackJobId: string): Promise<void> {
+    await this.db.withTransaction(async (_tx, client) => {
+      const parentRes = await client.query<{ id: string; status: DownloadJobRecord['status'] }>(
+        `SELECT dj.id, dj.status
+         FROM download_jobs dj
+         INNER JOIN download_track_jobs dtj ON dtj.download_job_id = dj.id
+         WHERE dtj.id = $1
+         FOR UPDATE OF dj`,
+        [trackJobId],
+      );
+      const parent = parentRes.rows[0];
+      if (!parent) return;
+
+      await client.query(
+        `UPDATE download_track_jobs
+         SET status = 'cancelled', updated_at = NOW()
+         WHERE id = $1 AND status IN ('queued', 'downloading', 'processing', 'cancelling')`,
+        [trackJobId],
+      );
+
+      if (parent.status === 'ready' || parent.status === 'failed' || parent.status === 'cancelled') {
+        return;
+      }
+
+      await client.query(
+        `UPDATE download_jobs dj
+         SET completed_tracks = agg.completed_tracks,
+             failed_tracks = agg.failed_tracks,
+             status = CASE
+               WHEN agg.has_cancelling THEN 'cancelling'
+               WHEN dj.status = 'cancelling' AND NOT agg.has_processing AND NOT agg.has_downloading AND NOT agg.has_queued THEN 'cancelled'
+               WHEN dj.status = 'cancelling' THEN 'cancelling'
+               WHEN agg.has_processing THEN 'processing'
+               WHEN agg.has_downloading THEN 'downloading'
+               WHEN agg.has_queued THEN 'queued'
+               WHEN agg.has_cancelled AND agg.completed_tracks = 0 AND agg.failed_tracks = 0 THEN 'cancelled'
+               WHEN agg.completed_tracks > 0 THEN 'ready'
+               ELSE 'failed'
+             END,
+             updated_at = NOW()
+         FROM (
+           SELECT
+             COUNT(*) FILTER (WHERE status = 'ready')::int AS completed_tracks,
+             COUNT(*) FILTER (WHERE status = 'failed')::int AS failed_tracks,
+             COALESCE(BOOL_OR(status = 'cancelling'), FALSE) AS has_cancelling,
+             COALESCE(BOOL_OR(status = 'cancelled'), FALSE) AS has_cancelled,
+             COALESCE(BOOL_OR(status = 'processing'), FALSE) AS has_processing,
+             COALESCE(BOOL_OR(status = 'downloading'), FALSE) AS has_downloading,
+             COALESCE(BOOL_OR(status = 'queued'), FALSE) AS has_queued
+           FROM download_track_jobs
+           WHERE download_job_id = $1
+         ) agg
+         WHERE dj.id = $1`,
+        [parent.id],
+      );
+    });
+  }
+
+  async deleteDownloadJobArtifacts(jobId: string): Promise<void> {
+    await this.db.withTransaction(async (_tx, client) => {
+      await client.query(`DELETE FROM outbox_events WHERE trace_id = $1`, [jobId]);
+      await client.query(`DELETE FROM download_track_jobs WHERE download_job_id = $1`, [jobId]);
+      await client.query(`DELETE FROM download_jobs WHERE id = $1`, [jobId]);
+    });
+  }
+
+  async clearTerminalDownloadHistory(): Promise<number> {
+    // Active jobs are deliberately preserved. The FK cascade removes their
+    // track-history rows only for terminal parent jobs.
+    const res = await this.db.query(
+      `DELETE FROM download_jobs WHERE status IN ('ready', 'failed', 'cancelled') RETURNING id`,
+    );
+    return res.rowCount ?? res.rows.length;
+  }
+
+  async clearTerminalDownloadHistoryForUser(userId: number): Promise<number> {
+    const res = await this.db.query(
+      `DELETE FROM download_jobs
+       WHERE user_id = $1 AND status IN ('ready', 'failed', 'cancelled')
+       RETURNING id`,
+      [userId],
+    );
+    return res.rowCount ?? res.rows.length;
+  }
+
+  async updateDownloadTrackStatusWithOutbox(params: {
+    trackJobId: string;
+    status: DownloadTrackJobRecord['status'];
+    songId?: number | null;
+    error?: string | null;
+    outboxEvent: OutboxEventEnvelope;
+  }): Promise<DownloadTrackJobRecord | null> {
+    const allowedSources = getAllowedDownloadTrackSourceStatuses(params.status);
+    if (allowedSources.length === 0) {
+      return null;
+    }
+
+    return this.db.withTransaction(async (_tx, client) => {
+      // Acquire parent download_jobs lock before updating download_track_jobs
+      // (matching cancelDownloadJob lock order) to avoid deadlocks and serialize
+      // visibility of parent job cancellation.
+      const parentRes = await client.query(
+        `SELECT dj.id, dj.status
+         FROM download_jobs dj
+         INNER JOIN download_track_jobs dtj ON dtj.download_job_id = dj.id
+         WHERE dtj.id = $1
+         FOR UPDATE OF dj`,
+        [params.trackJobId],
+      );
+      const parent = parentRes.rows[0];
+      if (!parent || parent.status === 'cancelled' || parent.status === 'cancelling') {
+        return null;
+      }
+
+      const upd = await client.query(
+        `UPDATE download_track_jobs
+         SET status = $2,
+             song_id = COALESCE($3, song_id),
+             error = $4,
+             aggregate_version = $5,
+             updated_at = NOW()
+         WHERE id = $1
+           AND status = ANY($6::text[])
+           AND status NOT IN ('cancelling', 'cancelled')
+           AND EXISTS (
+             SELECT 1 FROM download_jobs dj
+             WHERE dj.id = download_track_jobs.download_job_id
+               AND dj.status NOT IN ('cancelling', 'cancelled')
+           )
+         RETURNING *`,
+        [
+          params.trackJobId,
+          params.status,
+          params.songId ?? null,
+          params.error ?? null,
+          params.outboxEvent.aggregateVersion,
+          [...allowedSources],
+        ],
+      );
+      if (!upd.rows[0]) return null;
+      const track = this.mapTrack(upd.rows[0]);
+      await client.query(
+        `UPDATE download_jobs dj
+         SET completed_tracks = agg.completed_tracks,
+             failed_tracks = agg.failed_tracks,
+             status = CASE
+               WHEN agg.has_cancelling THEN 'cancelling'
+               WHEN agg.has_processing THEN 'processing'
+               WHEN agg.has_downloading THEN 'downloading'
+               WHEN agg.has_queued THEN 'queued'
+               WHEN agg.completed_tracks > 0 THEN 'ready'
+               ELSE 'failed'
+             END,
+             updated_at = NOW()
+         FROM (
+           SELECT
+             COUNT(*) FILTER (WHERE status = 'ready')::int AS completed_tracks,
+             COUNT(*) FILTER (WHERE status = 'failed')::int AS failed_tracks,
+             COALESCE(BOOL_OR(status = 'cancelling'), FALSE) AS has_cancelling,
+             COALESCE(BOOL_OR(status = 'processing'), FALSE) AS has_processing,
+             COALESCE(BOOL_OR(status = 'downloading'), FALSE) AS has_downloading,
+             COALESCE(BOOL_OR(status = 'queued'), FALSE) AS has_queued
+           FROM download_track_jobs
+           WHERE download_job_id = $1
+         ) agg
+         WHERE dj.id = $1 AND dj.status NOT IN ('cancelling', 'cancelled')`,
+        [track.downloadJobId],
+      );
+      await this.outboxStore.appendOutboxEvent(params.outboxEvent, client);
+      return track;
+    });
+  }
+
+  async listQueuedDownloadTracks(): Promise<DownloadTrackJobRecord[]> {
+    const res = await this.db.query(
+      `SELECT t.*
+       FROM download_track_jobs t
+       JOIN download_jobs j ON j.id = t.download_job_id
+       WHERE t.status = 'queued' AND j.status NOT IN ('cancelling', 'cancelled')
+       ORDER BY t.created_at ASC, t.download_job_id ASC, t.position ASC, t.id ASC`,
+    );
+    return res.rows.map((r) => this.mapTrack(r));
+  }
+
+  async listDownloadTracksForScheduling(): Promise<DownloadTrackJobRecord[]> {
+    const res = await this.db.query(
+      `SELECT t.*
+       FROM download_track_jobs t
+       JOIN download_jobs j ON j.id = t.download_job_id
+       WHERE t.status IN ('queued', 'downloading', 'processing', 'cancelling')
+         AND j.status IN ('queued', 'downloading', 'processing', 'cancelling')
+       ORDER BY t.created_at ASC, t.download_job_id ASC, t.position ASC, t.id ASC`,
+    );
+    return res.rows.map((r) => this.mapTrack(r));
+  }
+
+  async createReplacementJob(job: ReplacementJobRecord): Promise<ReplacementJobRecord> {
+    return this.db.withTransaction(async (_tx, client) => {
+      // Serialize admission per song. The partial unique index remains the
+      // final invariant for writes that do not use this repository.
+      await acquirePgAdvisoryXactLock(client, `yimsta:replacement-admission:${job.songId}`);
+      const active = await client.query<{ id: string }>(
+        `SELECT id FROM replacement_jobs
+         WHERE song_id = $1
+           AND status IN ('queued','downloading','processing','separating','finalising','cancelling')
+         ORDER BY created_at DESC
+         LIMIT 1
+         FOR UPDATE`,
+        [job.songId],
+      );
+      if (active.rows[0]) {
+        throw new ActiveReplacementConflictError(job.songId, active.rows[0].id);
+      }
+      const res = await client.query(
+        `INSERT INTO replacement_jobs (
+          id, song_id, type, youtube_url, re_separate_instrumental, refetch_lyrics,
+          status, progress, message, error, rollback_error, post_commit_error
+        )
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+         RETURNING *`,
+        [
+          job.id,
+          job.songId,
+          job.type ?? 'replace_audio',
+          job.youtubeUrl ?? null,
+          job.reSeparateInstrumental,
+          job.refetchLyrics,
+          job.status,
+          job.progress ?? 0,
+          job.message ?? null,
+          job.error ?? null,
+          job.rollbackError ?? null,
+          job.postCommitError ?? null,
+        ],
+      );
+      return this.mapReplacementJob(res.rows[0]);
+    });
+  }
+
+  async acquireReplacementSongLock(songId: number): Promise<AbortSignal> {
+    let client: ReplacementLockClient | null = null;
+    let onConnectionFailure: (() => void) | null = null;
+    const abortController = new AbortController();
+    try {
+      client = await this.db.pool.connect();
+      onConnectionFailure = () => abortController.abort();
+      client.on('error', onConnectionFailure);
+      client.on('end', onConnectionFailure);
+      const [classId, objectId] = deriveAdvisoryLockPair(`yimsta:replacement-worker:${songId}`);
+      // Wait on PostgreSQL rather than acknowledging a queued replacement while
+      // the previous job is still releasing its lock during final cleanup.
+      await client.query('SELECT pg_advisory_lock($1, $2)', [classId, objectId]);
+      this.replacementSongLocks.set(songId, { client, abortController, onConnectionFailure });
+      return abortController.signal;
+    } catch (error) {
+      if (client && onConnectionFailure) {
+        client.removeListener('error', onConnectionFailure);
+        client.removeListener('end', onConnectionFailure);
+      }
+      client?.release();
+      throw error;
+    }
+  }
+
+  async releaseReplacementSongLock(songId: number): Promise<void> {
+    const lock = this.replacementSongLocks.get(songId);
+    if (!lock) return;
+    this.replacementSongLocks.delete(songId);
+    lock.client.removeListener('error', lock.onConnectionFailure);
+    lock.client.removeListener('end', lock.onConnectionFailure);
+    try {
+      const [classId, objectId] = deriveAdvisoryLockPair(`yimsta:replacement-worker:${songId}`);
+      await lock.client.query('SELECT pg_advisory_unlock($1, $2)', [classId, objectId]);
+    } finally {
+      lock.client.release();
+    }
+  }
+
+  async listReplacementJobs(songId?: number): Promise<ReplacementJobRecord[]> {
+    const res =
+      songId !== undefined
+        ? await this.db.query(
+            'SELECT * FROM replacement_jobs WHERE song_id = $1 ORDER BY created_at DESC',
+            [songId],
+          )
+        : await this.db.query('SELECT * FROM replacement_jobs ORDER BY created_at DESC');
+    return res.rows.map((r) => this.mapReplacementJob(r));
+  }
+
+  async findReplacementJob(jobId: string): Promise<ReplacementJobRecord | null> {
+    const res = await this.db.query('SELECT * FROM replacement_jobs WHERE id = $1 LIMIT 1', [
+      jobId,
+    ]);
+    return res.rows[0] ? this.mapReplacementJob(res.rows[0]) : null;
+  }
+
+  async findActiveReplacementBySong(songId: number): Promise<ReplacementJobRecord | null> {
+    const res = await this.db.query(
+      `SELECT * FROM replacement_jobs
+       WHERE song_id = $1 AND status IN ('queued','downloading','processing','separating','finalising','cancelling')
+       ORDER BY created_at DESC
+       LIMIT 1`,
+      [songId],
+    );
+    return res.rows[0] ? this.mapReplacementJob(res.rows[0]) : null;
+  }
+
+  async listInterruptedReplacementJobs(): Promise<ReplacementJobRecord[]> {
+    const res = await this.db.query(
+      `SELECT * FROM replacement_jobs
+       WHERE status IN ('downloading','processing','separating','finalising','cancelling')
+       ORDER BY created_at ASC`,
+    );
+    return res.rows.map((r) => this.mapReplacementJob(r));
+  }
+
+  async listQueuedReplacementJobs(): Promise<ReplacementJobRecord[]> {
+    const res = await this.db.query(
+      `SELECT * FROM replacement_jobs WHERE status = 'queued' ORDER BY created_at ASC`,
+    );
+    return res.rows.map((r) => this.mapReplacementJob(r));
+  }
+
+  async updateReplacementJob(
+    jobId: string,
+    patch: {
+      status?: ReplacementJobRecord['status'];
+      progress?: number;
+      message?: string | null;
+      error?: string | null;
+      rollbackError?: string | null;
+      postCommitError?: string | null;
+    },
+  ): Promise<ReplacementJobRecord | null> {
+    const res = await this.db.query(
+      `UPDATE replacement_jobs
+       SET status = COALESCE($2, status),
+           progress = COALESCE($3, progress),
+           message = CASE WHEN $4::boolean THEN $5 ELSE message END,
+           error = CASE WHEN $6::boolean THEN $7 ELSE error END,
+           rollback_error = CASE WHEN $8::boolean THEN $9 ELSE rollback_error END,
+           post_commit_error = CASE WHEN $10::boolean THEN $11 ELSE post_commit_error END,
+           updated_at = NOW()
+       WHERE id = $1
+         AND status NOT IN ('ready', 'completed', 'failed', 'cancelled')
+         AND (
+           status <> 'cancelling'
+           OR $2::text IN ('cancelled', 'failed')
+         )
+       RETURNING *`,
+      [
+        jobId,
+        patch.status ?? null,
+        patch.progress ?? null,
+        patch.message !== undefined,
+        patch.message ?? null,
+        patch.error !== undefined,
+        patch.error ?? null,
+        patch.rollbackError !== undefined,
+        patch.rollbackError ?? null,
+        patch.postCommitError !== undefined,
+        patch.postCommitError ?? null,
+      ],
+    );
+    return res.rows[0] ? this.mapReplacementJob(res.rows[0]) : null;
+  }
+
+  async cancelReplacementJob(jobId: string): Promise<boolean> {
+    return this.db.withTransaction(async (_tx, client) => {
+      const curRes = await client.query<{ status: ReplacementJobRecord['status'] }>(
+        `SELECT status FROM replacement_jobs WHERE id = $1 FOR UPDATE`,
+        [jobId],
+      );
+      const cur = curRes.rows[0];
+      if (!cur) return false;
+      if (cur.status === 'queued') {
+        await client.query(
+          `UPDATE replacement_jobs
+           SET status = 'cancelled', message = 'Cancelled by user', updated_at = NOW()
+           WHERE id = $1`,
+          [jobId],
+        );
+        return true;
+      }
+      if (
+        cur.status === 'downloading' ||
+        cur.status === 'processing' ||
+        cur.status === 'separating' ||
+        cur.status === 'finalising'
+      ) {
+        await client.query(
+          `UPDATE replacement_jobs
+           SET status = 'cancelling', message = 'Cancellation requested', updated_at = NOW()
+           WHERE id = $1`,
+          [jobId],
+        );
+        return true;
+      }
+      if (cur.status === 'cancelling') {
+        return true;
+      }
+      return false;
+    });
+  }
+
+  async upsertSongVerifiedSource(params: {
+    songId: number;
+    youtubeUrl: string;
+    videoId?: string | null;
+    sourceTitle?: string | null;
+    sourceArtist?: string | null;
+  }): Promise<SongVerifiedSourceRecord> {
+    const res = await this.db.query(
+      `INSERT INTO song_verified_sources (song_id, youtube_url, video_id, source_title, source_artist, verified_at)
+       VALUES ($1,$2,$3,$4,$5,NOW())
+       ON CONFLICT (song_id) DO UPDATE SET
+         youtube_url = EXCLUDED.youtube_url,
+         video_id = EXCLUDED.video_id,
+         source_title = EXCLUDED.source_title,
+         source_artist = EXCLUDED.source_artist,
+         verified_at = NOW()
+       RETURNING *`,
+      [
+        params.songId,
+        params.youtubeUrl,
+        params.videoId ?? null,
+        params.sourceTitle ?? null,
+        params.sourceArtist ?? null,
+      ],
+    );
+    const r = res.rows[0];
+    return {
+      songId: r.song_id,
+      youtubeUrl: r.youtube_url,
+      videoId: r.video_id ?? null,
+      sourceTitle: r.source_title ?? null,
+      sourceArtist: r.source_artist ?? null,
+      verifiedAt: new Date(r.verified_at),
+    };
+  }
+
+  async getSongVerifiedSource(songId: number): Promise<SongVerifiedSourceRecord | null> {
+    const res = await this.db.query(
+      'SELECT * FROM song_verified_sources WHERE song_id = $1 LIMIT 1',
+      [songId],
+    );
+    const r = res.rows[0];
+    if (!r) return null;
+    return {
+      songId: r.song_id,
+      youtubeUrl: r.youtube_url,
+      videoId: r.video_id ?? null,
+      sourceTitle: r.source_title ?? null,
+      sourceArtist: r.source_artist ?? null,
+      verifiedAt: new Date(r.verified_at),
+    };
+  }
+
+  async getRuntimePipelineSettings(): Promise<RuntimePipelineSettings> {
+    const res = await this.db.query(
+      `SELECT key, value FROM settings WHERE key IN ('downloader', 'lyricProviders')`,
+    );
+    const map = new Map<string, unknown>();
+    for (const r of res.rows) {
+      map.set(r.key, typeof r.value === 'string' ? JSON.parse(r.value) : r.value);
+    }
+    const dlParsed = DownloaderSettingsSchema.safeParse(map.get('downloader') ?? {});
+    const rawLyr = map.get('lyricProviders') as
+      | { providers?: LyricProviderId[]; leadInMs?: number }
+      | undefined;
+
+    return {
+      downloader: dlParsed.success
+        ? dlParsed.data
+        : { ...DEFAULT_RUNTIME_PIPELINE_SETTINGS.downloader },
+      lyricProviders: {
+        providers: rawLyr?.providers?.length
+          ? rawLyr.providers
+          : [...DEFAULT_RUNTIME_PIPELINE_SETTINGS.lyricProviders.providers],
+        leadInMs:
+          typeof rawLyr?.leadInMs === 'number'
+            ? rawLyr.leadInMs
+            : DEFAULT_RUNTIME_PIPELINE_SETTINGS.lyricProviders.leadInMs,
+      },
+    };
+  }
+
+  private mapReplacementJob(r: any): ReplacementJobRecord {
+    return {
+      id: r.id,
+      songId: r.song_id,
+      type: r.type || 'replace_audio',
+      youtubeUrl: r.youtube_url ?? null,
+      reSeparateInstrumental: Boolean(r.re_separate_instrumental),
+      refetchLyrics: Boolean(r.refetch_lyrics),
+      status: r.status,
+      progress: typeof r.progress === 'number' ? r.progress : 0,
+      message: r.message ?? null,
+      error: r.error ?? null,
+      rollbackError: r.rollback_error ?? null,
+      postCommitError: r.post_commit_error ?? null,
+      createdAt: new Date(r.created_at),
+      updatedAt: new Date(r.updated_at),
+    };
+  }
+
+  private mapJob(r: any): DownloadJobRecord {
+    return {
+      id: r.id,
+      userId: r.user_id,
+      admissionKey: r.admission_key ?? null,
+      libraryId: r.library_id,
+      sourceUrlOrQuery: r.source_url_or_query,
+      status: r.status,
+      totalTracks: r.total_tracks,
+      completedTracks: r.completed_tracks,
+      failedTracks: r.failed_tracks,
+      error: r.error,
+      createdAt: new Date(r.created_at),
+      updatedAt: new Date(r.updated_at),
+    };
+  }
+
+  private mapTrack(r: any): DownloadTrackJobRecord {
+    return {
+      id: r.id,
+      downloadJobId: r.download_job_id,
+      title: r.title,
+      artist: r.artist,
+      album: r.album,
+      duration: r.duration,
+      spotifyUrl: r.spotify_url,
+      youtubeUrl: r.youtube_url,
+      artworkUrl: r.artwork_url,
+      metadata:
+        typeof r.metadata === 'string'
+          ? JSON.parse(r.metadata)
+          : r.metadata ?? null,
+      status: r.status,
+      songId: r.song_id,
+      sessionId: r.session_id,
+      queueItemId: r.queue_item_id,
+      position: Number(r.position ?? 0),
+      error: r.error,
+      aggregateVersion: r.aggregate_version,
+      createdAt: new Date(r.created_at),
+      updatedAt: new Date(r.updated_at),
+    };
+  }
+}
+ + idParam + ')';
+    }
+    pageParams.push(Math.max(1, Math.min(filter.limit, 100)));
+    const result = await this.db.query('SELECT s.* FROM songs s ' + joins + ' WHERE ' + where + cursorClause + ' ORDER BY ' + sortColumn + ' ' + direction + ', s.id ' + direction + ' LIMIT 
+    return this.db.withTransaction(async (_tx, client) => {
+      const locked = await client.query('SELECT id FROM songs WHERE id = $1 FOR UPDATE', [id]);
+      if (!locked.rows[0]) return false;
+      await client.query(
+        'UPDATE songs SET is_hidden = TRUE, updated_at = NOW() WHERE id = $1 AND is_hidden = FALSE',
+        [id],
+      );
+      await client.query('DELETE FROM playlist_songs WHERE song_id = $1', [id]);
+      await client.query('DELETE FROM favorites WHERE song_id = $1', [id]);
+      return true;
+    });
+  }
+
+  async findSongById(id: number): Promise<SongRecord | null> {
+    const res = await this.db.query('SELECT * FROM songs WHERE id = $1 LIMIT 1', [id]);
+    return res.rows[0] ? this.mapSong(res.rows[0]) : null;
+  }
+
+  async findSongsByLibrary(libraryId: number): Promise<SongRecord[]> {
+    const res = await this.db.query('SELECT * FROM songs WHERE library_id = $1', [libraryId]);
+    return res.rows.map((r) => this.mapSong(r));
+  }
+
+  async upsertSongFromScan(params: {
+    libraryId: number;
+    primaryArtistId: number;
+    artistIds: number[];
+    albumId: number | null;
+    title: string;
+    normalizedTitle: string;
+    audioPath: string;
+    isInstrumental: boolean;
+    duration: number;
+    fileSize: number;
+    format: string;
+    year?: number | null;
+    trackNumber?: number | null;
+    discNumber?: number | null;
+    genre?: string | null;
+    albumArtist?: string | null;
+    releaseDate?: string | null;
+    isrc?: string | null;
+    metadataProvenance?: string | null;
+    artworkPath?: string | null;
+  }): Promise<SongRecord> {
+    return this.db.withTransaction(async (_tx, client) => {
+      const existing = await client.query(
+        `SELECT * FROM songs
+         WHERE library_id = $1 AND (main_audio_path = $2 OR instrumental_audio_path = $2 OR (normalized_title = $3 AND artist_id = $4))
+         LIMIT 1`,
+        [params.libraryId, params.audioPath, params.normalizedTitle, params.primaryArtistId],
+      );
+
+      let songRow: any;
+      if (!existing.rows[0]) {
+        const ins = await client.query(
+          `INSERT INTO songs
+            (library_id, artist_id, album_id, title, normalized_title, main_audio_path, instrumental_audio_path, duration, track_number, disc_number, genre, year, album_artist, release_date, isrc, metadata_provenance, variant, file_size, format, artwork_path)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20) RETURNING *`,
+          [
+            params.libraryId,
+            params.primaryArtistId,
+            params.albumId,
+            params.title,
+            params.normalizedTitle,
+            params.isInstrumental ? null : params.audioPath,
+            params.isInstrumental ? params.audioPath : null,
+            params.duration,
+            params.trackNumber ?? null,
+            params.discNumber ?? null,
+            params.genre ?? null,
+            params.year ?? null,
+            params.albumArtist ?? null,
+            params.releaseDate ?? null,
+            params.isrc ?? null,
+            params.metadataProvenance ?? null,
+            params.isInstrumental ? 'instrumental' : 'original',
+            params.fileSize,
+            params.format,
+            params.artworkPath ?? null,
+          ],
+        );
+        songRow = ins.rows[0];
+      } else {
+        const upd = await client.query(
+          `UPDATE songs SET
+            main_audio_path = CASE WHEN $2::boolean THEN main_audio_path ELSE $3 END,
+            instrumental_audio_path = CASE WHEN $2::boolean THEN $3 ELSE instrumental_audio_path END,
+            variant = CASE WHEN $2::boolean THEN variant ELSE 'original' END,
+            duration = CASE WHEN duration = 0 THEN $4 ELSE duration END,
+            track_number = COALESCE(track_number, $5),
+            disc_number = COALESCE(disc_number, $6),
+            genre = COALESCE(genre, $7),
+            year = COALESCE(year, $8),
+            album_artist = COALESCE(album_artist, $9),
+            release_date = COALESCE(release_date, $10),
+            isrc = COALESCE(isrc, $11),
+            metadata_provenance = COALESCE(metadata_provenance, $12),
+            artwork_path = COALESCE(artwork_path, $13),
+            updated_at = NOW()
+           WHERE id = $1 RETURNING *`,
+          [
+            existing.rows[0].id,
+            params.isInstrumental,
+            params.audioPath,
+            params.duration,
+            params.trackNumber ?? null,
+            params.discNumber ?? null,
+            params.genre ?? null,
+            params.year ?? null,
+            params.albumArtist ?? null,
+            params.releaseDate ?? null,
+            params.isrc ?? null,
+            params.metadataProvenance ?? null,
+            params.artworkPath ?? null,
+          ],
+        );
+        songRow = upd.rows[0];
+      }
+
+      await client.query('DELETE FROM song_artists WHERE song_id = $1', [songRow.id]);
+      for (let i = 0; i < params.artistIds.length; i++) {
+        await client.query(
+          'INSERT INTO song_artists (song_id, artist_id, position) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
+          [songRow.id, params.artistIds[i], i],
+        );
+      }
+      return this.mapSong(songRow);
+    });
+  }
+
+  async updateSongPathsAndVersion(
+    songId: number,
+    patch: Partial<SongRecord>,
+  ): Promise<SongRecord | null> {
+    const cur = await this.findSongById(songId);
+    if (!cur) return null;
+    const next = { ...cur, ...patch };
+    const res = await this.db.query(
+      `UPDATE songs SET main_audio_path = $2, instrumental_audio_path = $3, active_asset_version = $4,
+       lrc_offset_ms = $5, elrc_offset_ms = $6, updated_at = NOW() WHERE id = $1 RETURNING *`,
+      [
+        songId,
+        next.mainAudioPath,
+        next.instrumentalAudioPath,
+        next.activeAssetVersion,
+        next.lrcOffsetMs,
+        next.elrcOffsetMs,
+      ],
+    );
+    return res.rows[0] ? this.mapSong(res.rows[0]) : null;
+  }
+
+  async getSongArtists(songId: number): Promise<ArtistRecord[]> {
+    const res = await this.db.query(
+      `SELECT a.* FROM artists a INNER JOIN song_artists sa ON sa.artist_id = a.id WHERE sa.song_id = $1 ORDER BY sa.position ASC`,
+      [songId],
+    );
+    return res.rows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      artworkPath: r.artwork_path,
+      artworkSource: r.artwork_source ?? null,
+      artworkSourceUrl: r.artwork_source_url ?? null,
+      artworkVerified: Boolean(r.artwork_verified),
+      artworkFetchedAt: r.artwork_fetched_at ?? null,
+      artworkRefreshAfter: r.artwork_refresh_after ?? null,
+      artworkLibraryId: r.artwork_library_id ?? null,
+      musicbrainzId: r.musicbrainz_id ?? null,
+    }));
+  }
+
+  async getAlbumById(albumId: number): Promise<AlbumRecord | null> {
+    const res = await this.db.query('SELECT * FROM albums WHERE id = $1 LIMIT 1', [albumId]);
+    const r = res.rows[0];
+    return r
+      ? { id: r.id, artistId: r.artist_id, title: r.title, year: r.year, artworkPath: r.artwork_path }
+      : null;
+  }
+
+  async getLyricsBySongId(songId: number): Promise<LyricRecord | null> {
+    const res = await this.db.query('SELECT * FROM lyrics WHERE song_id = $1 LIMIT 1', [
+      songId,
+    ]);
+    const r = res.rows[0];
+    return r
+      ? {
+          id: r.id,
+          songId: r.song_id,
+          lrcPath: r.lrc_path,
+          elrcPath: r.elrc_path,
+          source: r.source,
+          updatedAt: new Date(r.updated_at),
+        }
+      : null;
+  }
+
+  async upsertLyricsPaths(params: {
+    songId: number;
+    lrcPath?: string | null;
+    elrcPath?: string | null;
+    source?: string | null;
+  }): Promise<LyricRecord> {
+    const hasLrcPath = Object.prototype.hasOwnProperty.call(params, 'lrcPath');
+    const hasElrcPath = Object.prototype.hasOwnProperty.call(params, 'elrcPath');
+    const res = await this.db.query(
+      `INSERT INTO lyrics (song_id, lrc_path, elrc_path, source)
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT (song_id) DO UPDATE SET
+         lrc_path = CASE WHEN $5 THEN EXCLUDED.lrc_path ELSE lyrics.lrc_path END,
+         elrc_path = CASE WHEN $6 THEN EXCLUDED.elrc_path ELSE lyrics.elrc_path END,
+         source = COALESCE(EXCLUDED.source, lyrics.source),
+         updated_at = NOW()
+       RETURNING *`,
+      [params.songId, params.lrcPath ?? '', params.elrcPath ?? null, params.source ?? null, hasLrcPath, hasElrcPath],
+    );
+    const r = res.rows[0];
+    return {
+      id: r.id,
+      songId: r.song_id,
+      lrcPath: r.lrc_path,
+      elrcPath: r.elrc_path,
+      source: r.source,
+      updatedAt: new Date(r.updated_at),
+    };
+  }
+
+  async listLyricAssets(songId: number): Promise<LyricAssetRecord[]> {
+    const res = await this.db.query(
+      'SELECT * FROM lyric_assets WHERE song_id = $1 ORDER BY format, language, revision',
+      [songId],
+    );
+    return res.rows.map((r) => ({
+      id: r.id, songId: r.song_id, format: r.format, language: r.language,
+      filePath: r.file_path, source: r.source, sourceUrl: r.source_url,
+      checksum: r.checksum, revision: r.revision, isActive: r.is_active,
+      createdAt: new Date(r.created_at), updatedAt: new Date(r.updated_at),
+    }));
+  }
+
+  async reconcileLocalLyricAsset(params: {
+    songId: number; format: 'lrc' | 'elrc' | 'txt'; language?: string;
+    filePath: string; checksum: string; source?: string | null;
+  }): Promise<LyricAssetRecord> {
+    return this.db.withTransaction(async (_tx, client) => {
+      await client.query('SELECT id FROM songs WHERE id = $1 FOR UPDATE', [params.songId]);
+      const language = params.language?.trim() || 'und';
+      const active = await client.query(
+        'SELECT * FROM lyric_assets WHERE song_id = $1 AND format = $2 AND language = $3 AND is_active = TRUE FOR UPDATE',
+        [params.songId, params.format, language],
+      );
+      const current = active.rows[0];
+      if (current && current.checksum === params.checksum) {
+        if (current.file_path !== params.filePath || current.source !== (params.source ?? 'local')) {
+          const updated = await client.query(
+            'UPDATE lyric_assets SET file_path = $2, source = $3, updated_at = NOW() WHERE id = $1 RETURNING *',
+            [current.id, params.filePath, params.source ?? 'local'],
+          );
+          const r = updated.rows[0];
+          return { id: r.id, songId: r.song_id, format: r.format, language: r.language,
+            filePath: r.file_path, source: r.source, sourceUrl: r.source_url,
+            checksum: r.checksum, revision: r.revision, isActive: r.is_active,
+            createdAt: new Date(r.created_at), updatedAt: new Date(r.updated_at) };
+        }
+        return { id: current.id, songId: current.song_id, format: current.format,
+          language: current.language, filePath: current.file_path, source: current.source,
+          sourceUrl: current.source_url, checksum: current.checksum, revision: current.revision,
+          isActive: current.is_active, createdAt: new Date(current.created_at),
+          updatedAt: new Date(current.updated_at) };
+      }
+      if (current) {
+        await client.query('UPDATE lyric_assets SET is_active = FALSE, updated_at = NOW() WHERE id = $1', [current.id]);
+      }
+      const next = await client.query(
+        `INSERT INTO lyric_assets (song_id, format, language, file_path, source, checksum, revision, is_active)
+         SELECT $1, $2, $3, $4, $5, $6,
+           COALESCE(MAX(revision), 0) + 1, TRUE
+         FROM lyric_assets WHERE song_id = $1 AND format = $2 AND language = $3
+         RETURNING *`,
+        [params.songId, params.format, language, params.filePath, params.source ?? 'local', params.checksum],
+      );
+      const r = next.rows[0];
+      return { id: r.id, songId: r.song_id, format: r.format, language: r.language,
+        filePath: r.file_path, source: r.source, sourceUrl: r.source_url,
+        checksum: r.checksum, revision: r.revision, isActive: r.is_active,
+        createdAt: new Date(r.created_at), updatedAt: new Date(r.updated_at) };
+    });
+  }
+
+  async deactivateMissingLocalLyricAssets(songId: number, presentPaths: string[]): Promise<number> {
+    return this.db.withTransaction(async (_tx, client) => {
+      await client.query('SELECT id FROM songs WHERE id = $1 FOR UPDATE', [songId]);
+      const res = await client.query(
+        `UPDATE lyric_assets SET is_active = FALSE, updated_at = NOW()
+         WHERE song_id = $1 AND source = 'local' AND is_active = TRUE
+           AND NOT (file_path = ANY($2::text[]))`,
+        [songId, presentPaths],
+      );
+      return res.rowCount ?? 0;
+    });
+  }
+
+  async deactivateAllLyricAssets(songId: number): Promise<number> {
+    return this.db.withTransaction(async (_tx, client) => {
+      await client.query('SELECT id FROM songs WHERE id = $1 FOR UPDATE', [songId]);
+      const res = await client.query(
+        'UPDATE lyric_assets SET is_active = FALSE, updated_at = NOW() WHERE song_id = $1 AND is_active = TRUE',
+        [songId],
+      );
+      return res.rowCount ?? 0;
+    });
+  }
+
+  async listPlaylistsForUser(
+    userId: number,
+  ): Promise<Array<PlaylistRecord & { songCount: number; shared: boolean }>> {
+    const res = await this.db.query(
+      `SELECT p.*, (p.user_id <> $1) AS shared, COUNT(ps.id)::int AS song_count
+       FROM playlists p
+       LEFT JOIN playlist_songs ps ON ps.playlist_id = p.id
+       WHERE p.user_id = $1 OR p.is_public = TRUE OR EXISTS (SELECT 1 FROM playlist_shares sh WHERE sh.playlist_id = p.id AND sh.user_id = $1)
+       GROUP BY p.id ORDER BY p.updated_at DESC`,
+      [userId],
+    );
+    return res.rows.map((r) => ({
+      id: r.id,
+      userId: r.user_id,
+      name: r.name,
+      description: r.description,
+      coverPath: r.cover_path ?? null,
+      isPublic: Boolean(r.is_public),
+      createdAt: new Date(r.created_at),
+      updatedAt: new Date(r.updated_at),
+      songCount: r.song_count,
+      shared: r.shared,
+    }));
+  }
+
+  async findPlaylistById(id: number): Promise<PlaylistRecord | null> {
+    const res = await this.db.query('SELECT * FROM playlists WHERE id = $1 LIMIT 1', [id]);
+    const p = res.rows[0];
+    return p ? {
+      id: p.id,
+      userId: p.user_id,
+      name: p.name,
+      description: p.description,
+      coverPath: p.cover_path ?? null,
+      isPublic: Boolean(p.is_public),
+      createdAt: new Date(p.created_at),
+      updatedAt: new Date(p.updated_at),
+    } : null;
+  }
+
+  async getPlaylistWithSongs(playlistId: number, userId: number) {
+    const res = await this.db.query(
+      `SELECT p.* FROM playlists p
+       WHERE p.id = $1 AND (p.user_id = $2 OR p.is_public = TRUE OR EXISTS (SELECT 1 FROM playlist_shares sh WHERE sh.playlist_id = p.id AND sh.user_id = $2))
+       LIMIT 1`,
+      [playlistId, userId],
+    );
+    if (!res.rows[0]) return null;
+    const p = res.rows[0];
+    const songsRes = await this.db.query(
+      'SELECT song_id FROM playlist_songs WHERE playlist_id = $1 ORDER BY position ASC',
+      [playlistId],
+    );
+    const sharesRes = await this.db.query(
+      'SELECT user_id FROM playlist_shares WHERE playlist_id = $1',
+      [playlistId],
+    );
+    return {
+      playlist: {
+        id: p.id,
+        userId: p.user_id,
+        name: p.name,
+        description: p.description,
+        coverPath: p.cover_path ?? null,
+        isPublic: Boolean(p.is_public),
+        createdAt: new Date(p.created_at),
+        updatedAt: new Date(p.updated_at),
+      },
+      songIds: songsRes.rows.map((r) => r.song_id),
+      sharedUserIds: sharesRes.rows.map((r) => r.user_id),
+    };
+  }
+
+  async createPlaylist(
+    userId: number,
+    name: string,
+    description?: string | null,
+    isPublic = false,
+  ): Promise<PlaylistRecord> {
+    const res = await this.db.query(
+      'INSERT INTO playlists (user_id, name, description, is_public) VALUES ($1, $2, $3, $4) RETURNING *',
+      [userId, name, description ?? null, isPublic],
+    );
+    const p = res.rows[0];
+    return {
+      id: p.id,
+      userId: p.user_id,
+      name: p.name,
+      description: p.description,
+      coverPath: p.cover_path ?? null,
+      isPublic: Boolean(p.is_public),
+      createdAt: new Date(p.created_at),
+      updatedAt: new Date(p.updated_at),
+    };
+  }
+
+  async updatePlaylist(
+    playlistId: number,
+    userId: number,
+    patch: { name?: string; description?: string | null; coverPath?: string | null; isPublic?: boolean },
+  ): Promise<PlaylistRecord | null> {
+    const res = await this.db.query(
+      `UPDATE playlists SET
+         name = COALESCE($3, name),
+         description = COALESCE($4, description),
+         cover_path = CASE WHEN $5 THEN $6 ELSE cover_path END,
+         is_public = COALESCE($7, is_public),
+         updated_at = NOW()
+       WHERE id = $1 AND user_id = $2 RETURNING *`,
+      [playlistId, userId, patch.name ?? null, patch.description ?? null,
+        Object.prototype.hasOwnProperty.call(patch, 'coverPath'), patch.coverPath ?? null, patch.isPublic ?? null],
+    );
+    const p = res.rows[0];
+    return p
+      ? {
+          id: p.id,
+          userId: p.user_id,
+          name: p.name,
+          description: p.description,
+          coverPath: p.cover_path ?? null,
+          isPublic: Boolean(p.is_public),
+          createdAt: new Date(p.created_at),
+          updatedAt: new Date(p.updated_at),
+        }
+      : null;
+  }
+
+  async deletePlaylist(playlistId: number, userId: number): Promise<boolean> {
+    const res = await this.db.query('DELETE FROM playlists WHERE id = $1 AND user_id = $2', [
+      playlistId,
+      userId,
+    ]);
+    return (res.rowCount ?? 0) > 0;
+  }
+
+  async addSongsToPlaylist(playlistId: number, userId: number, songIds: number[]): Promise<void> {
+    const own = await this.db.query(
+      'SELECT 1 FROM playlists WHERE id = $1 AND user_id = $2 LIMIT 1',
+      [playlistId, userId],
+    );
+    if (!own.rows[0]) throw new Error('Playlist not found or access denied');
+    for (let i = 0; i < songIds.length; i++) {
+      await this.db.query(
+        `INSERT INTO playlist_songs (playlist_id, song_id, position)
+         VALUES ($1, $2, COALESCE((SELECT MAX(position) + 1 FROM playlist_songs WHERE playlist_id = $1), 0))
+         ON CONFLICT DO NOTHING`,
+        [playlistId, songIds[i]],
+      );
+    }
+  }
+
+  async removeSongFromPlaylist(playlistId: number, userId: number, songId: number): Promise<void> {
+    const own = await this.db.query(
+      'SELECT 1 FROM playlists WHERE id = $1 AND user_id = $2 LIMIT 1',
+      [playlistId, userId],
+    );
+    if (!own.rows[0]) throw new Error('Playlist not found or access denied');
+    await this.db.query('DELETE FROM playlist_songs WHERE playlist_id = $1 AND song_id = $2', [
+      playlistId,
+      songId,
+    ]);
+  }
+
+  async sharePlaylist(playlistId: number, userId: number, targetUserIds: number[]): Promise<void> {
+    const own = await this.db.query(
+      'SELECT 1 FROM playlists WHERE id = $1 AND user_id = $2 LIMIT 1',
+      [playlistId, userId],
+    );
+    if (!own.rows[0]) throw new Error('Playlist not found or access denied');
+    await this.db.withTransaction(async (_tx, client) => {
+      await client.query('DELETE FROM playlist_shares WHERE playlist_id = $1', [playlistId]);
+      for (const tid of targetUserIds) {
+        if (tid !== userId) {
+          await client.query(
+            'INSERT INTO playlist_shares (playlist_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
+            [playlistId, tid],
+          );
+        }
+      }
+    });
+  }
+
+  async addFavorite(userId: number, songId: number): Promise<void> {
+    await this.db.query(
+      'INSERT INTO favorites (user_id, song_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
+      [userId, songId],
+    );
+  }
+
+  async removeFavorite(userId: number, songId: number): Promise<void> {
+    await this.db.query('DELETE FROM favorites WHERE user_id = $1 AND song_id = $2', [
+      userId,
+      songId,
+    ]);
+  }
+
+  async listFavoriteSongIds(userId: number): Promise<number[]> {
+    const res = await this.db.query('SELECT song_id FROM favorites WHERE user_id = $1', [
+      userId,
+    ]);
+    return res.rows.map((r) => r.song_id);
+  }
+
+  private mapSong(r: any): SongRecord {
+    return {
+      id: r.id,
+      libraryId: r.library_id,
+      artistId: r.artist_id,
+      albumId: r.album_id,
+      title: r.title,
+      normalizedTitle: r.normalized_title,
+      mainAudioPath: r.main_audio_path,
+      instrumentalAudioPath: r.instrumental_audio_path,
+      duration: r.duration,
+      trackNumber: r.track_number ?? null,
+      discNumber: r.disc_number ?? null,
+      genre: r.genre ?? null,
+      year: r.year ?? null,
+      albumArtist: r.album_artist ?? null,
+      releaseDate: r.release_date ?? null,
+      isrc: r.isrc ?? null,
+      metadataProvenance: r.metadata_provenance ?? null,
+      variant: r.variant,
+      fileSize: Number(r.file_size),
+      format: r.format,
+      artworkPath: r.artwork_path,
+      lyricOffsetMs: r.lyric_offset_ms,
+      lrcOffsetMs: r.lrc_offset_ms,
+      elrcOffsetMs: r.elrc_offset_ms,
+      activeAssetVersion: r.active_asset_version,
+      isHidden: Boolean(r.is_hidden),
+      createdAt: new Date(r.created_at),
+      updatedAt: new Date(r.updated_at),
+    };
+  }
+}
+
+export class PgPipelineRepository implements PipelineRepositoryPort {
+  private readonly outboxStore: PgOutboxStore;
+  private readonly replacementSongLocks = new Map<
+    number,
+    {
+      client: ReplacementLockClient;
+      abortController: AbortController;
+      onConnectionFailure: () => void;
+    }
+  >();
+
+  constructor(private readonly db: DbHandle) {
+    this.outboxStore = new PgOutboxStore(db);
+  }
+
+  async createDownloadJobWithTracksAndOutbox(params: {
+    job: DownloadJobRecord;
+    tracks: DownloadTrackJobRecord[];
+    outboxEvents: OutboxEventEnvelope[];
+    admissionLimits?: import('./pipeline-service.js').DownloadAdmissionLimits;
+  }): Promise<void> {
+    const limits = params.admissionLimits ?? DEFAULT_DOWNLOAD_ADMISSION_LIMITS;
+    if (params.tracks.length > limits.maxTracksPerJob) {
+      throw new PipelineValidationError(
+        400,
+        'DOWNLOAD_TRACK_LIMIT_EXCEEDED',
+        `A download request may contain at most ${limits.maxTracksPerJob} tracks`,
+      );
+    }
+    await this.db.withTransaction(async (_tx, client) => {
+      if (params.job.admissionKey) {
+        const admissionKey = params.job.admissionKey;
+        const userId = params.job.userId;
+        await acquirePgAdvisoryXactLock(client, `yimsta:download-admission:${admissionKey}`);
+        const activeJobs = await client.query<{ count: number }>(
+          `SELECT COUNT(*)::int AS count FROM download_jobs
+           WHERE admission_key = $1 AND status IN ('queued', 'downloading', 'processing', 'cancelling')`,
+          [admissionKey],
+        );
+        if (Number(activeJobs.rows[0]?.count ?? 0) >= limits.maxActiveJobsPerUser) {
+          throw new DownloadAdmissionLimitError(
+            'DOWNLOAD_ACTIVE_JOB_LIMIT',
+            `You may have at most ${limits.maxActiveJobsPerUser} active download jobs`,
+          );
+        }
+
+        const activeTracks = await client.query<{ count: number }>(
+          `SELECT COUNT(*)::int AS count
+           FROM download_track_jobs t
+           INNER JOIN download_jobs j ON j.id = t.download_job_id
+           WHERE j.admission_key = $1
+             AND j.status IN ('queued', 'downloading', 'processing', 'cancelling')
+             AND t.status IN ('queued', 'downloading', 'processing', 'cancelling')`,
+          [admissionKey],
+        );
+        const activeTrackCount = Number(activeTracks.rows[0]?.count ?? 0);
+        if (activeTrackCount + params.tracks.length > limits.maxActiveTracksPerUser) {
+          throw new DownloadAdmissionLimitError(
+            'DOWNLOAD_ACTIVE_TRACK_LIMIT',
+            `You may have at most ${limits.maxActiveTracksPerUser} queued or processing tracks`,
+          );
+        }
+
+        await client.query(
+          `DELETE FROM download_job_admissions
+           WHERE admission_key = $1 AND admitted_at < clock_timestamp() - INTERVAL '1 minute'`,
+          [admissionKey],
+        );
+        const recentAdmissions = await client.query<{ count: number }>(
+          `SELECT COUNT(*)::int AS count
+           FROM download_job_admissions
+           WHERE admission_key = $1 AND admitted_at > clock_timestamp() - INTERVAL '1 minute'`,
+          [admissionKey],
+        );
+        if (Number(recentAdmissions.rows[0]?.count ?? 0) >= limits.jobCreationsPerMinute) {
+          throw new DownloadAdmissionLimitError(
+            'DOWNLOAD_JOB_RATE_LIMIT',
+            `You may create at most ${limits.jobCreationsPerMinute} download jobs per minute`,
+          );
+        }
+        await client.query('INSERT INTO download_job_admissions (user_id, admission_key, admitted_at) VALUES ($1, $2, clock_timestamp())', [userId, admissionKey]);
+      }
+
+      await client.query(
+        `INSERT INTO download_jobs (id, user_id, admission_key, library_id, source_url_or_query, status, total_tracks)
+         VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+        [
+          params.job.id,
+          params.job.userId,
+          params.job.admissionKey ?? null,
+          params.job.libraryId,
+          params.job.sourceUrlOrQuery,
+          params.job.status,
+          params.job.totalTracks,
+        ],
+      );
+      for (const t of params.tracks) {
+        await client.query(
+          `INSERT INTO download_track_jobs
+            (id, download_job_id, title, artist, album, duration, spotify_url, youtube_url, artwork_url, metadata, status, session_id, queue_item_id, position, aggregate_version)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+          [
+            t.id,
+            t.downloadJobId,
+            t.title,
+            t.artist,
+            t.album,
+            t.duration,
+            t.spotifyUrl,
+            t.youtubeUrl,
+            t.artworkUrl,
+            t.metadata ? JSON.stringify(t.metadata) : null,
+            t.status,
+            t.sessionId,
+            t.queueItemId,
+            t.position ?? 0,
+            t.aggregateVersion,
+          ],
+        );
+      }
+      for (const ev of params.outboxEvents) {
+        await this.outboxStore.appendOutboxEvent(ev, client);
+      }
+    });
+  }
+
+  async listDownloadJobs(): Promise<
+    Array<{ job: DownloadJobRecord; tracks: DownloadTrackJobRecord[] }>
+  > {
+    const jobs = await this.db.query('SELECT * FROM download_jobs ORDER BY created_at DESC LIMIT 50');
+    const tracks = await this.db.query('SELECT * FROM download_track_jobs');
+    return jobs.rows.map((j) => ({
+      job: this.mapJob(j),
+      tracks: tracks.rows.filter((t) => t.download_job_id === j.id).map((t) => this.mapTrack(t)),
+    }));
+  }
+
+  async listDownloadJobsForUser(userId: number): Promise<
+    Array<{ job: DownloadJobRecord; tracks: DownloadTrackJobRecord[] }>
+  > {
+    const jobs = await this.db.query(
+      'SELECT * FROM download_jobs WHERE user_id = $1 ORDER BY created_at DESC LIMIT 50',
+      [userId],
+    );
+    const tracks = await this.db.query(
+      `SELECT dtj.* FROM download_track_jobs dtj
+       INNER JOIN download_jobs dj ON dj.id = dtj.download_job_id
+       WHERE dj.user_id = $1`,
+      [userId],
+    );
+    return jobs.rows.map((j) => ({
+      job: this.mapJob(j),
+      tracks: tracks.rows.filter((t) => t.download_job_id === j.id).map((t) => this.mapTrack(t)),
+    }));
+  }
+
+  async findDownloadJobForUser(jobId: string, userId: number) {
+    const jobRes = await this.db.query(
+      'SELECT * FROM download_jobs WHERE id = $1 AND user_id = $2 LIMIT 1',
+      [jobId, userId],
+    );
+    if (!jobRes.rows[0]) return null;
+    const tRes = await this.db.query(
+      'SELECT * FROM download_track_jobs WHERE download_job_id = $1',
+      [jobId],
+    );
+    return { job: this.mapJob(jobRes.rows[0]), tracks: tRes.rows.map((t) => this.mapTrack(t)) };
+  }
+
+  async findDownloadJob(jobId: string) {
+    const jobRes = await this.db.query('SELECT * FROM download_jobs WHERE id = $1 LIMIT 1', [
+      jobId,
+    ]);
+    if (!jobRes.rows[0]) return null;
+    const tRes = await this.db.query(
+      'SELECT * FROM download_track_jobs WHERE download_job_id = $1',
+      [jobId],
+    );
+    return { job: this.mapJob(jobRes.rows[0]), tracks: tRes.rows.map((t) => this.mapTrack(t)) };
+  }
+
+  async findDownloadTrackJob(trackJobId: string) {
+    const tRes = await this.db.query('SELECT * FROM download_track_jobs WHERE id = $1 LIMIT 1', [
+      trackJobId,
+    ]);
+    const trackRow = tRes.rows[0];
+    if (!trackRow) return null;
+    const jobRes = await this.db.query('SELECT * FROM download_jobs WHERE id = $1 LIMIT 1', [
+      trackRow.download_job_id,
+    ]);
+    if (!jobRes.rows[0]) return null;
+    return { job: this.mapJob(jobRes.rows[0]), track: this.mapTrack(trackRow) };
+  }
+
+  async cancelDownloadJob(jobId: string): Promise<boolean> {
+    return this.cancelDownloadJobInternal(jobId);
+  }
+
+  async cancelDownloadJobForUser(jobId: string, userId: number): Promise<boolean> {
+    return this.cancelDownloadJobInternal(jobId, userId);
+  }
+
+  private async cancelDownloadJobInternal(jobId: string, userId?: number): Promise<boolean> {
+    return this.db.withTransaction(async (_tx, client) => {
+      const parentRes = await client.query<{ status: DownloadJobRecord['status'] }>(
+        `SELECT status FROM download_jobs WHERE id = $1${userId === undefined ? '' : ' AND user_id = $2'} FOR UPDATE`,
+        userId === undefined ? [jobId] : [jobId, userId],
+      );
+      const parent = parentRes.rows[0];
+      if (!parent) return false;
+      if (parent.status === 'ready' || parent.status === 'failed' || parent.status === 'cancelled') {
+        return false;
+      }
+
+      const tracksRes = await client.query<{ id: string; status: DownloadTrackJobRecord['status'] }>(
+        `SELECT id, status FROM download_track_jobs WHERE download_job_id = $1 FOR UPDATE`,
+        [jobId],
+      );
+
+      let hasCancelling = false;
+      for (const track of tracksRes.rows) {
+        if (track.status === 'queued') {
+          await client.query(
+            `UPDATE download_track_jobs SET status = 'cancelled', updated_at = NOW() WHERE id = $1`,
+            [track.id],
+          );
+        } else if (track.status === 'downloading' || track.status === 'processing') {
+          hasCancelling = true;
+          await client.query(
+            `UPDATE download_track_jobs SET status = 'cancelling', updated_at = NOW() WHERE id = $1`,
+            [track.id],
+          );
+        } else if (track.status === 'cancelling') {
+          hasCancelling = true;
+        }
+      }
+
+      const nextParentStatus =
+        hasCancelling || parent.status === 'cancelling' ? 'cancelling' : 'cancelled';
+      await client.query(
+        `UPDATE download_jobs SET status = $2, updated_at = NOW() WHERE id = $1`,
+        [jobId, nextParentStatus],
+      );
+      return true;
+    });
+  }
+
+  async finalizeCancelledDownloadTrack(trackJobId: string): Promise<void> {
+    await this.db.withTransaction(async (_tx, client) => {
+      const parentRes = await client.query<{ id: string; status: DownloadJobRecord['status'] }>(
+        `SELECT dj.id, dj.status
+         FROM download_jobs dj
+         INNER JOIN download_track_jobs dtj ON dtj.download_job_id = dj.id
+         WHERE dtj.id = $1
+         FOR UPDATE OF dj`,
+        [trackJobId],
+      );
+      const parent = parentRes.rows[0];
+      if (!parent) return;
+
+      await client.query(
+        `UPDATE download_track_jobs
+         SET status = 'cancelled', updated_at = NOW()
+         WHERE id = $1 AND status IN ('queued', 'downloading', 'processing', 'cancelling')`,
+        [trackJobId],
+      );
+
+      if (parent.status === 'ready' || parent.status === 'failed' || parent.status === 'cancelled') {
+        return;
+      }
+
+      await client.query(
+        `UPDATE download_jobs dj
+         SET completed_tracks = agg.completed_tracks,
+             failed_tracks = agg.failed_tracks,
+             status = CASE
+               WHEN agg.has_cancelling THEN 'cancelling'
+               WHEN dj.status = 'cancelling' AND NOT agg.has_processing AND NOT agg.has_downloading AND NOT agg.has_queued THEN 'cancelled'
+               WHEN dj.status = 'cancelling' THEN 'cancelling'
+               WHEN agg.has_processing THEN 'processing'
+               WHEN agg.has_downloading THEN 'downloading'
+               WHEN agg.has_queued THEN 'queued'
+               WHEN agg.has_cancelled AND agg.completed_tracks = 0 AND agg.failed_tracks = 0 THEN 'cancelled'
+               WHEN agg.completed_tracks > 0 THEN 'ready'
+               ELSE 'failed'
+             END,
+             updated_at = NOW()
+         FROM (
+           SELECT
+             COUNT(*) FILTER (WHERE status = 'ready')::int AS completed_tracks,
+             COUNT(*) FILTER (WHERE status = 'failed')::int AS failed_tracks,
+             COALESCE(BOOL_OR(status = 'cancelling'), FALSE) AS has_cancelling,
+             COALESCE(BOOL_OR(status = 'cancelled'), FALSE) AS has_cancelled,
+             COALESCE(BOOL_OR(status = 'processing'), FALSE) AS has_processing,
+             COALESCE(BOOL_OR(status = 'downloading'), FALSE) AS has_downloading,
+             COALESCE(BOOL_OR(status = 'queued'), FALSE) AS has_queued
+           FROM download_track_jobs
+           WHERE download_job_id = $1
+         ) agg
+         WHERE dj.id = $1`,
+        [parent.id],
+      );
+    });
+  }
+
+  async deleteDownloadJobArtifacts(jobId: string): Promise<void> {
+    await this.db.withTransaction(async (_tx, client) => {
+      await client.query(`DELETE FROM outbox_events WHERE trace_id = $1`, [jobId]);
+      await client.query(`DELETE FROM download_track_jobs WHERE download_job_id = $1`, [jobId]);
+      await client.query(`DELETE FROM download_jobs WHERE id = $1`, [jobId]);
+    });
+  }
+
+  async clearTerminalDownloadHistory(): Promise<number> {
+    // Active jobs are deliberately preserved. The FK cascade removes their
+    // track-history rows only for terminal parent jobs.
+    const res = await this.db.query(
+      `DELETE FROM download_jobs WHERE status IN ('ready', 'failed', 'cancelled') RETURNING id`,
+    );
+    return res.rowCount ?? res.rows.length;
+  }
+
+  async clearTerminalDownloadHistoryForUser(userId: number): Promise<number> {
+    const res = await this.db.query(
+      `DELETE FROM download_jobs
+       WHERE user_id = $1 AND status IN ('ready', 'failed', 'cancelled')
+       RETURNING id`,
+      [userId],
+    );
+    return res.rowCount ?? res.rows.length;
+  }
+
+  async updateDownloadTrackStatusWithOutbox(params: {
+    trackJobId: string;
+    status: DownloadTrackJobRecord['status'];
+    songId?: number | null;
+    error?: string | null;
+    outboxEvent: OutboxEventEnvelope;
+  }): Promise<DownloadTrackJobRecord | null> {
+    const allowedSources = getAllowedDownloadTrackSourceStatuses(params.status);
+    if (allowedSources.length === 0) {
+      return null;
+    }
+
+    return this.db.withTransaction(async (_tx, client) => {
+      // Acquire parent download_jobs lock before updating download_track_jobs
+      // (matching cancelDownloadJob lock order) to avoid deadlocks and serialize
+      // visibility of parent job cancellation.
+      const parentRes = await client.query(
+        `SELECT dj.id, dj.status
+         FROM download_jobs dj
+         INNER JOIN download_track_jobs dtj ON dtj.download_job_id = dj.id
+         WHERE dtj.id = $1
+         FOR UPDATE OF dj`,
+        [params.trackJobId],
+      );
+      const parent = parentRes.rows[0];
+      if (!parent || parent.status === 'cancelled' || parent.status === 'cancelling') {
+        return null;
+      }
+
+      const upd = await client.query(
+        `UPDATE download_track_jobs
+         SET status = $2,
+             song_id = COALESCE($3, song_id),
+             error = $4,
+             aggregate_version = $5,
+             updated_at = NOW()
+         WHERE id = $1
+           AND status = ANY($6::text[])
+           AND status NOT IN ('cancelling', 'cancelled')
+           AND EXISTS (
+             SELECT 1 FROM download_jobs dj
+             WHERE dj.id = download_track_jobs.download_job_id
+               AND dj.status NOT IN ('cancelling', 'cancelled')
+           )
+         RETURNING *`,
+        [
+          params.trackJobId,
+          params.status,
+          params.songId ?? null,
+          params.error ?? null,
+          params.outboxEvent.aggregateVersion,
+          [...allowedSources],
+        ],
+      );
+      if (!upd.rows[0]) return null;
+      const track = this.mapTrack(upd.rows[0]);
+      await client.query(
+        `UPDATE download_jobs dj
+         SET completed_tracks = agg.completed_tracks,
+             failed_tracks = agg.failed_tracks,
+             status = CASE
+               WHEN agg.has_cancelling THEN 'cancelling'
+               WHEN agg.has_processing THEN 'processing'
+               WHEN agg.has_downloading THEN 'downloading'
+               WHEN agg.has_queued THEN 'queued'
+               WHEN agg.completed_tracks > 0 THEN 'ready'
+               ELSE 'failed'
+             END,
+             updated_at = NOW()
+         FROM (
+           SELECT
+             COUNT(*) FILTER (WHERE status = 'ready')::int AS completed_tracks,
+             COUNT(*) FILTER (WHERE status = 'failed')::int AS failed_tracks,
+             COALESCE(BOOL_OR(status = 'cancelling'), FALSE) AS has_cancelling,
+             COALESCE(BOOL_OR(status = 'processing'), FALSE) AS has_processing,
+             COALESCE(BOOL_OR(status = 'downloading'), FALSE) AS has_downloading,
+             COALESCE(BOOL_OR(status = 'queued'), FALSE) AS has_queued
+           FROM download_track_jobs
+           WHERE download_job_id = $1
+         ) agg
+         WHERE dj.id = $1 AND dj.status NOT IN ('cancelling', 'cancelled')`,
+        [track.downloadJobId],
+      );
+      await this.outboxStore.appendOutboxEvent(params.outboxEvent, client);
+      return track;
+    });
+  }
+
+  async listQueuedDownloadTracks(): Promise<DownloadTrackJobRecord[]> {
+    const res = await this.db.query(
+      `SELECT t.*
+       FROM download_track_jobs t
+       JOIN download_jobs j ON j.id = t.download_job_id
+       WHERE t.status = 'queued' AND j.status NOT IN ('cancelling', 'cancelled')
+       ORDER BY t.created_at ASC, t.download_job_id ASC, t.position ASC, t.id ASC`,
+    );
+    return res.rows.map((r) => this.mapTrack(r));
+  }
+
+  async listDownloadTracksForScheduling(): Promise<DownloadTrackJobRecord[]> {
+    const res = await this.db.query(
+      `SELECT t.*
+       FROM download_track_jobs t
+       JOIN download_jobs j ON j.id = t.download_job_id
+       WHERE t.status IN ('queued', 'downloading', 'processing', 'cancelling')
+         AND j.status IN ('queued', 'downloading', 'processing', 'cancelling')
+       ORDER BY t.created_at ASC, t.download_job_id ASC, t.position ASC, t.id ASC`,
+    );
+    return res.rows.map((r) => this.mapTrack(r));
+  }
+
+  async createReplacementJob(job: ReplacementJobRecord): Promise<ReplacementJobRecord> {
+    return this.db.withTransaction(async (_tx, client) => {
+      // Serialize admission per song. The partial unique index remains the
+      // final invariant for writes that do not use this repository.
+      await acquirePgAdvisoryXactLock(client, `yimsta:replacement-admission:${job.songId}`);
+      const active = await client.query<{ id: string }>(
+        `SELECT id FROM replacement_jobs
+         WHERE song_id = $1
+           AND status IN ('queued','downloading','processing','separating','finalising','cancelling')
+         ORDER BY created_at DESC
+         LIMIT 1
+         FOR UPDATE`,
+        [job.songId],
+      );
+      if (active.rows[0]) {
+        throw new ActiveReplacementConflictError(job.songId, active.rows[0].id);
+      }
+      const res = await client.query(
+        `INSERT INTO replacement_jobs (
+          id, song_id, type, youtube_url, re_separate_instrumental, refetch_lyrics,
+          status, progress, message, error, rollback_error, post_commit_error
+        )
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+         RETURNING *`,
+        [
+          job.id,
+          job.songId,
+          job.type ?? 'replace_audio',
+          job.youtubeUrl ?? null,
+          job.reSeparateInstrumental,
+          job.refetchLyrics,
+          job.status,
+          job.progress ?? 0,
+          job.message ?? null,
+          job.error ?? null,
+          job.rollbackError ?? null,
+          job.postCommitError ?? null,
+        ],
+      );
+      return this.mapReplacementJob(res.rows[0]);
+    });
+  }
+
+  async acquireReplacementSongLock(songId: number): Promise<AbortSignal> {
+    let client: ReplacementLockClient | null = null;
+    let onConnectionFailure: (() => void) | null = null;
+    const abortController = new AbortController();
+    try {
+      client = await this.db.pool.connect();
+      onConnectionFailure = () => abortController.abort();
+      client.on('error', onConnectionFailure);
+      client.on('end', onConnectionFailure);
+      const [classId, objectId] = deriveAdvisoryLockPair(`yimsta:replacement-worker:${songId}`);
+      // Wait on PostgreSQL rather than acknowledging a queued replacement while
+      // the previous job is still releasing its lock during final cleanup.
+      await client.query('SELECT pg_advisory_lock($1, $2)', [classId, objectId]);
+      this.replacementSongLocks.set(songId, { client, abortController, onConnectionFailure });
+      return abortController.signal;
+    } catch (error) {
+      if (client && onConnectionFailure) {
+        client.removeListener('error', onConnectionFailure);
+        client.removeListener('end', onConnectionFailure);
+      }
+      client?.release();
+      throw error;
+    }
+  }
+
+  async releaseReplacementSongLock(songId: number): Promise<void> {
+    const lock = this.replacementSongLocks.get(songId);
+    if (!lock) return;
+    this.replacementSongLocks.delete(songId);
+    lock.client.removeListener('error', lock.onConnectionFailure);
+    lock.client.removeListener('end', lock.onConnectionFailure);
+    try {
+      const [classId, objectId] = deriveAdvisoryLockPair(`yimsta:replacement-worker:${songId}`);
+      await lock.client.query('SELECT pg_advisory_unlock($1, $2)', [classId, objectId]);
+    } finally {
+      lock.client.release();
+    }
+  }
+
+  async listReplacementJobs(songId?: number): Promise<ReplacementJobRecord[]> {
+    const res =
+      songId !== undefined
+        ? await this.db.query(
+            'SELECT * FROM replacement_jobs WHERE song_id = $1 ORDER BY created_at DESC',
+            [songId],
+          )
+        : await this.db.query('SELECT * FROM replacement_jobs ORDER BY created_at DESC');
+    return res.rows.map((r) => this.mapReplacementJob(r));
+  }
+
+  async findReplacementJob(jobId: string): Promise<ReplacementJobRecord | null> {
+    const res = await this.db.query('SELECT * FROM replacement_jobs WHERE id = $1 LIMIT 1', [
+      jobId,
+    ]);
+    return res.rows[0] ? this.mapReplacementJob(res.rows[0]) : null;
+  }
+
+  async findActiveReplacementBySong(songId: number): Promise<ReplacementJobRecord | null> {
+    const res = await this.db.query(
+      `SELECT * FROM replacement_jobs
+       WHERE song_id = $1 AND status IN ('queued','downloading','processing','separating','finalising','cancelling')
+       ORDER BY created_at DESC
+       LIMIT 1`,
+      [songId],
+    );
+    return res.rows[0] ? this.mapReplacementJob(res.rows[0]) : null;
+  }
+
+  async listInterruptedReplacementJobs(): Promise<ReplacementJobRecord[]> {
+    const res = await this.db.query(
+      `SELECT * FROM replacement_jobs
+       WHERE status IN ('downloading','processing','separating','finalising','cancelling')
+       ORDER BY created_at ASC`,
+    );
+    return res.rows.map((r) => this.mapReplacementJob(r));
+  }
+
+  async listQueuedReplacementJobs(): Promise<ReplacementJobRecord[]> {
+    const res = await this.db.query(
+      `SELECT * FROM replacement_jobs WHERE status = 'queued' ORDER BY created_at ASC`,
+    );
+    return res.rows.map((r) => this.mapReplacementJob(r));
+  }
+
+  async updateReplacementJob(
+    jobId: string,
+    patch: {
+      status?: ReplacementJobRecord['status'];
+      progress?: number;
+      message?: string | null;
+      error?: string | null;
+      rollbackError?: string | null;
+      postCommitError?: string | null;
+    },
+  ): Promise<ReplacementJobRecord | null> {
+    const res = await this.db.query(
+      `UPDATE replacement_jobs
+       SET status = COALESCE($2, status),
+           progress = COALESCE($3, progress),
+           message = CASE WHEN $4::boolean THEN $5 ELSE message END,
+           error = CASE WHEN $6::boolean THEN $7 ELSE error END,
+           rollback_error = CASE WHEN $8::boolean THEN $9 ELSE rollback_error END,
+           post_commit_error = CASE WHEN $10::boolean THEN $11 ELSE post_commit_error END,
+           updated_at = NOW()
+       WHERE id = $1
+         AND status NOT IN ('ready', 'completed', 'failed', 'cancelled')
+         AND (
+           status <> 'cancelling'
+           OR $2::text IN ('cancelled', 'failed')
+         )
+       RETURNING *`,
+      [
+        jobId,
+        patch.status ?? null,
+        patch.progress ?? null,
+        patch.message !== undefined,
+        patch.message ?? null,
+        patch.error !== undefined,
+        patch.error ?? null,
+        patch.rollbackError !== undefined,
+        patch.rollbackError ?? null,
+        patch.postCommitError !== undefined,
+        patch.postCommitError ?? null,
+      ],
+    );
+    return res.rows[0] ? this.mapReplacementJob(res.rows[0]) : null;
+  }
+
+  async cancelReplacementJob(jobId: string): Promise<boolean> {
+    return this.db.withTransaction(async (_tx, client) => {
+      const curRes = await client.query<{ status: ReplacementJobRecord['status'] }>(
+        `SELECT status FROM replacement_jobs WHERE id = $1 FOR UPDATE`,
+        [jobId],
+      );
+      const cur = curRes.rows[0];
+      if (!cur) return false;
+      if (cur.status === 'queued') {
+        await client.query(
+          `UPDATE replacement_jobs
+           SET status = 'cancelled', message = 'Cancelled by user', updated_at = NOW()
+           WHERE id = $1`,
+          [jobId],
+        );
+        return true;
+      }
+      if (
+        cur.status === 'downloading' ||
+        cur.status === 'processing' ||
+        cur.status === 'separating' ||
+        cur.status === 'finalising'
+      ) {
+        await client.query(
+          `UPDATE replacement_jobs
+           SET status = 'cancelling', message = 'Cancellation requested', updated_at = NOW()
+           WHERE id = $1`,
+          [jobId],
+        );
+        return true;
+      }
+      if (cur.status === 'cancelling') {
+        return true;
+      }
+      return false;
+    });
+  }
+
+  async upsertSongVerifiedSource(params: {
+    songId: number;
+    youtubeUrl: string;
+    videoId?: string | null;
+    sourceTitle?: string | null;
+    sourceArtist?: string | null;
+  }): Promise<SongVerifiedSourceRecord> {
+    const res = await this.db.query(
+      `INSERT INTO song_verified_sources (song_id, youtube_url, video_id, source_title, source_artist, verified_at)
+       VALUES ($1,$2,$3,$4,$5,NOW())
+       ON CONFLICT (song_id) DO UPDATE SET
+         youtube_url = EXCLUDED.youtube_url,
+         video_id = EXCLUDED.video_id,
+         source_title = EXCLUDED.source_title,
+         source_artist = EXCLUDED.source_artist,
+         verified_at = NOW()
+       RETURNING *`,
+      [
+        params.songId,
+        params.youtubeUrl,
+        params.videoId ?? null,
+        params.sourceTitle ?? null,
+        params.sourceArtist ?? null,
+      ],
+    );
+    const r = res.rows[0];
+    return {
+      songId: r.song_id,
+      youtubeUrl: r.youtube_url,
+      videoId: r.video_id ?? null,
+      sourceTitle: r.source_title ?? null,
+      sourceArtist: r.source_artist ?? null,
+      verifiedAt: new Date(r.verified_at),
+    };
+  }
+
+  async getSongVerifiedSource(songId: number): Promise<SongVerifiedSourceRecord | null> {
+    const res = await this.db.query(
+      'SELECT * FROM song_verified_sources WHERE song_id = $1 LIMIT 1',
+      [songId],
+    );
+    const r = res.rows[0];
+    if (!r) return null;
+    return {
+      songId: r.song_id,
+      youtubeUrl: r.youtube_url,
+      videoId: r.video_id ?? null,
+      sourceTitle: r.source_title ?? null,
+      sourceArtist: r.source_artist ?? null,
+      verifiedAt: new Date(r.verified_at),
+    };
+  }
+
+  async getRuntimePipelineSettings(): Promise<RuntimePipelineSettings> {
+    const res = await this.db.query(
+      `SELECT key, value FROM settings WHERE key IN ('downloader', 'lyricProviders')`,
+    );
+    const map = new Map<string, unknown>();
+    for (const r of res.rows) {
+      map.set(r.key, typeof r.value === 'string' ? JSON.parse(r.value) : r.value);
+    }
+    const dlParsed = DownloaderSettingsSchema.safeParse(map.get('downloader') ?? {});
+    const rawLyr = map.get('lyricProviders') as
+      | { providers?: LyricProviderId[]; leadInMs?: number }
+      | undefined;
+
+    return {
+      downloader: dlParsed.success
+        ? dlParsed.data
+        : { ...DEFAULT_RUNTIME_PIPELINE_SETTINGS.downloader },
+      lyricProviders: {
+        providers: rawLyr?.providers?.length
+          ? rawLyr.providers
+          : [...DEFAULT_RUNTIME_PIPELINE_SETTINGS.lyricProviders.providers],
+        leadInMs:
+          typeof rawLyr?.leadInMs === 'number'
+            ? rawLyr.leadInMs
+            : DEFAULT_RUNTIME_PIPELINE_SETTINGS.lyricProviders.leadInMs,
+      },
+    };
+  }
+
+  private mapReplacementJob(r: any): ReplacementJobRecord {
+    return {
+      id: r.id,
+      songId: r.song_id,
+      type: r.type || 'replace_audio',
+      youtubeUrl: r.youtube_url ?? null,
+      reSeparateInstrumental: Boolean(r.re_separate_instrumental),
+      refetchLyrics: Boolean(r.refetch_lyrics),
+      status: r.status,
+      progress: typeof r.progress === 'number' ? r.progress : 0,
+      message: r.message ?? null,
+      error: r.error ?? null,
+      rollbackError: r.rollback_error ?? null,
+      postCommitError: r.post_commit_error ?? null,
+      createdAt: new Date(r.created_at),
+      updatedAt: new Date(r.updated_at),
+    };
+  }
+
+  private mapJob(r: any): DownloadJobRecord {
+    return {
+      id: r.id,
+      userId: r.user_id,
+      admissionKey: r.admission_key ?? null,
+      libraryId: r.library_id,
+      sourceUrlOrQuery: r.source_url_or_query,
+      status: r.status,
+      totalTracks: r.total_tracks,
+      completedTracks: r.completed_tracks,
+      failedTracks: r.failed_tracks,
+      error: r.error,
+      createdAt: new Date(r.created_at),
+      updatedAt: new Date(r.updated_at),
+    };
+  }
+
+  private mapTrack(r: any): DownloadTrackJobRecord {
+    return {
+      id: r.id,
+      downloadJobId: r.download_job_id,
+      title: r.title,
+      artist: r.artist,
+      album: r.album,
+      duration: r.duration,
+      spotifyUrl: r.spotify_url,
+      youtubeUrl: r.youtube_url,
+      artworkUrl: r.artwork_url,
+      metadata:
+        typeof r.metadata === 'string'
+          ? JSON.parse(r.metadata)
+          : r.metadata ?? null,
+      status: r.status,
+      songId: r.song_id,
+      sessionId: r.session_id,
+      queueItemId: r.queue_item_id,
+      position: Number(r.position ?? 0),
+      error: r.error,
+      aggregateVersion: r.aggregate_version,
+      createdAt: new Date(r.created_at),
+      updatedAt: new Date(r.updated_at),
+    };
+  }
+}
+ + pageParams.length, pageParams);
+    return { rows: result.rows.map((row) => this.mapSong(row)), total };
+  }
   async deleteSong(id: number): Promise<boolean> {
     return this.db.withTransaction(async (_tx, client) => {
       const locked = await client.query('SELECT id FROM songs WHERE id = $1 FOR UPDATE', [id]);
