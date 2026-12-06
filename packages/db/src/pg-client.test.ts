@@ -120,8 +120,8 @@ describe('runMigrations', () => {
         sql.startsWith('-- 0013_artist_artwork_metadata.sql') ||
         sql.startsWith("DELETE FROM settings WHERE key = 'app_urls'") ||
         sql.startsWith('-- 0015_song_catalog_soft_delete.sql') ||
-        sql.startsWith('-- Indexes supporting server-side catalogue ordering and keyset pagination.'),
-        sql.startsWith('-- Prefix indexes for low-latency catalogue suggestions (minimum query length: 2).'),
+        sql.startsWith('-- Indexes supporting server-side catalogue ordering and keyset pagination.') ||
+        sql.startsWith('-- Prefix indexes for low-latency catalogue suggestions (minimum query length: 2)'),
     );
     expect(migrationSql).toHaveLength(18);
 
