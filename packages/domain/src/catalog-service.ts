@@ -162,7 +162,7 @@ export interface CatalogRepositoryPort {
   listPlaylistsForUser(userId: number): Promise<Array<PlaylistRecord & { songCount: number; shared: boolean }>>;
   getPlaylistWithSongs(playlistId: number, userId: number): Promise<{ playlist: PlaylistRecord; songIds: number[]; sharedUserIds: number[] } | null>;
   createPlaylist(userId: number, name: string, description?: string | null): Promise<PlaylistRecord>;
-  updatePlaylist(playlistId: number, userId: number, patch: { name?: string; description?: string | null }): Promise<PlaylistRecord | null>;
+  updatePlaylist(playlistId: number, userId: number, patch: { name?: string; description?: string | null; coverPath?: string | null }): Promise<PlaylistRecord | null>;
   deletePlaylist(playlistId: number, userId: number): Promise<boolean>;
   addSongsToPlaylist(playlistId: number, userId: number, songIds: number[]): Promise<void>;
   removeSongFromPlaylist(playlistId: number, userId: number, songId: number): Promise<void>;
