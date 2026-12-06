@@ -571,6 +571,18 @@ export class CatalogController {
     res.sendFile(resolved);
   }
 
+  @Delete('playlists/:id/cover')
+  async deletePlaylistCover(@Req() req: Request, @Param('id', ParseIntPipe) id: number) {
+    const user = await requireUser(this.ctx, req);
+    const found = await this.ctx.catalogRepo.getPlaylistWithSongs(id, user.sub);
+    if (!found || found.playlist.userId !== user.sub) {
+      throw new NotFoundException('Playlist not found or access denied');
+    }
+    const updated = await this.ctx.catalogRepo.updatePlaylist(id, user.sub, { coverPath: null });
+    if (!updated) throw new NotFoundException('Playlist not found or access denied');
+    return { playlist: { ...updated, coverUrl: null }, ok: true };
+  }
+
   @Post('playlists/:id/cover')
   async uploadPlaylistCover(
     @Req() req: Request,
