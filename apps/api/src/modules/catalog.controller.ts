@@ -558,10 +558,11 @@ export class CatalogController {
     @Res() res: Response,
     @Param('id', ParseIntPipe) id: number,
   ) {
-    const user = await requireUser(this.ctx, req);
-    const found = await this.ctx.catalogRepo.getPlaylistWithSongs(id, user.sub);
-    if (!found?.playlist.coverPath) throw new NotFoundException('Playlist cover not found');
-    const resolved = await this.ctx.catalogService.resolveArtworkFile(found.playlist.coverPath);
+    // Artwork is intentionally public, like song/artist/album artwork, so
+    // Coil and other unauthenticated image loaders can render it.
+    const playlist = await this.ctx.catalogRepo.findPlaylistById(id);
+    if (!playlist?.coverPath) throw new NotFoundException('Playlist cover not found');
+    const resolved = await this.ctx.catalogService.resolveArtworkFile(playlist.coverPath);
     if (!resolved) throw new NotFoundException('Playlist cover file not found');
     const ext = path.extname(resolved).toLowerCase();
     const mime = ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg';
