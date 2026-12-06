@@ -24,6 +24,13 @@ import type {
   SongRecord,
 } from '@yimsta/db';
 
+function detectArtworkMime(data: Buffer): string | null {
+  if (data.length >= 3 && data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff) return 'image/jpeg';
+  if (data.length >= 8 && data.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png';
+  if (data.length >= 12 && data.toString('ascii', 0, 4) === 'RIFF' && data.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
+  return null;
+}
+
 export const SUPPORTED_AUDIO_EXTENSIONS = new Set([
   '.mp3',
   '.flac',
@@ -385,11 +392,41 @@ export class CatalogService {
       importedSongs++;
     }
 
+    // Resolve the conventional artist-folder image without copying or renaming it.
+    // artist.jpg remains in the media library and is referenced by a safe relative path.
+    const knownSongs = await this.repo.findSongsByLibrary(libraryId);
+    const processedArtistIds = new Set<number>();
+    for (const song of knownSongs) {
+      const audioPath = song.mainAudioPath || song.instrumentalAudioPath;
+      if (!audioPath) continue;
+      const artistDirectory = path.dirname(audioPath);
+      const relativeDirectory = path.relative(lib.path, artistDirectory);
+      const segments = relativeDirectory.split(path.sep).filter(Boolean);
+      if (segments.length !== 1 || relativeDirectory.startsWith('..') || path.isAbsolute(relativeDirectory)) continue;
+      const artistImagePath = path.join(artistDirectory, 'artist.jpg');
+      if (!fsSync.existsSync(artistImagePath)) continue;
+      const imageBytes = await fs.readFile(artistImagePath);
+      const imageMime = detectArtworkMime(imageBytes);
+      if (!imageMime) continue;
+
+      for (const artist of await this.repo.getSongArtists(song.id)) {
+        if (processedArtistIds.has(artist.id)) continue;
+        processedArtistIds.add(artist.id);
+        await this.repo.updateArtistMetadata(artist.id, {
+          artworkPath: path.relative(lib.path, artistImagePath),
+          artworkLibraryId: libraryId,
+          artworkSource: 'local',
+          artworkVerified: true,
+          artworkFetchedAt: new Date(),
+          artworkRefreshAfter: null,
+        });
+      }
+    }
+
     // Reconcile missing local lyric sidecars only after every original/instrumental
     // file has been imported. Both variants can point to the same logical song.
     let reconciledSongs = 0;
     let unavailableSongs = 0;
-    const knownSongs = await this.repo.findSongsByLibrary(libraryId);
     for (const song of knownSongs) {
       const hasOriginal = Boolean(song.mainAudioPath && fsSync.existsSync(song.mainAudioPath));
       const hasInstrumental = Boolean(song.instrumentalAudioPath && fsSync.existsSync(song.instrumentalAudioPath));
@@ -531,9 +568,33 @@ export class CatalogService {
       if (canonical.releaseDate) releaseDate = canonical.releaseDate;
       if (canonical.isrc) isrc = canonical.isrc;
       if (canonical.provenance) metadataProvenance = canonical.provenance;
-      if (!artworkPath && canonical.artworkBuffer) {
-        artworkPath = await this.saveArtworkBuffer(canonical.artworkBuffer, canonical.artworkMime);
+    }
+
+    // Import an adjacent <Song Title>.jpg/.jpeg/.png/.webp when the audio file
+    // has no embedded cover. Instrumental suffixes are ignored so both variants
+    // resolve the same logical song image. Ambiguous matches are deliberately skipped.
+    if (!artworkPath) {
+      const normalizedArtworkTitle = normalizeSongTitle(cleanSongTitle(rawTitle));
+      const entries = await fs.readdir(path.dirname(audioFullPath), { withFileTypes: true });
+      const imageMatches = entries.filter((entry) => {
+        if (!entry.isFile()) return false;
+        const ext = path.extname(entry.name).toLowerCase();
+        if (!['.jpg', '.jpeg', '.png', '.webp'].includes(ext)) return false;
+        const stem = path.basename(entry.name, path.extname(entry.name));
+        return matchesSidecarLyricStem(stem, baseName, normalizedArtworkTitle);
+      });
+      if (imageMatches.length === 1) {
+        const imagePath = path.join(path.dirname(audioFullPath), imageMatches[0].name);
+        const imageBytes = await fs.readFile(imagePath);
+        const imageMime = detectArtworkMime(imageBytes);
+        if (imageMime) artworkPath = await this.saveArtworkBuffer(imageBytes, imageMime);
       }
+    }
+
+    // External canonical metadata is the last artwork fallback after embedded
+    // and user-managed sidecar images.
+    if (!artworkPath && canonical?.artworkBuffer) {
+      artworkPath = await this.saveArtworkBuffer(canonical.artworkBuffer, canonical.artworkMime);
     }
 
     if (parsedArtists.length === 0) parsedArtists = ['Unknown Artist'];
