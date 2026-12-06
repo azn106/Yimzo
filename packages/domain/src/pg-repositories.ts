@@ -1960,6 +1960,7 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
         userId: p.user_id,
         name: p.name,
         description: p.description,
+        coverPath: p.cover_path ?? null,
         createdAt: new Date(p.created_at),
         updatedAt: new Date(p.updated_at),
       },
@@ -1983,6 +1984,7 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
       userId: p.user_id,
       name: p.name,
       description: p.description,
+      coverPath: p.cover_path ?? null,
       createdAt: new Date(p.created_at),
       updatedAt: new Date(p.updated_at),
     };
@@ -1991,12 +1993,17 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
   async updatePlaylist(
     playlistId: number,
     userId: number,
-    patch: { name?: string; description?: string | null },
+    patch: { name?: string; description?: string | null; coverPath?: string | null },
   ): Promise<PlaylistRecord | null> {
     const res = await this.db.query(
-      `UPDATE playlists SET name = COALESCE($3, name), description = COALESCE($4, description), updated_at = NOW()
+      `UPDATE playlists SET
+         name = COALESCE($3, name),
+         description = COALESCE($4, description),
+         cover_path = CASE WHEN $5 THEN $6 ELSE cover_path END,
+         updated_at = NOW()
        WHERE id = $1 AND user_id = $2 RETURNING *`,
-      [playlistId, userId, patch.name ?? null, patch.description ?? null],
+      [playlistId, userId, patch.name ?? null, patch.description ?? null,
+        Object.prototype.hasOwnProperty.call(patch, 'coverPath'), patch.coverPath ?? null],
     );
     const p = res.rows[0];
     return p
