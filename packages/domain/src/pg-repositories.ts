@@ -1542,7 +1542,7 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
       artworkLibraryId: r.artwork_library_id ?? null,
       musicbrainzId: r.musicbrainz_id ?? null,
       songCount: r.song_count,
-    })).filter((artist) => artist.songCount > 0);
+    }));
   }
 
   async listAlbums(): Promise<Array<AlbumRecord & { artistName: string; songCount: number }>> {
@@ -1562,7 +1562,7 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
       artworkPath: r.artwork_path,
       artistName: r.artist_name ?? 'Unknown Artist',
       songCount: r.song_count,
-    })).filter((album) => album.songCount > 0);
+    }));
   }
 
   async listSongs(filter?: {
