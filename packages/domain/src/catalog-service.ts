@@ -270,7 +270,12 @@ export class CatalogService {
       hasElrc,
       lrcOffsetMs: song.lrcOffsetMs,
       elrcOffsetMs: song.elrcOffsetMs,
-      artworkUrl: song.artworkPath ? `/api/songs/${song.id}/artwork` : null,
+      // A song artwork URL is a universal fallback endpoint: it serves the song
+      // cover first, then album art, then artist art. This also keeps Now Playing
+      // and Android media-session metadata on one stable artwork URL.
+      artworkUrl: song.artworkPath || album?.artworkPath || artistRows.some((artist) => artist.artworkPath)
+        ? `/api/songs/${song.id}/artwork`
+        : null,
       artistArtworkUrl: artistRows[0]?.artworkPath ? `/api/artists/${artistRows[0].id}/artwork` : null,
       albumArtworkUrl: album?.artworkPath ? `/api/albums/${album.id}/artwork` : null,
       year: song.year ?? null,
