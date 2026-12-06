@@ -65,6 +65,14 @@ export const InstantSearchSuggestionSchema = z.object({
 });
 export type InstantSearchSuggestion = z.infer<typeof InstantSearchSuggestionSchema>;
 
+ 
+// Keyset page parameters for the large artist and album catalogue lists.
+export const CatalogPageQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+  cursor: z.string().min(1).max(2048).optional(),
+});
+export type CatalogPageQuery = z.infer<typeof CatalogPageQuerySchema>;
+
 export const SongDtoSchema = z.object({
   id: z.number().int().positive(),
   libraryId: z.number().int().positive(),
