@@ -324,7 +324,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL schema migrations', () => {
       const migrationCount = await scoped.query<{ count: string }>(
         'SELECT COUNT(*)::text AS count FROM schema_migrations',
       );
-      expect(migrationCount.rows[0]?.count).toBe('16');
+      expect(migrationCount.rows[0]?.count).toBe('18');
 
       const replacementIndex = await scoped.query<{ indexname: string }>(
         `SELECT indexname FROM pg_indexes
@@ -589,7 +589,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL schema migrations', () => {
       const repeatedCount = await scoped.query<{ count: string }>(
         'SELECT COUNT(*)::text AS count FROM schema_migrations',
       );
-      expect(repeatedCount.rows[0]?.count).toBe('16');
+      expect(repeatedCount.rows[0]?.count).toBe('18');
     });
   });
 
@@ -617,7 +617,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL schema migrations', () => {
       const migrationCount = await scoped.query<{ count: string }>(
         'SELECT COUNT(*)::text AS count FROM schema_migrations',
       );
-      expect(migrationCount.rows[0]?.count).toBe('16');
+      expect(migrationCount.rows[0]?.count).toBe('18');
     });
   });
 
