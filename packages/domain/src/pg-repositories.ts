@@ -534,7 +534,7 @@ export class PgMediaAssetRepository implements MediaAssetRepositoryPort {
     songId?: number;
     replacementJobId?: string;
   }): Promise<MediaActivationJournalRecord[]> {
-    const conditions: string[] = [];
+    const conditions: string[] = ['s.is_hidden = FALSE'];
     const params: unknown[] = [];
     if (filter?.songId !== undefined) {
       params.push(filter.songId);
@@ -1253,6 +1253,7 @@ export class PgSessionRepository implements SessionRepositoryPort {
         lrcOffsetMs: r.lrc_offset_ms,
         elrcOffsetMs: r.elrc_offset_ms,
         activeAssetVersion: r.active_asset_version,
+      isHidden: Boolean(r.is_hidden),
         createdAt: new Date(r.created_at),
         updatedAt: new Date(r.updated_at),
       },
@@ -1523,9 +1524,9 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
       `SELECT a.*,
               (SELECT COUNT(*)::int
                  FROM (
-                   SELECT s.id AS song_id FROM songs s WHERE s.artist_id = a.id
+                   SELECT s.id AS song_id FROM songs s WHERE s.artist_id = a.id AND s.is_hidden = FALSE
                    UNION
-                   SELECT sa.song_id FROM song_artists sa WHERE sa.artist_id = a.id
+                   SELECT sa.song_id FROM song_artists sa INNER JOIN songs s ON s.id = sa.song_id WHERE sa.artist_id = a.id AND s.is_hidden = FALSE
                  ) artist_songs) AS song_count
          FROM artists a
         ORDER BY a.name ASC`,
@@ -1550,7 +1551,7 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
       `SELECT alb.*, a.name AS artist_name, COUNT(s.id)::int AS song_count
        FROM albums alb
        LEFT JOIN artists a ON a.id = alb.artist_id
-       LEFT JOIN songs s ON s.album_id = alb.id
+       LEFT JOIN songs s ON s.album_id = alb.id AND s.is_hidden = FALSE
        GROUP BY alb.id, a.name
        ORDER BY alb.title ASC`,
     );
@@ -1597,6 +1598,21 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
     const whereClause = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
     const res = await this.db.query(`SELECT s.* FROM songs s ${joinClause} ${whereClause}`, params);
     return res.rows.map((r) => this.mapSong(r));
+  }
+
+  async deleteSong(id: number): Promise<boolean> {
+    return this.db.withTransaction(async (_tx, client) => {
+      const locked = await client.query('SELECT id FROM songs WHERE id = $1 FOR UPDATE', [id]);
+      if (!locked.rows[0]) return false;
+      const updated = await client.query(
+        'UPDATE songs SET is_hidden = TRUE, updated_at = NOW() WHERE id = $1 AND is_hidden = FALSE',
+        [id],
+      );
+      if ((updated.rowCount ?? 0) === 0) return false;
+      await client.query('DELETE FROM playlist_songs WHERE song_id = $1', [id]);
+      await client.query('DELETE FROM favorites WHERE song_id = $1', [id]);
+      return true;
+    });
   }
 
   async findSongById(id: number): Promise<SongRecord | null> {
