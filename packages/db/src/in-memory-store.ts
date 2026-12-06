@@ -91,6 +91,7 @@ export interface SongRecord {
   lrcOffsetMs: number;
   elrcOffsetMs: number;
   activeAssetVersion: number;
+  isHidden?: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
