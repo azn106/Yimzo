@@ -3,6 +3,30 @@ import type { DbHandle } from '@yimsta/db';
 import { PgCatalogRepository } from '@yimsta/domain';
 
 describe('PostgreSQL catalogue keyset pagination', () => {
+  it('returns capped song, artist and album prefix suggestions from one indexed SQL query', async () => {
+    const query = vi.fn().mockResolvedValue({ rows: [
+      { type: 'song', id: 12, title: 'Bohemian Rhapsody', subtitle: 'Queen', artwork_url: '/api/songs/12/artwork' },
+      { type: 'artist', id: 4, title: 'Bon Jovi', subtitle: 'Artist', artwork_url: null },
+      { type: 'album', id: 8, title: 'Born to Run', subtitle: 'Bruce Springsteen', artwork_url: '/api/albums/8/artwork' },
+    ], rowCount: 3 });
+    const repo = new PgCatalogRepository({ query } as unknown as DbHandle);
+
+    const result = await repo.searchInstant('bo', 8);
+
+    expect(result).toEqual([
+      { type: 'song', id: '12', title: 'Bohemian Rhapsody', subtitle: 'Queen', artworkUrl: '/api/songs/12/artwork' },
+      { type: 'artist', id: '4', title: 'Bon Jovi', subtitle: 'Artist', artworkUrl: null },
+      { type: 'album', id: '8', title: 'Born to Run', subtitle: 'Bruce Springsteen', artworkUrl: '/api/albums/8/artwork' },
+    ]);
+    expect(query).toHaveBeenCalledOnce();
+    const [sql, params] = query.mock.calls[0];
+    expect(sql).toContain('LOWER(s.title) LIKE LOWER($1) || \'%\'');
+    expect(sql).toContain('LOWER(a.name) LIKE LOWER($1) || \'%\'');
+    expect(sql).toContain('LOWER(alb.title) LIKE LOWER($1) || \'%\'');
+    expect(sql).toContain('LIMIT $2');
+    expect(params).toEqual(['bo', 8]);
+  });
+
   it('filters, sorts and advances using a compound sort-value/id cursor in SQL', async () => {
     const query = vi.fn()
       .mockResolvedValueOnce({ rows: [{ total: 101 }], rowCount: 1 })
