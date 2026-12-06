@@ -1,8 +1,10 @@
 import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
+import path from 'node:path';
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Inject,
   NotFoundException,
@@ -94,6 +96,53 @@ export class LyricsController {
     });
 
     return { ok: true, format: input.format, path: writtenPath };
+  }
+
+  @Delete('songs/:id/lyrics')
+  @Delete('songs/:id/lrc')
+  async deleteSongLyrics(@Req() req: Request, @Param('id', ParseIntPipe) id: number) {
+    await requireUser(this.ctx, req);
+    const song = await this.ctx.catalogRepo.findSongById(id);
+    if (!song) throw new NotFoundException(`Song ${id} not found`);
+
+    const record = await this.ctx.catalogRepo.getLyricsBySongId(id);
+    const library = await this.ctx.catalogRepo.findLibraryById(song.libraryId);
+    const protectedAudioPaths = new Set(
+      [song.mainAudioPath, song.instrumentalAudioPath]
+        .filter((value): value is string => Boolean(value))
+        .map((value) => path.resolve(value)),
+    );
+
+    if (record && library) {
+      const root = path.resolve(library.path);
+      for (const candidate of [record.lrcPath, record.elrcPath]) {
+        if (!candidate) continue;
+        const target = path.resolve(candidate);
+        const relative = path.relative(root, target);
+        const isInsideLibrary =
+          relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative);
+        if (
+          isInsideLibrary &&
+          target.toLowerCase().endsWith('.lrc') &&
+          !protectedAudioPaths.has(target)
+        ) {
+          try {
+            await fs.unlink(target);
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+          }
+        }
+      }
+    }
+
+    await this.ctx.catalogRepo.upsertLyricsPaths({
+      songId: id,
+      lrcPath: null,
+      elrcPath: null,
+      source: 'manual',
+    });
+    await this.ctx.catalogRepo.deactivateAllLyricAssets(id);
+    return { ok: true, songId: id, deleted: true };
   }
 
   @Put('songs/:id/lyrics/offset')
