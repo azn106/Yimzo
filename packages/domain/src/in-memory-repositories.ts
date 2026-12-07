@@ -989,6 +989,29 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
     return created;
   }
 
+  async listArtistsPage(filter: { limit: number; afterName?: string; afterId?: number }): Promise<{ rows: Array<ArtistRecord & { songCount: number }>; total: number }> {
+    const all = await this.listArtists();
+    const sorted = all.sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()) || a.id - b.id);
+    const remaining = filter.afterName !== undefined && filter.afterId !== undefined
+      ? sorted.filter((artist) => artist.name.toLowerCase() > filter.afterName!.toLowerCase()
+          || (artist.name.toLowerCase() === filter.afterName!.toLowerCase() && artist.id > filter.afterId!))
+      : sorted;
+    return { total: all.length, rows: remaining.slice(0, filter.limit + 1) };
+  }
+
+  async listAlbumsPage(filter: { limit: number; afterTitle?: string; afterId?: number }): Promise<{ rows: Array<AlbumRecord & { artistName: string; songCount: number; artistArtworkPath?: string | null }>; total: number }> {
+    const all = (await this.listAlbums()).map((album) => ({
+      ...album,
+      artistArtworkPath: this.store.data.artists.find((artist) => artist.id === album.artistId)?.artworkPath ?? null,
+    }));
+    const sorted = all.sort((a, b) => a.title.toLowerCase().localeCompare(b.title.toLowerCase()) || a.id - b.id);
+    const remaining = filter.afterTitle !== undefined && filter.afterId !== undefined
+      ? sorted.filter((album) => album.title.toLowerCase() > filter.afterTitle!.toLowerCase()
+          || (album.title.toLowerCase() === filter.afterTitle!.toLowerCase() && album.id > filter.afterId!))
+      : sorted;
+    return { total: all.length, rows: remaining.slice(0, filter.limit + 1) };
+  }
+
   async listArtists(): Promise<Array<ArtistRecord & { songCount: number }>> {
     return this.store.data.artists.map((a) => {
       const songIds = new Set<number>();

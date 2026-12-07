@@ -38,6 +38,9 @@ export const SongFilterQuerySchema = z.object({
   sort: z.enum(['title', 'artist', 'album', 'recent', 'duration']).default('title'),
   order: z.enum(['asc', 'desc']).default('asc'),
   limit: z.coerce.number().int().min(1).max(500).default(100),
+  // Cursor is an opaque, server-issued keyset bookmark. Offset remains for older clients.
+  cursor: z.string().min(1).max(2048).optional(),
+  startsWith: z.string().trim().min(1).max(4).optional(),
   offset: z.coerce.number().int().min(0).default(0),
   playlistId: z.coerce.number().int().positive().optional(),
   artistId: z.coerce.number().int().positive().optional(),
@@ -46,6 +49,29 @@ export const SongFilterQuerySchema = z.object({
   audioMode: z.enum(['original', 'instrumental']).optional(),
 });
 export type SongFilterQuery = z.infer<typeof SongFilterQuerySchema>;
+
+export const InstantSearchQuerySchema = z.object({
+  q: z.string().trim().min(2).max(100),
+  limit: z.coerce.number().int().min(1).max(8).default(8),
+});
+export type InstantSearchQuery = z.infer<typeof InstantSearchQuerySchema>;
+
+export const InstantSearchSuggestionSchema = z.object({
+  type: z.enum(['song', 'artist', 'album']),
+  id: z.string().min(1),
+  title: z.string(),
+  subtitle: z.string(),
+  artworkUrl: z.string().nullable(),
+});
+export type InstantSearchSuggestion = z.infer<typeof InstantSearchSuggestionSchema>;
+
+ 
+// Keyset page parameters for the large artist and album catalogue lists.
+export const CatalogPageQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+  cursor: z.string().min(1).max(2048).optional(),
+});
+export type CatalogPageQuery = z.infer<typeof CatalogPageQuerySchema>;
 
 export const SongDtoSchema = z.object({
   id: z.number().int().positive(),

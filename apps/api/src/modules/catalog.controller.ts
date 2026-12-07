@@ -26,12 +26,31 @@ import {
   CreatePlaylistSchema,
   SharePlaylistSchema,
   SongFilterQuerySchema,
+  InstantSearchQuerySchema,
+  CatalogPageQuerySchema,
   type SongDto,
   UpdatePlaylistSchema,
 } from '@yimsta/contracts';
 import { DomainAuthError, validateMediaLibraryPath } from '@yimsta/domain';
 import { extractGuestToken, requireAdmin, requireUser, tryOptionalUser } from '../runtime/auth-guards.js';
 import { YIMSTA_CONTEXT, type YimstaContext } from '../runtime/yimsta-context.js';
+
+function decodeCatalogCursor(raw?: string): { value: string; id: number } | undefined {
+  if (!raw) return undefined;
+  try {
+    const parsed = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8')) as { value?: unknown; id?: unknown };
+    if (typeof parsed.value !== 'string' || !Number.isSafeInteger(parsed.id) || Number(parsed.id) <= 0) {
+      throw new Error('Invalid cursor payload');
+    }
+    return { value: parsed.value, id: Number(parsed.id) };
+  } catch {
+    throw new BadRequestException('Invalid catalogue cursor');
+  }
+}
+
+function encodeCatalogCursor(value: string, id: number): string {
+  return Buffer.from(JSON.stringify({ value, id }), 'utf8').toString('base64url');
+}
 
 function getAudioMimeType(filePath: string): string {
   const ext = path.extname(filePath).toLowerCase();
@@ -105,6 +124,26 @@ export class CatalogController {
     const deleted = await this.ctx.catalogRepo.deleteLibrary(id);
     if (!deleted) throw new NotFoundException(`Library ${id} not found`);
     return { ok: true };
+  }
+
+  @Get('search/instant')
+  async instantSearch(@Req() req: Request, @Query() query: Record<string, unknown>) {
+    const user = await tryOptionalUser(this.ctx, req);
+    if (!user) {
+      const guestJwt = extractGuestToken(req);
+      if (!guestJwt) {
+        await requireUser(this.ctx, req);
+      } else {
+        const claims = this.ctx.authService.verifyGuestToken(guestJwt);
+        await this.ctx.sessionCoordinator.assertValidGuestController(
+          claims.sessionId,
+          claims.controllerId,
+          claims.jti,
+        );
+      }
+    }
+    const parsed = InstantSearchQuerySchema.parse(query);
+    return { items: await this.ctx.catalogService.instantSearch(parsed.q, parsed.limit) };
   }
 
   @Get('songs')
@@ -491,28 +530,69 @@ export class CatalogController {
   }
 
   @Get('artists')
-  async listArtists(@Req() req: Request) {
+  async listArtists(@Req() req: Request, @Query() query: Record<string, unknown>) {
     await requireUser(this.ctx, req);
-    return { artists: await this.ctx.catalogRepo.listArtists() };
+    // Keep the original complete-list response for older clients. New clients
+    // pass limit/cursor and receive a bounded keyset page.
+    if (query.limit === undefined && query.cursor === undefined) {
+      return { artists: await this.ctx.catalogRepo.listArtists() };
+    }
+    const parsed = CatalogPageQuerySchema.parse(query);
+    const cursor = decodeCatalogCursor(parsed.cursor);
+    const page = await this.ctx.catalogRepo.listArtistsPage({
+      limit: parsed.limit,
+      afterName: cursor?.value,
+      afterId: cursor?.id,
+    });
+    const hasMore = page.rows.length > parsed.limit;
+    const items = page.rows.slice(0, parsed.limit);
+    const last = items.at(-1);
+    return {
+      items,
+      total: page.total,
+      nextCursor: hasMore && last ? encodeCatalogCursor(last.name, last.id) : null,
+    };
   }
 
   @Get('albums')
-  async listAlbums(@Req() req: Request) {
+  async listAlbums(@Req() req: Request, @Query() query: Record<string, unknown>) {
     await requireUser(this.ctx, req);
-    const [albums, artists] = await Promise.all([
-      this.ctx.catalogRepo.listAlbums(),
-      this.ctx.catalogRepo.listArtists(),
-    ]);
-    const artistArtworkById = new Map(
-      artists.filter((artist) => artist.artworkPath).map((artist) => [artist.id, artist.artworkPath]),
-    );
+    if (query.limit === undefined && query.cursor === undefined) {
+      const [albums, artists] = await Promise.all([
+        this.ctx.catalogRepo.listAlbums(),
+        this.ctx.catalogRepo.listArtists(),
+      ]);
+      const artistArtworkById = new Map(
+        artists.filter((artist) => artist.artworkPath).map((artist) => [artist.id, artist.artworkPath]),
+      );
+      return {
+        albums: albums.map((album) => ({
+          ...album,
+          artworkUrl: album.artworkPath || artistArtworkById.has(album.artistId)
+            ? `/api/albums/${album.id}/artwork`
+            : null,
+        })),
+      };
+    }
+    const parsed = CatalogPageQuerySchema.parse(query);
+    const cursor = decodeCatalogCursor(parsed.cursor);
+    const page = await this.ctx.catalogRepo.listAlbumsPage({
+      limit: parsed.limit,
+      afterTitle: cursor?.value,
+      afterId: cursor?.id,
+    });
+    const hasMore = page.rows.length > parsed.limit;
+    const items = page.rows.slice(0, parsed.limit).map((album) => ({
+      ...album,
+      artworkUrl: album.artworkPath || album.artistArtworkPath
+        ? `/api/albums/${album.id}/artwork`
+        : null,
+    }));
+    const last = items.at(-1);
     return {
-      albums: albums.map((album) => ({
-        ...album,
-        artworkUrl: album.artworkPath || artistArtworkById.has(album.artistId)
-          ? `/api/albums/${album.id}/artwork`
-          : null,
-      })),
+      items,
+      total: page.total,
+      nextCursor: hasMore && last ? encodeCatalogCursor(last.title, last.id) : null,
     };
   }
 

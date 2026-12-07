@@ -109,13 +109,33 @@ export interface CatalogRepositoryPort {
   }): Promise<AlbumRecord>;
   listArtists(): Promise<Array<ArtistRecord & { songCount: number }>>;
   listAlbums(): Promise<Array<AlbumRecord & { artistName: string; songCount: number }>>;
+  listArtistsPage(filter: { limit: number; afterName?: string; afterId?: number }): Promise<{ rows: Array<ArtistRecord & { songCount: number }>; total: number }>;
+  listAlbumsPage(filter: { limit: number; afterTitle?: string; afterId?: number }): Promise<{ rows: Array<AlbumRecord & { artistName: string; songCount: number; artistArtworkPath?: string | null }>; total: number }>;
 
+  searchInstant?(query: string, limit: number): Promise<Array<{
+    type: 'song' | 'artist' | 'album'; id: string; title: string; subtitle: string; artworkUrl: string | null;
+  }>>;
   listSongs(filter?: {
     playlistId?: number;
     artistId?: number;
     albumId?: number;
     favoritesForUserId?: number;
   }): Promise<SongRecord[]>;
+  listSongsPage?(filter: {
+    playlistId?: number;
+    artistId?: number;
+    albumId?: number;
+    favoritesForUserId?: number;
+    query?: string;
+    startsWith?: string;
+    audioMode?: 'original' | 'instrumental';
+    sort: 'title' | 'artist' | 'album' | 'recent' | 'duration';
+    order: 'asc' | 'desc';
+    limit: number;
+    offset?: number;
+    cursorValue?: string | number;
+    cursorId?: number;
+  }): Promise<{ rows: SongRecord[]; total: number }>;
   findSongById(id: number): Promise<SongRecord | null>;
   deleteSong(id: number): Promise<boolean>;
   findSongsByLibrary(libraryId: number): Promise<SongRecord[]>;
@@ -296,51 +316,130 @@ export class CatalogService {
     };
   }
 
-  async querySongs(filter: SongFilterQuery, userId?: number): Promise<{ items: SongDto[]; total: number }> {
+  async querySongs(filter: SongFilterQuery, userId?: number): Promise<{ items: SongDto[]; total: number; nextCursor: string | null }> {
+    if (this.repo.listSongsPage) {
+      type CursorPayload = { version: 1; sort: SongFilterQuery['sort']; order: SongFilterQuery['order']; filterKey: string; value: string | number; id: number };
+      const filterKey = crypto.createHash('sha256').update(JSON.stringify({
+        playlistId: filter.playlistId ?? null,
+        artistId: filter.artistId ?? null,
+        albumId: filter.albumId ?? null,
+        favoritesOnly: Boolean(filter.favoritesOnly),
+        favoritesUserId: filter.favoritesOnly ? userId ?? null : null,
+        audioMode: filter.audioMode ?? null,
+        query: filter.query?.trim() ?? '',
+        startsWith: filter.startsWith?.trim().toLowerCase() ?? '',
+      })).digest('base64url');
+      let cursor: CursorPayload | undefined;
+      if (filter.cursor) {
+        try {
+          const decoded = JSON.parse(Buffer.from(filter.cursor, 'base64url').toString('utf8')) as Partial<CursorPayload>;
+          if (
+            decoded.version !== 1 ||
+            decoded.sort !== filter.sort ||
+            decoded.order !== filter.order ||
+            decoded.filterKey !== filterKey ||
+            (typeof decoded.value !== 'string' && typeof decoded.value !== 'number') ||
+            !Number.isSafeInteger(decoded.id) ||
+            Number(decoded.id) <= 0
+          ) throw new Error('Invalid cursor');
+          cursor = decoded as CursorPayload;
+        } catch {
+          throw new Error('Invalid or incompatible song catalogue cursor');
+        }
+      }
+
+      const page = await this.repo.listSongsPage({
+        playlistId: filter.playlistId,
+        artistId: filter.artistId,
+        albumId: filter.albumId,
+        favoritesForUserId: filter.favoritesOnly ? userId : undefined,
+        query: filter.query,
+        startsWith: filter.startsWith,
+        audioMode: filter.audioMode,
+        sort: filter.sort,
+        order: filter.order,
+        limit: filter.limit,
+        offset: filter.cursor ? 0 : filter.offset,
+        cursorValue: cursor?.value,
+        cursorId: cursor?.id,
+      });
+      const items = await Promise.all(page.rows.map((song) => this.toSongDto(song)));
+      let nextCursor: string | null = null;
+      if (page.rows.length === filter.limit && items.length > 0) {
+        const lastIndex = items.length - 1;
+        const last = items[lastIndex];
+        const row = page.rows[lastIndex];
+        let value: string | number;
+        switch (filter.sort) {
+          case 'artist':
+            value = (last.artists.find((artist) => artist.id === row.artistId)?.name ?? '').toLowerCase();
+            break;
+          case 'album':
+            value = (last.album ?? '').toLowerCase();
+            break;
+          case 'duration':
+            value = last.duration;
+            break;
+          case 'recent':
+            value = last.createdAt;
+            break;
+          case 'title':
+          default:
+            value = last.title.toLowerCase();
+            break;
+        }
+        nextCursor = Buffer.from(JSON.stringify({
+          version: 1,
+          sort: filter.sort,
+          order: filter.order,
+          filterKey,
+          value,
+          id: row.id,
+        })).toString('base64url');
+      }
+      return { items, total: page.total, nextCursor };
+    }
+
+    // Compatibility fallback for repository implementations that have not yet
+    // implemented database-backed keyset pagination (for example, test stores).
     const rows = await this.repo.listSongs({
       playlistId: filter.playlistId,
       artistId: filter.artistId,
       albumId: filter.albumId,
       favoritesForUserId: filter.favoritesOnly ? userId : undefined,
     });
-
-    // Keep metadata-only tombstones out of the active library while retaining their
-    // database identity for download history and future re-download matching.
     const availableRows = rows.filter((song) =>
       Boolean(song.mainAudioPath || song.instrumentalAudioPath),
     );
-    let dtos = await Promise.all(availableRows.map((s) => this.toSongDto(s)));
-
-    if (filter.audioMode === 'instrumental') {
-      dtos = dtos.filter((d) => d.hasInstrumental);
-    } else if (filter.audioMode === 'original') {
-      dtos = dtos.filter((d) => d.hasOriginal);
-    }
-
-    if (filter.query?.trim()) {
-      dtos = dtos.filter((d) => matchSong(d, filter.query!));
-    }
-
+    let dtos = await Promise.all(availableRows.map((song) => this.toSongDto(song)));
+    if (filter.audioMode === 'instrumental') dtos = dtos.filter((dto) => dto.hasInstrumental);
+    else if (filter.audioMode === 'original') dtos = dtos.filter((dto) => dto.hasOriginal);
+    if (filter.query?.trim()) dtos = dtos.filter((dto) => matchSong(dto, filter.query!));
+    if (filter.startsWith?.trim()) dtos = dtos.filter((dto) => dto.title.toLowerCase().startsWith(filter.startsWith!.toLowerCase()));
     const dir = filter.order === 'desc' ? -1 : 1;
     dtos.sort((a, b) => {
       switch (filter.sort) {
-        case 'artist':
-          return a.artist.localeCompare(b.artist) * dir;
-        case 'album':
-          return (a.album ?? '').localeCompare(b.album ?? '') * dir;
-        case 'duration':
-          return (a.duration - b.duration) * dir;
-        case 'recent':
-          return a.createdAt.localeCompare(b.createdAt) * dir;
+        case 'artist': return a.artist.localeCompare(b.artist) * dir || (a.id - b.id) * dir;
+        case 'album': return (a.album ?? '').localeCompare(b.album ?? '') * dir || (a.id - b.id) * dir;
+        case 'duration': return (a.duration - b.duration) * dir || (a.id - b.id) * dir;
+        case 'recent': return a.createdAt.localeCompare(b.createdAt) * dir || (a.id - b.id) * dir;
         case 'title':
-        default:
-          return a.title.localeCompare(b.title) * dir;
+        default: return a.title.localeCompare(b.title) * dir || (a.id - b.id) * dir;
       }
     });
-
     const total = dtos.length;
-    const items = dtos.slice(filter.offset, filter.offset + filter.limit);
-    return { items, total };
+    const start = filter.offset;
+    const items = dtos.slice(start, start + filter.limit);
+    return { items, total, nextCursor: null };
+  }
+
+  async instantSearch(query: string, limit = 8): Promise<Array<{
+    type: 'song' | 'artist' | 'album'; id: string; title: string; subtitle: string; artworkUrl: string | null;
+  }>> {
+    const normalized = query.trim();
+    if (normalized.length < 2) return [];
+    if (!this.repo.searchInstant) throw new Error('Instant catalogue search is not supported by this repository');
+    return this.repo.searchInstant(normalized, Math.max(1, Math.min(limit, 8)));
   }
 
   async scanLibrary(libraryId: number): Promise<{
