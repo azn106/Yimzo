@@ -3267,6 +3267,12 @@ export default function RoomSession() {
                     );
                   })}
 
+                  {externalSearchError && (
+                    <div className="mx-1 mb-3 rounded-xl border border-amber-500/20 bg-amber-500/5 px-3 py-2 text-xs text-amber-300">
+                      Download search unavailable: {externalSearchError}
+                    </div>
+                  )}
+
                   {isSearching && (
                     <div className="py-8 text-center text-zinc-400">
                       <div className="w-6 h-6 border-2 border-[#F472B6] border-t-transparent rounded-full animate-spin mx-auto mb-2" />
