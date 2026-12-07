@@ -137,6 +137,7 @@ export interface CatalogRepositoryPort {
     cursorId?: number;
   }): Promise<{ rows: SongRecord[]; total: number }>;
   findSongById(id: number): Promise<SongRecord | null>;
+  findSongsByIds(ids: number[]): Promise<SongRecord[]>;
   deleteSong(id: number): Promise<boolean>;
   findSongsByLibrary(libraryId: number): Promise<SongRecord[]>;
   upsertSongFromScan(params: {
