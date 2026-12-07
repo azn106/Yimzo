@@ -24,6 +24,16 @@ export function detectLibraryKeyboardMode(
     return 'ui';
   }
 
+  // A pointerless, non-touch browser is typical of a TV remote-only environment.
+  if (
+    capabilities.noPointer === true &&
+    capabilities.coarsePointer !== true &&
+    capabilities.finePointer !== true &&
+    maxTouchPoints === 0
+  ) {
+    return 'ui';
+  }
+
   // Phones always use the native/system keyboard, including Android phones.
   if (/(iphone|ipod|android.*mobile|windows phone|mobile safari)/i.test(userAgent)) {
     return 'system';
