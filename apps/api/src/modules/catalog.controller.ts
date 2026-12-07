@@ -637,11 +637,10 @@ export class CatalogController {
     const user = await requireUser(this.ctx, req);
     const found = await this.ctx.catalogRepo.getPlaylistWithSongs(id, user.sub);
     if (!found) throw new NotFoundException(`Playlist ${id} not found`);
+    const songRows = await this.ctx.catalogRepo.findSongsByIds(found.songIds);
+    const songDtos = await this.ctx.catalogService.toSongDtos(songRows);
     const songs = await Promise.all(
-      found.songIds.map(async (sid) => {
-        const s = await this.ctx.catalogRepo.findSongById(sid);
-        return s ? this.withInstrumentalAvailability(await this.ctx.catalogService.toSongDto(s)) : null;
-      }),
+      songDtos.map((song) => this.withInstrumentalAvailability(song)),
     );
     const sharedUsers = await Promise.all(
       found.sharedUserIds.map(async (userId) => {
@@ -659,7 +658,7 @@ export class CatalogController {
         permission: isOwner ? 'owner' : 'view',
       },
       songIds: found.songIds,
-      songs: songs.filter(Boolean),
+      songs,
       sharedUserIds: found.sharedUserIds,
       sharedUsers: sharedUsers.filter(Boolean),
     };
