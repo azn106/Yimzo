@@ -136,3 +136,35 @@ describe('PostgreSQL catalogue keyset pagination', () => {
     expect(lyrics.get(11)?.lrcPath).toBe('/11.lrc');
     expect(lyrics.has(12)).toBe(false);
   });
+
+  
+  it('loads an artist by ID without scanning the artist catalogue', async () => {
+    const query = vi.fn().mockResolvedValue({
+      rows: [{
+        id: 42,
+        name: 'Example Artist',
+        artwork_path: '/artists/42/cover.jpg',
+        artwork_source: 'local',
+        artwork_source_url: null,
+        artwork_verified: true,
+        artwork_fetched_at: null,
+        artwork_refresh_after: null,
+        artwork_library_id: 1,
+        musicbrainz_id: null,
+      }],
+      rowCount: 1,
+    });
+    const repo = new PgCatalogRepository({ query } as unknown as DbHandle);
+
+    const artist = await repo.getArtistById(42);
+
+    expect(query).toHaveBeenCalledOnce();
+    expect(query.mock.calls[0][0]).toContain('FROM artists WHERE id = $1');
+    expect(query.mock.calls[0][1]).toEqual([42]);
+    expect(artist).toMatchObject({
+      id: 42,
+      name: 'Example Artist',
+      artworkPath: '/artists/42/cover.jpg',
+      artworkVerified: true,
+    });
+  });
