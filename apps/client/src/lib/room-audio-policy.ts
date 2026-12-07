@@ -23,3 +23,16 @@ export function shouldPlayBackgroundMusic(state: BackgroundMusicEligibility): bo
     !state.playbackPlaying &&
     !state.audioActuallyPlaying;
 }
+/** Stop the outgoing karaoke media source before BGM is allowed to resume. */
+export function stopKaraokeAudio(
+  audio: Pick<HTMLAudioElement, 'pause' | 'currentTime'> | null,
+): boolean {
+  if (!audio) return false;
+  try {
+    audio.pause();
+    audio.currentTime = 0;
+    return true;
+  } catch {
+    return false;
+  }
+}
