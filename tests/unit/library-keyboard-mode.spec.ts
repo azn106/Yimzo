@@ -36,6 +36,16 @@ describe('detectLibraryKeyboardMode', () => {
     expect(detectLibraryKeyboardMode({ userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Mobile Safari/537.36' })).toBe('system');
   });
 
+  it('uses the UI keyboard on touch-only Windows tablets', () => {
+    expect(detectLibraryKeyboardMode({
+      userAgent: 'Mozilla/5.0 (Windows NT 10.0; ARM64; Touch)',
+      platform: 'Win32',
+      maxTouchPoints: 10,
+      coarsePointer: true,
+      finePointer: false,
+    })).toBe('ui');
+  });
+
   it('keeps Windows touch laptops on the physical/system keyboard path', () => {
     const capabilities: LibraryKeyboardCapabilities = {
       userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
