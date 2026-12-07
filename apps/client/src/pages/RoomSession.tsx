@@ -34,7 +34,7 @@ import {
   getCalibrationTargetTimeSec,
 } from '../utils/lyricsCalibration';
 import { filterSongs, SearchableSong } from '../lib/search-utils';
-import { shouldPlayBackgroundMusic } from '../lib/room-audio-policy';
+import { shouldPlayBackgroundMusic, stopKaraokeAudio } from '../lib/room-audio-policy';
 import {
   detectLibraryKeyboardMode,
   getLibraryKeyboardModePreference,
@@ -1887,13 +1887,8 @@ export default function RoomSession() {
     // the queue. Otherwise the BGM coordinator can resume while this element
     // continues playing the skipped song.
     const audio = audioRef.current;
-    if (audio) {
-      try {
-        audio.pause();
-        audio.currentTime = 0;
-      } catch (error) {
-        console.warn('[AUDIO] Failed to stop skipped karaoke track:', error);
-      }
+    if (!stopKaraokeAudio(audio)) {
+      console.warn('[AUDIO] Failed to stop skipped karaoke track.');
     }
     setPlaying(false);
     setCurrentTime(0);
@@ -2001,11 +1996,8 @@ export default function RoomSession() {
     // A cleared current song must also stop the previous media element. Returning
     // early here leaves the skipped source audible after room state advances.
     if (!currentSong) {
-      try {
-        audioRef.current.pause();
-        audioRef.current.currentTime = 0;
-      } catch (error) {
-        console.warn('[AUDIO] Failed to stop audio after current song cleared:', error);
+      if (!stopKaraokeAudio(audioRef.current)) {
+        console.warn('[AUDIO] Failed to stop audio after current song cleared.');
       }
       setKaraokeAudioActuallyPlaying(false);
       setAudioAutoplayBlocked(false);
