@@ -1141,14 +1141,25 @@ export default function RoomSession() {
   const sendPlaybackCommand = (command: Record<string, unknown>) => {
     if (!sessionId) return;
     if (ws?.connected && roomSocketJoinedRef.current) {
-      ws.emit('playback:command', { sessionId, ...command });
+      // The gateway broadcasts the committed room state before acknowledging.
+      // Only fetch a snapshot if the command was rejected.
+      ws.emit('playback:command', { sessionId, ...command }, (ack: { ok?: boolean; error?: string }) => {
+        if (!ack?.ok) {
+          console.warn('Playback command was rejected:', ack?.error || 'Unknown socket error');
+          void fetchState();
+        }
+      });
       return;
     }
+    // Do not race the state refresh against the command transaction.
     void fetch(`/api/karaoke/sessions/${sessionId}/command`, {
       method: 'POST',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(command),
+    }).then(async (response) => {
+      if (!response.ok) throw new Error(`Playback command failed with HTTP ${response.status}`);
+      await fetchState();
     }).catch((error) => console.error('Playback command failed:', error));
   };
 
@@ -1872,7 +1883,6 @@ export default function RoomSession() {
   const handleSkip = async () => {
     if (!isHost) return;
     sendPlaybackCommand({ command: 'SKIP' });
-    fetchState();
   };
 
   const handleRestart = () => {
@@ -1964,7 +1974,6 @@ export default function RoomSession() {
   const handleSongEnded = async () => {
     if (!isHost) return;
     sendPlaybackCommand({ command: 'SONG_FINISHED' });
-    fetchState();
   };
 
   // Host Audio Playback Synchronization Effect
