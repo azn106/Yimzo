@@ -1518,8 +1518,13 @@ export default function RoomSession() {
         .then(data => {
           if (cancelled) return;
           lastCompletedSearchQueryRef.current = trimmed;
-          setLibrarySearchResults(Array.isArray(data) ? data : data.items || data.songs || []);
-          setExternalSearchResults(data.external || []);
+          const libraryResults = Array.isArray(data?.library)
+            ? data.library
+            : Array.isArray(data)
+              ? data
+              : data?.items || data?.songs || [];
+          setLibrarySearchResults(libraryResults);
+          setExternalSearchResults(Array.isArray(data?.external) ? data.external : []);
         })
         .catch(err => {
           if (cancelled || err?.name === 'AbortError') return;
