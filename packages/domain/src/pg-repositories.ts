@@ -1962,6 +1962,67 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
       : null;
   }
 
+  async getSongArtistsForSongs(songIds: number[]): Promise<Map<number, ArtistRecord[]>> {
+    if (songIds.length === 0) return new Map();
+    const res = await this.db.query(
+      `SELECT sa.song_id, a.* FROM artists a
+       INNER JOIN song_artists sa ON sa.artist_id = a.id
+       WHERE sa.song_id = ANY($1::bigint[])
+       ORDER BY sa.song_id ASC, sa.position ASC`,
+      [songIds],
+    );
+    const result = new Map<number, ArtistRecord[]>();
+    for (const r of res.rows) {
+      const songId = Number(r.song_id);
+      const artists = result.get(songId) ?? [];
+      artists.push({
+        id: r.id,
+        name: r.name,
+        artworkPath: r.artwork_path,
+        artworkSource: r.artwork_source ?? null,
+        artworkSourceUrl: r.artwork_source_url ?? null,
+        artworkVerified: Boolean(r.artwork_verified),
+        artworkFetchedAt: r.artwork_fetched_at ?? null,
+        artworkRefreshAfter: r.artwork_refresh_after ?? null,
+        artworkLibraryId: r.artwork_library_id ?? null,
+        musicbrainzId: r.musicbrainz_id ?? null,
+      });
+      result.set(songId, artists);
+    }
+    return result;
+  }
+
+  async getAlbumsByIds(albumIds: number[]): Promise<Map<number, AlbumRecord>> {
+    if (albumIds.length === 0) return new Map();
+    const res = await this.db.query(
+      'SELECT * FROM albums WHERE id = ANY($1::bigint[])',
+      [albumIds],
+    );
+    return new Map(res.rows.map((r) => [Number(r.id), {
+      id: r.id,
+      artistId: r.artist_id,
+      title: r.title,
+      year: r.year,
+      artworkPath: r.artwork_path,
+    }]));
+  }
+
+  async getLyricsBySongIds(songIds: number[]): Promise<Map<number, LyricRecord>> {
+    if (songIds.length === 0) return new Map();
+    const res = await this.db.query(
+      'SELECT * FROM lyrics WHERE song_id = ANY($1::bigint[])',
+      [songIds],
+    );
+    return new Map(res.rows.map((r) => [Number(r.song_id), {
+      id: r.id,
+      songId: r.song_id,
+      lrcPath: r.lrc_path,
+      elrcPath: r.elrc_path,
+      source: r.source,
+      updatedAt: new Date(r.updated_at),
+    }]));
+  }
+
   async upsertLyricsPaths(params: {
     songId: number;
     lrcPath?: string | null;

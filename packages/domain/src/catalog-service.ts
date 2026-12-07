@@ -168,6 +168,9 @@ export interface CatalogRepositoryPort {
   getSongArtists(songId: number): Promise<ArtistRecord[]>;
   getAlbumById(albumId: number): Promise<AlbumRecord | null>;
   getLyricsBySongId(songId: number): Promise<LyricRecord | null>;
+  getSongArtistsForSongs?(songIds: number[]): Promise<Map<number, ArtistRecord[]>>;
+  getAlbumsByIds?(albumIds: number[]): Promise<Map<number, AlbumRecord>>;
+  getLyricsBySongIds?(songIds: number[]): Promise<Map<number, LyricRecord>>;
   upsertLyricsPaths(params: {
     songId: number;
     lrcPath?: string | null;
@@ -269,10 +272,35 @@ export class CatalogService {
     }
   }
 
-  async toSongDto(song: SongRecord): Promise<SongDto> {
-    const artistRows = await this.repo.getSongArtists(song.id);
-    const album = song.albumId ? await this.repo.getAlbumById(song.albumId) : null;
-    const lyric = await this.repo.getLyricsBySongId(song.id);
+  async toSongDtos(songs: SongRecord[]): Promise<SongDto[]> {
+    if (songs.length === 0) return [];
+    const { getSongArtistsForSongs, getAlbumsByIds, getLyricsBySongIds } = this.repo;
+    if (!getSongArtistsForSongs || !getAlbumsByIds || !getLyricsBySongIds) {
+      return Promise.all(songs.map((song) => this.toSongDto(song)));
+    }
+
+    const songIds = songs.map((song) => song.id);
+    const albumIds = [...new Set(songs.flatMap((song) => song.albumId ? [song.albumId] : []))];
+    const [artistsBySong, albumsById, lyricsBySong] = await Promise.all([
+      getSongArtistsForSongs.call(this.repo, songIds),
+      getAlbumsByIds.call(this.repo, albumIds),
+      getLyricsBySongIds.call(this.repo, songIds),
+    ]);
+
+    return Promise.all(songs.map((song) => this.toSongDto(song, {
+      artistRows: artistsBySong.get(song.id) ?? [],
+      album: song.albumId ? albumsById.get(song.albumId) ?? null : null,
+      lyric: lyricsBySong.get(song.id) ?? null,
+    })));
+  }
+
+  async toSongDto(
+    song: SongRecord,
+    metadata?: { artistRows: ArtistRecord[]; album: AlbumRecord | null; lyric: LyricRecord | null },
+  ): Promise<SongDto> {
+    const artistRows = metadata?.artistRows ?? await this.repo.getSongArtists(song.id);
+    const album = metadata ? metadata.album : song.albumId ? await this.repo.getAlbumById(song.albumId) : null;
+    const lyric = metadata ? metadata.lyric : await this.repo.getLyricsBySongId(song.id);
 
     const hasLrc = Boolean(
       (lyric?.lrcPath && fsSync.existsSync(lyric.lrcPath)) ||
@@ -363,7 +391,7 @@ export class CatalogService {
         cursorValue: cursor?.value,
         cursorId: cursor?.id,
       });
-      const items = await Promise.all(page.rows.map((song) => this.toSongDto(song)));
+      const items = await this.toSongDtos(page.rows);
       let nextCursor: string | null = null;
       if (page.rows.length === filter.limit && items.length > 0) {
         const lastIndex = items.length - 1;
@@ -411,7 +439,7 @@ export class CatalogService {
     const availableRows = rows.filter((song) =>
       Boolean(song.mainAudioPath || song.instrumentalAudioPath),
     );
-    let dtos = await Promise.all(availableRows.map((song) => this.toSongDto(song)));
+    let dtos = await this.toSongDtos(availableRows);
     if (filter.audioMode === 'instrumental') dtos = dtos.filter((dto) => dto.hasInstrumental);
     else if (filter.audioMode === 'original') dtos = dtos.filter((dto) => dto.hasOriginal);
     if (filter.query?.trim()) dtos = dtos.filter((dto) => matchSong(dto, filter.query!));
