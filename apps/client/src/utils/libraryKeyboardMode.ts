@@ -36,18 +36,21 @@ export function detectLibraryKeyboardMode(
     return 'ui';
   }
 
-  // Phones always use the native/system keyboard, including Android phones.
-  if (/(iphone|ipod|android.*mobile|windows phone|mobile safari)/i.test(userAgent)) {
-    return 'system';
-  }
-
   // iPadOS may identify itself as macOS; multi-touch distinguishes it from a Mac.
   const isIPad = /ipad/i.test(userAgent) ||
     /ipad/i.test(platform) ||
     (platform === 'MacIntel' && maxTouchPoints > 1);
-  const isAndroidTablet = /android/i.test(userAgent) && !/mobile/i.test(userAgent);
+  const isAndroidTablet = /android/i.test(userAgent) && (
+    !/mobile/i.test(userAgent) ||
+    /tablet|sm-[tx]\\d|lenovo\\s?tb-|pixel\\s?tablet|nexus\\s?[79]|nexus\\s?10|mediapad|matepad/i.test(userAgent)
+  );
   if (isIPad || isAndroidTablet) {
     return 'ui';
+  }
+
+  // Phones always use the native/system keyboard, including Android phones.
+  if (/(iphone|ipod|android.*mobile|windows phone|mobile safari)/i.test(userAgent)) {
+    return 'system';
   }
 
   // A touch-first, non-Windows device with no fine pointer is treated as a tablet.
