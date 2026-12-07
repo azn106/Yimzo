@@ -200,6 +200,13 @@ export class RoomsController {
     const dlReq = EnqueueDownloadRequestSchema.parse(body);
     await this.ctx.sessionCoordinator.assertCanMutateQueue(sessionId, domainActor);
 
+    // Fast-path duplicate requests before consuming downloader admission capacity.
+    const duplicate = await this.ctx.sessionCoordinator.findDuplicateDownloadQueueItem(sessionId, dlReq);
+    if (duplicate) {
+      const state = await this.ctx.sessionCoordinator.getSessionState(sessionId);
+      return { state, alreadyQueued: true };
+    }
+
     const libs = await this.ctx.catalogRepo.listLibraries();
     const defaultLibraryId = dlReq.libraryId ?? libs[0]?.id ?? 1;
 
@@ -237,6 +244,10 @@ export class RoomsController {
         singerName: actor.kind === 'user' ? (dlReq.singerName ?? actor.claims.username) : null,
       });
       state = res.state;
+      if (res.alreadyQueued) {
+        await this.ctx.pipelineService.abortUnqueuedDownloadJob(job.id).catch(() => {});
+        return { state, alreadyQueued: true };
+      }
     } catch (err) {
       await this.ctx.pipelineService.abortUnqueuedDownloadJob(job.id).catch(() => {});
       throw err;
