@@ -165,11 +165,29 @@ export class CatalogController {
     }
     const parsed = SongFilterQuerySchema.parse(query);
     const page = await this.ctx.catalogService.querySongs(parsed, user?.sub);
+    const library = await Promise.all(page.items.map((song) => this.withInstrumentalAvailability(song)));
+
+    // Room Add Song searches both the registered Yimzo catalogue and supported
+    // external providers. Keep the normal catalogue response intact for all
+    // existing clients, while exposing the two explicit collections expected
+    // by the karaoke picker.
+    let external: Awaited<ReturnType<typeof this.ctx.pipelineService.resolve>> = [];
+    if ((parsed.query ?? '').trim().length >= 2) {
+      try {
+        external = await this.ctx.pipelineService.resolve((parsed.query ?? '').trim(), 8, 0);
+      } catch (error) {
+        this.ctx.logger.warn(
+          { error, query: parsed.query },
+          'External room song search failed; returning catalogue matches only',
+        );
+      }
+    }
+
     return {
       ...page,
-      // Availability must agree with the audio endpoint, which also resolves
-      // committed media-asset pointers (not only songs.instrumental_audio_path).
-      items: await Promise.all(page.items.map((song) => this.withInstrumentalAvailability(song))),
+      items: library,
+      library,
+      external,
     };
   }
 
