@@ -149,8 +149,10 @@ export default function GuestRoom({
         event.preventDefault();
         if (showLibraryKeyboard) {
           setShowLibraryKeyboard(false);
-          suppressKeyboardOnFocusRef.current = true;
-          searchInputRef.current?.focus();
+          if (document.activeElement !== searchInputRef.current) {
+            suppressKeyboardOnFocusRef.current = true;
+            searchInputRef.current?.focus();
+          }
         } else {
           setShowAddSong(false);
           setSearchQuery('');
@@ -165,6 +167,7 @@ export default function GuestRoom({
       const isDpad = isUp || isDown || isLeft || isRight;
 
       if (usesUiKeyboard && isDpad) {
+        if (active?.tagName === 'SELECT') return;
         if (active === searchInputRef.current && (isLeft || isRight)) return;
         event.preventDefault();
         const sheet = document.querySelector<HTMLElement>('[data-add-song-sheet]');
