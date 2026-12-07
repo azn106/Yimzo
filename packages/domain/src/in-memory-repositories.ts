@@ -1088,6 +1088,14 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
     return this.store.data.songs.find((s) => s.id === id) ?? null;
   }
 
+  async findSongsByIds(ids: number[]): Promise<SongRecord[]> {
+    const byId = new Map(this.store.data.songs.map((song) => [song.id, song]));
+    return ids.flatMap((id) => {
+      const song = byId.get(id);
+      return song ? [song] : [];
+    });
+  }
+
   async findSongsByLibrary(libraryId: number): Promise<SongRecord[]> {
     return this.store.data.songs.filter((s) => s.libraryId === libraryId);
   }

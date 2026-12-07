@@ -168,3 +168,38 @@ describe('PostgreSQL catalogue keyset pagination', () => {
       artworkVerified: true,
     });
   });
+
+  
+  it('fetches playlist song IDs in one query and preserves playlist order', async () => {
+    const row = (id: number) => ({
+      id,
+      library_id: 1,
+      artist_id: 2,
+      album_id: 3,
+      title: `Track ${id}`,
+      normalized_title: `track ${id}`,
+      main_audio_path: `/media/${id}.mp3`,
+      instrumental_audio_path: null,
+      duration: 180,
+      variant: 'original',
+      file_size: 1024,
+      format: 'mp3',
+      artwork_path: null,
+      lyric_offset_ms: 0,
+      lrc_offset_ms: 0,
+      elrc_offset_ms: 0,
+      active_asset_version: 1,
+      is_hidden: false,
+      created_at: '2026-12-01T00:00:00Z',
+      updated_at: '2026-12-01T00:00:00Z',
+    });
+    const query = vi.fn().mockResolvedValue({ rows: [row(1), row(2)], rowCount: 2 });
+    const repo = new PgCatalogRepository({ query } as unknown as DbHandle);
+
+    const songs = await repo.findSongsByIds([2, 1]);
+
+    expect(query).toHaveBeenCalledOnce();
+    expect(query.mock.calls[0][0]).toContain('id = ANY($1::bigint[])');
+    expect(query.mock.calls[0][1]).toEqual([[2, 1]]);
+    expect(songs.map((song) => song.id)).toEqual([2, 1]);
+  });
