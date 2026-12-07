@@ -1719,6 +1719,7 @@ export default function RoomSession() {
   const handleStartNewSession = async () => {
     if (!isHost || isRestartingSession) return;
     setIsRestartingSession(true);
+    let previousSessionClosed = false;
     try {
       if (sessionId) {
         const token = getAuthToken();
@@ -1737,6 +1738,7 @@ export default function RoomSession() {
         if (!endRes.ok) {
           throw new Error('Failed to end previous session');
         }
+        previousSessionClosed = true;
       }
 
       if (bgmTransitionRafRef.current !== null) cancelAnimationFrame(bgmTransitionRafRef.current);
@@ -1796,6 +1798,10 @@ export default function RoomSession() {
       navigate(`/rooms/${createdSession.id}?role=host`, { replace: true });
     } catch (err) {
       console.error('Failed to start new session:', err);
+      if (previousSessionClosed) {
+        setSession(null);
+        setValidationStatus('expired');
+      }
       alert('Failed to start a new session. Please try again.');
     } finally {
       setIsRestartingSession(false);
