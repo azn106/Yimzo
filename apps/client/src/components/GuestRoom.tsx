@@ -132,6 +132,92 @@ export default function GuestRoom({
 
   const handleVirtualSearch = () => setShowLibraryKeyboard(false);
 
+  // TV remotes can navigate the guest Add Song sheet with the D-pad and close
+  // the keyboard before leaving the sheet with Back/Escape.
+  useEffect(() => {
+    if (!showAddSong) return;
+    const handleRemoteKeys = (event: KeyboardEvent) => {
+      const key = (event.key || '').toLowerCase();
+      const keyCode = event.keyCode || event.which || 0;
+      const isBack = key === 'escape' || key === 'back' || key === 'goback' ||
+        keyCode === 27 || keyCode === 4 || keyCode === 461 || keyCode === 10009;
+      const active = document.activeElement as HTMLElement | null;
+
+      if (isBack) {
+        event.preventDefault();
+        if (showLibraryKeyboard) {
+          setShowLibraryKeyboard(false);
+          searchInputRef.current?.focus();
+        } else {
+          setShowAddSong(false);
+          setSearchQuery('');
+        }
+        return;
+      }
+
+      const isUp = key === 'arrowup' || key === 'up' || key === 'dpad_up' || keyCode === 19;
+      const isDown = key === 'arrowdown' || key === 'down' || key === 'dpad_down' || keyCode === 20;
+      const isLeft = key === 'arrowleft' || key === 'left' || key === 'dpad_left' || keyCode === 21;
+      const isRight = key === 'arrowright' || key === 'right' || key === 'dpad_right' || keyCode === 22;
+      const isDpad = isUp || isDown || isLeft || isRight;
+
+      if (usesUiKeyboard && isDpad) {
+        if (active === searchInputRef.current && (isLeft || isRight)) return;
+        event.preventDefault();
+        const sheet = document.querySelector<HTMLElement>('[data-add-song-sheet]');
+        if (!sheet) return;
+        const focusables = Array.from(sheet.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        )).filter(element => {
+          const rect = element.getBoundingClientRect();
+          const style = window.getComputedStyle(element);
+          return rect.width > 0 && rect.height > 0 && style.visibility !== 'hidden' && style.display !== 'none';
+        });
+        if (!focusables.length) return;
+        if (!active || !sheet.contains(active) || !focusables.includes(active)) {
+          focusables[0]?.focus({ preventScroll: true });
+          return;
+        }
+        const from = active.getBoundingClientRect();
+        const fromX = from.left + from.width / 2;
+        const fromY = from.top + from.height / 2;
+        let best: HTMLElement | null = null;
+        let bestScore = Number.POSITIVE_INFINITY;
+        for (const candidate of focusables) {
+          if (candidate === active) continue;
+          const rect = candidate.getBoundingClientRect();
+          const x = rect.left + rect.width / 2;
+          const y = rect.top + rect.height / 2;
+          let valid = false;
+          let score = Number.POSITIVE_INFINITY;
+          if (isRight && x > fromX + 2) { valid = true; score = Math.max(0, rect.left - from.right) + Math.abs(y - fromY) * 2.5; }
+          if (isLeft && x < fromX - 2) { valid = true; score = Math.max(0, from.left - rect.right) + Math.abs(y - fromY) * 2.5; }
+          if (isDown && y > fromY + 2) { valid = true; score = Math.max(0, rect.top - from.bottom) + Math.abs(x - fromX) * 2.5; }
+          if (isUp && y < fromY - 2) { valid = true; score = Math.max(0, from.top - rect.bottom) + Math.abs(x - fromX) * 2.5; }
+          if (valid && score < bestScore) { best = candidate; bestScore = score; }
+        }
+        best?.focus({ preventScroll: true });
+        return;
+      }
+
+      const isSelect = key === 'enter' || key === 'select' || key === ' ' ||
+        keyCode === 13 || keyCode === 23 || keyCode === 32 || keyCode === 66 || keyCode === 29443;
+      if (usesUiKeyboard && isSelect && active === searchInputRef.current) {
+        event.preventDefault();
+        setShowLibraryKeyboard(true);
+        requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-tv-id="kb-key-q"]')?.focus({ preventScroll: true }));
+        return;
+      }
+      const isRemoteSelect = key === 'select' || keyCode === 23 || keyCode === 66 || keyCode === 29443;
+      if (isRemoteSelect && active?.tagName === 'BUTTON') {
+        event.preventDefault();
+        active.click();
+      }
+    };
+    window.addEventListener('keydown', handleRemoteKeys, true);
+    return () => window.removeEventListener('keydown', handleRemoteKeys, true);
+  }, [showAddSong, showLibraryKeyboard, usesUiKeyboard]);
+
   // Format code for header display: "642 370"
   const rawCode = String(roomCode || '').replace(/\s+/g, '');
   const formattedCode = rawCode.length === 6 
@@ -524,6 +610,7 @@ export default function GuestRoom({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: '100%' }}
             transition={{ type: 'spring', damping: 25, stiffness: 200 }}
+            data-add-song-sheet="true"
             className="fixed inset-0 z-50 bg-[#08090E] flex flex-col font-sans select-none overflow-hidden"
           >
             {/* Sheet Header */}
@@ -573,6 +660,7 @@ export default function GuestRoom({
                 <input
                   ref={searchInputRef}
                   type="text"
+                  data-tv-id="guest-library-search"
                   inputMode={usesUiKeyboard ? 'none' : 'search'}
                   placeholder="Search songs..."
                   value={searchQuery}
