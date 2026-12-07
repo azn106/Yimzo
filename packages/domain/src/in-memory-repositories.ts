@@ -1012,6 +1012,10 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
     return { total: all.length, rows: remaining.slice(0, filter.limit + 1) };
   }
 
+  async getArtistById(id: number): Promise<ArtistRecord | null> {
+    return this.store.data.artists.find((artist) => artist.id === id) ?? null;
+  }
+
   async listArtists(): Promise<Array<ArtistRecord & { songCount: number }>> {
     return this.store.data.artists.map((a) => {
       const songIds = new Set<number>();
