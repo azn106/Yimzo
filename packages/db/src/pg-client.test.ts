@@ -77,7 +77,7 @@ describe('lyrics asset schema', () => {
 describe('runMigrations', () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it('applies all numbered migrations 0000-0017 in order and records checksums', async () => {
+  it('applies all numbered migrations 0000-0018 in order and records checksums', async () => {
     const fake = createFakePool();
     await runMigrations(fake.pool);
 
@@ -100,6 +100,7 @@ describe('runMigrations', () => {
       '0015_song_catalog_soft_delete.sql',
       '0016_catalogue_keyset_indexes.sql',
       '0017_catalogue_prefix_search_indexes.sql',
+      '0018_catalogue_trigram_search_indexes.sql',
     ]);
 
     const migrationSql = fake.statements.filter(
@@ -121,9 +122,10 @@ describe('runMigrations', () => {
         sql.startsWith("DELETE FROM settings WHERE key = 'app_urls'") ||
         sql.startsWith('-- 0015_song_catalog_soft_delete.sql') ||
         sql.startsWith('-- Indexes supporting server-side catalogue ordering and keyset pagination.') ||
-        sql.startsWith('-- Prefix indexes for low-latency catalogue suggestions (minimum query length: 2)'),
+        sql.startsWith('-- Prefix indexes for low-latency catalogue suggestions (minimum query length: 2)') ||
+        sql.startsWith("-- Trigram indexes accelerate substring catalogue search (ILIKE '%term%')."),
     );
-    expect(migrationSql).toHaveLength(18);
+    expect(migrationSql).toHaveLength(19);
 
     expect(fake.client.release).toHaveBeenCalledOnce();
     expect(fake.client.query).toHaveBeenCalledWith('SELECT pg_advisory_lock($1, $2)', [190352, 1]);

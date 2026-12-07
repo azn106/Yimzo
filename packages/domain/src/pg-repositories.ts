@@ -1689,7 +1689,7 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
     if (filter.audioMode === 'instrumental') conditions.push('s.instrumental_audio_path IS NOT NULL');
     if (filter.query?.trim()) {
       const q = add('%' + filter.query.trim() + '%');
-      conditions.push('(s.title ILIKE ' + q + " OR COALESCE(a.name, '') ILIKE " + q + " OR COALESCE(alb.title, '') ILIKE " + q + ' OR EXISTS (SELECT 1 FROM song_artists search_sa INNER JOIN artists search_a ON search_a.id = search_sa.artist_id WHERE search_sa.song_id = s.id AND search_a.name ILIKE ' + q + '))');
+      conditions.push('(s.title ILIKE ' + q + ' OR a.name ILIKE ' + q + ' OR alb.title ILIKE ' + q + ' OR EXISTS (SELECT 1 FROM song_artists search_sa INNER JOIN artists search_a ON search_a.id = search_sa.artist_id WHERE search_sa.song_id = s.id AND search_a.name ILIKE ' + q + '))');
     }
     if (filter.startsWith?.trim()) conditions.push('LOWER(s.title) LIKE LOWER(' + add(filter.startsWith.trim()) + ") || '%'");
     const sortExpression: Record<typeof filter.sort, string> = {
