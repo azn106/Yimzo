@@ -34,7 +34,7 @@ import {
   getCalibrationTargetTimeSec,
 } from '../utils/lyricsCalibration';
 import { filterSongs, SearchableSong } from '../lib/search-utils';
-import { shouldPlayBackgroundMusic, stopKaraokeAudio } from '../lib/room-audio-policy';
+import { isAutoplayBlockedError, shouldPlayBackgroundMusic, stopKaraokeAudio } from '../lib/room-audio-policy';
 import {
   detectLibraryKeyboardMode,
   getLibraryKeyboardModePreference,
@@ -264,6 +264,8 @@ export default function RoomSession() {
   const [audioError, setAudioError] = useState<string | null>(null);
 
   const audioRef = useRef<HTMLAudioElement>(null);
+  // Invalidates stale play() promises when Skip replaces the active media source.
+  const playAttemptRef = useRef(0);
   const displayAudioRef = audioRef;
   const artworkImageRef = useRef<HTMLImageElement>(null);
   const artworkTileRef = useRef<HTMLDivElement>(null);
@@ -1823,26 +1825,43 @@ export default function RoomSession() {
     }
   };
 
-  // Safe play helper for iOS Safari and modern browsers
+  // Safe play helper for iOS Safari and modern browsers. A stale AbortError during
+  // a source transition is not an autoplay-policy failure and must not show the
+  // "Tap to Enable Audio" prompt.
   const safePlay = useCallback((audio: HTMLAudioElement | null) => {
     if (!audio) return;
+    const attempt = ++playAttemptRef.current;
+    const handlePlayFailure = (err: any) => {
+      if (attempt !== playAttemptRef.current) return;
+      if (err?.name === 'AbortError') {
+        console.debug('[AUDIO] Ignoring an interrupted play request during track transition.');
+        return;
+      }
+      if (isAutoplayBlockedError(err)) {
+        console.warn('[AUDIO] Browser requires a user gesture before playback.');
+        setAudioAutoplayBlocked(true);
+        return;
+      }
+      console.warn('[AUDIO] Playback request failed:', err);
+      setAudioAutoplayBlocked(false);
+      setAudioError('Audio playback failed. Try Play again or reload the room.');
+    };
     try {
-      const playPromise = audio.play();      if (playPromise && typeof playPromise.then === 'function') {
+      const playPromise = audio.play();
+      if (playPromise && typeof playPromise.then === 'function') {
         playPromise
           .then(() => {
+            if (attempt !== playAttemptRef.current) return;
             setAudioAutoplayBlocked(false);
+            setAudioError(null);
           })
-          .catch((err: any) => {
-            console.warn('[AUDIO] Autoplay prevented or waiting for interaction:', err);
-            setAudioAutoplayBlocked(true);
-          });
+          .catch(handlePlayFailure);
       } else {
-        // Legacy WebKit (iOS 10 Safari) returns undefined synchronously when play() succeeds
         setAudioAutoplayBlocked(false);
+        setAudioError(null);
       }
     } catch (err) {
-      console.warn('[AUDIO] Synchronous play failed:', err);
-      setAudioAutoplayBlocked(true);
+      handlePlayFailure(err);
     }
   }, []);
 
@@ -1886,6 +1905,8 @@ export default function RoomSession() {
     // Stop the outgoing karaoke source synchronously before the server advances
     // the queue. Otherwise the BGM coordinator can resume while this element
     // continues playing the skipped song.
+    // Invalidate any pending play() promise from the outgoing track before its source changes.
+    playAttemptRef.current += 1;
     const audio = audioRef.current;
     if (!stopKaraokeAudio(audio)) {
       console.warn('[AUDIO] Failed to stop skipped karaoke track.');
@@ -3695,6 +3716,13 @@ export default function RoomSession() {
               playsInline
               onPlay={() => setKaraokeAudioActuallyPlaying(true)}
               onPlaying={() => setKaraokeAudioActuallyPlaying(true)}
+              onCanPlay={() => {
+                // Source loading can finish after the room state transition. Retry
+                // only when the authoritative room state still says this track plays.
+                if (isHost && currentSong && playing && audioRef.current?.paused) {
+                  safePlay(audioRef.current);
+                }
+              }}
               onPause={() => {
                 // A pause between consecutive tracks should not briefly restart BGM.
                 if (!playing || !currentSong) setKaraokeAudioActuallyPlaying(false);
