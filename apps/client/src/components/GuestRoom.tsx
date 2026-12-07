@@ -60,6 +60,7 @@ export default function GuestRoom({
   const usesUiKeyboard = resolvedKeyboardMode === 'ui';
   const searchInputRef = useRef<HTMLInputElement>(null);
   const keyboardContainerRef = useRef<HTMLDivElement>(null);
+  const suppressKeyboardOnFocusRef = useRef(false);
   const [librarySearchResults, setLibrarySearchResults] = useState<SongItem[]>([]);
   const [externalSearchResults, setExternalSearchResults] = useState<any[]>([]);
   const [isSearching, setIsSearching] = useState(false);
@@ -140,6 +141,7 @@ export default function GuestRoom({
       const key = (event.key || '').toLowerCase();
       const keyCode = event.keyCode || event.which || 0;
       const isBack = key === 'escape' || key === 'back' || key === 'goback' ||
+        ((key === 'backspace' || keyCode === 8) && active !== searchInputRef.current) ||
         keyCode === 27 || keyCode === 4 || keyCode === 461 || keyCode === 10009;
       const active = document.activeElement as HTMLElement | null;
 
@@ -147,6 +149,7 @@ export default function GuestRoom({
         event.preventDefault();
         if (showLibraryKeyboard) {
           setShowLibraryKeyboard(false);
+          suppressKeyboardOnFocusRef.current = true;
           searchInputRef.current?.focus();
         } else {
           setShowAddSong(false);
@@ -620,7 +623,7 @@ export default function GuestRoom({
                   setShowAddSong(false);
                   setSearchQuery('');
                 }}
-                className="p-2 text-zinc-400 hover:text-white bg-white/5 rounded-xl transition-colors flex items-center gap-1.5 text-xs font-semibold"
+                className="p-2 text-zinc-400 hover:text-white bg-white/5 rounded-xl transition-colors flex items-center gap-1.5 text-xs font-semibold focus:outline-none focus:ring-4 focus:ring-[#F472B6]"
               >
                 <ArrowLeft className="w-4 h-4" />
                 <span>Back</span>
@@ -635,7 +638,7 @@ export default function GuestRoom({
                   setShowAddSong(false);
                   setSearchQuery('');
                 }}
-                className="p-2 text-zinc-400 hover:text-white bg-white/5 rounded-xl transition-colors"
+                className="p-2 text-zinc-400 hover:text-white bg-white/5 rounded-xl transition-colors focus:outline-none focus:ring-4 focus:ring-[#F472B6]"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -665,7 +668,13 @@ export default function GuestRoom({
                   placeholder="Search songs..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  onFocus={() => { if (usesUiKeyboard) setShowLibraryKeyboard(true); }}
+                  onFocus={() => {
+                    if (suppressKeyboardOnFocusRef.current) {
+                      suppressKeyboardOnFocusRef.current = false;
+                      return;
+                    }
+                    if (usesUiKeyboard) setShowLibraryKeyboard(true);
+                  }}
                   onClick={() => { if (usesUiKeyboard) setShowLibraryKeyboard(true); }}
                   autoFocus
                   className="w-full bg-[#08090E] border border-white/15 rounded-xl pl-10 pr-4 py-3 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-[#F472B6] focus:ring-2 focus:ring-[#F472B6]/30 transition-all"
@@ -673,7 +682,7 @@ export default function GuestRoom({
                 {searchQuery && (
                   <button
                     onClick={() => setSearchQuery('')}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white"
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white focus:outline-none focus:ring-2 focus:ring-[#F472B6]"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -726,7 +735,7 @@ export default function GuestRoom({
                       <button
                         onClick={() => handleAddSong(song.id)}
                         disabled={isAdding || isAdded}
-                        className={`w-10 h-10 rounded-xl font-bold flex items-center justify-center transition-all shrink-0 active:scale-95 ${
+                        className={`w-10 h-10 rounded-xl font-bold flex items-center justify-center transition-all shrink-0 active:scale-95 focus:outline-none focus:ring-4 focus:ring-[#F472B6] ${
                           isAdded
                             ? 'bg-[#F472B6] text-white shadow-lg shadow-[#F472B6]/30'
                             : 'bg-[#F472B6]/15 hover:bg-[#F472B6] text-[#F472B6] hover:text-white border border-[#F472B6]/30'
@@ -775,7 +784,7 @@ export default function GuestRoom({
                         <button
                           onClick={() => handleAddSong(song.id)}
                           disabled={isAdding || isAdded}
-                          className={`w-10 h-10 rounded-xl font-bold flex items-center justify-center transition-all shrink-0 active:scale-95 ${
+                          className={`w-10 h-10 rounded-xl font-bold flex items-center justify-center transition-all shrink-0 active:scale-95 focus:outline-none focus:ring-4 focus:ring-[#F472B6] ${
                             isAdded
                               ? 'bg-[#F472B6] text-white shadow-lg shadow-[#F472B6]/30'
                               : 'bg-[#F472B6]/15 hover:bg-[#F472B6] text-[#F472B6] hover:text-white border border-[#F472B6]/30'
