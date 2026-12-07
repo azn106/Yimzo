@@ -36,6 +36,21 @@ export default function Rooms() {
     if (codeParam) {
       navigate(`/join?session=${codeParam}`, { replace: true });
     }
+
+    // Keep the room list current while the hub remains open, and refresh
+    // immediately when a user returns to the tab.
+    const refreshTimer = window.setInterval(fetchActiveSessions, 15_000);
+    const refreshWhenVisible = () => {
+      if (!document.hidden) fetchActiveSessions();
+    };
+    document.addEventListener('visibilitychange', refreshWhenVisible);
+    window.addEventListener('focus', refreshWhenVisible);
+
+    return () => {
+      window.clearInterval(refreshTimer);
+      document.removeEventListener('visibilitychange', refreshWhenVisible);
+      window.removeEventListener('focus', refreshWhenVisible);
+    };
   }, [searchParams, navigate]);
 
   const handleEndSession = async () => {

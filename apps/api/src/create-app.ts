@@ -567,7 +567,10 @@ export async function createYimstaNestApp(
   await restoreAuthRevocationTransport();
 
   const sweepStaleSessionsOnce = async (now = new Date()) => {
-    const closed = await ctx.sessionCoordinator.sweepStaleSessions(now);
+    const closed = await ctx.sessionCoordinator.sweepStaleSessions(
+      now,
+      (session) => gateway.hasActiveHostConnection(session.id, session.hostUserId),
+    );
     for (const sessionId of closed) {
       await gateway.broadcastRoomState(sessionId);
     }

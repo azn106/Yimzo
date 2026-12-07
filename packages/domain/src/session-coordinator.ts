@@ -650,16 +650,24 @@ export class SessionCoordinatorService {
    * predates `now - heartbeatTimeoutMs`. Safe across API restarts because timestamps
    * live in PostgreSQL.
    */
-  async sweepStaleSessions(now = new Date()): Promise<string[]> {
+  async sweepStaleSessions(
+    now = new Date(),
+    hasActiveHostConnection?: (session: Pick<SessionRecord, 'id' | 'hostUserId'>) => Promise<boolean>,
+  ): Promise<string[]> {
     const cutoff = new Date(now.getTime() - this.defaults.heartbeatTimeoutMs);
     const stale = await this.repo.listStaleActiveSessions(cutoff);
     const closedIds: string[] = [];
 
     for (const s of stale) {
-      if (s.lastHostHeartbeatAt.getTime() <= cutoff.getTime()) {
-        await this.closeSession(s.id);
-        closedIds.push(s.id);
-      }
+      if (s.lastHostHeartbeatAt.getTime() > cutoff.getTime()) continue;
+
+      // Match OG Yimly: a live, authenticated host socket keeps the room open
+      // even if a heartbeat is delayed. The gateway checks the shared Socket.IO
+      // room so this also works when the host is connected to another API replica.
+      if (hasActiveHostConnection && await hasActiveHostConnection(s)) continue;
+
+      await this.closeSession(s.id);
+      closedIds.push(s.id);
     }
     return closedIds;
   }
