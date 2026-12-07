@@ -1430,14 +1430,6 @@ export class SessionCoordinatorService {
         );
       }
     }
-    const queue = await this.repo.listQueue(sessionId);
-    const state = await this.repo.getRoomState(sessionId);
-    const nextReady = queue.find(
-      (q) =>
-        q.status === 'queued' &&
-        q.songId !== null &&
-        (!q.downloadStatus || q.downloadStatus === 'ready'),
-    );
     const nextSeekEpoch = this.nextSeekEpochValue(sessionId, state?.seekEpoch ?? 0);
     const nextPlaybackEpoch = this.nextPlaybackEpochValue(sessionId, state?.playbackEpoch ?? 0);
 
