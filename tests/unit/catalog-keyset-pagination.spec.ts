@@ -99,3 +99,40 @@ describe('PostgreSQL catalogue keyset pagination', () => {
     expect(params.at(-1)).toBe(500);
   });
 });
+  
+  it('loads artists, albums and lyrics for a page in three batch queries', async () => {
+    const query = vi.fn(async (sql: string) => {
+      if (sql.includes('FROM artists a')) return { rows: [
+        { song_id: 11, id: 3, name: 'Artist A', artwork_path: '/a.jpg', artwork_source: null,
+          artwork_source_url: null, artwork_verified: true, artwork_fetched_at: null,
+          artwork_refresh_after: null, artwork_library_id: null, musicbrainz_id: null },
+        { song_id: 11, id: 4, name: 'Artist B', artwork_path: null, artwork_source: null,
+          artwork_source_url: null, artwork_verified: false, artwork_fetched_at: null,
+          artwork_refresh_after: null, artwork_library_id: null, musicbrainz_id: null },
+        { song_id: 12, id: 5, name: 'Artist C', artwork_path: null, artwork_source: null,
+          artwork_source_url: null, artwork_verified: false, artwork_fetched_at: null,
+          artwork_refresh_after: null, artwork_library_id: null, musicbrainz_id: null },
+      ], rowCount: 3 };
+      if (sql.includes('FROM albums')) return { rows: [
+        { id: 21, artist_id: 3, title: 'Album A', year: 2024, artwork_path: '/album.jpg' },
+      ], rowCount: 1 };
+      if (sql.includes('FROM lyrics')) return { rows: [
+        { id: 31, song_id: 11, lrc_path: '/11.lrc', elrc_path: '/11.elrc', source: 'local', updated_at: '2026-12-01T00:00:00Z' },
+      ], rowCount: 1 };
+      throw new Error('Unexpected SQL query');
+    });
+    const repo = new PgCatalogRepository({ query } as unknown as DbHandle);
+
+    const [artists, albums, lyrics] = await Promise.all([
+      repo.getSongArtistsForSongs([11, 12]),
+      repo.getAlbumsByIds([21]),
+      repo.getLyricsBySongIds([11, 12]),
+    ]);
+
+    expect(query).toHaveBeenCalledTimes(3);
+    expect(artists.get(11)?.map((artist) => artist.name)).toEqual(['Artist A', 'Artist B']);
+    expect(artists.get(12)?.map((artist) => artist.name)).toEqual(['Artist C']);
+    expect(albums.get(21)?.title).toBe('Album A');
+    expect(lyrics.get(11)?.lrcPath).toBe('/11.lrc');
+    expect(lyrics.has(12)).toBe(false);
+  });
