@@ -474,7 +474,7 @@ export class CatalogController {
 
   @Get('artists/:id/artwork')
   async getArtistArtwork(@Param('id', ParseIntPipe) id: number, @Res() res: Response) {
-    const artist = (await this.ctx.catalogRepo.listArtists()).find((entry) => entry.id === id);
+    const artist = await this.ctx.catalogRepo.getArtistById(id);
     if (!artist) {
       res.status(404).json({ error: 'Artist not found', code: 'ARTIST_NOT_FOUND' });
       return;
@@ -494,7 +494,7 @@ export class CatalogController {
 
   @Get('albums/:id/artwork')
   async getAlbumArtwork(@Param('id', ParseIntPipe) id: number, @Res() res: Response) {
-    const album = (await this.ctx.catalogRepo.listAlbums()).find((entry) => entry.id === id);
+    const album = await this.ctx.catalogRepo.getAlbumById(id);
     if (!album) {
       res.status(404).json({ error: 'Album artwork not found', code: 'ALBUM_ARTWORK_NOT_FOUND' });
       return;
@@ -504,8 +504,7 @@ export class CatalogController {
       ? await this.ctx.catalogService.resolveArtworkFile(album.artworkPath)
       : null;
     if (!resolved) {
-      const artist = (await this.ctx.catalogRepo.listArtists())
-        .find((entry) => entry.id === album.artistId);
+      const artist = await this.ctx.catalogRepo.getArtistById(album.artistId);
       if (artist) resolved = await this.ctx.catalogService.resolveArtistArtworkFile(artist);
     }
     if (!resolved) {
