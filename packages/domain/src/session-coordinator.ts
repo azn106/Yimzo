@@ -134,6 +134,18 @@ export interface SessionRepositoryPort {
   ): Promise<QueueItemRecord[]>;
 }
 
+/**
+ * Orders queued items so the first playable song can advance without dropping
+ * downloads that are still pending. Bypassed items keep their relative order.
+ */
+export function orderQueuedItemsByNextReady(items: QueueItemRecord[]): number[] {
+  const queued = items.filter((item) => item.status === 'queued')
+    .sort((a, b) => a.position - b.position || a.id - b.id);
+  const readyIndex = queued.findIndex((item) => item.songId !== null && (!item.downloadStatus || item.downloadStatus === 'ready'));
+  if (readyIndex <= 0) return queued.map((item) => item.id);
+  return [queued[readyIndex], ...queued.slice(0, readyIndex), ...queued.slice(readyIndex + 1)].map((item) => item.id);
+}
+
 function generateRoomCode(): string {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   let code = '';
