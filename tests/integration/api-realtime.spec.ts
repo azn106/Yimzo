@@ -4,7 +4,7 @@ import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import request from 'supertest';
 import { io as ioClient } from 'socket.io-client';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { PlaybackSyncPulse, SessionStateDto } from '@yimsta/contracts';
 import { createYimstaNestApp, type YimstaNestHandle } from '../../apps/api/src/create-app.js';
 import { createOutboxEnvelope } from '@yimsta/db';
@@ -362,8 +362,16 @@ describe('Yimsta API & Socket.IO V1.0 Integration Suite', () => {
     if (sessionRow) {
       sessionRow.lastHostHeartbeatAt = new Date(Date.now() - 120_000);
     }
-    const reaped = await handle.sweepStaleSessionsOnce(new Date());
-    expect(reaped).toContain(roomAId);
+    // Socket.IO disconnect propagation is asynchronous. Retry the reaper until
+    // the server has removed the disconnected host sockets from the room.
+    const reaped = await vi.waitFor(
+      async () => {
+        const closed = await handle.sweepStaleSessionsOnce(new Date());
+        expect(closed).toContain(roomAId);
+        return closed;
+      },
+      { timeout: 1_000, interval: 10 },
+    );
   });
 
   it('keeps socket room context when a client requests to leave a different room', async () => {
