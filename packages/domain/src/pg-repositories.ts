@@ -1945,6 +1945,25 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
       : null;
   }
 
+  async getArtistById(id: number): Promise<ArtistRecord | null> {
+    const res = await this.db.query('SELECT * FROM artists WHERE id = $1 LIMIT 1', [id]);
+    const r = res.rows[0];
+    return r
+      ? {
+          id: r.id,
+          name: r.name,
+          artworkPath: r.artwork_path,
+          artworkSource: r.artwork_source ?? null,
+          artworkSourceUrl: r.artwork_source_url ?? null,
+          artworkVerified: Boolean(r.artwork_verified),
+          artworkFetchedAt: r.artwork_fetched_at ?? null,
+          artworkRefreshAfter: r.artwork_refresh_after ?? null,
+          artworkLibraryId: r.artwork_library_id ?? null,
+          musicbrainzId: r.musicbrainz_id ?? null,
+        }
+      : null;
+  }
+
   async getLyricsBySongId(songId: number): Promise<LyricRecord | null> {
     const res = await this.db.query('SELECT * FROM lyrics WHERE song_id = $1 LIMIT 1', [
       songId,
