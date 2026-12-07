@@ -20,6 +20,16 @@ describe('detectLibraryKeyboardMode', () => {
     expect(detectLibraryKeyboardMode({ userAgent: 'Mozilla/5.0 (Linux; Android 14; SM-X900) AppleWebKit/537.36' })).toBe('ui');
   });
 
+  it('uses the UI keyboard for pointerless remote-only browsers', () => {
+    expect(detectLibraryKeyboardMode({
+      userAgent: 'Mozilla/5.0 (Linux; U; SmartTV)',
+      maxTouchPoints: 0,
+      noPointer: true,
+      coarsePointer: false,
+      finePointer: false,
+    })).toBe('ui');
+  });
+
   it('uses the system keyboard on phones', () => {
     expect(detectLibraryKeyboardMode({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)' })).toBe('system');
     expect(detectLibraryKeyboardMode({ userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Mobile Safari/537.36' })).toBe('system');
