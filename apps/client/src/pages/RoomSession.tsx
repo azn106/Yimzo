@@ -1882,6 +1882,24 @@ export default function RoomSession() {
 
   const handleSkip = async () => {
     if (!isHost) return;
+
+    // Stop the outgoing karaoke source synchronously before the server advances
+    // the queue. Otherwise the BGM coordinator can resume while this element
+    // continues playing the skipped song.
+    const audio = audioRef.current;
+    if (audio) {
+      try {
+        audio.pause();
+        audio.currentTime = 0;
+      } catch (error) {
+        console.warn('[AUDIO] Failed to stop skipped karaoke track:', error);
+      }
+    }
+    setPlaying(false);
+    setCurrentTime(0);
+    setKaraokeAudioActuallyPlaying(false);
+    setAudioAutoplayBlocked(false);
+
     sendPlaybackCommand({ command: 'SKIP' });
   };
 
@@ -1978,7 +1996,21 @@ export default function RoomSession() {
 
   // Host Audio Playback Synchronization Effect
   useEffect(() => {
-    if (!isHost || !audioRef.current || !currentSong) return;
+    if (!isHost || !audioRef.current) return;
+
+    // A cleared current song must also stop the previous media element. Returning
+    // early here leaves the skipped source audible after room state advances.
+    if (!currentSong) {
+      try {
+        audioRef.current.pause();
+        audioRef.current.currentTime = 0;
+      } catch (error) {
+        console.warn('[AUDIO] Failed to stop audio after current song cleared:', error);
+      }
+      setKaraokeAudioActuallyPlaying(false);
+      setAudioAutoplayBlocked(false);
+      return;
+    }
 
     if (playing) {
       if (audioRef.current.paused) {
