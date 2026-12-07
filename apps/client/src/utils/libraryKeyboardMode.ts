@@ -42,7 +42,7 @@ export function detectLibraryKeyboardMode(
     (platform === 'MacIntel' && maxTouchPoints > 1);
   const isAndroidTablet = /android/i.test(userAgent) && (
     !/mobile/i.test(userAgent) ||
-    /tablet|sm-[tx]\\d|lenovo\\s?tb-|pixel\\s?tablet|nexus\\s?[79]|nexus\\s?10|mediapad|matepad/i.test(userAgent)
+    /tablet|sm-[tx]\d|lenovo\s?tb-|pixel\s?tablet|nexus\s?[79]|nexus\s?10|mediapad|matepad/i.test(userAgent)
   );
   if (isIPad || isAndroidTablet) {
     return 'ui';
