@@ -140,10 +140,10 @@ export default function GuestRoom({
     const handleRemoteKeys = (event: KeyboardEvent) => {
       const key = (event.key || '').toLowerCase();
       const keyCode = event.keyCode || event.which || 0;
+      const active = document.activeElement as HTMLElement | null;
       const isBack = key === 'escape' || key === 'back' || key === 'goback' ||
         ((key === 'backspace' || keyCode === 8) && active !== searchInputRef.current) ||
         keyCode === 27 || keyCode === 4 || keyCode === 461 || keyCode === 10009;
-      const active = document.activeElement as HTMLElement | null;
 
       if (isBack) {
         event.preventDefault();
