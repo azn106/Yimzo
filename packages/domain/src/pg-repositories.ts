@@ -1783,6 +1783,19 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
     return res.rows[0] ? this.mapSong(res.rows[0]) : null;
   }
 
+  async findSongsByIds(ids: number[]): Promise<SongRecord[]> {
+    if (ids.length === 0) return [];
+    const res = await this.db.query(
+      'SELECT * FROM songs WHERE id = ANY($1::bigint[])',
+      [ids],
+    );
+    const byId = new Map(res.rows.map((row) => [Number(row.id), this.mapSong(row)]));
+    return ids.flatMap((id) => {
+      const song = byId.get(id);
+      return song ? [song] : [];
+    });
+  }
+
   async findSongsByLibrary(libraryId: number): Promise<SongRecord[]> {
     const res = await this.db.query('SELECT * FROM songs WHERE library_id = $1', [libraryId]);
     return res.rows.map((r) => this.mapSong(r));
