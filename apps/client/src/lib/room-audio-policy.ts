@@ -36,3 +36,11 @@ export function stopKaraokeAudio(
     return false;
   }
 }
+
+/** Only a genuine browser policy rejection should show the user an audio-unlock prompt. */
+export function isAutoplayBlockedError(error: unknown): boolean {
+  return !!error && typeof error === 'object' &&
+    'name' in error &&
+    ((error as { name?: unknown }).name === 'NotAllowedError' ||
+      (error as { name?: unknown }).name === 'SecurityError');
+}
