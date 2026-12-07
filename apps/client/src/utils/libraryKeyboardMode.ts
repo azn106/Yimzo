@@ -53,13 +53,12 @@ export function detectLibraryKeyboardMode(
     return 'system';
   }
 
-  // A touch-first, non-Windows device with no fine pointer is treated as a tablet.
-  // Touch-enabled Windows laptops remain on the system/physical keyboard path.
+  // Touch-first devices with no fine pointer are treated as tablets.
+  // Touch-enabled laptops with a fine pointer remain on the system/physical keyboard path.
   if (
     maxTouchPoints > 1 &&
     capabilities.coarsePointer === true &&
-    capabilities.finePointer !== true &&
-    !/windows/i.test(userAgent)
+    capabilities.finePointer !== true
   ) {
     return 'ui';
   }
