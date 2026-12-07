@@ -181,7 +181,7 @@ export default function GuestRoom({
         });
         if (!focusables.length) return;
         if (!active || !sheet.contains(active) || !focusables.includes(active)) {
-          focusables[0]?.focus({ preventScroll: true });
+          focusables[0]?.focus();
           return;
         }
         const from = active.getBoundingClientRect();
@@ -202,7 +202,7 @@ export default function GuestRoom({
           if (isUp && y < fromY - 2) { valid = true; score = Math.max(0, from.top - rect.bottom) + Math.abs(x - fromX) * 2.5; }
           if (valid && score < bestScore) { best = candidate; bestScore = score; }
         }
-        best?.focus({ preventScroll: true });
+        best?.focus();
         return;
       }
 
@@ -211,7 +211,7 @@ export default function GuestRoom({
       if (usesUiKeyboard && isSelect && active === searchInputRef.current) {
         event.preventDefault();
         setShowLibraryKeyboard(true);
-        requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-tv-id="kb-key-q"]')?.focus({ preventScroll: true }));
+        requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-tv-id="kb-key-q"]')?.focus());
         return;
       }
       const isRemoteSelect = key === 'select' || keyCode === 23 || keyCode === 66 || keyCode === 29443;
