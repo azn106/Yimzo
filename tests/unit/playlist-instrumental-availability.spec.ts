@@ -17,12 +17,17 @@ describe('playlist song instrumental availability', () => {
           sharedUserIds: [],
         }),
         findSongById: vi.fn().mockResolvedValue({ id: 41, isHidden: false }),
+        findSongsByIds: vi.fn().mockResolvedValue([{ id: 41, isHidden: false }]),
       },
       catalogService: {
         toSongDto: vi.fn().mockResolvedValue({
           id: 41,
           hasInstrumental: false,
         }),
+        toSongDtos: vi.fn().mockResolvedValue([{
+          id: 41,
+          hasInstrumental: false,
+        }]),
       },
       mediaStorage: {
         // process.execPath is a real file in the test runtime. The availability
