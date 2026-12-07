@@ -171,17 +171,15 @@ export class CatalogController {
     // external providers. Keep the normal catalogue response intact for all
     // existing clients, while exposing the two explicit collections expected
     // by the karaoke picker.
-    let external: Awaited<ReturnType<typeof this.ctx.pipelineService.resolve>> = [];
-    if ((parsed.query ?? '').trim().length >= 2) {
-      try {
-        external = await this.ctx.pipelineService.resolve((parsed.query ?? '').trim(), 8, 0);
-      } catch (error) {
-        this.ctx.logger.warn(
-          { error, query: parsed.query },
-          'External room song search failed; returning catalogue matches only',
-        );
-      }
-    }
+    const external = (parsed.query ?? '').trim().length >= 2
+      ? await this.ctx.pipelineService.resolve((parsed.query ?? '').trim(), 8, 0).catch((error) => {
+          this.ctx.logger.warn(
+            { error, query: parsed.query },
+            'External room song search failed; returning catalogue matches only',
+          );
+          return [];
+        })
+      : [];
 
     return {
       ...page,
