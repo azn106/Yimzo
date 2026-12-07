@@ -2212,16 +2212,22 @@ export default function RoomSession() {
     };
   }, [isHost, bgmSettings.playlistId, bgmSettings.audioMode, generateShuffledQueue]);
 
-  // The queue, not audible output, reserves the room for karaoke. This keeps BGM off
-  // while a song is paused, while a download is preparing, and between queue transitions.
-  const isKaraokeActive = queue.length > 0 || Boolean(currentSong) || playing || karaokeAudioActuallyPlaying;
+  // A pending download must not reserve the audio output. BGM fills the gap
+  // until a playable queue item is ready; a paused/current karaoke song still wins.
+  const hasReadyQueuedSong = queue.some((item) =>
+    item.status === 'queued' &&
+    item.songId !== null &&
+    item.songId !== undefined &&
+    (!item.downloadStatus || item.downloadStatus === 'ready')
+  );
+  const isKaraokeActive = hasReadyQueuedSong || Boolean(currentSong) || playing || karaokeAudioActuallyPlaying;
   const isRoomActive = validationStatus === 'valid' && session?.status === 'active' && !isRestartingSession;
   const shouldRunBackgroundMusic = shouldPlayBackgroundMusic({
     isHost,
     roomActive: isRoomActive,
     enabled: bgmSettings.enabled,
     librarySize: bgmLibrary.length,
-    queueLength: queue.length,
+    hasReadyQueuedSong,
     hasCurrentSong: Boolean(currentSong),
     playbackPlaying: playing,
     audioActuallyPlaying: karaokeAudioActuallyPlaying,
