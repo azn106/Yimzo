@@ -58,8 +58,8 @@ const EnvInputSchema = z.object({
   AUTO_REGISTER_SAMPLE_LIBRARY: BooleanFlagSchema.default(false),
   LEGACY_SQLITE_ENABLED: BooleanFlagSchema.default(false),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
-  HOST_HEARTBEAT_TIMEOUT_MS: z.coerce.number().int().min(5000).default(45_000),
-  HOST_HEARTBEAT_SWEEP_INTERVAL_MS: z.coerce.number().int().min(1000).default(15_000),
+  HOST_HEARTBEAT_TIMEOUT_MS: z.coerce.number().int().min(5000).default(90_000),
+  HOST_HEARTBEAT_SWEEP_INTERVAL_MS: z.coerce.number().int().min(1000).default(30_000),
   OUTBOX_DISPATCH_INTERVAL_MS: z.coerce.number().int().min(100).default(500),
   OUTBOX_MAX_RETRIES: z.coerce.number().int().min(1).max(50).default(8),
 });
