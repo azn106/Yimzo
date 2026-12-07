@@ -1412,7 +1412,12 @@ export class SessionCoordinatorService {
     const nextReadyId = orderedQueuedIds[0];
     const nextReady = nextReadyId === undefined
       ? undefined
-      : queue.find((item) => item.id === nextReadyId);
+      : queue.find(
+          (item) =>
+            item.id === nextReadyId &&
+            item.songId !== null &&
+            (!item.downloadStatus || item.downloadStatus === 'ready'),
+        );
     // Match OG Yimly Karaoke: bypass unready items without dropping them, and
     // move them behind the first playable item while preserving their order.
     // This only runs during a queue transition; it never mutates the active
