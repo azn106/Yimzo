@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { shouldPlayBackgroundMusic } from '../../apps/client/src/lib/room-audio-policy';
+import { describe, expect, it, vi } from 'vitest';
+import { shouldPlayBackgroundMusic, stopKaraokeAudio } from '../../apps/client/src/lib/room-audio-policy';
 
 const eligible = {
   isHost: true,
@@ -35,5 +35,21 @@ describe('shouldPlayBackgroundMusic', () => {
     expect(shouldPlayBackgroundMusic({ ...eligible, enabled: false })).toBe(false);
     expect(shouldPlayBackgroundMusic({ ...eligible, librarySize: 0 })).toBe(false);
     expect(shouldPlayBackgroundMusic({ ...eligible, isHost: false })).toBe(false);
+  });
+});
+
+describe('stopKaraokeAudio', () => {
+  it('pauses and resets the outgoing karaoke source before another audio source starts', () => {
+    const audio = {
+      pause: vi.fn(),
+      currentTime: 42.5,
+    };
+    expect(stopKaraokeAudio(audio)).toBe(true);
+    expect(audio.pause).toHaveBeenCalledOnce();
+    expect(audio.currentTime).toBe(0);
+  });
+
+  it('safely handles a missing audio element', () => {
+    expect(stopKaraokeAudio(null)).toBe(false);
   });
 });
