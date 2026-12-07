@@ -2146,7 +2146,7 @@ export default function RoomSession() {
   // The queue, not audible output, reserves the room for karaoke. This keeps BGM off
   // while a song is paused, while a download is preparing, and between queue transitions.
   const isKaraokeActive = queue.length > 0 || Boolean(currentSong) || playing || karaokeAudioActuallyPlaying;
-  const isRoomActive = validationStatus === 'valid' && session?.status === 'active';
+  const isRoomActive = validationStatus === 'valid' && session?.status === 'active' && !isRestartingSession;
   const shouldRunBackgroundMusic = shouldPlayBackgroundMusic({
     isHost,
     roomActive: isRoomActive,
