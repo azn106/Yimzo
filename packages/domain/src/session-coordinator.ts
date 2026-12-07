@@ -152,7 +152,7 @@ export function findDuplicateActiveQueueDownload(
   title: string,
   artist: string,
 ): QueueItemRecord | null {
-  const normalize = (value: string) => value.normalize('NFKC').trim().replace(/\\s+/g, ' ').toLocaleLowerCase();
+  const normalize = (value: string) => value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLocaleLowerCase();
   const normalizedTitle = normalize(title);
   const normalizedArtist = normalize(artist);
   if (!normalizedTitle || !normalizedArtist) return null;
