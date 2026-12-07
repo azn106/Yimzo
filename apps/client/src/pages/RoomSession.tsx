@@ -594,13 +594,14 @@ export default function RoomSession() {
 
   useEffect(() => {
     if (showLibrary) {
+      if (usesUiKeyboard) setShowLibraryKeyboard(true);
       const t = setTimeout(() => {
         const searchInput = document.querySelector<HTMLElement>('[data-tv-id="library-search"]');
         if (searchInput) safeFocus(searchInput);
       }, 50);
       return () => clearTimeout(t);
     }
-  }, [showLibrary, safeFocus]);
+  }, [showLibrary, usesUiKeyboard, safeFocus]);
 
   // Focus restoration on modal / popover close
   const prevShowLibraryRef = useRef(showLibrary);
