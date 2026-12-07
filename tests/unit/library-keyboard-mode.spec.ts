@@ -18,6 +18,7 @@ describe('detectLibraryKeyboardMode', () => {
 
   it('uses the UI keyboard on Android tablets', () => {
     expect(detectLibraryKeyboardMode({ userAgent: 'Mozilla/5.0 (Linux; Android 14; SM-X900) AppleWebKit/537.36' })).toBe('ui');
+    expect(detectLibraryKeyboardMode({ userAgent: 'Mozilla/5.0 (Linux; Android 14; SM-X900) Mobile Safari/537.36' })).toBe('ui');
   });
 
   it('uses the UI keyboard for pointerless remote-only browsers', () => {
