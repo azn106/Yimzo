@@ -4,6 +4,18 @@ import { motion, AnimatePresence } from 'motion/react';
 import { filterSongs, SearchableSong } from '../lib/search-utils';
 import { getQueueItemDisplayState } from '../lib/karaoke-queue-utils';
 import { getGuestToken } from '../lib/auth';
+import {
+  CompactSearchKeyboard,
+  insertSearchTextAtCursor,
+  backspaceSearchTextAtCursor,
+} from './CompactSearchKeyboard';
+import {
+  detectLibraryKeyboardMode,
+  getLibraryKeyboardModePreference,
+  LIBRARY_KEYBOARD_MODE_STORAGE_KEY,
+  saveLibraryKeyboardModePreference,
+  type LibraryKeyboardMode,
+} from '../utils/libraryKeyboardMode';
 
 interface QueueItem {
   id: number;
@@ -41,6 +53,13 @@ export default function GuestRoom({
   const [showAddSong, setShowAddSong] = useState(false);
   const [availableSongs, setAvailableSongs] = useState<SongItem[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
+  const [showLibraryKeyboard, setShowLibraryKeyboard] = useState(false);
+  const [keyboardModePreference, setKeyboardModePreference] = useState<LibraryKeyboardMode>(getLibraryKeyboardModePreference);
+  const [detectedKeyboardMode, setDetectedKeyboardMode] = useState<'ui' | 'system'>(detectLibraryKeyboardMode);
+  const resolvedKeyboardMode = keyboardModePreference === 'auto' ? detectedKeyboardMode : keyboardModePreference;
+  const usesUiKeyboard = resolvedKeyboardMode === 'ui';
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const keyboardContainerRef = useRef<HTMLDivElement>(null);
   const [librarySearchResults, setLibrarySearchResults] = useState<SongItem[]>([]);
   const [externalSearchResults, setExternalSearchResults] = useState<any[]>([]);
   const [isSearching, setIsSearching] = useState(false);
@@ -48,6 +67,70 @@ export default function GuestRoom({
   const [addedQueueKeys, setAddedQueueKeys] = useState<Set<string | number>>(() => new Set());
   const inFlightQueueAddsRef = useRef<Set<string | number>>(new Set());
   const [loadingSongs, setLoadingSongs] = useState(false);
+
+  useEffect(() => {
+    const refreshDeviceMode = () => setDetectedKeyboardMode(detectLibraryKeyboardMode());
+    const mediaQueries = ['(pointer: coarse)', '(pointer: fine)', '(pointer: none)']
+      .map(query => {
+        try { return window.matchMedia(query); } catch { return null; }
+      })
+      .filter((query): query is MediaQueryList => Boolean(query));
+    for (const query of mediaQueries) {
+      if (typeof query.addEventListener === 'function') query.addEventListener('change', refreshDeviceMode);
+      else query.addListener?.(refreshDeviceMode);
+    }
+    window.addEventListener('resize', refreshDeviceMode);
+    const refreshPreference = (event: StorageEvent) => {
+      if (!event.key || event.key === LIBRARY_KEYBOARD_MODE_STORAGE_KEY) {
+        setKeyboardModePreference(getLibraryKeyboardModePreference());
+      }
+    };
+    window.addEventListener('storage', refreshPreference);
+    return () => {
+      for (const query of mediaQueries) {
+        if (typeof query.removeEventListener === 'function') query.removeEventListener('change', refreshDeviceMode);
+        else query.removeListener?.(refreshDeviceMode);
+      }
+      window.removeEventListener('resize', refreshDeviceMode);
+      window.removeEventListener('storage', refreshPreference);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!showAddSong || !usesUiKeyboard) setShowLibraryKeyboard(false);
+  }, [showAddSong, usesUiKeyboard]);
+
+  const handleKeyboardModePreferenceChange = (mode: LibraryKeyboardMode) => {
+    setKeyboardModePreference(mode);
+    saveLibraryKeyboardModePreference(mode);
+    if (mode === 'system') setShowLibraryKeyboard(false);
+  };
+
+  const handleVirtualKeyPress = (char: string) => {
+    const input = searchInputRef.current;
+    const focused = Boolean(input && document.activeElement === input);
+    const start = focused ? input!.selectionStart : null;
+    const end = focused ? input!.selectionEnd : null;
+    setSearchQuery(previous => {
+      const result = insertSearchTextAtCursor(previous, char, start, end);
+      if (focused && input) requestAnimationFrame(() => input.setSelectionRange(result.nextCursor, result.nextCursor));
+      return result.value;
+    });
+  };
+
+  const handleVirtualBackspace = () => {
+    const input = searchInputRef.current;
+    const focused = Boolean(input && document.activeElement === input);
+    const start = focused ? input!.selectionStart : null;
+    const end = focused ? input!.selectionEnd : null;
+    setSearchQuery(previous => {
+      const result = backspaceSearchTextAtCursor(previous, start, end);
+      if (focused && input) requestAnimationFrame(() => input.setSelectionRange(result.nextCursor, result.nextCursor));
+      return result.value;
+    });
+  };
+
+  const handleVirtualSearch = () => setShowLibraryKeyboard(false);
 
   // Format code for header display: "642 370"
   const rawCode = String(roomCode || '').replace(/\s+/g, '');
@@ -471,15 +554,31 @@ export default function GuestRoom({
               </button>
             </div>
 
-            {/* Search Input */}
+            {/* Search Input & device-specific on-screen keyboard */}
             <div className="p-4 bg-[#0F101A] border-b border-white/10 shrink-0">
+              <div className="max-w-md mx-auto mb-2 flex justify-end">
+                <select
+                  aria-label="Search keyboard mode"
+                  value={keyboardModePreference}
+                  onChange={(event) => handleKeyboardModePreferenceChange(event.target.value as LibraryKeyboardMode)}
+                  className="bg-[#181926] border border-white/10 rounded-lg px-2 py-1.5 text-[10px] text-zinc-300 focus:outline-none focus:ring-2 focus:ring-[#F472B6]"
+                >
+                  <option value="auto">Keyboard: Auto</option>
+                  <option value="ui">On-screen</option>
+                  <option value="system">System</option>
+                </select>
+              </div>
               <div className="relative max-w-md mx-auto">
                 <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
+                  ref={searchInputRef}
                   type="text"
+                  inputMode={usesUiKeyboard ? 'none' : 'search'}
                   placeholder="Search songs..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
+                  onFocus={() => { if (usesUiKeyboard) setShowLibraryKeyboard(true); }}
+                  onClick={() => { if (usesUiKeyboard) setShowLibraryKeyboard(true); }}
                   autoFocus
                   className="w-full bg-[#08090E] border border-white/15 rounded-xl pl-10 pr-4 py-3 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-[#F472B6] focus:ring-2 focus:ring-[#F472B6]/30 transition-all"
                 />
@@ -492,6 +591,17 @@ export default function GuestRoom({
                   </button>
                 )}
               </div>
+              {usesUiKeyboard && showLibraryKeyboard && (
+                <div className="max-w-md mx-auto">
+                  <CompactSearchKeyboard
+                    containerRef={keyboardContainerRef}
+                    onKeyPress={handleVirtualKeyPress}
+                    onBackspace={handleVirtualBackspace}
+                    onClear={() => setSearchQuery('')}
+                    onSearch={handleVirtualSearch}
+                  />
+                </div>
+              )}
             </div>
 
             {/* Song Catalog List */}
