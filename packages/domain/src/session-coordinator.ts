@@ -158,6 +158,8 @@ export function findDuplicateActiveQueueDownload(
   if (!normalizedTitle || !normalizedArtist) return null;
   return items.find((item) =>
     (item.status === 'queued' || item.status === 'playing') &&
+    (item.songId !== null || item.downloadStatus === 'queued' ||
+      item.downloadStatus === 'downloading' || item.downloadStatus === 'processing') &&
     normalize(item.songTitle) === normalizedTitle &&
     normalize(item.artistName) === normalizedArtist
   ) ?? null;
