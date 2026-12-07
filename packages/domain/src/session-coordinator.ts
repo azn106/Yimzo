@@ -146,6 +146,23 @@ export function orderQueuedItemsByNextReady(items: QueueItemRecord[]): number[] 
   return [queued[readyIndex], ...queued.slice(0, readyIndex), ...queued.slice(readyIndex + 1)].map((item) => item.id);
 }
 
+/** Match an active room queue entry by normalized title and artist. */
+export function findDuplicateActiveQueueDownload(
+  items: QueueItemRecord[],
+  title: string,
+  artist: string,
+): QueueItemRecord | null {
+  const normalize = (value: string) => value.normalize('NFKC').trim().replace(/\\s+/g, ' ').toLocaleLowerCase();
+  const normalizedTitle = normalize(title);
+  const normalizedArtist = normalize(artist);
+  if (!normalizedTitle || !normalizedArtist) return null;
+  return items.find((item) =>
+    (item.status === 'queued' || item.status === 'playing') &&
+    normalize(item.songTitle) === normalizedTitle &&
+    normalize(item.artistName) === normalizedArtist
+  ) ?? null;
+}
+
 function generateRoomCode(): string {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   let code = '';
@@ -900,6 +917,13 @@ export class SessionCoordinatorService {
     return this.getSessionState(params.sessionId, coordinated.degradedCoordination);
   }
 
+  async findDuplicateDownloadQueueItem(
+    sessionId: string,
+    input: Pick<EnqueueDownloadRequest, 'title' | 'artist'>,
+  ): Promise<QueueItemRecord | null> {
+    return findDuplicateActiveQueueDownload(await this.repo.listQueue(sessionId), input.title, input.artist);
+  }
+
   async enqueueDownloadPlaceholder(params: {
     sessionId: string;
     input: EnqueueDownloadRequest;
@@ -908,7 +932,7 @@ export class SessionCoordinatorService {
     userId?: number | null;
     controllerId?: string | null;
     singerName?: string | null;
-  }): Promise<{ queueItem: QueueItemRecord; state: SessionStateDto }> {
+  }): Promise<{ queueItem: QueueItemRecord; state: SessionStateDto; alreadyQueued: boolean }> {
     const actor = this.resolveQueueActor(params);
     const coordinated = await this.coordinator.withRoomCoordination(params.sessionId, async (ctx) => {
       this.assertNotStaleFenceToken(
@@ -918,6 +942,12 @@ export class SessionCoordinatorService {
       );
       return this.repo.withTransaction(async () => {
         const authz = await this.authorizeRoomMutationActor(params.sessionId, actor);
+        const duplicate = findDuplicateActiveQueueDownload(
+          await this.repo.listQueue(params.sessionId),
+          params.input.title,
+          params.input.artist,
+        );
+        if (duplicate) return { queueItem: duplicate, alreadyQueued: true };
 
         const resolvedUserName = authz.isGuest
           ? (authz.verifiedDisplayName || 'Guest')
@@ -927,7 +957,7 @@ export class SessionCoordinatorService {
         await this.repo.advanceSessionFenceToken(params.sessionId, ctx.fenceToken);
 
         // Download placeholders ALWAYS enter queued (never playing) until media.track.ready
-        return this.repo.insertQueueItem({
+        const queueItem = await this.repo.insertQueueItem({
           sessionId: params.sessionId,
           songId: null,
           downloadJobId: params.downloadJobId,
@@ -940,11 +970,12 @@ export class SessionCoordinatorService {
           status: 'queued',
           expectedFenceToken: ctx.fenceToken,
         });
+        return { queueItem, alreadyQueued: false };
       });
     });
 
     return {
-      queueItem: coordinated.result,
+      ...coordinated.result,
       state: await this.getSessionState(params.sessionId, coordinated.degradedCoordination),
     };
   }
