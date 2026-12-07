@@ -6,23 +6,27 @@ const eligible = {
   roomActive: true,
   enabled: true,
   librarySize: 12,
-  queueLength: 0,
+  hasReadyQueuedSong: false,
   hasCurrentSong: false,
   playbackPlaying: false,
   audioActuallyPlaying: false,
 };
 
 describe('shouldPlayBackgroundMusic', () => {
-  it('allows BGM only for an active host room with an empty karaoke queue', () => {
+  it('allows BGM when no playable karaoke song is available', () => {
     expect(shouldPlayBackgroundMusic(eligible)).toBe(true);
   });
 
   it('keeps BGM off while a karaoke song is paused', () => {
-    expect(shouldPlayBackgroundMusic({ ...eligible, queueLength: 1, hasCurrentSong: true })).toBe(false);
+    expect(shouldPlayBackgroundMusic({ ...eligible, hasCurrentSong: true })).toBe(false);
   });
 
-  it('keeps BGM off while songs are queued or preparing between tracks', () => {
-    expect(shouldPlayBackgroundMusic({ ...eligible, queueLength: 1 })).toBe(false);
+  it('plays BGM while queued songs are still downloading or processing', () => {
+    expect(shouldPlayBackgroundMusic(eligible)).toBe(true);
+  });
+
+  it('keeps BGM off when a playable queued song is ready to start', () => {
+    expect(shouldPlayBackgroundMusic({ ...eligible, hasReadyQueuedSong: true })).toBe(false);
   });
 
   it('keeps BGM off while playback state or audio still reports active', () => {
