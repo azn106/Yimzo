@@ -25,11 +25,13 @@ export function detectLibraryKeyboardMode(
   }
 
   // A pointerless, non-touch browser is typical of a TV remote-only environment.
+  const desktopPlatform = /(windows|win32|win64|macintosh|macintel|x86_64|amd64|i[3-6]86)/i.test(`${platform} ${userAgent}`);
   if (
     capabilities.noPointer === true &&
     capabilities.coarsePointer !== true &&
     capabilities.finePointer !== true &&
-    maxTouchPoints === 0
+    maxTouchPoints === 0 &&
+    !desktopPlatform
   ) {
     return 'ui';
   }
