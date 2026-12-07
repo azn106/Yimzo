@@ -34,6 +34,14 @@ import {
   getCalibrationTargetTimeSec,
 } from '../utils/lyricsCalibration';
 import { filterSongs, SearchableSong } from '../lib/search-utils';
+import { shouldPlayBackgroundMusic } from '../lib/room-audio-policy';
+import {
+  detectLibraryKeyboardMode,
+  getLibraryKeyboardModePreference,
+  LIBRARY_KEYBOARD_MODE_STORAGE_KEY,
+  saveLibraryKeyboardModePreference,
+  type LibraryKeyboardMode,
+} from '../utils/libraryKeyboardMode';
 import {
   selectCurrentPlayingSong,
   getUpcomingQueueItems,
@@ -234,6 +242,10 @@ export default function RoomSession() {
   const [availableSongs, setAvailableSongs] = useState<SongItem[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [showLibraryKeyboard, setShowLibraryKeyboard] = useState(false);
+  const [keyboardModePreference, setKeyboardModePreference] = useState<LibraryKeyboardMode>(getLibraryKeyboardModePreference);
+  const [detectedKeyboardMode, setDetectedKeyboardMode] = useState<'ui' | 'system'>(detectLibraryKeyboardMode);
+  const resolvedKeyboardMode = keyboardModePreference === 'auto' ? detectedKeyboardMode : keyboardModePreference;
+  const usesUiKeyboard = resolvedKeyboardMode === 'ui';
   const [searchSubmitNonce, setSearchSubmitNonce] = useState(0);
   const immediateSearchSubmitRef = useRef(false);
   const lastCompletedSearchQueryRef = useRef('');
@@ -323,6 +335,51 @@ export default function RoomSession() {
       }
     }
   }, []);
+
+  // Keep automatic device classification current when the browser's input capabilities change.
+  useEffect(() => {
+    const refreshDeviceMode = () => setDetectedKeyboardMode(detectLibraryKeyboardMode());
+    const mediaQueries = ['(pointer: coarse)', '(pointer: fine)', '(pointer: none)']
+      .map(query => {
+        try { return window.matchMedia(query); } catch { return null; }
+      })
+      .filter((query): query is MediaQueryList => Boolean(query));
+    for (const query of mediaQueries) {
+      if (typeof query.addEventListener === 'function') query.addEventListener('change', refreshDeviceMode);
+      else query.addListener?.(refreshDeviceMode);
+    }
+    window.addEventListener('resize', refreshDeviceMode);
+    const refreshPreference = (event: StorageEvent) => {
+      if (!event.key || event.key === LIBRARY_KEYBOARD_MODE_STORAGE_KEY) {
+        setKeyboardModePreference(getLibraryKeyboardModePreference());
+      }
+    };
+    window.addEventListener('storage', refreshPreference);
+    return () => {
+      for (const query of mediaQueries) {
+        if (typeof query.removeEventListener === 'function') query.removeEventListener('change', refreshDeviceMode);
+        else query.removeListener?.(refreshDeviceMode);
+      }
+      window.removeEventListener('resize', refreshDeviceMode);
+      window.removeEventListener('storage', refreshPreference);
+    };
+  }, []);
+
+  const handleKeyboardModePreferenceChange = (mode: LibraryKeyboardMode) => {
+    setKeyboardModePreference(mode);
+    saveLibraryKeyboardModePreference(mode);
+    if (mode === 'system') {
+      setShowLibraryKeyboard(false);
+      focusKeyboardOnOpenRef.current = false;
+    }
+  };
+
+  useEffect(() => {
+    if (!usesUiKeyboard) {
+      setShowLibraryKeyboard(false);
+      focusKeyboardOnOpenRef.current = false;
+    }
+  }, [usesUiKeyboard]);
 
   // Ensure the on-screen keyboard always closes when the Add Songs panel closes
   useEffect(() => {
@@ -685,6 +742,7 @@ export default function RoomSession() {
         if (showLibrary && activeEl && activeEl === searchInputRef.current) {
           if (
             !showLibraryKeyboard &&
+            usesUiKeyboard &&
             (isExplicitRemoteSelect || (isEnterKey && !typedWithPhysicalKeyRef.current))
           ) {
             e.preventDefault();
@@ -692,7 +750,7 @@ export default function RoomSession() {
             setShowLibraryKeyboard(true);
             return;
           }
-          if (showLibraryKeyboard && isExplicitRemoteSelect) {
+          if (showLibraryKeyboard && usesUiKeyboard && isExplicitRemoteSelect) {
             e.preventDefault();
             const firstKey = document.querySelector<HTMLElement>('[data-tv-id="kb-key-q"]');
             if (firstKey) safeFocus(firstKey);
@@ -1624,6 +1682,13 @@ export default function RoomSession() {
   // Explicitly End Session (Host Only)
   const handleExplicitEndSession = async () => {
     setShowEndSessionModal(false);
+    if (bgmTransitionRafRef.current !== null) cancelAnimationFrame(bgmTransitionRafRef.current);
+    bgmTransitionRafRef.current = null;
+    bgmTransitioningRef.current = false;
+    for (const deck of [bgmAudioRef.current, bgmSecondaryAudioRef.current]) {
+      if (deck) { try { deck.pause(); } catch {} deck.volume = 0; }
+    }
+    setBgmIsActive(false);
     if (!sessionId) return;
     try {
       await fetch(`/api/karaoke/sessions/${sessionId}/close`, {
@@ -1674,6 +1739,13 @@ export default function RoomSession() {
         }
       }
 
+      if (bgmTransitionRafRef.current !== null) cancelAnimationFrame(bgmTransitionRafRef.current);
+      bgmTransitionRafRef.current = null;
+      bgmTransitioningRef.current = false;
+      for (const deck of [bgmAudioRef.current, bgmSecondaryAudioRef.current]) {
+        if (deck) { try { deck.pause(); } catch {} deck.volume = 0; }
+      }
+      setBgmIsActive(false);
       if (ws) {
         try {
           ws.disconnect();
@@ -2071,9 +2143,20 @@ export default function RoomSession() {
     };
   }, [isHost, bgmSettings.playlistId, bgmSettings.audioMode, generateShuffledQueue]);
 
-  // Coordinate BGM against real audio playback, not the optimistic WebSocket play state.
-  // Keep the flag during a track transition while the room remains logically playing.
-  const isKaraokeActive = karaokeAudioActuallyPlaying;
+  // The queue, not audible output, reserves the room for karaoke. This keeps BGM off
+  // while a song is paused, while a download is preparing, and between queue transitions.
+  const isKaraokeActive = queue.length > 0 || Boolean(currentSong) || playing || karaokeAudioActuallyPlaying;
+  const isRoomActive = validationStatus === 'valid' && session?.status === 'active';
+  const shouldRunBackgroundMusic = shouldPlayBackgroundMusic({
+    isHost,
+    roomActive: isRoomActive,
+    enabled: bgmSettings.enabled,
+    librarySize: bgmLibrary.length,
+    queueLength: queue.length,
+    hasCurrentSong: Boolean(currentSong),
+    playbackPlaying: playing,
+    audioActuallyPlaying: karaokeAudioActuallyPlaying,
+  });
 
   useEffect(() => {
     if (!isHost || !playing || !currentSong) {
@@ -2093,7 +2176,7 @@ export default function RoomSession() {
     activeAudio.volume = targetVol;
     if (inactiveAudio && !bgmTransitioningRef.current) inactiveAudio.volume = 0;
 
-    if (isKaraokeActive || !bgmSettings.enabled || bgmLibrary.length === 0) {
+    if (!shouldRunBackgroundMusic) {
       // Karaoke takes priority. Cancel an in-flight transition and preserve the
       // outgoing track position so BGM can resume where it was interrupted.
       if (bgmTransitionRafRef.current !== null) cancelAnimationFrame(bgmTransitionRafRef.current);
@@ -2133,12 +2216,12 @@ export default function RoomSession() {
       }
       safePlayBgm(activeAudio);
     }
-  }, [isHost, isKaraokeActive, bgmSettings.enabled, bgmSettings.volume, bgmLibrary, bgmCurrentSong, bgmActiveDeck, safePlayBgm, generateShuffledQueue]);
+  }, [isHost, shouldRunBackgroundMusic, bgmSettings.volume, bgmLibrary, bgmCurrentSong, bgmActiveDeck, safePlayBgm, generateShuffledQueue]);
 
   // Crossfade to the next shuffled track using the inactive audio deck. The
   // current song/index only advance after the volume ramp has completed.
   const startBgmCrossfade = useCallback(() => {
-    if (!isHost || !bgmTransitionTrack || bgmTransitioningRef.current || isKaraokeActive || !bgmSettings.enabled) return;
+    if (!isHost || !isRoomActive || !bgmTransitionTrack || bgmTransitioningRef.current || isKaraokeActive || !bgmSettings.enabled) return;
     const outgoing = bgmActiveDeck === 'primary' ? bgmAudioRef.current : bgmSecondaryAudioRef.current;
     const incoming = bgmActiveDeck === 'primary' ? bgmSecondaryAudioRef.current : bgmAudioRef.current;
     if (!outgoing || !incoming || incoming.readyState < HTMLMediaElement.HAVE_FUTURE_DATA) return;
@@ -2207,7 +2290,7 @@ export default function RoomSession() {
       outgoing.volume = targetVolume;
       setBgmTransitionTrack(null);
     }
-  }, [isHost, bgmTransitionTrack, bgmActiveDeck, isKaraokeActive, bgmSettings.enabled, bgmSettings.volume, bgmSettings.crossfadeDuration, safePlayBgm]);
+  }, [isHost, isRoomActive, bgmTransitionTrack, bgmActiveDeck, isKaraokeActive, bgmSettings.enabled, bgmSettings.volume, bgmSettings.crossfadeDuration, safePlayBgm]);
 
   const handleBgmTransitionError = useCallback(() => {
     console.warn('[BGM] Incoming crossfade track failed; continuing the current track.');
@@ -2227,7 +2310,7 @@ export default function RoomSession() {
   }, []);
 
   const handleBgmTimeUpdate = useCallback(() => {
-    if (!isHost || !bgmSettings.enabled || isKaraokeActive || !bgmSettings.crossfadeEnabled || bgmLibrary.length < 2 || bgmTransitioningRef.current || bgmTransitionTrack) return;
+    if (!isHost || !isRoomActive || !bgmSettings.enabled || isKaraokeActive || !bgmSettings.crossfadeEnabled || bgmLibrary.length < 2 || bgmTransitioningRef.current || bgmTransitionTrack) return;
     const active = bgmActiveDeck === 'primary' ? bgmAudioRef.current : bgmSecondaryAudioRef.current;
     if (!active || !Number.isFinite(active.duration) || active.duration <= 0) return;
     const fadeSeconds = Math.max(2, Math.min(12, bgmSettings.crossfadeDuration || 5));
@@ -2244,11 +2327,11 @@ export default function RoomSession() {
     if (!nextTrack || nextTrack.id === bgmCurrentSong?.id) return;
     bgmTransitionNextIndexRef.current = nextIndex;
     setBgmTransitionTrack(nextTrack);
-  }, [isHost, bgmSettings.enabled, bgmSettings.crossfadeEnabled, bgmSettings.crossfadeDuration, isKaraokeActive, bgmLibrary, bgmTransitionTrack, bgmActiveDeck, bgmCurrentSong?.id, generateShuffledQueue]);
+  }, [isHost, isRoomActive, bgmSettings.enabled, bgmSettings.crossfadeEnabled, bgmSettings.crossfadeDuration, isKaraokeActive, bgmLibrary, bgmTransitionTrack, bgmActiveDeck, bgmCurrentSong?.id, generateShuffledQueue]);
 
   // Handler when a background music track finishes naturally: advance continuous shuffle
   const handleBgmEnded = useCallback(() => {
-    if (!isHost || bgmLibrary.length === 0 || bgmTransitioningRef.current) return;
+    if (!isHost || !isRoomActive || isKaraokeActive || bgmLibrary.length === 0 || bgmTransitioningRef.current) return;
 
     // If the outgoing track ends before the incoming deck becomes ready, promote
     // the queued track without a fade rather than getting stuck on an ended source.
@@ -2278,19 +2361,19 @@ export default function RoomSession() {
     // Reset saved position for new track
     bgmSavedPosRef.current = { songId: nextTrack.id, time: 0 };
     setBgmCurrentSong(nextTrack);
-  }, [isHost, bgmLibrary, bgmCurrentSong?.id, bgmTransitionTrack, bgmActiveDeck, generateShuffledQueue]);
+  }, [isHost, isRoomActive, isKaraokeActive, bgmLibrary, bgmCurrentSong?.id, bgmTransitionTrack, bgmActiveDeck, generateShuffledQueue]);
 
   // Handler for BGM audio errors (e.g. file missing on disk)
   const handleBgmError = useCallback(() => {
     if (!isHost || bgmLibrary.length <= 1) return;
     console.warn('[BGM] Track unavailable on disk, advancing to next background track');
     handleBgmEnded();
-  }, [isHost, bgmLibrary.length, handleBgmEnded]);
+  }, [isHost, isRoomActive, bgmLibrary.length, handleBgmEnded]);
 
   const handleEnableAudio = () => {
     if (audioRef.current) safePlay(audioRef.current);
     const activeBgm = bgmActiveDeck === 'primary' ? bgmAudioRef.current : bgmSecondaryAudioRef.current;
-    if (activeBgm && isHost && !isKaraokeActive && bgmSettings.enabled) safePlayBgm(activeBgm);
+    if (activeBgm && shouldRunBackgroundMusic) safePlayBgm(activeBgm);
   };
 
   // Let the cover artwork breathe in response to the actual music energy.
@@ -2891,6 +2974,18 @@ export default function RoomSession() {
                   <p className="text-[11px] text-zinc-400 truncate hidden sm:block [@media(orientation:landscape)_and_(max-height:500px)]:hidden">Search and queue songs to the live room</p>
                 </div>
               </div>
+              <select
+                data-tv-id="library-keyboard-mode"
+                aria-label="Search keyboard mode"
+                value={keyboardModePreference}
+                onChange={(event) => handleKeyboardModePreferenceChange(event.target.value as LibraryKeyboardMode)}
+                className="max-w-[112px] bg-[#181926] border border-white/10 rounded-lg px-2 py-1.5 text-[10px] sm:text-xs text-zinc-300 focus:outline-none focus:ring-2 focus:ring-[#F472B6]"
+                title="Choose automatic, on-screen, or system keyboard"
+              >
+                <option value="auto">Keyboard: Auto</option>
+                <option value="ui">On-screen</option>
+                <option value="system">System</option>
+              </select>
               <button 
                 data-tv-id="library-close"
                 onClick={() => setShowLibrary(false)}
@@ -2915,9 +3010,12 @@ export default function RoomSession() {
                   ref={searchInputRef}
                   data-tv-id="library-search"
                   type="text"
+                  inputMode={usesUiKeyboard ? 'none' : 'search'}
                   placeholder="Search song title, artist, or album..."
                   value={searchQuery}
-                  onClick={() => setShowLibraryKeyboard(true)}
+                  onClick={() => {
+                    if (usesUiKeyboard) setShowLibraryKeyboard(true);
+                  }}
                   onChange={(e) => {
                     const nextVal = e.target.value;
                     if (!nextVal) {
@@ -2932,7 +3030,7 @@ export default function RoomSession() {
                 />
               </form>
 
-              {showLibraryKeyboard && (
+              {usesUiKeyboard && showLibraryKeyboard && (
                 <CompactSearchKeyboard
                   containerRef={keyboardContainerRef}
                   onKeyPress={handleVirtualKeyPress}
@@ -3630,7 +3728,7 @@ export default function RoomSession() {
                 preload="auto"
                 playsInline
                 onCanPlay={() => {
-                  if (bgmActiveDeck === 'primary' && !isKaraokeActive && bgmSettings.enabled && bgmAudioRef.current?.paused && !bgmTransitionTrack) safePlayBgm(bgmAudioRef.current);
+                  if (bgmActiveDeck === 'primary' && shouldRunBackgroundMusic && bgmAudioRef.current?.paused && !bgmTransitionTrack) safePlayBgm(bgmAudioRef.current);
                   if (bgmActiveDeck === 'secondary' && bgmTransitionTrack) startBgmCrossfade();
                 }}
                 onTimeUpdate={bgmActiveDeck === 'primary' ? handleBgmTimeUpdate : undefined}
@@ -3644,7 +3742,7 @@ export default function RoomSession() {
                 preload="auto"
                 playsInline
                 onCanPlay={() => {
-                  if (bgmActiveDeck === 'secondary' && !isKaraokeActive && bgmSettings.enabled && bgmSecondaryAudioRef.current?.paused && !bgmTransitionTrack) safePlayBgm(bgmSecondaryAudioRef.current);
+                  if (bgmActiveDeck === 'secondary' && shouldRunBackgroundMusic && bgmSecondaryAudioRef.current?.paused && !bgmTransitionTrack) safePlayBgm(bgmSecondaryAudioRef.current);
                   if (bgmActiveDeck === 'primary' && bgmTransitionTrack) startBgmCrossfade();
                 }}
                 onTimeUpdate={bgmActiveDeck === 'secondary' ? handleBgmTimeUpdate : undefined}
