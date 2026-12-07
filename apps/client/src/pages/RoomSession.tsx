@@ -124,6 +124,9 @@ export default function RoomSession() {
   const [session, setSession] = useState<any>(null);
   const sessionFenceTokenRef = useRef<number>(0);
   const [queue, setQueue] = useState<any[]>([]);
+
+  // Derive the active song before control handlers so they can safely guard empty-room actions.
+  const currentSong = selectCurrentPlayingSong(queue);
   const [ws, setWs] = useState<Socket | null>(null);
   const roomSocketJoinedRef = useRef(false);
   const [playing, setPlaying] = useState(false);
@@ -1355,8 +1358,6 @@ export default function RoomSession() {
     };
   }, [isHost, validationStatus, sessionId]);
 
-  // Determine current song: backend is authoritative — only select an item with status === 'playing' and a valid songId.
-  const currentSong = selectCurrentPlayingSong(queue);
   useEffect(() => {
     const songId = Number(currentSong?.songId);
     if (!songId || !sessionId) {
