@@ -785,6 +785,9 @@ export default function RoomSession() {
       if (isDpad) {
         const activeEl = (document.activeElement as HTMLElement) || document.body;
 
+        // Let native selects handle D-pad option changes for the keyboard override.
+        if (activeEl.tagName === 'SELECT') return;
+
         // Allow range slider native left/right adjustment
         if (activeEl.tagName === 'INPUT' && (activeEl as HTMLInputElement).type === 'range') {
           if (isLeftKey || isRightKey) {
