@@ -1396,6 +1396,30 @@ export class SessionCoordinatorService {
   ): Promise<() => void> {
     const queue = await this.repo.listQueue(sessionId);
     const state = await this.repo.getRoomState(sessionId);
+    const orderedQueuedIds = orderQueuedItemsByNextReady(queue);
+    const nextReadyId = orderedQueuedIds[0];
+    const nextReady = nextReadyId === undefined
+      ? undefined
+      : queue.find((item) => item.id === nextReadyId);
+    // Match OG Yimly Karaoke: bypass unready items without dropping them, and
+    // move them behind the first playable item while preserving their order.
+    // This only runs during a queue transition; it never mutates the active
+    // playback state while a song is playing.
+    if (orderedQueuedIds.length > 1) {
+      const currentQueuedOrder = queue
+        .filter((item) => item.status === 'queued')
+        .sort((a, b) => a.position - b.position || a.id - b.id)
+        .map((item) => item.id);
+      if (orderedQueuedIds.some((id, index) => id !== currentQueuedOrder[index])) {
+        await this.repo.reorderQueueItems(
+          sessionId,
+          orderedQueuedIds,
+          expectedFenceToken !== undefined ? { expectedFenceToken } : undefined,
+        );
+      }
+    }
+    const queue = await this.repo.listQueue(sessionId);
+    const state = await this.repo.getRoomState(sessionId);
     const nextReady = queue.find(
       (q) =>
         q.status === 'queued' &&
