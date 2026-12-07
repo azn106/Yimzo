@@ -46,7 +46,15 @@ describe('detectLibraryKeyboardMode', () => {
     expect(detectLibraryKeyboardMode(capabilities)).toBe('system');
   });
 
-  it('uses the system keyboard on desktop browsers', () => {
+  it('uses the system keyboard on desktop browsers, including pointerless desktops', () => {
     expect(detectLibraryKeyboardMode({ userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36', platform: 'Linux x86_64' })).toBe('system');
+    expect(detectLibraryKeyboardMode({
+      userAgent: 'Mozilla/5.0 (X11; Linux x86_64)',
+      platform: 'Linux x86_64',
+      maxTouchPoints: 0,
+      noPointer: true,
+      coarsePointer: false,
+      finePointer: false,
+    })).toBe('system');
   });
 });
