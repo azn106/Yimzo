@@ -840,7 +840,7 @@ export default function GuestRoom({
                         <button
                           onClick={() => handleAddTrack(track)}
                           disabled={isAdding || isAdded}
-                          className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center justify-center transition-all shrink-0 active:scale-95 ${
+                          className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center justify-center transition-all shrink-0 active:scale-95 focus:outline-none focus:ring-4 focus:ring-[#F472B6] ${
                             isAdded
                               ? 'bg-[#F472B6] text-white shadow-lg shadow-[#F472B6]/30'
                               : 'bg-[#F472B6]/15 hover:bg-[#F472B6] text-[#F472B6] hover:text-white border border-[#F472B6]/30'
