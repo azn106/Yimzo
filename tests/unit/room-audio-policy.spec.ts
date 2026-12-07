@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { shouldPlayBackgroundMusic, stopKaraokeAudio } from '../../apps/client/src/lib/room-audio-policy';
+import { isAutoplayBlockedError, shouldPlayBackgroundMusic, stopKaraokeAudio } from '../../apps/client/src/lib/room-audio-policy';
 
 const eligible = {
   isHost: true,
@@ -51,5 +51,18 @@ describe('stopKaraokeAudio', () => {
 
   it('safely handles a missing audio element', () => {
     expect(stopKaraokeAudio(null)).toBe(false);
+  });
+});
+
+describe('isAutoplayBlockedError', () => {
+  it('recognises browser autoplay/security policy rejections', () => {
+    expect(isAutoplayBlockedError({ name: 'NotAllowedError' })).toBe(true);
+    expect(isAutoplayBlockedError({ name: 'SecurityError' })).toBe(true);
+  });
+
+  it('does not mistake interrupted track-transition requests for autoplay blocks', () => {
+    expect(isAutoplayBlockedError({ name: 'AbortError' })).toBe(false);
+    expect(isAutoplayBlockedError(new Error('network failure'))).toBe(false);
+    expect(isAutoplayBlockedError(null)).toBe(false);
   });
 });
