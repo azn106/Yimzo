@@ -22,7 +22,7 @@ describe('detectLibraryKeyboardMode', () => {
 
   it('uses the UI keyboard for pointerless remote-only browsers', () => {
     expect(detectLibraryKeyboardMode({
-      userAgent: 'Mozilla/5.0 (Linux; U; SmartTV)',
+      userAgent: 'Mozilla/5.0 (Linux; U; EmbeddedBrowser)',
       maxTouchPoints: 0,
       noPointer: true,
       coarsePointer: false,
