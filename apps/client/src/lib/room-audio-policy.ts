@@ -3,22 +3,23 @@ export interface BackgroundMusicEligibility {
   roomActive: boolean;
   enabled: boolean;
   librarySize: number;
-  queueLength: number;
+  hasReadyQueuedSong: boolean;
   hasCurrentSong: boolean;
   playbackPlaying: boolean;
   audioActuallyPlaying: boolean;
 }
 
 /**
- * BGM is allowed only when the room is active and the karaoke queue is truly empty.
- * A paused current song and queued/preparing downloads still reserve the room for karaoke.
+ * BGM fills the gap only when no playable karaoke song is available.
+ * Pending/failed downloads do not reserve audio; a current (including paused)
+ * karaoke song and a ready queued song do.
  */
 export function shouldPlayBackgroundMusic(state: BackgroundMusicEligibility): boolean {
   return state.isHost &&
     state.roomActive &&
     state.enabled &&
     state.librarySize > 0 &&
-    state.queueLength === 0 &&
+    !state.hasReadyQueuedSong &&
     !state.hasCurrentSong &&
     !state.playbackPlaying &&
     !state.audioActuallyPlaying;
