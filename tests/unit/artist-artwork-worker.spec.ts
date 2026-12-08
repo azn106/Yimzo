@@ -6,7 +6,6 @@ import type { CatalogRepositoryPort } from '@yimsta/domain';
 import { processArtistArtworkJob, shouldEnqueueArtistArtwork, shouldRefreshArtistArtwork } from '../../apps/worker/src/artist-artwork-worker.js';
 import type { ArtistArtworkProviders } from '../../apps/worker/src/artist-artwork-providers.js';
 
-const MBID = '01234567-89ab-cdef-0123-456789abcdef';
 const webp = Buffer.from('RIFFxxxxWEBP');
 
 describe('processArtistArtworkJob', () => {
@@ -17,138 +16,166 @@ describe('processArtistArtworkJob', () => {
     root = undefined;
   });
 
-  it('saves a verified provider portrait into the artist library folder and records provenance', async () => {
-    root = await fs.mkdtemp(path.join(os.tmpdir(), 'yimsta-artist-art-'));
-    const trackPath = path.join(root, 'Artist Name - Song.flac');
-    await fs.writeFile(trackPath, 'audio');
-
-    const artist = {
-      id: 7,
-      name: 'Artist Name',
-      artworkPath: null,
-      artworkSource: null,
-      artworkSourceUrl: null,
-      artworkVerified: false,
-      musicbrainzId: null,
-      songCount: 1,
-    };
-    const repo = {
+  function makeRepo(artist: { id: number; name: string; songCount: number }, songs: Array<Record<string, unknown>>) {
+    return {
       listArtists: vi.fn(async () => [artist]),
-      listSongs: vi.fn(async () => [{ id: 9, libraryId: 3, mainAudioPath: trackPath, instrumentalAudioPath: null }]),
+      listSongs: vi.fn(async () => songs),
       findLibraryById: vi.fn(async () => ({ id: 3, name: 'Music', path: root! })),
       updateArtistMetadata: vi.fn(async (_id: number, patch: Record<string, unknown>) => ({ ...artist, ...patch })),
     } as unknown as CatalogRepositoryPort;
+  }
+
+  it('saves a verified Deezer portrait into the artist folder', async () => {
+    root = await fs.mkdtemp(path.join(os.tmpdir(), 'yimzo-artist-art-'));
+    const trackPath = path.join(root, 'Artist Name - Song.mp3');
+    await fs.writeFile(trackPath, 'audio');
+    const artist = { id: 7, name: 'Artist Name', songCount: 1 };
+    const repo = makeRepo(artist, [{
+      id: 9, title: 'Song', libraryId: 3, mainAudioPath: trackPath, instrumentalAudioPath: null,
+    }]);
     const providers = {
-      resolveMusicBrainzArtist: vi.fn(async () => MBID),
-      findPortrait: vi.fn(async () => ({
-        musicbrainzId: MBID,
-        imageUrl: 'https://images.example/artist.jpg',
-        source: 'fanart.tv' as const,
+      findPortraitForTrack: vi.fn(async () => ({
+        deezerArtistId: 4044787, artistName: 'Artist Name', songTitle: 'Song',
+        imageUrl: 'https://images.example/artist.jpg', source: 'deezer' as const,
       })),
     } as unknown as ArtistArtworkProviders;
 
     const result = await processArtistArtworkJob({
-      artistId: 7,
-      catalogRepo: repo,
-      providers,
+      artistId: 7, catalogRepo: repo, providers,
       fetchImage: vi.fn(async () => ({ buffer: webp, mime: 'image/webp' })),
       now: () => new Date('2026-11-30T00:00:00.000Z'),
     });
 
-    expect(result.status).toBe('saved');
-    expect(result.artworkPath).toBe('Artist Name/artist.webp');
+    expect(result).toMatchObject({
+      status: 'saved', source: 'deezer', artworkPath: 'Artist Name/artist.webp', songsChecked: 1,
+    });
     expect(await fs.readFile(path.join(root, 'Artist Name', 'artist.webp'))).toEqual(webp);
     expect(repo.updateArtistMetadata).toHaveBeenCalledWith(7, expect.objectContaining({
-      artworkPath: 'Artist Name/artist.webp',
-      artworkSource: 'fanart.tv',
+      artworkSource: 'deezer',
+      artworkSourceUrl: 'https://images.example/artist.jpg',
       artworkVerified: true,
-      musicbrainzId: MBID,
       artworkLibraryId: 3,
-      artworkFetchedAt: new Date('2026-11-30T00:00:00.000Z'),
       artworkRefreshAfter: new Date('2026-12-30T00:00:00.000Z'),
     }));
   });
 
-  it('keeps existing metadata untouched when safe image fetching fails', async () => {
-    root = await fs.mkdtemp(path.join(os.tmpdir(), 'yimsta-artist-art-'));
-    const artist = {
-      id: 7,
-      name: 'Artist Name',
-      artworkPath: 'Artist Name/artist.webp',
-      artworkSource: 'fanart.tv',
-      artworkSourceUrl: 'https://images.example/old.jpg',
-      artworkVerified: true,
-      musicbrainzId: MBID,
-      songCount: 1,
-    };
-    const repo = {
-      listArtists: vi.fn(async () => [artist]),
-      updateArtistMetadata: vi.fn(),
-    } as unknown as CatalogRepositoryPort;
+  it('tries the next song when the first artist-and-title search has no match', async () => {
+    root = await fs.mkdtemp(path.join(os.tmpdir(), 'yimzo-artist-art-'));
+    const firstPath = path.join(root, 'Artist Name - First Song.mp3');
+    const secondPath = path.join(root, 'Artist Name - Second Song.mp3');
+    await fs.writeFile(firstPath, 'audio');
+    await fs.writeFile(secondPath, 'audio');
+    const artist = { id: 7, name: 'Artist Name', songCount: 2 };
+    const repo = makeRepo(artist, [
+      { id: 10, title: 'First Song', libraryId: 3, mainAudioPath: firstPath, instrumentalAudioPath: null },
+      { id: 11, title: 'Second Song', libraryId: 3, mainAudioPath: secondPath, instrumentalAudioPath: null },
+    ]);
     const providers = {
-      resolveMusicBrainzArtist: vi.fn(async () => MBID),
-      findPortrait: vi.fn(async () => ({
-        musicbrainzId: MBID,
-        imageUrl: 'https://images.example/new.jpg',
-        source: 'fanart.tv' as const,
-      })),
+      findPortraitForTrack: vi.fn()
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({
+          deezerArtistId: 4044787, artistName: 'Artist Name', songTitle: 'Second Song',
+          imageUrl: 'https://images.example/artist.jpg', source: 'deezer' as const,
+        }),
     } as unknown as ArtistArtworkProviders;
 
-    await expect(processArtistArtworkJob({
-      artistId: 7,
-      catalogRepo: repo,
-      providers,
-      fetchImage: vi.fn(async () => null),
-    })).rejects.toThrow('Unable to safely fetch artist artwork');
-    expect(repo.updateArtistMetadata).not.toHaveBeenCalled();
+    const result = await processArtistArtworkJob({
+      artistId: 7, catalogRepo: repo, providers,
+      fetchImage: vi.fn(async () => ({ buffer: webp, mime: 'image/webp' })),
+    });
+
+    expect(result).toMatchObject({ status: 'saved', songsChecked: 2, source: 'deezer' });
+    expect(providers.findPortraitForTrack).toHaveBeenNthCalledWith(1, 'Artist Name', 'First Song');
+    expect(providers.findPortraitForTrack).toHaveBeenNthCalledWith(2, 'Artist Name', 'Second Song');
+    expect(await fs.readFile(path.join(root, 'Artist Name', 'artist.webp'))).toEqual(webp);
   });
 
-  it('honors the recorded retry time when no artwork has been found yet', () => {
-    const retryAfter = new Date('2026-12-07T00:00:00.000Z');
-    const artist = {
-      id: 8,
-      name: 'No Artwork Artist',
-      artworkPath: null,
-      artworkRefreshAfter: retryAfter,
-    };
+  it('tries the next song when a matching artist portrait URL cannot be fetched', async () => {
+    root = await fs.mkdtemp(path.join(os.tmpdir(), 'yimzo-artist-art-'));
+    const firstPath = path.join(root, 'Artist Name - First Song.mp3');
+    const secondPath = path.join(root, 'Artist Name - Second Song.mp3');
+    await fs.writeFile(firstPath, 'audio');
+    await fs.writeFile(secondPath, 'audio');
+    const artist = { id: 7, name: 'Artist Name', songCount: 2 };
+    const repo = makeRepo(artist, [
+      { id: 10, title: 'First Song', libraryId: 3, mainAudioPath: firstPath, instrumentalAudioPath: null },
+      { id: 11, title: 'Second Song', libraryId: 3, mainAudioPath: secondPath, instrumentalAudioPath: null },
+    ]);
+    const providers = {
+      findPortraitForTrack: vi.fn()
+        .mockResolvedValueOnce({
+          deezerArtistId: 4044787, artistName: 'Artist Name', songTitle: 'First Song',
+          imageUrl: 'https://images.example/broken.jpg', source: 'deezer' as const,
+        })
+        .mockResolvedValueOnce({
+          deezerArtistId: 4044787, artistName: 'Artist Name', songTitle: 'Second Song',
+          imageUrl: 'https://images.example/working.jpg', source: 'deezer' as const,
+        }),
+    } as unknown as ArtistArtworkProviders;
+    const fetchImage = vi.fn()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ buffer: webp, mime: 'image/webp' });
 
-    expect(shouldRefreshArtistArtwork(artist, new Date('2026-12-01T00:00:00.000Z'))).toBe(false);
-    expect(shouldRefreshArtistArtwork(artist, retryAfter)).toBe(true);
+    const result = await processArtistArtworkJob({
+      artistId: 7, catalogRepo: repo, providers, fetchImage,
+    });
+
+    expect(result).toMatchObject({ status: 'saved', songsChecked: 2 });
+    expect(fetchImage).toHaveBeenCalledTimes(2);
+    expect(repo.updateArtistMetadata).toHaveBeenCalledWith(7, expect.objectContaining({
+      artworkSourceUrl: 'https://images.example/working.jpg',
+    }));
   });
 
-  it('allows immediate repair when a previously saved artwork file is missing', () => {
-    const artist = {
-      id: 9,
-      name: 'Missing Artwork File',
-      artworkPath: 'Artist/artist.webp',
-      artworkRefreshAfter: new Date('2026-12-30T00:00:00.000Z'),
-    };
+  it('records a retry cooldown after all song searches fail', async () => {
+    const artist = { id: 7, name: 'Artist Name', songCount: 2 };
+    const repo = makeRepo(artist, [
+      { id: 10, title: 'First Song', libraryId: 3, mainAudioPath: '/music/first.mp3' },
+      { id: 11, title: 'Second Song', libraryId: 3, mainAudioPath: '/music/second.mp3' },
+    ]);
+    const providers = {
+      findPortraitForTrack: vi.fn(async () => null),
+    } as unknown as ArtistArtworkProviders;
 
-    expect(shouldRefreshArtistArtwork(artist, new Date('2026-12-01T00:00:00.000Z'))).toBe(false);
+    const result = await processArtistArtworkJob({
+      artistId: 7, catalogRepo: repo, providers,
+      now: () => new Date('2026-12-01T00:00:00.000Z'),
+    });
+
+    expect(result).toMatchObject({ status: 'no-match', songsChecked: 2 });
+    expect(repo.updateArtistMetadata).toHaveBeenCalledWith(7, {
+      artworkRefreshAfter: new Date('2026-12-02T00:00:00.000Z'),
+    });
   });
 
+  it('returns no-library when the artist has no catalogue songs', async () => {
+    const artist = { id: 7, name: 'Artist Name', songCount: 0 };
+    const repo = makeRepo(artist, []);
+    const providers = { findPortraitForTrack: vi.fn() } as unknown as ArtistArtworkProviders;
 
-  it('does not requeue a negative artwork lookup before its retry date', () => {
+    const result = await processArtistArtworkJob({ artistId: 7, catalogRepo: repo, providers });
+    expect(result).toMatchObject({ status: 'no-library', songsChecked: 0 });
+    expect(providers.findPortraitForTrack).not.toHaveBeenCalled();
+  });
+});
+
+describe('artist artwork refresh scheduling', () => {
+  it('honors the retry date for a negative lookup', () => {
     const artist = {
-      id: 10,
-      name: 'No Portrait Yet',
-      artworkPath: null,
+      id: 8, name: 'No Artwork Artist', artworkPath: null,
       artworkRefreshAfter: new Date('2026-12-07T00:00:00.000Z'),
     };
-
-    expect(shouldEnqueueArtistArtwork(artist, false, new Date('2026-12-01T00:00:00.000Z'))).toBe(false);
-    expect(shouldEnqueueArtistArtwork(artist, false, new Date('2026-12-07T00:00:00.000Z'))).toBe(true);
+    expect(shouldRefreshArtistArtwork(artist as never, new Date('2026-12-01T00:00:00.000Z'))).toBe(false);
+    expect(shouldRefreshArtistArtwork(artist as never, new Date('2026-12-07T00:00:00.000Z'))).toBe(true);
+    expect(shouldEnqueueArtistArtwork(artist as never, false, new Date('2026-12-01T00:00:00.000Z'))).toBe(false);
+    expect(shouldEnqueueArtistArtwork(artist as never, false, new Date('2026-12-07T00:00:00.000Z'))).toBe(true);
   });
 
   it('immediately requeues when saved artwork metadata points to a missing file', () => {
     const artist = {
-      id: 11,
-      name: 'Artwork File Missing',
-      artworkPath: 'Artist/artist.webp',
+      id: 9, name: 'Artwork File Missing', artworkPath: 'Artist/artist.webp',
       artworkRefreshAfter: new Date('2026-12-30T00:00:00.000Z'),
     };
-
-    expect(shouldEnqueueArtistArtwork(artist, false, new Date('2026-12-01T00:00:00.000Z'))).toBe(true);
+    expect(shouldEnqueueArtistArtwork(artist as never, false, new Date('2026-12-01T00:00:00.000Z'))).toBe(true);
   });
-
 });
