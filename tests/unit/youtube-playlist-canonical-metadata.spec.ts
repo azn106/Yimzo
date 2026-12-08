@@ -14,28 +14,6 @@ function responseJson(value: unknown): Response {
   });
 }
 
-function spotifyEmbedHtml(): Response {
-  const entity = {
-    name: 'Snooze',
-    artists: [{ name: 'SZA' }],
-    album: { name: 'SOS' },
-    duration: 202000,
-    coverArt: {
-      sources: [
-        { url: 'https://i.scdn.co/image/spotify-snooze-cover', width: 640, height: 640 },
-      ],
-    },
-    releaseDate: { isoString: '2022-12-09' },
-  };
-  const nextData = {
-    props: { pageProps: { state: { data: { entity } } } },
-  };
-  return new Response(
-    `<script id="__NEXT_DATA__" type="application/json">${JSON.stringify(nextData)}</script>`,
-    { status: 200, headers: { 'content-type': 'text/html' } },
-  );
-}
-
 describe('YouTube playlist canonical metadata enrichment', () => {
   beforeEach(() => resetSpotifyResolverCaches());
 
@@ -99,14 +77,25 @@ describe('YouTube playlist canonical metadata enrichment', () => {
               id: spotifyTrackId,
               name: 'Snooze',
               artists: [{ name: 'SZA' }],
+              album: {
+                name: 'SOS',
+                artists: [{ name: 'SZA' }],
+                images: [{
+                  url: 'https://i.scdn.co/image/spotify-snooze-cover',
+                  width: 640,
+                  height: 640,
+                }],
+                release_date: '2022-12-09',
+                total_tracks: 23,
+              },
+              track_number: 3,
+              disc_number: 1,
+              external_ids: { isrc: 'USRC12204001' },
+              external_urls: { spotify: `https://open.spotify.com/track/${spotifyTrackId}` },
               duration_ms: 202000,
             }],
           },
         });
-      }
-
-      if (url.includes(`open.spotify.com/embed/track/${spotifyTrackId}`)) {
-        return spotifyEmbedHtml();
       }
 
       if (url.includes('itunes.apple.com/search')) {
