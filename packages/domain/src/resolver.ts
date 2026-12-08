@@ -1895,7 +1895,7 @@ async function resolveSpotifyCanonicalForYouTubeTrack(
   if (!response.ok) return resolveItunesCanonicalForYouTubeTrack(track, fetchFn);
 
   const data = (await response.json()) as any;
-  const candidates: Array<{ id: string; score: number }> = [];
+  const candidates: Array<{ track: SpotifyResolvedTrack; score: number }> = [];
   const targetTitle = cleanString(intent.coreTitle);
   const targetArtist = cleanString(intent.mainArtist);
 
@@ -1925,22 +1925,52 @@ async function resolveSpotifyCanonicalForYouTubeTrack(
         : null;
     if (durationDiff !== null && durationDiff > 30) continue;
 
+    const album = item.album ?? {};
+    const albumArtists = (album.artists ?? [])
+      .map((a: any) => String(a?.name || '').trim())
+      .filter(Boolean);
+    const releaseDate =
+      typeof album.release_date === 'string' ? album.release_date.slice(0, 10) : undefined;
+    const yearMatch = releaseDate?.match(/^(\\d{4})/);
+    const releaseYear = yearMatch ? Number(yearMatch[1]) : undefined;
+    const images = Array.isArray(album.images) ? [...album.images] : [];
+    images.sort((a: any, b: any) =>
+      (Number(b?.width) || 0) * (Number(b?.height) || 0) -
+      (Number(a?.width) || 0) * (Number(a?.height) || 0),
+    );
+    const artworkUrl = images.find((image: any) =>
+      typeof image?.url === 'string' && isValidArtworkUrl(image.url),
+    )?.url;
+    const canonical: SpotifyResolvedTrack = {
+      title: String(item.name),
+      artist: candidateArtists.join(', ') || intent.mainArtist,
+      artists: (item.artists ?? []).map((a: any) => String(a?.name || '').trim()).filter(Boolean),
+      albumArtist: albumArtists[0] || candidateArtists[0] || intent.mainArtist,
+      album: String(album.name || 'Single'),
+      trackNumber: typeof item.track_number === 'number' ? item.track_number : undefined,
+      totalTracks: typeof album.total_tracks === 'number' ? album.total_tracks : undefined,
+      discNumber: typeof item.disc_number === 'number' ? item.disc_number : undefined,
+      releaseYear:
+        releaseYear && releaseYear > 1900 && releaseYear < 2100 ? releaseYear : undefined,
+      releaseDate,
+      isrc: typeof item.external_ids?.isrc === 'string' ? item.external_ids.isrc : undefined,
+      duration: candidateDuration || track.duration,
+      artworkUrl,
+      spotifyId: String(item.id),
+      sourceUrl: typeof item.external_urls?.spotify === 'string'
+        ? item.external_urls.spotify
+        : undefined,
+      provenance: 'spotify',
+    };
     const score =
       (titleExact ? 100 : 80) +
       50 +
       (durationDiff === null ? 0 : durationDiff <= 5 ? 20 : durationDiff <= 15 ? 10 : 0);
-    candidates.push({ id: String(item.id), score });
+    candidates.push({ track: canonical, score });
   }
 
   candidates.sort((a, b) => b.score - a.score);
-  if (!candidates[0]) return resolveItunesCanonicalForYouTubeTrack(track, fetchFn);
-
-  try {
-    const resolved = await resolveSpotifyTrack(candidates[0].id, fetchFn);
-    return resolved.tracks[0] ?? null;
-  } catch {
-    return resolveItunesCanonicalForYouTubeTrack(track, fetchFn);
-  }
+  return candidates[0]?.track ?? resolveItunesCanonicalForYouTubeTrack(track, fetchFn);
 }
 
 async function enrichYouTubePlaylistTracksWithSpotify(
