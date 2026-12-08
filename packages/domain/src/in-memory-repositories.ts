@@ -1326,6 +1326,14 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
     return this.store.data.playlists.find((playlist) => playlist.id === id) ?? null;
   }
 
+  async findImportedPlaylist(userId: number, sourceType: string, sourceId: string): Promise<PlaylistRecord | null> {
+    return this.store.data.playlists.find((playlist) =>
+      playlist.userId === userId &&
+      playlist.sourceType === sourceType &&
+      playlist.sourceId === sourceId
+    ) ?? null;
+  }
+
   async getPlaylistWithSongs(playlistId: number, userId: number) {
     const pl = this.store.data.playlists.find((p) => p.id === playlistId);
     if (!pl) return null;
@@ -1343,13 +1351,21 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
     return { playlist: pl, songIds, sharedUserIds };
   }
 
-  async createPlaylist(userId: number, name: string, description?: string | null, isPublic = false): Promise<PlaylistRecord> {
+  async createPlaylist(
+    userId: number,
+    name: string,
+    description?: string | null,
+    isPublic = false,
+    source?: { sourceType: string; sourceId: string },
+  ): Promise<PlaylistRecord> {
     const now = new Date();
     const pl: PlaylistRecord = {
       id: this.store.data.counters.playlist++,
       userId,
       name,
       description: description ?? null,
+      sourceType: source?.sourceType ?? null,
+      sourceId: source?.sourceId ?? null,
       isPublic,
       createdAt: now,
       updatedAt: now,
@@ -1387,6 +1403,32 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
         this.store.data.playlistSongs.push({ playlistId, songId, position: nextPos++ });
       }
     }
+  }
+
+  async addImportedSongsToPlaylist(
+    playlistId: number,
+    userId: number,
+    items: Array<{ songId: number; sourcePosition: number }>,
+  ): Promise<void> {
+    const playlist = this.store.data.playlists.find((entry) => entry.id === playlistId && entry.userId === userId);
+    if (!playlist) throw new Error('Playlist not found or access denied');
+    for (const item of items) {
+      const existing = this.store.data.playlistSongs.find((entry) =>
+        entry.playlistId === playlistId && entry.sourcePosition === item.sourcePosition
+      );
+      if (existing) {
+        existing.songId = item.songId;
+        existing.position = item.sourcePosition;
+      } else {
+        this.store.data.playlistSongs.push({
+          playlistId,
+          songId: item.songId,
+          position: item.sourcePosition,
+          sourcePosition: item.sourcePosition,
+        });
+      }
+    }
+    playlist.updatedAt = new Date();
   }
 
   async removeSongFromPlaylist(playlistId: number, userId: number, songId: number): Promise<void> {

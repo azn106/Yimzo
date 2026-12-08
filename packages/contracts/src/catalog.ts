@@ -11,6 +11,14 @@ export const CreatePlaylistSchema = z.object({
   description: z.string().trim().max(500).optional().nullable(),
   isPublic: z.boolean().optional().default(false),
 });
+
+export const ImportPlaylistSchema = z.object({
+  sourceType: z.enum(['spotify', 'youtube']),
+  sourceId: z.string().trim().min(1).max(200),
+  name: z.string().trim().min(1).max(100),
+  artworkUrl: z.string().url().max(2048).optional().nullable(),
+});
+export type ImportPlaylistRequest = z.infer<typeof ImportPlaylistSchema>;
 export type CreatePlaylistRequest = z.infer<typeof CreatePlaylistSchema>;
 
 export const UpdatePlaylistSchema = z.object({
@@ -27,6 +35,14 @@ export const AddPlaylistSongsSchema = z.object({
   songIds: z.array(z.number().int().positive()).min(1).max(500),
 });
 export type AddPlaylistSongsRequest = z.infer<typeof AddPlaylistSongsSchema>;
+
+export const AddImportedPlaylistSongsSchema = z.object({
+  items: z.array(z.object({
+    songId: z.number().int().positive(),
+    sourcePosition: z.number().int().nonnegative(),
+  })).min(1).max(500),
+});
+export type AddImportedPlaylistSongsRequest = z.infer<typeof AddImportedPlaylistSongsSchema>;
 
 export const SharePlaylistSchema = z.object({
   userIds: z.array(z.number().int().positive()).max(100),

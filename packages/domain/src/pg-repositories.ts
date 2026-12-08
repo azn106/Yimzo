@@ -2188,6 +2188,8 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
       name: r.name,
       description: r.description,
       coverPath: r.cover_path ?? null,
+      sourceType: r.source_type ?? null,
+      sourceId: r.source_id ?? null,
       isPublic: Boolean(r.is_public),
       createdAt: new Date(r.created_at),
       updatedAt: new Date(r.updated_at),
@@ -2205,6 +2207,28 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
       name: p.name,
       description: p.description,
       coverPath: p.cover_path ?? null,
+      sourceType: p.source_type ?? null,
+      sourceId: p.source_id ?? null,
+      isPublic: Boolean(p.is_public),
+      createdAt: new Date(p.created_at),
+      updatedAt: new Date(p.updated_at),
+    } : null;
+  }
+
+  async findImportedPlaylist(userId: number, sourceType: string, sourceId: string): Promise<PlaylistRecord | null> {
+    const res = await this.db.query(
+      'SELECT * FROM playlists WHERE user_id = $1 AND source_type = $2 AND source_id = $3 LIMIT 1',
+      [userId, sourceType, sourceId],
+    );
+    const p = res.rows[0];
+    return p ? {
+      id: p.id,
+      userId: p.user_id,
+      name: p.name,
+      description: p.description,
+      coverPath: p.cover_path ?? null,
+      sourceType: p.source_type ?? null,
+      sourceId: p.source_id ?? null,
       isPublic: Boolean(p.is_public),
       createdAt: new Date(p.created_at),
       updatedAt: new Date(p.updated_at),
@@ -2249,10 +2273,12 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
     name: string,
     description?: string | null,
     isPublic = false,
+    source?: { sourceType: string; sourceId: string },
   ): Promise<PlaylistRecord> {
     const res = await this.db.query(
-      'INSERT INTO playlists (user_id, name, description, is_public) VALUES ($1, $2, $3, $4) RETURNING *',
-      [userId, name, description ?? null, isPublic],
+      `INSERT INTO playlists (user_id, name, description, is_public, source_type, source_id)
+       VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
+      [userId, name, description ?? null, isPublic, source?.sourceType ?? null, source?.sourceId ?? null],
     );
     const p = res.rows[0];
     return {
@@ -2261,6 +2287,8 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
       name: p.name,
       description: p.description,
       coverPath: p.cover_path ?? null,
+      sourceType: p.source_type ?? null,
+      sourceId: p.source_id ?? null,
       isPublic: Boolean(p.is_public),
       createdAt: new Date(p.created_at),
       updatedAt: new Date(p.updated_at),
@@ -2315,11 +2343,38 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
     for (let i = 0; i < songIds.length; i++) {
       await this.db.query(
         `INSERT INTO playlist_songs (playlist_id, song_id, position)
-         VALUES ($1, $2, COALESCE((SELECT MAX(position) + 1 FROM playlist_songs WHERE playlist_id = $1), 0))
+         SELECT $1, $2, COALESCE((SELECT MAX(position) + 1 FROM playlist_songs WHERE playlist_id = $1), 0)
+         WHERE NOT EXISTS (
+           SELECT 1 FROM playlist_songs WHERE playlist_id = $1 AND song_id = $2
+         )
          ON CONFLICT DO NOTHING`,
         [playlistId, songIds[i]],
       );
     }
+  }
+
+  async addImportedSongsToPlaylist(
+    playlistId: number,
+    userId: number,
+    items: Array<{ songId: number; sourcePosition: number }>,
+  ): Promise<void> {
+    await this.db.withTransaction(async (_tx, client) => {
+      const own = await client.query(
+        'SELECT 1 FROM playlists WHERE id = $1 AND user_id = $2 FOR UPDATE',
+        [playlistId, userId],
+      );
+      if (!own.rows[0]) throw new Error('Playlist not found or access denied');
+      for (const item of items) {
+        await client.query(
+          `INSERT INTO playlist_songs (playlist_id, song_id, position, source_position)
+           VALUES ($1, $2, $3, $4)
+           ON CONFLICT (playlist_id, source_position) WHERE source_position IS NOT NULL
+           DO UPDATE SET song_id = EXCLUDED.song_id, position = EXCLUDED.position`,
+          [playlistId, item.songId, item.sourcePosition, item.sourcePosition],
+        );
+      }
+      await client.query('UPDATE playlists SET updated_at = NOW() WHERE id = $1', [playlistId]);
+    });
   }
 
   async removeSongFromPlaylist(playlistId: number, userId: number, songId: number): Promise<void> {

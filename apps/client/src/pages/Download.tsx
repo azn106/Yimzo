@@ -38,6 +38,7 @@ interface ResolvedResult {
   message?: string;
   hasMore?: boolean;
   nextOffset?: number;
+  totalTracks?: number;
 }
 
 interface ActiveTrackJob {
@@ -82,6 +83,8 @@ export default function DownloadMusic() {
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
   const [activeJob, setActiveJob] = useState<ActiveJob | null>(null);
   const [startingDownload, setStartingDownload] = useState(false);
+  const [playlistImportStatus, setPlaylistImportStatus] = useState<string | null>(null);
+  const [playlistImportErrors, setPlaylistImportErrors] = useState<string[]>([]);
 
   // Fetch libraries & default settings on mount
   useEffect(() => {
@@ -166,10 +169,12 @@ export default function DownloadMusic() {
     setResult(null);
 
     try {
+      const query = inputVal.trim();
+      const pageSize = 50;
       const res = await fetch('/api/downloader/resolve', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ query: inputVal.trim(), limit: 10, offset: 0 }),
+        body: JSON.stringify({ query, limit: pageSize, offset: 0 }),
       });
 
       let data: any = {};
@@ -185,9 +190,41 @@ export default function DownloadMusic() {
         throw new Error(data.error || 'Failed to resolve link or search music');
       }
 
-      setResult({ ...data, type: 'search', query: inputVal.trim(), title: inputVal.trim() });
+      // Collections are imports, not search results. Resolve every page before
+      // presenting them so Select All genuinely means all tracks.
+      if (data.type === 'playlist' || data.type === 'album') {
+        const allTracks: ResolvedTrack[] = Array.isArray(data.tracks) ? [...data.tracks] : [];
+        let nextOffset = Number(data.nextOffset) || allTracks.length;
+        let pages = 1;
+        while (data.hasMore) {
+          if (pages >= 200 || allTracks.length >= 10000) {
+            throw new Error('This collection exceeds the safe limit of 10,000 tracks. No partial import was started.');
+          }
+          const pageRes = await fetch('/api/downloader/resolve', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ query, limit: pageSize, offset: nextOffset }),
+          });
+          const pageData: any = await pageRes.json().catch(() => ({}));
+          if (!pageRes.ok) throw new Error(pageData.error || 'Playlist pagination failed');
+          if (pageData.type !== data.type || pageData.id !== data.id) {
+            throw new Error('Collection identity changed while loading pages; refusing a partial import.');
+          }
+          const pageTracks: ResolvedTrack[] = Array.isArray(pageData.tracks) ? pageData.tracks : [];
+          if (pageTracks.length === 0 && pageData.hasMore) {
+            throw new Error('Collection pagination stopped before all tracks were returned.');
+          }
+          allTracks.push(...pageTracks);
+          nextOffset = Number(pageData.nextOffset) || nextOffset + pageTracks.length;
+          data = { ...data, ...pageData, tracks: allTracks };
+          pages += 1;
+        }
+        data = { ...data, tracks: allTracks, hasMore: false, nextOffset: allTracks.length };
+      }
+
+      setResult({ ...data, type: data.type || 'search', query, title: data.title || query });
       if (data.tracks && data.tracks.length > 0) {
-        // Select all by default
+        // Select every resolved playlist track by default.
         const indices = new Set<number>(data.tracks.map((_: any, i: number) => i));
         setSelectedIndices(indices);
       }
@@ -262,10 +299,20 @@ export default function DownloadMusic() {
   const handleStartDownload = async () => {
     if (!result || selectedIndices.size === 0) return;
     setStartingDownload(true);
+    setPlaylistImportStatus(null);
+    setPlaylistImportErrors([]);
 
-    const chosenTracks = Array.from(selectedIndices).map((idx) => result.tracks[idx]);
+    const chosenTracks = Array.from(selectedIndices)
+      .sort((a, b) => a - b)
+      .map((idx) => ({ ...result.tracks[idx], sourcePosition: idx }))
+      .filter((track) => Boolean(track.title));
+    const batchSize = 20;
+    const failures: string[] = [];
+    let playlistId: number | null = null;
+    let completedSongs = 0;
+    let lastJobCreatedAt = 0;
 
-    try {
+    const createJob = async (tracks: ResolvedTrack[]) => {
       const res = await fetch('/api/downloader/jobs', {
         method: 'POST',
         credentials: 'include',
@@ -273,7 +320,7 @@ export default function DownloadMusic() {
         body: JSON.stringify({
           urlOrQuery: result.query || inputVal.trim(),
           libraryId: Number(selectedLibraryId) || undefined,
-          tracks: chosenTracks.map((track) => ({
+          tracks: tracks.map((track) => ({
             title: track.title,
             artist: track.artist,
             artists: track.artists,
@@ -295,26 +342,131 @@ export default function DownloadMusic() {
           })),
         }),
       });
-
-      let data: any = {};
-      if (res.headers.get('content-type')?.includes('application/json')) {
-        try {
-          data = await res.json();
-        } catch (e) {
-          console.error('JSON parse error:', e);
-        }
-      }
-
+      const payload: any = await res.json().catch(() => ({}));
       if (!res.ok) {
-        throw new Error(data.error || 'Failed to start download process');
+        const error = new Error(payload.error || payload.message || 'Failed to start download batch');
+        (error as any).code = payload.code;
+        throw error;
+      }
+      const jobId = payload.job?.id || payload.jobId;
+      if (!jobId) throw new Error('The API did not return a download job ID');
+      return String(jobId);
+    };
+
+    const waitForJob = async (jobId: string, batchNumber: number): Promise<ActiveJob> => {
+      const startedAt = Date.now();
+      while (Date.now() - startedAt < 3 * 60 * 60 * 1000) {
+        const latest = await fetchDownloadJob(jobId);
+        if (latest) {
+          setActiveJobId(jobId);
+          setActiveJob(latest);
+          const terminal = ['completed', 'failed', 'cancelled'].includes(latest.status)
+            || (latest.tracks.length > 0 && latest.tracks.every((track) =>
+              ['completed', 'failed', 'cancelled'].includes(track.status),
+            ));
+          if (terminal) return latest;
+        }
+        setPlaylistImportStatus(
+          result.type === 'playlist'
+            ? `Downloading batch ${batchNumber} of ${Math.ceil(chosenTracks.length / batchSize)} — ${completedSongs} songs added to Yimzo playlist`
+            : `Downloading batch ${batchNumber} of ${Math.ceil(chosenTracks.length / batchSize)}`,
+        );
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+      }
+      throw new Error(`Download batch ${batchNumber} timed out while waiting for worker completion`);
+    };
+
+    try {
+      if (result.type === 'playlist') {
+        const firstTrack = result.tracks[0];
+        const sourceType = firstTrack?.spotifyUrl ? 'spotify' : firstTrack?.youtubeUrl ? 'youtube' : undefined;
+        if (!sourceType || !result.id) {
+          throw new Error('The resolved playlist is missing its provider identity; refusing to create a duplicate or incorrectly named playlist.');
+        }
+        const importRes = await fetch('/api/playlists/import', {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            sourceType,
+            sourceId: result.id,
+            name: result.title || 'Imported Playlist',
+            artworkUrl: result.artworkUrl || null,
+          }),
+        });
+        const importPayload: any = await importRes.json().catch(() => ({}));
+        if (!importRes.ok || !importPayload.playlist?.id) {
+          throw new Error(importPayload.error || 'Could not create or reuse the Yimzo playlist');
+        }
+        playlistId = Number(importPayload.playlist.id);
+        setPlaylistImportStatus(
+          importPayload.artworkWarning
+            ? `Yimzo playlist created, but its cover could not be saved: ${importPayload.artworkWarning}`
+            : `Yimzo playlist ready: ${result.title || 'Imported Playlist'}`,
+        );
       }
 
-      const jobId = data.job?.id || data.jobId;
-      if (!jobId) throw new Error('The API did not return a download job ID');
-      setActiveJobId(jobId);
-      const initialJob = await fetchDownloadJob(jobId);
-      if (initialJob) setActiveJob(initialJob);
+      for (let offset = 0; offset < chosenTracks.length; offset += batchSize) {
+        const batch = chosenTracks.slice(offset, offset + batchSize);
+        const batchNumber = Math.floor(offset / batchSize) + 1;
+        if (lastJobCreatedAt > 0) {
+          const waitMs = Math.max(0, 6100 - (Date.now() - lastJobCreatedAt));
+          if (waitMs > 0) await new Promise((resolve) => setTimeout(resolve, waitMs));
+        }
+        const jobId = await createJob(batch);
+        lastJobCreatedAt = Date.now();
+        setActiveJobId(jobId);
+        const finished = await waitForJob(jobId, batchNumber);
+        if (finished.status === 'cancelled') {
+          throw new Error(`Batch ${batchNumber} was cancelled; remaining batches were not started.`);
+        }
+
+        const successful = finished.tracks
+          .filter((track: any) => track.status === 'completed' && Number(track.songId) > 0)
+          .sort((a: any, b: any) => Number(a.position ?? 0) - Number(b.position ?? 0));
+        if (playlistId !== null && successful.length > 0) {
+          const items = successful.map((track: any) => {
+            const batchTrack = batch[Number(track.position)] as ResolvedTrack & { sourcePosition: number };
+            return {
+              songId: Number(track.songId),
+              sourcePosition: Number(batchTrack?.sourcePosition ?? offset + Number(track.position)),
+            };
+          });
+          const addRes = await fetch(`/api/playlists/${playlistId}/imported-songs`, {
+            method: 'POST',
+            credentials: 'include',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ items }),
+          });
+          const addPayload: any = await addRes.json().catch(() => ({}));
+          if (!addRes.ok) {
+            throw new Error(addPayload.error || `Could not add completed songs from batch ${batchNumber} to the playlist`);
+          }
+          completedSongs += items.length;
+        }
+
+        for (const track of finished.tracks) {
+          if (track.status === 'failed') {
+            failures.push(`${track.title} — ${track.artist}: ${track.error || 'Download failed'}`);
+          } else if (track.status !== 'completed') {
+            failures.push(`${track.title} — ${track.artist}: Batch ended before this track completed (${track.status})`);
+          }
+        }
+        setPlaylistImportErrors([...failures]);
+      }
+
+      if (result.type === 'playlist') {
+        setPlaylistImportStatus(
+          failures.length === 0
+            ? `Finished: all selected tracks processed; ${completedSongs} songs linked to the Yimzo playlist.`
+            : `Finished with ${failures.length} failed track(s); ${completedSongs} successful songs linked to the Yimzo playlist.`,
+        );
+      } else if (failures.length > 0) {
+        setPlaylistImportStatus(`Finished with ${failures.length} failed track(s).`);
+      }
     } catch (err: any) {
+      console.error('Download/import error:', err);
+      setPlaylistImportStatus(err.message || 'Download/import stopped before completion.');
       alert(err.message || 'Error starting download.');
     } finally {
       setStartingDownload(false);
@@ -502,6 +654,19 @@ export default function DownloadMusic() {
           {result.message && (
             <div className="p-3 bg-amber-950/40 border border-amber-500/30 rounded-xl text-amber-300 text-xs">
               {result.message}
+            </div>
+          )}
+
+          {playlistImportStatus && (
+            <div className="p-3 bg-[#0A0B10] border border-white/10 rounded-xl text-xs text-zinc-200">
+              <div className="font-semibold">{playlistImportStatus}</div>
+              {playlistImportErrors.length > 0 && (
+                <div className="mt-2 space-y-1 text-rose-300">
+                  {playlistImportErrors.map((failure, index) => (
+                    <div key={index}>{failure}</div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 

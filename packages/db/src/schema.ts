@@ -324,6 +324,9 @@ export const playlists = pgTable(
   (table) => [
     index('playlists_owner_updated_idx').on(table.userId, table.updatedAt),
     index('playlists_public_updated_idx').on(table.isPublic, table.updatedAt),
+    uniqueIndex('playlists_source_identity_uidx')
+      .on(table.userId, table.sourceType, table.sourceId)
+      .where(sql`${table.sourceType} IS NOT NULL AND ${table.sourceId} IS NOT NULL`),
   ],
 );
 
@@ -338,11 +341,16 @@ export const playlistSongs = pgTable(
       .notNull()
       .references(() => songs.id, { onDelete: 'cascade' }),
     position: integer('position').notNull().default(0),
+    sourcePosition: integer('source_position'),
     addedAt: timestamp('added_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
-    uniqueIndex('playlist_songs_uidx').on(table.playlistId, table.songId),
+    index('playlist_songs_playlist_song_idx').on(table.playlistId, table.songId),
+    uniqueIndex('playlist_songs_source_position_uidx')
+      .on(table.playlistId, table.sourcePosition)
+      .where(sql`${table.sourcePosition} IS NOT NULL`),
     check('chk_playlist_songs_position', sql`${table.position} >= 0`),
+    check('chk_playlist_songs_source_position', sql`${table.sourcePosition} IS NULL OR ${table.sourcePosition} >= 0`),
   ],
 );
 

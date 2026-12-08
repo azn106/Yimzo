@@ -77,7 +77,7 @@ describe('lyrics asset schema', () => {
 describe('runMigrations', () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it('applies all numbered migrations 0000-0018 in order and records checksums', async () => {
+  it('applies all numbered migrations 0000-0020 in order and records checksums', async () => {
     const fake = createFakePool();
     await runMigrations(fake.pool);
 
@@ -101,6 +101,8 @@ describe('runMigrations', () => {
       '0016_catalogue_keyset_indexes.sql',
       '0017_catalogue_prefix_search_indexes.sql',
       '0018_catalogue_trigram_search_indexes.sql',
+      '0019_imported_playlist_identity.sql',
+      '0020_preserve_imported_playlist_occurrences.sql',
     ]);
 
     const migrationSql = fake.statements.filter(
