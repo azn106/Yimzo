@@ -69,7 +69,7 @@ export function selectMatchingItunesResult(
 ): any | null {
   if (!Array.isArray(results) || results.length === 0) return null;
   const targetTitle = cleanString(title);
-  const targetArtist = cleanString(detectTrackIntent(title, artist).mainArtist);
+  const targetArtist = cleanString(artist);
   if (!targetTitle || !targetArtist) return null;
 
   let best: { result: any; score: number } | null = null;
@@ -1827,7 +1827,7 @@ async function resolveItunesCanonicalForYouTubeTrack(
   }
   try {
     const response = await fetchFn(
-      `https://itunes.apple.com/search?term=${encodeURIComponent(`${intent.mainArtist} ${intent.coreTitle}`)}&entity=song&limit=5`,
+      `https://itunes.apple.com/search?term=${encodeURIComponent(`${track.artist} ${intent.coreTitle}`)}&entity=song&limit=5`,
       { signal: AbortSignal.timeout(8000) },
     );
     if (!response.ok) return null;
@@ -1835,7 +1835,7 @@ async function resolveItunesCanonicalForYouTubeTrack(
     const match = selectMatchingItunesResult(
       data.results,
       intent.coreTitle,
-      intent.mainArtist,
+      track.artist,
       track.duration > 0 ? track.duration : undefined,
     );
     if (!match) return null;
@@ -1886,7 +1886,7 @@ async function resolveSpotifyCanonicalForYouTubeTrack(
     return null;
   }
 
-  const query = encodeURIComponent(`track:"${intent.coreTitle}" artist:"${intent.mainArtist}"`);
+  const query = encodeURIComponent(`track:"${intent.coreTitle}" artist:"${track.artist}"`);
   const response = await fetchFn(
     `https://api.spotify.com/v1/search?q=${query}&type=track&limit=5`,
     {
@@ -1899,7 +1899,7 @@ async function resolveSpotifyCanonicalForYouTubeTrack(
   const data = (await response.json()) as any;
   const candidates: Array<{ track: SpotifyResolvedTrack; score: number }> = [];
   const targetTitle = cleanString(intent.coreTitle);
-  const targetArtist = cleanString(intent.mainArtist);
+  const targetArtist = cleanString(track.artist);
 
   for (const item of data.tracks?.items ?? []) {
     const candidateTitle = cleanString(String(item?.name || ''));
