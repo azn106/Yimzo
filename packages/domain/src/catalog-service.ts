@@ -561,6 +561,14 @@ export class CatalogService {
             artworkFetchedAt: new Date(),
             artworkRefreshAfter: null,
           });
+          // Remove legacy sidecars only after the canonical WebP and its DB
+          // reference are safely committed.
+          for (const legacyName of ['artist.jpg', 'artist.png']) {
+            const legacyPath = path.join(artistDirectory, legacyName);
+            if (legacyPath !== saved.absolutePath && fsSync.existsSync(legacyPath)) {
+              await fs.rm(legacyPath, { force: true });
+            }
+          }
         } catch {
           // Keep the previous database reference if a legacy image cannot be converted.
         }
