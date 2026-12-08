@@ -556,7 +556,7 @@ async function bootstrap(): Promise<void> {
       defaultLibraryId,
       logger,
       previewMode: config.previewMode,
-      requireEmbeddedArtwork: true,
+      requireEmbeddedArtwork: !config.previewMode,
       notifyOutbox: async (channel, eventId) => {
         await activeRedis.publish(channel, eventId);
       },
