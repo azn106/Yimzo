@@ -304,8 +304,8 @@ export default function DownloadMusic() {
 
     const chosenTracks = Array.from(selectedIndices)
       .sort((a, b) => a - b)
-      .map((idx) => result.tracks[idx])
-      .filter(Boolean);
+      .map((idx) => ({ ...result.tracks[idx], sourcePosition: idx }))
+      .filter((track) => Boolean(track.title));
     const batchSize = 20;
     const failures: string[] = [];
     let playlistId: number | null = null;
@@ -415,18 +415,24 @@ export default function DownloadMusic() {
           .filter((track: any) => track.status === 'completed' && Number(track.songId) > 0)
           .sort((a: any, b: any) => Number(a.position ?? 0) - Number(b.position ?? 0));
         if (playlistId !== null && successful.length > 0) {
-          const songIds = successful.map((track: any) => Number(track.songId));
-          const addRes = await fetch(`/api/playlists/${playlistId}/songs`, {
+          const items = successful.map((track: any) => {
+            const batchTrack = batch[Number(track.position)] as ResolvedTrack & { sourcePosition: number };
+            return {
+              songId: Number(track.songId),
+              sourcePosition: Number(batchTrack?.sourcePosition ?? offset + Number(track.position)),
+            };
+          });
+          const addRes = await fetch(`/api/playlists/${playlistId}/imported-songs`, {
             method: 'POST',
             credentials: 'include',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ songIds }),
+            body: JSON.stringify({ items }),
           });
           const addPayload: any = await addRes.json().catch(() => ({}));
           if (!addRes.ok) {
             throw new Error(addPayload.error || `Could not add completed songs from batch ${batchNumber} to the playlist`);
           }
-          completedSongs += songIds.length;
+          completedSongs += items.length;
         }
 
         for (const track of finished.tracks) {
