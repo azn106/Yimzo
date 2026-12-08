@@ -83,6 +83,8 @@ export default function DownloadMusic() {
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
   const [activeJob, setActiveJob] = useState<ActiveJob | null>(null);
   const [startingDownload, setStartingDownload] = useState(false);
+  const [playlistImportStatus, setPlaylistImportStatus] = useState<string | null>(null);
+  const [playlistImportErrors, setPlaylistImportErrors] = useState<string[]>([]);
 
   // Fetch libraries & default settings on mount
   useEffect(() => {
@@ -297,10 +299,19 @@ export default function DownloadMusic() {
   const handleStartDownload = async () => {
     if (!result || selectedIndices.size === 0) return;
     setStartingDownload(true);
+    setPlaylistImportStatus(null);
+    setPlaylistImportErrors([]);
 
-    const chosenTracks = Array.from(selectedIndices).map((idx) => result.tracks[idx]);
+    const chosenTracks = Array.from(selectedIndices)
+      .sort((a, b) => a - b)
+      .map((idx) => result.tracks[idx])
+      .filter(Boolean);
+    const batchSize = 20;
+    const failures: string[] = [];
+    let playlistId: number | null = null;
+    let completedSongs = 0;
 
-    try {
+    const createJob = async (tracks: ResolvedTrack[]) => {
       const res = await fetch('/api/downloader/jobs', {
         method: 'POST',
         credentials: 'include',
@@ -308,7 +319,7 @@ export default function DownloadMusic() {
         body: JSON.stringify({
           urlOrQuery: result.query || inputVal.trim(),
           libraryId: Number(selectedLibraryId) || undefined,
-          tracks: chosenTracks.map((track) => ({
+          tracks: tracks.map((track) => ({
             title: track.title,
             artist: track.artist,
             artists: track.artists,
@@ -330,26 +341,114 @@ export default function DownloadMusic() {
           })),
         }),
       });
-
-      let data: any = {};
-      if (res.headers.get('content-type')?.includes('application/json')) {
-        try {
-          data = await res.json();
-        } catch (e) {
-          console.error('JSON parse error:', e);
-        }
-      }
-
+      const payload: any = await res.json().catch(() => ({}));
       if (!res.ok) {
-        throw new Error(data.error || 'Failed to start download process');
+        const error = new Error(payload.error || payload.message || 'Failed to start download batch');
+        (error as any).code = payload.code;
+        throw error;
+      }
+      const jobId = payload.job?.id || payload.jobId;
+      if (!jobId) throw new Error('The API did not return a download job ID');
+      return String(jobId);
+    };
+
+    const waitForJob = async (jobId: string, batchNumber: number): Promise<ActiveJob> => {
+      const startedAt = Date.now();
+      while (Date.now() - startedAt < 3 * 60 * 60 * 1000) {
+        const latest = await fetchDownloadJob(jobId);
+        if (latest) {
+          setActiveJobId(jobId);
+          setActiveJob(latest);
+          const terminal = ['completed', 'failed', 'cancelled'].includes(latest.status)
+            || (latest.tracks.length > 0 && latest.tracks.every((track) =>
+              ['completed', 'failed', 'cancelled'].includes(track.status),
+            ));
+          if (terminal) return latest;
+        }
+        setPlaylistImportStatus(
+          result.type === 'playlist'
+            ? `Downloading batch ${batchNumber} of ${Math.ceil(chosenTracks.length / batchSize)} — ${completedSongs} songs added to Yimzo playlist`
+            : `Downloading batch ${batchNumber} of ${Math.ceil(chosenTracks.length / batchSize)}`,
+        );
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+      }
+      throw new Error(`Download batch ${batchNumber} timed out while waiting for worker completion`);
+    };
+
+    try {
+      if (result.type === 'playlist') {
+        const sourceType = result.tracks[0]?.source;
+        if (!sourceType || !result.id) {
+          throw new Error('The resolved playlist is missing its provider identity; refusing to create a duplicate or incorrectly named playlist.');
+        }
+        const importRes = await fetch('/api/playlists/import', {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            sourceType,
+            sourceId: result.id,
+            name: result.title || 'Imported Playlist',
+            artworkUrl: result.artworkUrl || null,
+          }),
+        });
+        const importPayload: any = await importRes.json().catch(() => ({}));
+        if (!importRes.ok || !importPayload.playlist?.id) {
+          throw new Error(importPayload.error || 'Could not create or reuse the Yimzo playlist');
+        }
+        playlistId = Number(importPayload.playlist.id);
+        setPlaylistImportStatus(
+          importPayload.artworkWarning
+            ? `Yimzo playlist created, but its cover could not be saved: ${importPayload.artworkWarning}`
+            : `Yimzo playlist ready: ${result.title || 'Imported Playlist'}`,
+        );
       }
 
-      const jobId = data.job?.id || data.jobId;
-      if (!jobId) throw new Error('The API did not return a download job ID');
-      setActiveJobId(jobId);
-      const initialJob = await fetchDownloadJob(jobId);
-      if (initialJob) setActiveJob(initialJob);
+      for (let offset = 0; offset < chosenTracks.length; offset += batchSize) {
+        const batch = chosenTracks.slice(offset, offset + batchSize);
+        const batchNumber = Math.floor(offset / batchSize) + 1;
+        const jobId = await createJob(batch);
+        setActiveJobId(jobId);
+        const finished = await waitForJob(jobId, batchNumber);
+
+        const successful = finished.tracks
+          .filter((track: any) => track.status === 'completed' && Number(track.songId) > 0)
+          .sort((a: any, b: any) => Number(a.position ?? 0) - Number(b.position ?? 0));
+        if (playlistId !== null && successful.length > 0) {
+          const songIds = successful.map((track: any) => Number(track.songId));
+          const addRes = await fetch(`/api/playlists/${playlistId}/songs`, {
+            method: 'POST',
+            credentials: 'include',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ songIds }),
+          });
+          const addPayload: any = await addRes.json().catch(() => ({}));
+          if (!addRes.ok) {
+            throw new Error(addPayload.error || `Could not add completed songs from batch ${batchNumber} to the playlist`);
+          }
+          completedSongs += songIds.length;
+        }
+
+        for (const track of finished.tracks) {
+          if (track.status === 'failed') {
+            failures.push(`${track.title} — ${track.artist}: ${track.error || 'Download failed'}`);
+          }
+        }
+        setPlaylistImportErrors([...failures]);
+      }
+
+      if (result.type === 'playlist') {
+        setPlaylistImportStatus(
+          failures.length === 0
+            ? `Finished: all selected tracks processed; ${completedSongs} songs linked to the Yimzo playlist.`
+            : `Finished with ${failures.length} failed track(s); ${completedSongs} successful songs linked to the Yimzo playlist.`,
+        );
+      } else if (failures.length > 0) {
+        setPlaylistImportStatus(`Finished with ${failures.length} failed track(s).`);
+      }
     } catch (err: any) {
+      console.error('Download/import error:', err);
+      setPlaylistImportStatus(err.message || 'Download/import stopped before completion.');
       alert(err.message || 'Error starting download.');
     } finally {
       setStartingDownload(false);
