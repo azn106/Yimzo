@@ -639,6 +639,19 @@ export default function DownloadMusic() {
             </div>
           )}
 
+          {playlistImportStatus && (
+            <div className="p-3 bg-[#0A0B10] border border-white/10 rounded-xl text-xs text-zinc-200">
+              <div className="font-semibold">{playlistImportStatus}</div>
+              {playlistImportErrors.length > 0 && (
+                <div className="mt-2 space-y-1 text-rose-300">
+                  {playlistImportErrors.map((failure, index) => (
+                    <div key={index}>{failure}</div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Controls & Options Bar */}
           <div className="p-4 bg-[#0A0B10] border border-white/5 rounded-2xl flex flex-wrap items-center justify-between gap-4">
             <div className="flex flex-wrap items-center gap-4 text-xs">
