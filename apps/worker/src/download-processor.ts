@@ -33,6 +33,7 @@ import {
   resolveReplacementDownloadFormat,
   resolveReplacementTargetDir,
   resolveTrackLibraryPaths,
+  readMp3Metadata,
   sanitizeMediaFilename,
   validateOriginalRecordingFile,
   verifyValidMp3File,
@@ -240,6 +241,21 @@ function findMp3Recursive(dir: string, depth = 0): string[] {
     // Ignore unreadable directory
   }
   return found;
+}
+
+export async function readEmbeddedSongArtwork(
+  audioPath: string,
+): Promise<{ buffer: Buffer; mime: string } | null> {
+  if (path.extname(audioPath).toLowerCase() !== '.mp3') return null;
+  try {
+    const metadata = await readMp3Metadata(audioPath);
+    const cover = metadata.frontCover;
+    if (!cover?.data?.length) return null;
+    return { buffer: Buffer.from(cover.data), mime: cover.mime || 'image/jpeg' };
+  } catch {
+    // Embedded artwork is optional; a malformed tag must not fail a valid download.
+    return null;
+  }
 }
 
 function findSampleAudioFile(): string | null {
@@ -1308,7 +1324,12 @@ export class TrackPipelineProcessor {
 
       await this.assertNotCancelled(track.id, abortController.signal);
 
-      const artworkData = await this.fetchSongArtworkBuffer({
+      // The downloaded recording is authoritative: keep its embedded front cover
+      // whenever present. Provider artwork is a fallback only, and is then embedded
+      // into the MP3 before catalogue import so every client receives the same cover.
+      const downloadedAudioPath = reuseExistingOriginal ? finalOriginalPath : rawDownloadPath;
+      const embeddedArtwork = await readEmbeddedSongArtwork(downloadedAudioPath);
+      const artworkData = embeddedArtwork ?? await this.fetchSongArtworkBuffer({
         artworkUrl: track.artworkUrl,
         youtubeUrl: effectiveYoutubeUrl,
         title: track.title,
