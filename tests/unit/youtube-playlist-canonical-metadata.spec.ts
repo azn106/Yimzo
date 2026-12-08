@@ -187,4 +187,70 @@ describe('YouTube playlist canonical metadata enrichment', () => {
       provenance: undefined,
     });
   });
+  it('uses a strict iTunes fallback when Spotify is unavailable', async () => {
+    const fetchFn: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.includes('youtubei/v1/browse')) {
+        return responseJson({
+          header: { playlistHeaderRenderer: { title: { simpleText: 'Playlist' } } },
+          contents: {
+            twoColumnBrowseResultsRenderer: {
+              tabs: [{
+                tabRenderer: {
+                  content: {
+                    sectionListRenderer: {
+                      contents: [{
+                        itemSectionRenderer: {
+                          contents: [{
+                            playlistVideoRenderer: {
+                              videoId: 'abcdefghijk',
+                              title: { runs: [{ text: 'Local Artist - Local Song' }] },
+                              shortBylineText: { runs: [{ text: 'Local Artist - Topic' }] },
+                              lengthSeconds: '180',
+                            },
+                          }],
+                        },
+                      }],
+                    },
+                  },
+                },
+              }],
+            },
+          },
+        });
+      }
+      if (url.includes('open.spotify.com/api/token')) {
+        return new Response('unavailable', { status: 503 });
+      }
+      if (url.includes('itunes.apple.com/search')) {
+        return responseJson({
+          results: [{
+            trackName: 'Local Song',
+            artistName: 'Local Artist',
+            collectionName: 'Local Album',
+            collectionArtistName: 'Local Artist',
+            trackTimeMillis: 180000,
+            releaseDate: '2024-03-01T00:00:00Z',
+            artworkUrl100: 'https://is1-ssl.mzstatic.com/image/thumb/local/100x100bb.jpg',
+          }],
+        });
+      }
+      return new Response('Not found', { status: 404 });
+    };
+
+    const resolver = new DefaultExternalResolver(fetchFn);
+    const page = await resolver.resolveCollection(playlistUrl, 10, 0);
+    expect(page.tracks[0]).toMatchObject({
+      title: 'Local Song',
+      artist: 'Local Artist',
+      album: 'Local Album',
+      duration: 180,
+      provenance: 'itunes',
+      source: 'youtube',
+      youtubeUrl: 'https://www.youtube.com/watch?v=abcdefghijk',
+      artworkUrl: 'https://is1-ssl.mzstatic.com/image/thumb/local/600x600bb.jpg',
+      releaseYear: 2024,
+    });
+  });
+
 });
