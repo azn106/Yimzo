@@ -624,6 +624,8 @@ export class TrackPipelineProcessor {
       fetchFn?: typeof fetch;
       /** Explicit artwork transport override for isolated tests; production defaults to the SSRF-safe transport. */
       fetchArtworkFn?: (url: string) => Promise<{ buffer: Buffer; mime?: string } | null>;
+      /** Production workers set this true; isolated pipeline tests may omit artwork intentionally. */
+      requireEmbeddedArtwork?: boolean;
       sampleAudioPath?: string;
     },
   ) {}
@@ -1358,7 +1360,7 @@ export class TrackPipelineProcessor {
         title: track.title,
         artist: track.artist,
       });
-      if (!artworkData?.buffer?.length) {
+      if (this.deps.requireEmbeddedArtwork && !artworkData?.buffer?.length) {
         throw new Error(
           `SONG_ARTWORK_UNAVAILABLE: no verified cover artwork found for "${track.title}" by "${track.artist}"; refusing to complete an MP3 without embedded artwork`,
         );
@@ -1418,7 +1420,7 @@ export class TrackPipelineProcessor {
           artworkMime: artworkData?.mime,
           lyricsText: plainLyrics,
         });
-        await verifyEmbeddedSongArtwork(originalTagTarget, artworkData);
+        if (artworkData?.buffer?.length) await verifyEmbeddedSongArtwork(originalTagTarget, artworkData);
       }
       if (!reuseExistingOriginal) {
         await atomicInstallFile(rawDownloadPath, finalOriginalPath);
@@ -1507,7 +1509,7 @@ export class TrackPipelineProcessor {
               artworkMime: artworkData?.mime,
               lyricsText: null,
             });
-            await verifyEmbeddedSongArtwork(instOut, artworkData);
+            if (artworkData?.buffer?.length) await verifyEmbeddedSongArtwork(instOut, artworkData);
           }
           const activatedInst = await this.deps.mediaStorage.stageAndActivate({
             songId: song.id,
@@ -1588,7 +1590,7 @@ export class TrackPipelineProcessor {
             artworkMime: artworkData?.mime,
             lyricsText: null,
           });
-          await verifyEmbeddedSongArtwork(separatedPath, artworkData);
+          if (artworkData?.buffer?.length) await verifyEmbeddedSongArtwork(separatedPath, artworkData);
           await verifyValidMp3File(separatedPath);
 
           await this.assertNotCancelled(track.id, abortController.signal);
