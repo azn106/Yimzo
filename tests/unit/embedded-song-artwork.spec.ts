@@ -48,9 +48,10 @@ describe('Embedded song artwork catalogue import', () => {
       expect(songs[0].artworkPath).toMatch(/\.jpg$/);
       const artists = await repo.getSongArtists(songs[0].id);
       expect(artists).toHaveLength(1);
-      expect(artists[0].artworkPath).toBe(path.join('SZA', 'artist.jpg'));
+      expect(artists[0].artworkPath).toBe(path.join('SZA', 'artist.webp'));
       expect(artists[0].artworkLibraryId).toBe(library.id);
-      await expect(catalog.resolveArtistArtworkFile(artists[0])).resolves.toBe(artistImagePath);
+      await expect(catalog.resolveArtistArtworkFile(artists[0])).resolves.toBe(path.join(artistDir, 'artist.webp'));
+      await expect(fs.access(artistImagePath)).rejects.toThrow();
     } finally {
       await fs.rm(temp, { recursive: true, force: true });
     }

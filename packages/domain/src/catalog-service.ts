@@ -10,6 +10,7 @@ import {
   isLrcContentValid,
 } from '@yimsta/shared';
 import { isPathWithinRoot, matchesSidecarLyricStem, parseLyricSidecarFilename } from './library-paths.js';
+import { detectArtistArtworkFormat, saveArtistArtworkAtomic } from './artist-artwork.js';
 import type {
   SongDto,
   SongFilterQuery,
@@ -521,8 +522,8 @@ export class CatalogService {
       importedSongs++;
     }
 
-    // Resolve the conventional artist-folder image without copying or renaming it.
-    // artist.jpg remains in the media library and is referenced by a safe relative path.
+    // Every artist folder uses artist.webp. Prefer the canonical file, while
+    // converting valid legacy artist.jpg / artist.png files in place safely.
     const knownSongs = await this.repo.findSongsByLibrary(libraryId);
     const processedArtistIds = new Set<number>();
     for (const song of knownSongs) {
@@ -532,26 +533,45 @@ export class CatalogService {
       const relativeDirectory = path.relative(lib.path, artistDirectory);
       const segments = relativeDirectory.split(path.sep).filter(Boolean);
       if (segments.length !== 1 || relativeDirectory.startsWith('..') || path.isAbsolute(relativeDirectory)) continue;
-      const artistImagePath = path.join(artistDirectory, 'artist.jpg');
-      if (!fsSync.existsSync(artistImagePath)) continue;
-      const imageBytes = await fs.readFile(artistImagePath);
-      const imageMime = detectArtworkMime(imageBytes);
-      if (!imageMime) continue;
+      const canonicalImagePath = path.join(artistDirectory, 'artist.webp');
+      const legacyImagePath = ['artist.jpg', 'artist.png']
+        .map((name) => path.join(artistDirectory, name))
+        .find((candidate) => fsSync.existsSync(candidate));
+      const sourceImagePath = fsSync.existsSync(canonicalImagePath) ? canonicalImagePath : legacyImagePath;
+      if (!sourceImagePath) continue;
 
+      const imageBytes = await fs.readFile(sourceImagePath);
+      if (!detectArtistArtworkFormat(imageBytes)) continue;
       const folderArtistName = path.basename(artistDirectory).trim().toLowerCase();
       for (const artist of await this.repo.getSongArtists(song.id)) {
-        // An artist-folder image belongs only to the artist represented by that folder.
         if (artist.name.trim().toLowerCase() !== folderArtistName) continue;
         if (processedArtistIds.has(artist.id)) continue;
         processedArtistIds.add(artist.id);
-        await this.repo.updateArtistMetadata(artist.id, {
-          artworkPath: path.relative(lib.path, artistImagePath),
-          artworkLibraryId: libraryId,
-          artworkSource: 'local',
-          artworkVerified: true,
-          artworkFetchedAt: new Date(),
-          artworkRefreshAfter: null,
-        });
+        try {
+          const saved = await saveArtistArtworkAtomic({
+            libraryRoot: lib.path,
+            artistName: path.basename(artistDirectory),
+            data: imageBytes,
+          });
+          await this.repo.updateArtistMetadata(artist.id, {
+            artworkPath: saved.relativePath,
+            artworkLibraryId: libraryId,
+            artworkSource: 'local',
+            artworkVerified: true,
+            artworkFetchedAt: new Date(),
+            artworkRefreshAfter: null,
+          });
+          // Remove legacy sidecars only after the canonical WebP and its DB
+          // reference are safely committed.
+          for (const legacyName of ['artist.jpg', 'artist.png']) {
+            const legacyPath = path.join(artistDirectory, legacyName);
+            if (legacyPath !== saved.absolutePath && fsSync.existsSync(legacyPath)) {
+              await fs.rm(legacyPath, { force: true });
+            }
+          }
+        } catch {
+          // Keep the previous database reference if a legacy image cannot be converted.
+        }
       }
     }
 
