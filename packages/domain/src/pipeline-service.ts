@@ -132,8 +132,24 @@ export interface PipelineRepositoryPort {
   getRuntimePipelineSettings(): Promise<RuntimePipelineSettings>;
 }
 
+export interface ResolvedCollectionPage {
+  type: 'track' | 'album' | 'playlist' | 'search';
+  id?: string;
+  title?: string;
+  artworkUrl?: string | null;
+  totalTracks?: number;
+  tracks: ResolvedTrack[];
+  hasMore: boolean;
+  nextOffset: number;
+}
+
 export interface ExternalResolverPort {
   resolveQuery(query: string, limit: number, offset: number): Promise<ResolvedTrack[]>;
+  resolveCollection?(
+    query: string,
+    limit: number,
+    offset: number,
+  ): Promise<ResolvedCollectionPage>;
 }
 
 export interface JobQueueEnqueuePort {
@@ -213,6 +229,28 @@ export class PipelineService {
     private readonly queuePort?: JobQueueEnqueuePort,
     private readonly admissionLimits: DownloadAdmissionLimits = DEFAULT_DOWNLOAD_ADMISSION_LIMITS,
   ) {}
+
+  async resolveCollection(
+    query: string,
+    limit = 10,
+    offset = 0,
+  ): Promise<ResolvedCollectionPage> {
+    const trimmed = query.trim();
+    if (!trimmed) {
+      throw new PipelineValidationError(400, 'EMPTY_QUERY', 'Query cannot be empty');
+    }
+    if (this.resolver?.resolveCollection) {
+      return this.resolver.resolveCollection(trimmed, limit, offset);
+    }
+    const tracks = await this.resolve(trimmed, limit + 1, offset);
+    const hasMore = tracks.length > limit;
+    return {
+      type: 'search',
+      tracks: tracks.slice(0, limit),
+      hasMore,
+      nextOffset: offset + limit,
+    };
+  }
 
   async resolve(query: string, limit = 10, offset = 0): Promise<ResolvedTrack[]> {
     const trimmed = query.trim();
