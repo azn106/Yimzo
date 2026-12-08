@@ -769,10 +769,16 @@ export class CatalogController {
     const user = await requireUser(this.ctx, req);
     const found = await this.ctx.catalogRepo.getPlaylistWithSongs(id, user.sub);
     if (!found) throw new NotFoundException(`Playlist ${id} not found`);
-    const songRows = await this.ctx.catalogRepo.findSongsByIds(found.songIds);
+    const songRows = await this.ctx.catalogRepo.findSongsByIds([...new Set(found.songIds)]);
     const songDtos = await this.ctx.catalogService.toSongDtos(songRows);
+    const songsById = new Map(songDtos.map((song) => [song.id, song]));
+    // Rebuild by the ordered playlist occurrence list so repeated source
+    // entries remain visible even though the catalogue lookup is de-duplicated.
     const songs = await Promise.all(
-      songDtos.map((song) => this.withInstrumentalAvailability(song)),
+      found.songIds
+        .map((songId) => songsById.get(songId))
+        .filter((song): song is SongDto => Boolean(song))
+        .map((song) => this.withInstrumentalAvailability(song)),
     );
     const sharedUsers = await Promise.all(
       found.sharedUserIds.map(async (userId) => {
