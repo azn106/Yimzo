@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { DefaultExternalResolver } from '../../packages/domain/src/resolver.js';
 
-function video(id: string, title: string) {
+function video(id: string, title: string, occurrenceId?: string) {
   return {
     playlistVideoRenderer: {
       videoId: id,
+      playlistSetVideoId: occurrenceId,
       title: { runs: [{ text: title }] },
       shortBylineText: { runs: [{ text: 'Test Artist' }] },
       lengthSeconds: '180',
@@ -52,7 +53,7 @@ describe('YouTube playlist pagination', () => {
       return new Response(JSON.stringify({
         onResponseReceivedActions: [{
           appendContinuationItemsAction: {
-            continuationItems: [video('video000002', 'Second Song')],
+            continuationItems: [video('video000001', 'First Song Repeated', 'occurrence-2'), video('video000002', 'Second Song')],
           },
         }],
       }), { status: 200, headers: { 'content-type': 'application/json' } });
@@ -70,8 +71,8 @@ describe('YouTube playlist pagination', () => {
     expect(result.type).toBe('playlist');
     expect(result.title).toBe('My YouTube Mix');
     expect(result.artworkUrl).toContain('i.ytimg.com');
-    expect(result.totalTracks).toBe(2);
-    expect(result.tracks.map((track) => track.title)).toEqual(['First Song', 'Second Song']);
+    expect(result.totalTracks).toBe(3);
+    expect(result.tracks.map((track) => track.title)).toEqual(['First Song', 'First Song Repeated', 'Second Song']);
     expect(result.hasMore).toBe(false);
   });
 
