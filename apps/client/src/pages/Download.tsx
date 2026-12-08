@@ -310,6 +310,7 @@ export default function DownloadMusic() {
     const failures: string[] = [];
     let playlistId: number | null = null;
     let completedSongs = 0;
+    let lastJobCreatedAt = 0;
 
     const createJob = async (tracks: ResolvedTrack[]) => {
       const res = await fetch('/api/downloader/jobs', {
@@ -407,9 +408,17 @@ export default function DownloadMusic() {
       for (let offset = 0; offset < chosenTracks.length; offset += batchSize) {
         const batch = chosenTracks.slice(offset, offset + batchSize);
         const batchNumber = Math.floor(offset / batchSize) + 1;
+        if (lastJobCreatedAt > 0) {
+          const waitMs = Math.max(0, 6100 - (Date.now() - lastJobCreatedAt));
+          if (waitMs > 0) await new Promise((resolve) => setTimeout(resolve, waitMs));
+        }
         const jobId = await createJob(batch);
+        lastJobCreatedAt = Date.now();
         setActiveJobId(jobId);
         const finished = await waitForJob(jobId, batchNumber);
+        if (finished.status === 'cancelled') {
+          throw new Error(`Batch ${batchNumber} was cancelled; remaining batches were not started.`);
+        }
 
         const successful = finished.tracks
           .filter((track: any) => track.status === 'completed' && Number(track.songId) > 0)
@@ -438,6 +447,8 @@ export default function DownloadMusic() {
         for (const track of finished.tracks) {
           if (track.status === 'failed') {
             failures.push(`${track.title} — ${track.artist}: ${track.error || 'Download failed'}`);
+          } else if (track.status !== 'completed') {
+            failures.push(`${track.title} — ${track.artist}: Batch ended before this track completed (${track.status})`);
           }
         }
         setPlaylistImportErrors([...failures]);
