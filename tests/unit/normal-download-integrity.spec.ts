@@ -2,6 +2,8 @@ import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createLogger } from '@yimsta/config';
 import { InMemoryYimstaStore } from '@yimsta/db';
@@ -19,6 +21,8 @@ import {
   TrackPipelineProcessor,
   type TrackDownloadExecutor,
 } from '../../apps/worker/src/download-processor.js';
+
+const execFileAsync = promisify(execFile);
 
 function resolveSampleMp3(): string {
   const candidates = [
@@ -222,9 +226,21 @@ describe('Targeted Pipeline Fix 1: Normal Download Integrity', () => {
 
   it('requires embedded artwork in production mode and fails cleanly when no matching cover can be found', async () => {
     const dir = path.join(tmpRoot, 'case-artwork-required');
+    const uncoveredSample = path.join(dir, 'sample-without-cover.mp3');
+    await fs.mkdir(dir, { recursive: true });
+    await execFileAsync('ffmpeg', [
+      '-y', '-v', 'error', '-i', resolveSampleMp3(), '-map_metadata', '-1',
+      '-vn', '-codec:a', 'copy', uncoveredSample,
+    ]);
     const h = await createTestHarness(dir, {
       autoSeparateInstrumental: false,
       requireEmbeddedArtwork: true,
+      executor: {
+        async downloadAudio({ targetAudioPath }) {
+          await fs.mkdir(path.dirname(targetAudioPath), { recursive: true });
+          await fs.copyFile(uncoveredSample, targetAudioPath);
+        },
+      },
       fetchFn: async () => new Response(JSON.stringify({ results: [] }), {
         status: 200,
         headers: { 'content-type': 'application/json' },
