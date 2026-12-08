@@ -38,6 +38,7 @@ interface ResolvedResult {
   message?: string;
   hasMore?: boolean;
   nextOffset?: number;
+  totalTracks?: number;
 }
 
 interface ActiveTrackJob {
@@ -166,10 +167,12 @@ export default function DownloadMusic() {
     setResult(null);
 
     try {
+      const query = inputVal.trim();
+      const pageSize = 50;
       const res = await fetch('/api/downloader/resolve', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ query: inputVal.trim(), limit: 10, offset: 0 }),
+        body: JSON.stringify({ query, limit: pageSize, offset: 0 }),
       });
 
       let data: any = {};
@@ -185,9 +188,41 @@ export default function DownloadMusic() {
         throw new Error(data.error || 'Failed to resolve link or search music');
       }
 
-      setResult({ ...data, type: 'search', query: inputVal.trim(), title: inputVal.trim() });
+      // Playlists are collection imports, not search results. Resolve every
+      // page before presenting the list so Select All genuinely means all tracks.
+      if (data.type === 'playlist') {
+        const allTracks: ResolvedTrack[] = Array.isArray(data.tracks) ? [...data.tracks] : [];
+        let nextOffset = Number(data.nextOffset) || allTracks.length;
+        let pages = 1;
+        while (data.hasMore) {
+          if (pages >= 200 || allTracks.length >= 10000) {
+            throw new Error('This playlist exceeds the safe import limit of 10,000 tracks. No partial playlist was started.');
+          }
+          const pageRes = await fetch('/api/downloader/resolve', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ query, limit: pageSize, offset: nextOffset }),
+          });
+          const pageData: any = await pageRes.json().catch(() => ({}));
+          if (!pageRes.ok) throw new Error(pageData.error || 'Playlist pagination failed');
+          if (pageData.type !== 'playlist' || pageData.id !== data.id) {
+            throw new Error('Playlist identity changed while loading pages; refusing a partial import.');
+          }
+          const pageTracks: ResolvedTrack[] = Array.isArray(pageData.tracks) ? pageData.tracks : [];
+          if (pageTracks.length === 0 && pageData.hasMore) {
+            throw new Error('Playlist pagination stopped before all tracks were returned.');
+          }
+          allTracks.push(...pageTracks);
+          nextOffset = Number(pageData.nextOffset) || nextOffset + pageTracks.length;
+          data = { ...data, ...pageData, tracks: allTracks };
+          pages += 1;
+        }
+        data = { ...data, tracks: allTracks, hasMore: false, nextOffset: allTracks.length };
+      }
+
+      setResult({ ...data, type: data.type || 'search', query, title: data.title || query });
       if (data.tracks && data.tracks.length > 0) {
-        // Select all by default
+        // Select every resolved playlist track by default.
         const indices = new Set<number>(data.tracks.map((_: any, i: number) => i));
         setSelectedIndices(indices);
       }
