@@ -1909,9 +1909,10 @@ async function resolveSpotifyCanonicalForYouTubeTrack(
         Math.max(candidateTitle.length, targetTitle.length) >= 0.85;
     if (!titleExact && !titleNear) continue;
 
-    const candidateArtists = (item.artists ?? [])
-      .map((a: any) => cleanString(String(a?.name || '')))
+    const rawArtists = (item.artists ?? [])
+      .map((a: any) => String(a?.name || '').trim())
       .filter(Boolean);
+    const candidateArtists = rawArtists.map(cleanString);
     const artistMatch = candidateArtists.some((a: string) =>
       a === targetArtist || a.includes(targetArtist) || targetArtist.includes(a),
     );
@@ -1943,9 +1944,9 @@ async function resolveSpotifyCanonicalForYouTubeTrack(
     )?.url;
     const canonical: SpotifyResolvedTrack = {
       title: String(item.name),
-      artist: candidateArtists.join(', ') || intent.mainArtist,
-      artists: (item.artists ?? []).map((a: any) => String(a?.name || '').trim()).filter(Boolean),
-      albumArtist: albumArtists[0] || candidateArtists[0] || intent.mainArtist,
+      artist: rawArtists.join(', ') || intent.mainArtist,
+      artists: rawArtists,
+      albumArtist: albumArtists[0] || rawArtists[0] || intent.mainArtist,
       album: String(album.name || 'Single'),
       trackNumber: typeof item.track_number === 'number' ? item.track_number : undefined,
       totalTracks: typeof album.total_tracks === 'number' ? album.total_tracks : undefined,
