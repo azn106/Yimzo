@@ -27,6 +27,26 @@ describe('playlist cover and public visibility repository support', () => {
     expect(await repo.findImportedPlaylist(8, 'spotify', 'playlist-123')).toBeNull();
   });
 
+  it('preserves duplicate source occurrences and original positions idempotently', async () => {
+    const repo = new InMemoryCatalogRepository(new InMemoryYimstaStore());
+    const playlist = await repo.createPlaylist(7, 'Repeated tracks', null, false, {
+      sourceType: 'youtube',
+      sourceId: 'PL1234567890',
+    });
+    await repo.addImportedSongsToPlaylist(playlist.id, 7, [
+      { songId: 101, sourcePosition: 0 },
+      { songId: 202, sourcePosition: 1 },
+      { songId: 101, sourcePosition: 2 },
+    ]);
+    await repo.addImportedSongsToPlaylist(playlist.id, 7, [
+      { songId: 101, sourcePosition: 0 },
+      { songId: 202, sourcePosition: 1 },
+      { songId: 101, sourcePosition: 2 },
+    ]);
+    const found = await repo.getPlaylistWithSongs(playlist.id, 7);
+    expect(found?.songIds).toEqual([101, 202, 101]);
+  });
+
   it('makes public playlists discoverable and readable by other users', async () => {
     const repo = new InMemoryCatalogRepository(new InMemoryYimstaStore());
     const playlist = await repo.createPlaylist(7, 'Community mix', null, true);
@@ -58,6 +78,26 @@ describe('playlist cover and public visibility repository support', () => {
       [4, 7, null, null, false, null, false],
     );
     expect(updated?.isPublic).toBe(true);
+  });
+
+  it('upserts imported playlist occurrences by source position in PostgreSQL', async () => {
+    const query = vi.fn().mockResolvedValue({ rows: [{ id: 4 }], rowCount: 1 });
+    const withTransaction = vi.fn(async (callback: (tx: unknown, client: { query: typeof query }) => Promise<void>) =>
+      callback({}, { query }),
+    );
+    const repo = new PgCatalogRepository({ query, withTransaction } as unknown as DbHandle);
+    await repo.addImportedSongsToPlaylist(4, 7, [
+      { songId: 101, sourcePosition: 0 },
+      { songId: 101, sourcePosition: 1 },
+    ]);
+    expect(query).toHaveBeenCalledWith(
+      expect.stringContaining('ON CONFLICT (playlist_id, source_position) WHERE source_position IS NOT NULL'),
+      [4, 101, 0, 0],
+    );
+    expect(query).toHaveBeenCalledWith(
+      expect.stringContaining('ON CONFLICT (playlist_id, source_position) WHERE source_position IS NOT NULL'),
+      [4, 101, 1, 1],
+    );
   });
 
   it('finds imported playlists by owner and provider identity in PostgreSQL', async () => {
