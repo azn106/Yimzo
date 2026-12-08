@@ -1581,7 +1581,7 @@ export default function Library() {
         <div className="flex flex-col sm:flex-row items-center sm:items-start gap-6 bg-[#141622] p-8 rounded-3xl border border-white/5 shadow-xl">
           <div className="w-28 h-28 rounded-full bg-gradient-to-br from-[#1E2033] to-[#12131F] flex items-center justify-center shrink-0 border border-white/10 shadow-lg shadow-[#F472B6]/10 overflow-hidden relative">
             <Mic className="w-12 h-12 text-[#F472B6] absolute" />
-            {selectedArtist.hasArtwork && !artistArtworkErrors[selectedArtist.id] && (
+            {!artistArtworkErrors[selectedArtist.id] && (
               <img
                 key={`${selectedArtist.id}-${artistArtworkVersions[selectedArtist.id] || 0}`}
                 src={`/api/artists/${selectedArtist.id}/artwork${artistArtworkVersions[selectedArtist.id] ? `?v=${artistArtworkVersions[selectedArtist.id]}` : ''}`}
