@@ -258,6 +258,29 @@ export async function readEmbeddedSongArtwork(
   }
 }
 
+export async function verifyEmbeddedSongArtwork(
+  audioPath: string,
+  expected?: { buffer: Buffer; mime?: string },
+): Promise<void> {
+  const embedded = await readEmbeddedSongArtwork(audioPath);
+  if (!embedded) {
+    throw new Error(`MP3_ARTWORK_MISSING: no front-cover artwork embedded in ${path.basename(audioPath)}`);
+  }
+
+  // PNG/JPEG covers are copied into the ID3 APIC frame without re-encoding.
+  // Compare bytes where the output format is preserved; WebP is converted by
+  // FFmpeg to an MP3-compatible image format, so presence is verified instead.
+  if (
+    expected?.buffer?.length &&
+    expected.mime &&
+    embedded.mime === expected.mime &&
+    ['image/png', 'image/jpeg', 'image/jpg'].includes(expected.mime.toLowerCase()) &&
+    !embedded.buffer.equals(expected.buffer)
+  ) {
+    throw new Error(`MP3_ARTWORK_MISMATCH: embedded cover differs in ${path.basename(audioPath)}`);
+  }
+}
+
 function findSampleAudioFile(): string | null {
   const candidates = [
     path.resolve(process.cwd(), 'sample'),
@@ -1335,6 +1358,11 @@ export class TrackPipelineProcessor {
         title: track.title,
         artist: track.artist,
       });
+      if (!artworkData?.buffer?.length) {
+        throw new Error(
+          `SONG_ARTWORK_UNAVAILABLE: no verified cover artwork found for "${track.title}" by "${track.artist}"; refusing to complete an MP3 without embedded artwork`,
+        );
+      }
       if (artworkData?.buffer) {
         const isPng = artworkData.buffer.length >= 4 && artworkData.buffer[0] === 0x89 && artworkData.buffer[1] === 0x50;
         const isWebp =
@@ -1390,6 +1418,7 @@ export class TrackPipelineProcessor {
           artworkMime: artworkData?.mime,
           lyricsText: plainLyrics,
         });
+        await verifyEmbeddedSongArtwork(originalTagTarget, artworkData);
       }
       if (!reuseExistingOriginal) {
         await atomicInstallFile(rawDownloadPath, finalOriginalPath);
@@ -1478,6 +1507,7 @@ export class TrackPipelineProcessor {
               artworkMime: artworkData?.mime,
               lyricsText: null,
             });
+            await verifyEmbeddedSongArtwork(instOut, artworkData);
           }
           const activatedInst = await this.deps.mediaStorage.stageAndActivate({
             songId: song.id,
@@ -1558,6 +1588,7 @@ export class TrackPipelineProcessor {
             artworkMime: artworkData?.mime,
             lyricsText: null,
           });
+          await verifyEmbeddedSongArtwork(separatedPath, artworkData);
           await verifyValidMp3File(separatedPath);
 
           await this.assertNotCancelled(track.id, abortController.signal);
