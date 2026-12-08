@@ -338,7 +338,7 @@ interface SnapshotData {
   lyrics: LyricRecord[];
   lyricAssets: LyricAssetRecord[];
   playlists: PlaylistRecord[];
-  playlistSongs: Array<{ playlistId: number; songId: number; position: number }>;
+  playlistSongs: Array<{ playlistId: number; songId: number; position: number; sourcePosition?: number | null }>;
   playlistShares: Array<{ playlistId: number; userId: number }>;
   favorites: Array<{ userId: number; songId: number }>;
   sessions: SessionRecord[];
