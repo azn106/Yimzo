@@ -283,6 +283,7 @@ export class InMemoryMediaAssetRepository implements MediaAssetRepositoryPort {
     songUpdate?: {
       mainAudioPath?: string | null;
       instrumentalAudioPath?: string | null;
+      artworkPath?: string | null;
       duration?: number;
       fileSize?: number;
       format?: string;
@@ -355,6 +356,9 @@ export class InMemoryMediaAssetRepository implements MediaAssetRepositoryPort {
           }
           if (params.songUpdate.instrumentalAudioPath !== undefined) {
             song.instrumentalAudioPath = params.songUpdate.instrumentalAudioPath;
+          }
+          if (params.songUpdate.artworkPath !== undefined) {
+            song.artworkPath = params.songUpdate.artworkPath;
           }
           if (params.songUpdate.duration !== undefined) {
             song.duration = params.songUpdate.duration;

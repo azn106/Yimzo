@@ -371,6 +371,7 @@ export class PgMediaAssetRepository implements MediaAssetRepositoryPort {
     songUpdate?: {
       mainAudioPath?: string | null;
       instrumentalAudioPath?: string | null;
+      artworkPath?: string | null;
       duration?: number;
       fileSize?: number;
       format?: string;
@@ -432,11 +433,12 @@ export class PgMediaAssetRepository implements MediaAssetRepositoryPort {
           `UPDATE songs SET
             main_audio_path = CASE WHEN $2::boolean THEN $3 ELSE main_audio_path END,
             instrumental_audio_path = CASE WHEN $4::boolean THEN $5 ELSE instrumental_audio_path END,
-            duration = COALESCE($6, duration),
-            file_size = COALESCE($7, file_size),
-            format = COALESCE($8, format),
-            variant = COALESCE($9, variant),
-            active_asset_version = $10,
+            artwork_path = CASE WHEN $6::boolean THEN $7 ELSE artwork_path END,
+            duration = COALESCE($8, duration),
+            file_size = COALESCE($9, file_size),
+            format = COALESCE($10, format),
+            variant = COALESCE($11, variant),
+            active_asset_version = $12,
             updated_at = NOW()
            WHERE id = $1`,
           [
@@ -445,6 +447,8 @@ export class PgMediaAssetRepository implements MediaAssetRepositoryPort {
             params.songUpdate.mainAudioPath ?? null,
             params.songUpdate.instrumentalAudioPath !== undefined,
             params.songUpdate.instrumentalAudioPath ?? null,
+            params.songUpdate.artworkPath !== undefined,
+            params.songUpdate.artworkPath ?? null,
             params.songUpdate.duration ?? null,
             params.songUpdate.fileSize ?? null,
             params.songUpdate.format ?? null,
@@ -1918,7 +1922,8 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
     const next = { ...cur, ...patch };
     const res = await this.db.query(
       `UPDATE songs SET main_audio_path = $2, instrumental_audio_path = $3, active_asset_version = $4,
-       lrc_offset_ms = $5, elrc_offset_ms = $6, updated_at = NOW() WHERE id = $1 RETURNING *`,
+       lrc_offset_ms = $5, elrc_offset_ms = $6, artwork_path = $7, duration = $8, file_size = $9,
+       format = $10, variant = $11, updated_at = NOW() WHERE id = $1 RETURNING *`,
       [
         songId,
         next.mainAudioPath,
@@ -1926,6 +1931,11 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
         next.activeAssetVersion,
         next.lrcOffsetMs,
         next.elrcOffsetMs,
+        next.artworkPath,
+        next.duration,
+        next.fileSize,
+        next.format,
+        next.variant,
       ],
     );
     return res.rows[0] ? this.mapSong(res.rows[0]) : null;

@@ -555,6 +555,10 @@ async function bootstrap(): Promise<void> {
       downloadsDir: config.storage.downloadsDir,
       defaultLibraryId,
       logger,
+      cacheDir: config.storage.cacheDir,
+      fanartTvApiKey: config.fanartTvApiKey,
+      fanartTvClientKey: config.fanartTvClientKey,
+      audioDbApiKey: config.audioDbApiKey,
       previewMode: config.previewMode,
       requireEmbeddedArtwork: !config.previewMode,
       notifyOutbox: async (channel, eventId) => {

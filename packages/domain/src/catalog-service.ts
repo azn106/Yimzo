@@ -246,10 +246,9 @@ export class CatalogService {
   async saveArtworkBuffer(data: Buffer, mime?: string): Promise<string> {
     await fs.mkdir(this.artworkDir, { recursive: true });
     let ext = 'jpg';
-    const fmt = (mime || '').toLowerCase();
+    const fmt = (detectArtworkMime(data) || mime || '').toLowerCase();
     if (fmt.includes('png')) ext = 'png';
     else if (fmt.includes('webp')) ext = 'webp';
-    else if (data.length >= 4 && data[0] === 0x89 && data[1] === 0x50) ext = 'png';
 
     const sha = crypto.createHash('sha256').update(data).digest('hex');
     const filename = `${sha}.${ext}`;
@@ -677,7 +676,11 @@ export class CatalogService {
         const pic =
           parsed.common.picture.find((p) => (p.type || '').toLowerCase() === 'cover (front)') ??
           parsed.common.picture[0];
-        artworkPath = await this.saveArtworkBuffer(Buffer.from(pic.data), pic.format);
+        const picBytes = Buffer.from(pic.data);
+        const picMime = detectArtworkMime(picBytes);
+        if (picMime) {
+          artworkPath = await this.saveArtworkBuffer(picBytes, picMime);
+        }
       }
     } catch {
       // Fallback to filename pattern "Artist - Title"

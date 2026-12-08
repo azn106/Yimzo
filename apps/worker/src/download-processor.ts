@@ -24,6 +24,7 @@ import {
   type Mp3TagPayload,
   PipelineRepositoryPort,
   StaleReplacementError,
+  detectValidatedImageFormat,
   extractPlainLyricsText,
   formatArtistsForTag,
   matchSpotifyTrackToYouTube,
@@ -36,14 +37,13 @@ import {
   readMp3Metadata,
   sanitizeMediaFilename,
   validateOriginalRecordingFile,
+  verifyImageBufferDecodable,
   verifyValidMp3File,
   writeMp3Tags,
 } from '@yimsta/domain';
-import {
-  isValidArtworkUrl,
-  validateAndCanonicalizeYouTubeUrl,
-} from '@yimsta/shared';
-import { fetchArtworkSafely } from './safe-artwork-fetch.js';
+import { validateAndCanonicalizeYouTubeUrl } from '@yimsta/shared';
+import { validateArtworkImageBuffer } from './safe-artwork-fetch.js';
+import { SongArtworkResolver } from './song-artwork-resolver.js';
 import { AudioEngineClient, CancellationNotConfirmedError } from './audio-engine-client.js';
 
 function terminateSpawnedProcessGroup(pid: number | undefined): void {
@@ -245,15 +245,17 @@ function findMp3Recursive(dir: string, depth = 0): string[] {
 
 export async function readEmbeddedSongArtwork(
   audioPath: string,
-): Promise<{ buffer: Buffer; mime: string } | null> {
+): Promise<{ buffer: Buffer; mime: 'image/jpeg' | 'image/png' | 'image/webp' } | null> {
   if (path.extname(audioPath).toLowerCase() !== '.mp3') return null;
   try {
     const metadata = await readMp3Metadata(audioPath);
     const cover = metadata.frontCover;
     if (!cover?.data?.length) return null;
-    return { buffer: Buffer.from(cover.data), mime: cover.mime || 'image/jpeg' };
+    const validated = await validateArtworkImageBuffer(Buffer.from(cover.data));
+    if (!validated) return null;
+    return { buffer: validated.buffer, mime: validated.mime };
   } catch {
-    // Embedded artwork is optional; a malformed tag must not fail a valid download.
+    // Corrupt or unreadable embedded cover must be ignored so fallback providers can recover it.
     return null;
   }
 }
@@ -262,22 +264,37 @@ export async function verifyEmbeddedSongArtwork(
   audioPath: string,
   expected?: { buffer: Buffer; mime?: string },
 ): Promise<void> {
-  const embedded = await readEmbeddedSongArtwork(audioPath);
-  if (!embedded) {
+  if (path.extname(audioPath).toLowerCase() !== '.mp3') {
+    throw new Error(`MP3_ARTWORK_MISSING: expected MP3 file with embedded artwork (${path.basename(audioPath)})`);
+  }
+  const metadata = await readMp3Metadata(audioPath).catch(() => null);
+  const cover = metadata?.frontCover;
+  if (!cover?.data?.length) {
     throw new Error(`MP3_ARTWORK_MISSING: no front-cover artwork embedded in ${path.basename(audioPath)}`);
+  }
+
+  const validated = await verifyImageBufferDecodable(Buffer.from(cover.data));
+  if (!validated) {
+    throw new Error(
+      `MP3_ARTWORK_INVALID: embedded front-cover artwork is corrupt or undecodable in ${path.basename(audioPath)}`,
+    );
   }
 
   // PNG/JPEG covers are copied into the ID3 APIC frame without re-encoding.
   // Compare bytes where the output format is preserved; WebP is converted by
-  // FFmpeg to an MP3-compatible image format, so presence is verified instead.
-  if (
-    expected?.buffer?.length &&
-    expected.mime &&
-    embedded.mime === expected.mime &&
-    ['image/png', 'image/jpeg', 'image/jpg'].includes(expected.mime.toLowerCase()) &&
-    !embedded.buffer.equals(expected.buffer)
-  ) {
-    throw new Error(`MP3_ARTWORK_MISMATCH: embedded cover differs in ${path.basename(audioPath)}`);
+  // FFmpeg to an MP3-compatible JPEG image, so decodable presence is verified instead.
+  if (expected?.buffer?.length) {
+    const expectedFormat = detectValidatedImageFormat(expected.buffer);
+    const expectedMime = (expectedFormat?.mime ?? expected.mime ?? '')
+      .toLowerCase()
+      .replace('image/jpg', 'image/jpeg');
+    if (
+      (expectedMime === 'image/png' || expectedMime === 'image/jpeg') &&
+      validated.mime === expectedMime &&
+      !Buffer.from(cover.data).equals(expected.buffer)
+    ) {
+      throw new Error(`MP3_ARTWORK_MISMATCH: embedded cover differs in ${path.basename(audioPath)}`);
+    }
   }
 }
 
@@ -539,23 +556,25 @@ async function applyReplacementMp3Tags(params: {
   genre?: string | null;
   isrc?: string | null;
   provenance?: string | null;
+  artworkBuffer?: Buffer | null;
+  artworkMime?: string | null;
   artworkPath?: string | null;
-  artworkResolver: (artworkPath: string) => Promise<string | null>;
+  artworkResolver?: (artworkPath: string) => Promise<string | null>;
   variant: 'original' | 'instrumental';
 }): Promise<void> {
   if (path.extname(params.audioPath).toLowerCase() !== '.mp3') return;
 
-  let artworkBuffer: Buffer | undefined;
-  let artworkMime: string | undefined;
-  if (params.artworkPath) {
+  let artworkBuffer: Buffer | undefined = params.artworkBuffer ?? undefined;
+  let artworkMime: string | undefined = params.artworkMime ?? undefined;
+  if (!artworkBuffer?.length && params.artworkPath && params.artworkResolver) {
     const resolvedArtworkPath = await params.artworkResolver(params.artworkPath);
     if (resolvedArtworkPath) {
-      artworkBuffer = await fs.readFile(resolvedArtworkPath);
-      const ext = path.extname(resolvedArtworkPath).toLowerCase();
-      artworkMime =
-        ext === '.png' ? 'image/png' :
-        ext === '.webp' ? 'image/webp' :
-        ext === '.gif' ? 'image/gif' : 'image/jpeg';
+      const candidateBuf = await fs.readFile(resolvedArtworkPath);
+      const validated = await validateArtworkImageBuffer(candidateBuf);
+      if (validated) {
+        artworkBuffer = validated.buffer;
+        artworkMime = validated.mime;
+      }
     }
   }
 
@@ -603,6 +622,7 @@ async function atomicInstallFile(stagedPath: string, destinationPath: string): P
  */
 export class TrackPipelineProcessor {
   private readonly activeAbortControllers = new Set<AbortController>();
+  private readonly artworkResolver: SongArtworkResolver;
 
   constructor(
     private readonly deps: {
@@ -616,6 +636,12 @@ export class TrackPipelineProcessor {
       downloadsDir: string;
       defaultLibraryId: number;
       logger: YimstaLogger;
+      cacheDir?: string;
+      cacheTtlMs?: number;
+      now?: () => Date;
+      fanartTvApiKey?: string;
+      fanartTvClientKey?: string;
+      audioDbApiKey?: string;
       notifyOutbox?: (channel: string, eventId: string) => Promise<void>;
       notifyReplacement?: (job: ReplacementJobRecord) => Promise<void> | void;
       withGpuLock?: <T>(fn: (signal: AbortSignal) => Promise<T>, options?: { signal?: AbortSignal }) => Promise<T>;
@@ -628,7 +654,18 @@ export class TrackPipelineProcessor {
       requireEmbeddedArtwork?: boolean;
       sampleAudioPath?: string;
     },
-  ) {}
+  ) {
+    this.artworkResolver = new SongArtworkResolver({
+      cacheDir: deps.cacheDir,
+      cacheTtlMs: deps.cacheTtlMs,
+      now: deps.now,
+      fetchFn: deps.fetchFn,
+      fetchArtworkFn: deps.fetchArtworkFn,
+      fanartTvApiKey: deps.fanartTvApiKey,
+      fanartTvClientKey: deps.fanartTvClientKey,
+      audioDbApiKey: deps.audioDbApiKey,
+    });
+  }
 
   abortAllActiveJobs(): void {
     for (const ctrl of this.activeAbortControllers) {
@@ -722,100 +759,130 @@ export class TrackPipelineProcessor {
     }
   }
 
-  private async fetchValidArtworkBuffer(
-    artworkUrl?: string | null,
-  ): Promise<{ buffer: Buffer; mime?: string } | null> {
-    if (!artworkUrl || !isValidArtworkUrl(artworkUrl)) return null;
-    if (this.deps.fetchArtworkFn) return this.deps.fetchArtworkFn(artworkUrl);
-    return fetchArtworkSafely(artworkUrl);
+  private async readCatalogArtworkBuffer(
+    artworkPath?: string | null,
+  ): Promise<{ buffer: Buffer; mime: 'image/jpeg' | 'image/png' | 'image/webp' } | null> {
+    if (!artworkPath) return null;
+    try {
+      const resolvedPath = await this.deps.catalogService.resolveArtworkFile(artworkPath);
+      if (!resolvedPath) return null;
+      const bytes = await fs.readFile(resolvedPath);
+      return await validateArtworkImageBuffer(bytes);
+    } catch {
+      return null;
+    }
   }
 
-  /**
-   * Resolve and fetch the artwork for this track only. Prefer the resolver's
-   * canonical artwork URL, then the exact YouTube recording thumbnail, then
-   * an exact title/artist iTunes match. Every image download still uses the
-   * SSRF-safe artwork transport.
-   */
-  private async fetchSongArtworkBuffer(params: {
+  private async writeTempArtworkFile(
+    dir: string,
+    filenamePrefix: string,
+    artwork: { buffer: Buffer; mime: 'image/jpeg' | 'image/png' | 'image/webp' },
+  ): Promise<string> {
+    const ext = artwork.mime === 'image/png' ? 'png' : artwork.mime === 'image/webp' ? 'webp' : 'jpg';
+    const filePath = path.join(dir, `${filenamePrefix}.${ext}`);
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(filePath, artwork.buffer);
+    return filePath;
+  }
+
+  private async resolveTrackArtwork(params: {
+    audioPath: string;
     artworkUrl?: string | null;
+    spotifyUrl?: string | null;
+    spotifyId?: string | null;
     youtubeUrl?: string | null;
     title: string;
     artist: string;
-  }): Promise<{ buffer: Buffer; mime?: string } | null> {
-    const supplied = await this.fetchValidArtworkBuffer(params.artworkUrl);
-    if (supplied?.buffer?.length) return supplied;
+    artists?: string[] | null;
+    album?: string | null;
+    existingArtworkPaths?: Array<string | null | undefined>;
+    signal?: AbortSignal;
+  }): Promise<{ buffer: Buffer; mime: 'image/jpeg' | 'image/png' | 'image/webp' } | null> {
+    const embedded = await readEmbeddedSongArtwork(params.audioPath);
+    if (embedded) return embedded;
 
-    const fetchFn = this.deps.fetchFn ?? fetch;
+    const skipUnmockedRemoteInTest =
+      process.env.NODE_ENV === 'test' &&
+      !this.deps.requireEmbeddedArtwork &&
+      !this.deps.fetchFn &&
+      !this.deps.fetchArtworkFn;
 
-    if (params.youtubeUrl) {
-      const youtube = validateAndCanonicalizeYouTubeUrl(params.youtubeUrl, {
-        allowPlaylist: false,
-      });
-      if (youtube.valid && youtube.videoId && youtube.canonicalUrl) {
-        try {
-          const oembed = await fetchFn(
-            `https://www.youtube.com/oembed?url=${encodeURIComponent(youtube.canonicalUrl)}&format=json`,
-            { signal: AbortSignal.timeout(8000) },
-          );
-          if (oembed.ok) {
-            const metadata = (await oembed.json()) as { thumbnail_url?: unknown };
-            if (typeof metadata.thumbnail_url === 'string') {
-              const image = await this.fetchValidArtworkBuffer(metadata.thumbnail_url);
-              if (image?.buffer?.length) return image;
-            }
-          }
-        } catch {
-          // Try the canonical thumbnail endpoints for this same video below.
-        }
-
-        for (const quality of ['maxresdefault', 'sddefault', 'hqdefault']) {
-          const image = await this.fetchValidArtworkBuffer(
-            `https://i.ytimg.com/vi/${youtube.videoId}/${quality}.jpg`,
-          );
-          if (image?.buffer?.length) return image;
-        }
+    if (!skipUnmockedRemoteInTest) {
+      const resolved = await this.artworkResolver.resolve(
+        {
+          title: params.title,
+          artist: params.artist,
+          artists: params.artists,
+          album: params.album,
+          spotifyUrl: params.spotifyUrl,
+          spotifyId: params.spotifyId,
+          youtubeUrl: params.youtubeUrl,
+          artworkUrl: params.artworkUrl,
+        },
+        { signal: params.signal },
+      );
+      if (resolved) {
+        return { buffer: resolved.buffer, mime: resolved.mime };
       }
     }
 
-    // iTunes is a fallback only: accept an exact title + artist match so a
-    // similarly named recording can never supply another song's cover.
-    try {
-      const query = encodeURIComponent(`${params.artist} ${params.title}`);
-      const response = await fetchFn(
-        `https://itunes.apple.com/search?term=${query}&entity=song&limit=10`,
-        { signal: AbortSignal.timeout(8000) },
-      );
-      if (response.ok) {
-        const payload = (await response.json()) as {
-          results?: Array<{
-            trackName?: string;
-            artistName?: string;
-            artworkUrl100?: string;
-          }>;
-        };
-        const expectedTitle = normalizeSongTitle(params.title);
-        const expectedArtist = params.artist.trim().toLocaleLowerCase();
-        const exactMatch = (payload.results ?? []).find((item) =>
-          typeof item.trackName === 'string' &&
-          typeof item.artistName === 'string' &&
-          normalizeSongTitle(item.trackName) === expectedTitle &&
-          item.artistName.trim().toLocaleLowerCase() === expectedArtist &&
-          typeof item.artworkUrl100 === 'string',
-        );
-        if (exactMatch?.artworkUrl100) {
-          const highResolutionUrl = exactMatch.artworkUrl100.replace(
-            /\d+x\d+bb(?=\.)/i,
-            '600x600bb',
-          );
-          const image = await this.fetchValidArtworkBuffer(highResolutionUrl);
-          if (image?.buffer?.length) return image;
-        }
-      }
-    } catch {
-      // Artwork is optional; never fail an otherwise valid audio download.
+    for (const candidatePath of params.existingArtworkPaths ?? []) {
+      const existing = await this.readCatalogArtworkBuffer(candidatePath);
+      if (existing) return existing;
     }
 
     return null;
+  }
+
+  private async resolveReplacementArtwork(params: {
+    audioPath?: string | null;
+    title: string;
+    artist: string;
+    artists?: string[] | null;
+    album?: string | null;
+    youtubeUrl?: string | null;
+    songArtworkPath?: string | null;
+    albumArtworkPath?: string | null;
+    signal?: AbortSignal;
+  }): Promise<{
+    artwork: { buffer: Buffer; mime: 'image/jpeg' | 'image/png' | 'image/webp' } | null;
+    songArtworkValidOnDisk: boolean;
+  }> {
+    const songCatalogArt = await this.readCatalogArtworkBuffer(params.songArtworkPath);
+    const embedded = params.audioPath ? await readEmbeddedSongArtwork(params.audioPath) : null;
+    if (embedded) {
+      return { artwork: embedded, songArtworkValidOnDisk: Boolean(songCatalogArt) };
+    }
+    if (songCatalogArt) {
+      return { artwork: songCatalogArt, songArtworkValidOnDisk: true };
+    }
+    const albumCatalogArt = await this.readCatalogArtworkBuffer(params.albumArtworkPath);
+    if (albumCatalogArt) {
+      return { artwork: albumCatalogArt, songArtworkValidOnDisk: false };
+    }
+
+    const skipUnmockedRemoteInTest =
+      process.env.NODE_ENV === 'test' &&
+      !this.deps.requireEmbeddedArtwork &&
+      !this.deps.fetchFn &&
+      !this.deps.fetchArtworkFn;
+
+    const resolved = skipUnmockedRemoteInTest
+      ? null
+      : await this.artworkResolver.resolve(
+          {
+            title: params.title,
+            artist: params.artist,
+            artists: params.artists,
+            album: params.album,
+            youtubeUrl: params.youtubeUrl,
+          },
+          { signal: params.signal },
+        );
+    return {
+      artwork: resolved ? { buffer: resolved.buffer, mime: resolved.mime } : null,
+      songArtworkValidOnDisk: false,
+    };
   }
 
   private async runInstrumentalSeparation(params: InstrumentalSeparationParams): Promise<string | null> {
@@ -1349,16 +1416,26 @@ export class TrackPipelineProcessor {
 
       await this.assertNotCancelled(track.id, abortController.signal);
 
-      // The downloaded recording is authoritative: keep its embedded front cover
-      // whenever present. Provider artwork is a fallback only, and is then embedded
-      // into the MP3 before catalogue import so every client receives the same cover.
+      // The downloaded recording is authoritative: keep its validated embedded front cover
+      // whenever present. Provider artwork is a fallback (Spotify -> YouTube -> Deezer -> iTunes
+      // -> MusicBrainz/CoverArtArchive/Fanart.tv -> TheAudioDB + 30-day cache), followed by
+      // any pre-existing catalog cover, and is embedded into both MP3s before catalogue import.
       const downloadedAudioPath = reuseExistingOriginal ? finalOriginalPath : rawDownloadPath;
-      const embeddedArtwork = await readEmbeddedSongArtwork(downloadedAudioPath);
-      const artworkData = embeddedArtwork ?? await this.fetchSongArtworkBuffer({
+      const existingAlbum = existingSong?.albumId
+        ? await this.deps.catalogRepo.getAlbumById(existingSong.albumId)
+        : null;
+      const artworkData = await this.resolveTrackArtwork({
+        audioPath: downloadedAudioPath,
         artworkUrl: track.artworkUrl,
+        spotifyUrl: track.spotifyUrl,
+        spotifyId: track.metadata?.spotifyId,
         youtubeUrl: effectiveYoutubeUrl,
         title: track.title,
         artist: track.artist,
+        artists: track.metadata?.artists,
+        album: track.album,
+        existingArtworkPaths: [existingSong?.artworkPath, existingAlbum?.artworkPath],
+        signal: abortController.signal,
       });
       if (this.deps.requireEmbeddedArtwork && !artworkData?.buffer?.length) {
         throw new Error(
@@ -1366,15 +1443,11 @@ export class TrackPipelineProcessor {
         );
       }
       if (artworkData?.buffer) {
-        const isPng = artworkData.buffer.length >= 4 && artworkData.buffer[0] === 0x89 && artworkData.buffer[1] === 0x50;
-        const isWebp =
-          artworkData.buffer.length >= 12 &&
-          artworkData.buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
-          artworkData.buffer.subarray(8, 12).toString('ascii') === 'WEBP';
-        const artExt = isPng ? 'png' : isWebp ? 'webp' : 'jpg';
-        tempArtworkFile = path.join(this.deps.downloadsDir, `tmp_art_${track.id}.${artExt}`);
-        await fs.mkdir(this.deps.downloadsDir, { recursive: true });
-        await fs.writeFile(tempArtworkFile, artworkData.buffer);
+        tempArtworkFile = await this.writeTempArtworkFile(
+          this.deps.downloadsDir,
+          `tmp_art_${track.id}`,
+          artworkData,
+        );
       }
 
       const artistsList = normalizeArtistList(track.artist, track.metadata?.artists);
@@ -1420,7 +1493,9 @@ export class TrackPipelineProcessor {
           artworkMime: artworkData?.mime,
           lyricsText: plainLyrics,
         });
-        if (artworkData?.buffer?.length) await verifyEmbeddedSongArtwork(originalTagTarget, artworkData);
+        if (this.deps.requireEmbeddedArtwork || artworkData?.buffer?.length) {
+          await verifyEmbeddedSongArtwork(originalTagTarget, artworkData ?? undefined);
+        }
       }
       if (!reuseExistingOriginal) {
         await atomicInstallFile(rawDownloadPath, finalOriginalPath);
@@ -1509,7 +1584,9 @@ export class TrackPipelineProcessor {
               artworkMime: artworkData?.mime,
               lyricsText: null,
             });
-            if (artworkData?.buffer?.length) await verifyEmbeddedSongArtwork(instOut, artworkData);
+            if (this.deps.requireEmbeddedArtwork || artworkData?.buffer?.length) {
+              await verifyEmbeddedSongArtwork(instOut, artworkData ?? undefined);
+            }
           }
           const activatedInst = await this.deps.mediaStorage.stageAndActivate({
             songId: song.id,
@@ -1590,7 +1667,9 @@ export class TrackPipelineProcessor {
             artworkMime: artworkData?.mime,
             lyricsText: null,
           });
-          if (artworkData?.buffer?.length) await verifyEmbeddedSongArtwork(separatedPath, artworkData);
+          if (this.deps.requireEmbeddedArtwork || artworkData?.buffer?.length) {
+            await verifyEmbeddedSongArtwork(separatedPath, artworkData ?? undefined);
+          }
           await verifyValidMp3File(separatedPath);
 
           await this.assertNotCancelled(track.id, abortController.signal);
@@ -1906,11 +1985,39 @@ export class TrackPipelineProcessor {
 
       await this.assertReplacementNotCancelled(job.id, abortController.signal);
       const audioMeta = await validateOriginalRecordingFile(stagedMainPath);
+      const artistNames = artists.map((a) => a.name);
+      const displayArtists = formatArtistsForTag(primaryArtist, artistNames);
+      const { artwork: artworkData, songArtworkValidOnDisk } =
+        await this.resolveReplacementArtwork({
+          audioPath: stagedMainPath,
+          title: song.title,
+          artist: primaryArtist,
+          artists: artistNames,
+          album: album?.title,
+          youtubeUrl: ytCheck.canonicalUrl,
+          songArtworkPath: song.artworkPath,
+          albumArtworkPath: album?.artworkPath,
+          signal: abortController.signal,
+        });
+      if (this.deps.requireEmbeddedArtwork && !artworkData?.buffer?.length) {
+        throw new Error(
+          `SONG_ARTWORK_UNAVAILABLE: no verified cover artwork found for "${song.title}" by "${primaryArtist}"; refusing to complete replacement MP3 without embedded artwork`,
+        );
+      }
+
+      const persistedArtworkPath =
+        artworkData && !songArtworkValidOnDisk
+          ? await this.deps.catalogService.saveArtworkBuffer(artworkData.buffer, artworkData.mime)
+          : song.artworkPath;
+      const tempReplacementArtworkFile = artworkData
+        ? await this.writeTempArtworkFile(stagingDir, 'cover', artworkData)
+        : null;
+
       await applyReplacementMp3Tags({
         audioPath: stagedMainPath,
         title: song.title,
-        artist: formatArtistsForTag(primaryArtist, artists.map((a) => a.name)),
-        artists: artists.map((a) => a.name),
+        artist: displayArtists,
+        artists: artistNames,
         album: album?.title,
         albumArtist: song.albumArtist ?? primaryArtist,
         trackNumber: song.trackNumber,
@@ -1920,10 +2027,16 @@ export class TrackPipelineProcessor {
         genre: song.genre,
         isrc: song.isrc,
         provenance: song.metadataProvenance,
-        artworkPath: song.artworkPath ?? album?.artworkPath,
-        artworkResolver: (p) => this.deps.catalogService.resolveArtworkFile(p),
+        artworkBuffer: artworkData?.buffer,
+        artworkMime: artworkData?.mime,
         variant: 'original',
       });
+      if (
+        path.extname(stagedMainPath).toLowerCase() === '.mp3' &&
+        (this.deps.requireEmbeddedArtwork || artworkData?.buffer?.length)
+      ) {
+        await verifyEmbeddedSongArtwork(stagedMainPath, artworkData ?? undefined);
+      }
 
       const targetDir = await resolveReplacementTargetDir({
         libraryRoot: lib?.path ?? this.deps.downloadsDir,
@@ -1953,15 +2066,23 @@ export class TrackPipelineProcessor {
           outputInstrumentalPath: stagedInstrumentalPath,
           requestId: `rep-audio-${job.id}-att-${attemptNum}-${++separationSeq}`,
           title: song.title,
-          artist: primaryArtist,
+          artist: displayArtists,
           album: album?.title,
+          albumArtist: song.albumArtist ?? primaryArtist,
+          track: song.trackNumber && song.trackNumber > 0 ? String(song.trackNumber) : undefined,
+          disc: song.discNumber && song.discNumber > 0 ? String(song.discNumber) : undefined,
+          date: song.releaseDate?.trim() || (song.year ? String(song.year) : undefined),
+          genre: song.genre ?? undefined,
+          isrc: song.isrc ?? undefined,
+          artworkPath: tempReplacementArtworkFile ?? undefined,
+          bitrate: `${runtimeSettings.downloader.audioBitrateKbps || 320}k`,
           signal: abortController.signal,
         });
         await applyReplacementMp3Tags({
           audioPath: stagedInstrumentalPath,
           title: song.title,
-          artist: formatArtistsForTag(primaryArtist, artists.map((a) => a.name)),
-          artists: artists.map((a) => a.name),
+          artist: displayArtists,
+          artists: artistNames,
           album: album?.title,
           albumArtist: song.albumArtist ?? primaryArtist,
           trackNumber: song.trackNumber,
@@ -1971,10 +2092,13 @@ export class TrackPipelineProcessor {
           genre: song.genre,
           isrc: song.isrc,
           provenance: song.metadataProvenance,
-          artworkPath: song.artworkPath ?? album?.artworkPath,
-          artworkResolver: (p) => this.deps.catalogService.resolveArtworkFile(p),
+          artworkBuffer: artworkData?.buffer,
+          artworkMime: artworkData?.mime,
           variant: 'instrumental',
         });
+        if (this.deps.requireEmbeddedArtwork || artworkData?.buffer?.length) {
+          await verifyEmbeddedSongArtwork(stagedInstrumentalPath, artworkData ?? undefined);
+        }
         await verifyValidMp3File(stagedInstrumentalPath);
       }
 
@@ -2050,6 +2174,7 @@ export class TrackPipelineProcessor {
         {
           mainAudioPath: finalMainPath,
           instrumentalAudioPath: updatedInstPath,
+          artworkPath: persistedArtworkPath,
           duration: updatedDuration,
           fileSize: mainStat.size,
           format: formatExt,
@@ -2073,6 +2198,7 @@ export class TrackPipelineProcessor {
         songUpdate: {
           mainAudioPath: finalMainPath,
           instrumentalAudioPath: updatedInstPath,
+          artworkPath: persistedArtworkPath,
           duration: updatedDuration,
           fileSize: mainStat.size,
           format: formatExt,
@@ -2205,6 +2331,7 @@ export class TrackPipelineProcessor {
           await this.deps.catalogRepo.updateSongPathsAndVersion(song.id, {
             mainAudioPath: song.mainAudioPath,
             instrumentalAudioPath: song.instrumentalAudioPath,
+            artworkPath: song.artworkPath,
             duration: song.duration,
             fileSize: song.fileSize,
             format: song.format,
@@ -2438,6 +2565,37 @@ export class TrackPipelineProcessor {
       const finalInstrumentalPath = path.join(targetDir, `${baseFilename} (Instrumental).mp3`);
       const stagedInstrumentalPath = path.join(stagingDir, `${baseFilename} (Instrumental).mp3`);
 
+      const artistNames = artists.map((a) => a.name);
+      const displayArtists = formatArtistsForTag(primaryArtist, artistNames);
+      const verifiedSource = await this.deps.pipelineRepo
+        .getSongVerifiedSource(song.id)
+        .catch(() => null);
+      const { artwork: artworkData, songArtworkValidOnDisk } =
+        await this.resolveReplacementArtwork({
+          audioPath: sourceOriginalPath,
+          title: song.title,
+          artist: primaryArtist,
+          artists: artistNames,
+          album: album?.title,
+          youtubeUrl: verifiedSource?.youtubeUrl ?? null,
+          songArtworkPath: song.artworkPath,
+          albumArtworkPath: album?.artworkPath,
+          signal: abortController.signal,
+        });
+      if (this.deps.requireEmbeddedArtwork && !artworkData?.buffer?.length) {
+        throw new Error(
+          `SONG_ARTWORK_UNAVAILABLE: no verified cover artwork found for "${song.title}" by "${primaryArtist}"; refusing to complete instrumental MP3 without embedded artwork`,
+        );
+      }
+
+      const persistedArtworkPath =
+        artworkData && !songArtworkValidOnDisk
+          ? await this.deps.catalogService.saveArtworkBuffer(artworkData.buffer, artworkData.mime)
+          : song.artworkPath;
+      const tempInstArtworkFile = artworkData
+        ? await this.writeTempArtworkFile(stagingDir, 'cover', artworkData)
+        : null;
+
       const sepUpdated = await this.deps.pipelineRepo.updateReplacementJob(job.id, {
         status: 'separating',
         progress: 25,
@@ -2454,15 +2612,23 @@ export class TrackPipelineProcessor {
         outputInstrumentalPath: stagedInstrumentalPath,
         requestId: `rep-inst-${job.id}-att-${attemptNum}-${++separationSeq}`,
         title: song.title,
-        artist: primaryArtist,
+        artist: displayArtists,
         album: album?.title,
+        albumArtist: song.albumArtist ?? primaryArtist,
+        track: song.trackNumber && song.trackNumber > 0 ? String(song.trackNumber) : undefined,
+        disc: song.discNumber && song.discNumber > 0 ? String(song.discNumber) : undefined,
+        date: song.releaseDate?.trim() || (song.year ? String(song.year) : undefined),
+        genre: song.genre ?? undefined,
+        isrc: song.isrc ?? undefined,
+        artworkPath: tempInstArtworkFile ?? undefined,
+        bitrate: `${runtimeSettings.downloader.audioBitrateKbps || 320}k`,
         signal: abortController.signal,
       });
       await applyReplacementMp3Tags({
         audioPath: stagedInstrumentalPath,
         title: song.title,
-        artist: formatArtistsForTag(primaryArtist, artists.map((a) => a.name)),
-        artists: artists.map((a) => a.name),
+        artist: displayArtists,
+        artists: artistNames,
         album: album?.title,
         albumArtist: song.albumArtist ?? primaryArtist,
         trackNumber: song.trackNumber,
@@ -2472,10 +2638,13 @@ export class TrackPipelineProcessor {
         genre: song.genre,
         isrc: song.isrc,
         provenance: song.metadataProvenance,
-        artworkPath: song.artworkPath ?? album?.artworkPath,
-        artworkResolver: (p) => this.deps.catalogService.resolveArtworkFile(p),
+        artworkBuffer: artworkData?.buffer,
+        artworkMime: artworkData?.mime,
         variant: 'instrumental',
       });
+      if (this.deps.requireEmbeddedArtwork || artworkData?.buffer?.length) {
+        await verifyEmbeddedSongArtwork(stagedInstrumentalPath, artworkData ?? undefined);
+      }
       await verifyValidMp3File(stagedInstrumentalPath);
 
       await this.assertReplacementNotCancelled(job.id, abortController.signal);
@@ -2514,11 +2683,12 @@ export class TrackPipelineProcessor {
         );
       }
 
-      // Strictly update ONLY instrumentalAudioPath; original audio path & activeAssetVersion wait for atomic commit
+      // Strictly update ONLY instrumentalAudioPath (+ recovered artworkPath); original audio path & activeAssetVersion wait for atomic commit
       const preCommitCatalogResult = await this.deps.catalogRepo.updateSongPathsAndVersion(
         song.id,
         {
           instrumentalAudioPath: finalInstrumentalPath,
+          artworkPath: persistedArtworkPath,
         },
       );
       if (!preCommitCatalogResult) {
@@ -2534,6 +2704,7 @@ export class TrackPipelineProcessor {
         expectedPreviousVersion: previousSongActiveVersion,
         songUpdate: {
           instrumentalAudioPath: finalInstrumentalPath,
+          artworkPath: persistedArtworkPath,
           activeAssetVersion: activatedInst.asset.version,
         },
       });
@@ -2635,6 +2806,7 @@ export class TrackPipelineProcessor {
         try {
           await this.deps.catalogRepo.updateSongPathsAndVersion(song.id, {
             instrumentalAudioPath: song.instrumentalAudioPath,
+            artworkPath: song.artworkPath,
             activeAssetVersion: song.activeAssetVersion,
           });
         } catch (catErr) {

@@ -163,23 +163,107 @@ export function pickFrontCoverPicture(
   };
 }
 
-function detectImageExtension(data: Buffer, mime?: string | null): string {
+export interface ValidatedImageFormat {
+  ext: 'jpg' | 'png' | 'webp';
+  mime: 'image/jpeg' | 'image/png' | 'image/webp';
+  isId3NativeImage: boolean;
+}
+
+export function detectValidatedImageFormat(data: Buffer): ValidatedImageFormat | null {
+  if (!Buffer.isBuffer(data) || data.length < 12) return null;
+  if (data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff) {
+    return { ext: 'jpg', mime: 'image/jpeg', isId3NativeImage: true };
+  }
+  if (
+    data.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
+  ) {
+    return { ext: 'png', mime: 'image/png', isId3NativeImage: true };
+  }
+  if (
+    data.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    data.subarray(8, 12).toString('ascii') === 'WEBP'
+  ) {
+    return { ext: 'webp', mime: 'image/webp', isId3NativeImage: false };
+  }
+  return null;
+}
+
+export async function verifyImageBufferDecodable(
+  data: Buffer,
+): Promise<(ValidatedImageFormat & { width: number; height: number }) | null> {
+  const detected = detectValidatedImageFormat(data);
+  if (!detected) return null;
+
+  const tmpFile = path.join(
+    os.tmpdir(),
+    `yimsta_img_probe_${crypto.randomUUID().slice(0, 8)}.${detected.ext}`,
+  );
+  try {
+    await fs.writeFile(tmpFile, data);
+    const { stdout } = await execFileAsync(
+      'ffprobe',
+      [
+        '-v',
+        'error',
+        '-select_streams',
+        'v:0',
+        '-show_entries',
+        'stream=width,height',
+        '-of',
+        'json',
+        tmpFile,
+      ],
+      { timeout: 10_000 },
+    );
+    const parsed = JSON.parse(stdout) as {
+      streams?: Array<{ width?: number; height?: number }>;
+    };
+    const stream = parsed.streams?.[0];
+    const width = Number(stream?.width ?? 0);
+    const height = Number(stream?.height ?? 0);
+    if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+      return null;
+    }
+
+    // Also run a fast frame decode to catch truncated/corrupt payloads that still carry headers.
+    await execFileAsync(
+      'ffmpeg',
+      ['-v', 'error', '-i', tmpFile, '-frames:v', '1', '-f', 'null', '-'],
+      { timeout: 10_000 },
+    );
+
+    return {
+      ...detected,
+      width,
+      height,
+    };
+  } catch {
+    return null;
+  } finally {
+    await fs.rm(tmpFile, { force: true }).catch(() => {});
+  }
+}
+
+function detectImageExtension(data: Buffer, mime?: string | null): string | null {
+  const detected = detectValidatedImageFormat(data);
+  if (detected) return detected.ext;
   const m = (mime || '').toLowerCase();
   if (m.includes('png')) return 'png';
   if (m.includes('webp')) return 'webp';
   if (m.includes('jpeg') || m.includes('jpg')) return 'jpg';
-  if (data.length >= 4 && data[0] === 0x89 && data[1] === 0x50) return 'png';
-  if (data.length >= 12 && data.subarray(0, 4).toString('ascii') === 'RIFF' && data.subarray(8, 12).toString('ascii') === 'WEBP') {
-    return 'webp';
-  }
-  return 'jpg';
+  return null;
 }
 
-function normalizeCoverArtFormat(data: Buffer, mime?: string | null): { ext: string; isId3NativeImage: boolean } {
-  const ext = detectImageExtension(data, mime);
+function normalizeCoverArtFormat(data: Buffer, mime?: string | null): { ext: string; isId3NativeImage: boolean } | null {
+  const detected = detectValidatedImageFormat(data);
+  if (detected) {
+    return { ext: detected.ext, isId3NativeImage: detected.isId3NativeImage };
+  }
+  const fallbackExt = detectImageExtension(data, mime);
+  if (!fallbackExt) return null;
   return {
-    ext,
-    isId3NativeImage: ext === 'jpg' || ext === 'png',
+    ext: fallbackExt,
+    isId3NativeImage: fallbackExt === 'jpg' || fallbackExt === 'png',
   };
 }
 
@@ -344,16 +428,23 @@ export async function writeMp3Tags(
     let artworkIsNativeId3 = true;
 
     if (payload.artworkBuffer && payload.artworkBuffer.length > 0) {
-      const info = normalizeCoverArtFormat(payload.artworkBuffer, payload.artworkMime);
-      artworkIsNativeId3 = info.isId3NativeImage;
-      tempArtFile = path.join(os.tmpdir(), `yimsta_art_${tagToken}.${info.ext}`);
+      const detected = await verifyImageBufferDecodable(payload.artworkBuffer);
+      if (!detected) {
+        throw new Error('INVALID_ARTWORK_IMAGE: cover buffer is not a valid decodable JPEG, PNG, or WebP image');
+      }
+      artworkIsNativeId3 = detected.isId3NativeImage;
+      tempArtFile = path.join(os.tmpdir(), `yimsta_art_${tagToken}.${detected.ext}`);
       await fs.writeFile(tempArtFile, payload.artworkBuffer);
       artworkInputPath = tempArtFile;
     } else if (payload.artworkPath && fsSync.existsSync(payload.artworkPath)) {
       const artBuf = await fs.readFile(payload.artworkPath);
       if (artBuf.length > 0) {
+        const detected = await verifyImageBufferDecodable(artBuf);
+        if (!detected) {
+          throw new Error('INVALID_ARTWORK_IMAGE: cover file is not a valid decodable JPEG, PNG, or WebP image');
+        }
         const info = normalizeCoverArtFormat(artBuf, payload.artworkMime);
-        artworkIsNativeId3 = info.isId3NativeImage;
+        artworkIsNativeId3 = detected.isId3NativeImage ?? info?.isId3NativeImage ?? true;
         artworkInputPath = payload.artworkPath;
       }
     }

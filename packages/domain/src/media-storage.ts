@@ -125,6 +125,7 @@ export interface MediaAssetRepositoryPort {
     songUpdate?: {
       mainAudioPath?: string | null;
       instrumentalAudioPath?: string | null;
+      artworkPath?: string | null;
       duration?: number;
       fileSize?: number;
       format?: string;
@@ -464,6 +465,7 @@ export class MediaAssetStorage {
     songUpdate?: {
       mainAudioPath?: string | null;
       instrumentalAudioPath?: string | null;
+      artworkPath?: string | null;
       duration?: number;
       fileSize?: number;
       format?: string;
