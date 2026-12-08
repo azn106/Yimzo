@@ -2211,6 +2211,26 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
     } : null;
   }
 
+  async findImportedPlaylist(userId: number, sourceType: string, sourceId: string): Promise<PlaylistRecord | null> {
+    const res = await this.db.query(
+      'SELECT * FROM playlists WHERE user_id = $1 AND source_type = $2 AND source_id = $3 LIMIT 1',
+      [userId, sourceType, sourceId],
+    );
+    const p = res.rows[0];
+    return p ? {
+      id: p.id,
+      userId: p.user_id,
+      name: p.name,
+      description: p.description,
+      coverPath: p.cover_path ?? null,
+      sourceType: p.source_type ?? null,
+      sourceId: p.source_id ?? null,
+      isPublic: Boolean(p.is_public),
+      createdAt: new Date(p.created_at),
+      updatedAt: new Date(p.updated_at),
+    } : null;
+  }
+
   async getPlaylistWithSongs(playlistId: number, userId: number) {
     const res = await this.db.query(
       `SELECT p.* FROM playlists p
@@ -2249,10 +2269,12 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
     name: string,
     description?: string | null,
     isPublic = false,
+    source?: { sourceType: string; sourceId: string },
   ): Promise<PlaylistRecord> {
     const res = await this.db.query(
-      'INSERT INTO playlists (user_id, name, description, is_public) VALUES ($1, $2, $3, $4) RETURNING *',
-      [userId, name, description ?? null, isPublic],
+      `INSERT INTO playlists (user_id, name, description, is_public, source_type, source_id)
+       VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
+      [userId, name, description ?? null, isPublic, source?.sourceType ?? null, source?.sourceId ?? null],
     );
     const p = res.rows[0];
     return {
