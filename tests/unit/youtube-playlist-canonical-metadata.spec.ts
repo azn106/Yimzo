@@ -173,9 +173,10 @@ describe('YouTube playlist canonical metadata enrichment', () => {
       artist: 'Local Artist',
       source: 'youtube',
       youtubeUrl: 'https://www.youtube.com/watch?v=abcdefghijk',
-      provenance: undefined,
     });
+    expect(page.tracks[0].provenance).toBeUndefined();
   });
+
   it('uses a strict iTunes fallback when Spotify is unavailable', async () => {
     const fetchFn: typeof fetch = async (input) => {
       const url = String(input);
