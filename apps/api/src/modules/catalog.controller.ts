@@ -747,7 +747,8 @@ export class CatalogController {
       try {
         const artwork = await fetchPlaylistArtwork(input.artworkUrl);
         const coverPath = await this.ctx.catalogService.saveArtworkBuffer(artwork.data, artwork.mime);
-        playlist = await this.ctx.catalogRepo.updatePlaylist(playlist.id, user.sub, { coverPath });
+        const updated = await this.ctx.catalogRepo.updatePlaylist(playlist.id, user.sub, { coverPath });
+        if (updated) playlist = updated;
       } catch (error) {
         artworkWarning = error instanceof Error ? error.message : 'Playlist cover could not be saved';
       }
