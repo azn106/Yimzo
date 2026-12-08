@@ -7,7 +7,7 @@ import { processArtistArtworkJob, shouldEnqueueArtistArtwork, shouldRefreshArtis
 import type { ArtistArtworkProviders } from '../../apps/worker/src/artist-artwork-providers.js';
 
 const MBID = '01234567-89ab-cdef-0123-456789abcdef';
-const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00]);
+const webp = Buffer.from('RIFFxxxxWEBP');
 
 describe('processArtistArtworkJob', () => {
   let root: string | undefined;
@@ -51,15 +51,15 @@ describe('processArtistArtworkJob', () => {
       artistId: 7,
       catalogRepo: repo,
       providers,
-      fetchImage: vi.fn(async () => ({ buffer: jpeg, mime: 'image/jpeg' })),
+      fetchImage: vi.fn(async () => ({ buffer: webp, mime: 'image/webp' })),
       now: () => new Date('2026-11-30T00:00:00.000Z'),
     });
 
     expect(result.status).toBe('saved');
-    expect(result.artworkPath).toBe('Artist Name/artist.jpg');
-    expect(await fs.readFile(path.join(root, 'Artist Name', 'artist.jpg'))).toEqual(jpeg);
+    expect(result.artworkPath).toBe('Artist Name/artist.webp');
+    expect(await fs.readFile(path.join(root, 'Artist Name', 'artist.webp'))).toEqual(webp);
     expect(repo.updateArtistMetadata).toHaveBeenCalledWith(7, expect.objectContaining({
-      artworkPath: 'Artist Name/artist.jpg',
+      artworkPath: 'Artist Name/artist.webp',
       artworkSource: 'fanart.tv',
       artworkVerified: true,
       musicbrainzId: MBID,
@@ -74,7 +74,7 @@ describe('processArtistArtworkJob', () => {
     const artist = {
       id: 7,
       name: 'Artist Name',
-      artworkPath: 'Artist Name/artist.jpg',
+      artworkPath: 'Artist Name/artist.webp',
       artworkSource: 'fanart.tv',
       artworkSourceUrl: 'https://images.example/old.jpg',
       artworkVerified: true,
@@ -120,7 +120,7 @@ describe('processArtistArtworkJob', () => {
     const artist = {
       id: 9,
       name: 'Missing Artwork File',
-      artworkPath: 'Artist/artist.jpg',
+      artworkPath: 'Artist/artist.webp',
       artworkRefreshAfter: new Date('2026-12-30T00:00:00.000Z'),
     };
 
@@ -144,7 +144,7 @@ describe('processArtistArtworkJob', () => {
     const artist = {
       id: 11,
       name: 'Artwork File Missing',
-      artworkPath: 'Artist/artist.jpg',
+      artworkPath: 'Artist/artist.webp',
       artworkRefreshAfter: new Date('2026-12-30T00:00:00.000Z'),
     };
 

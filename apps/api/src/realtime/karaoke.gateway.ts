@@ -404,6 +404,44 @@ export class KaraokeGateway implements OnGatewayInit, OnGatewayConnection, OnGat
     this.connectedSockets.delete(client.id);
     this.socketIdentity.delete(client.id);
     this.socketRoom.delete(client.id);
+    delete (client.data as Record<string, unknown> | undefined)?.yimstaRoom;
+  }
+
+  /**
+   * Returns true when the current session host (or an administrator acting as
+   * host) has a live stage/remote-host socket in this room. fetchSockets() uses
+   * the configured Socket.IO adapter, so presence is checked across API replicas.
+   *
+   * Fail closed for expiry: if distributed presence cannot be checked, defer
+   * cleanup rather than closing a room whose host may still be connected.
+   */
+  async hasActiveHostConnection(sessionId: string, hostUserId: number): Promise<boolean> {
+    if (!this.server || typeof this.server.in !== 'function') return true;
+
+    try {
+      const sockets = await this.server.in(this.roomChannel(sessionId)).fetchSockets();
+      return sockets.some((socket) => {
+        const data = socket.data as {
+          yimstaIdentity?: SocketIdentity;
+          yimstaRoom?: JoinedRoomContext;
+        } | undefined;
+        const identity = data?.yimstaIdentity;
+        const joined = data?.yimstaRoom;
+
+        return (
+          joined?.sessionId === sessionId &&
+          (joined.role === 'stage' || joined.role === 'host_remote') &&
+          identity?.kind === 'user' &&
+          (identity.userId === hostUserId || identity.userRole === 'admin')
+        );
+      });
+    } catch (err) {
+      this.ctx.logger.warn(
+        { err, sessionId },
+        'Unable to verify distributed host socket presence; deferring room expiry',
+      );
+      return true;
+    }
   }
 
   private checkSocketRateLimit(clientId: string): boolean {
@@ -479,6 +517,8 @@ export class KaraokeGateway implements OnGatewayInit, OnGatewayConnection, OnGat
         sessionId,
         role: requestedRole,
       });
+      const socketData = (client.data ??= {}) as Record<string, unknown>;
+      socketData.yimstaRoom = { sessionId, role: requestedRole } satisfies JoinedRoomContext;
 
       return {
         ok: true,
@@ -506,6 +546,7 @@ export class KaraokeGateway implements OnGatewayInit, OnGatewayConnection, OnGat
 
     await client.leave(this.roomChannel(joined.sessionId));
     this.socketRoom.delete(client.id);
+    delete (client.data as Record<string, unknown> | undefined)?.yimstaRoom;
   }
 
   @SubscribeMessage('host:heartbeat')

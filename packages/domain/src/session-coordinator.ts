@@ -134,6 +134,37 @@ export interface SessionRepositoryPort {
   ): Promise<QueueItemRecord[]>;
 }
 
+/**
+ * Orders queued items so the first playable song can advance without dropping
+ * downloads that are still pending. Bypassed items keep their relative order.
+ */
+export function orderQueuedItemsByNextReady(items: QueueItemRecord[]): number[] {
+  const queued = items.filter((item) => item.status === 'queued')
+    .sort((a, b) => a.position - b.position || a.id - b.id);
+  const readyIndex = queued.findIndex((item) => item.songId !== null && (!item.downloadStatus || item.downloadStatus === 'ready'));
+  if (readyIndex <= 0) return queued.map((item) => item.id);
+  return [queued[readyIndex], ...queued.slice(0, readyIndex), ...queued.slice(readyIndex + 1)].map((item) => item.id);
+}
+
+/** Match an active room queue entry by normalized title and artist. */
+export function findDuplicateActiveQueueDownload(
+  items: QueueItemRecord[],
+  title: string,
+  artist: string,
+): QueueItemRecord | null {
+  const normalize = (value: string) => value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLocaleLowerCase();
+  const normalizedTitle = normalize(title);
+  const normalizedArtist = normalize(artist);
+  if (!normalizedTitle || !normalizedArtist) return null;
+  return items.find((item) =>
+    (item.status === 'queued' || item.status === 'playing') &&
+    (item.songId !== null || item.downloadStatus === 'queued' ||
+      item.downloadStatus === 'downloading' || item.downloadStatus === 'processing') &&
+    normalize(item.songTitle) === normalizedTitle &&
+    normalize(item.artistName) === normalizedArtist
+  ) ?? null;
+}
+
 function generateRoomCode(): string {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   let code = '';
@@ -619,16 +650,24 @@ export class SessionCoordinatorService {
    * predates `now - heartbeatTimeoutMs`. Safe across API restarts because timestamps
    * live in PostgreSQL.
    */
-  async sweepStaleSessions(now = new Date()): Promise<string[]> {
+  async sweepStaleSessions(
+    now = new Date(),
+    hasActiveHostConnection?: (session: Pick<SessionRecord, 'id' | 'hostUserId'>) => Promise<boolean>,
+  ): Promise<string[]> {
     const cutoff = new Date(now.getTime() - this.defaults.heartbeatTimeoutMs);
     const stale = await this.repo.listStaleActiveSessions(cutoff);
     const closedIds: string[] = [];
 
     for (const s of stale) {
-      if (s.lastHostHeartbeatAt.getTime() <= cutoff.getTime()) {
-        await this.closeSession(s.id);
-        closedIds.push(s.id);
-      }
+      if (s.lastHostHeartbeatAt.getTime() > cutoff.getTime()) continue;
+
+      // Match OG Yimly: a live, authenticated host socket keeps the room open
+      // even if a heartbeat is delayed. The gateway checks the shared Socket.IO
+      // room so this also works when the host is connected to another API replica.
+      if (hasActiveHostConnection && await hasActiveHostConnection(s)) continue;
+
+      await this.closeSession(s.id);
+      closedIds.push(s.id);
     }
     return closedIds;
   }
@@ -888,6 +927,13 @@ export class SessionCoordinatorService {
     return this.getSessionState(params.sessionId, coordinated.degradedCoordination);
   }
 
+  async findDuplicateDownloadQueueItem(
+    sessionId: string,
+    input: Pick<EnqueueDownloadRequest, 'title' | 'artist'>,
+  ): Promise<QueueItemRecord | null> {
+    return findDuplicateActiveQueueDownload(await this.repo.listQueue(sessionId), input.title, input.artist);
+  }
+
   async enqueueDownloadPlaceholder(params: {
     sessionId: string;
     input: EnqueueDownloadRequest;
@@ -896,7 +942,7 @@ export class SessionCoordinatorService {
     userId?: number | null;
     controllerId?: string | null;
     singerName?: string | null;
-  }): Promise<{ queueItem: QueueItemRecord; state: SessionStateDto }> {
+  }): Promise<{ queueItem: QueueItemRecord; state: SessionStateDto; alreadyQueued: boolean }> {
     const actor = this.resolveQueueActor(params);
     const coordinated = await this.coordinator.withRoomCoordination(params.sessionId, async (ctx) => {
       this.assertNotStaleFenceToken(
@@ -906,6 +952,12 @@ export class SessionCoordinatorService {
       );
       return this.repo.withTransaction(async () => {
         const authz = await this.authorizeRoomMutationActor(params.sessionId, actor);
+        const duplicate = findDuplicateActiveQueueDownload(
+          await this.repo.listQueue(params.sessionId),
+          params.input.title,
+          params.input.artist,
+        );
+        if (duplicate) return { queueItem: duplicate, alreadyQueued: true };
 
         const resolvedUserName = authz.isGuest
           ? (authz.verifiedDisplayName || 'Guest')
@@ -915,7 +967,7 @@ export class SessionCoordinatorService {
         await this.repo.advanceSessionFenceToken(params.sessionId, ctx.fenceToken);
 
         // Download placeholders ALWAYS enter queued (never playing) until media.track.ready
-        return this.repo.insertQueueItem({
+        const queueItem = await this.repo.insertQueueItem({
           sessionId: params.sessionId,
           songId: null,
           downloadJobId: params.downloadJobId,
@@ -928,11 +980,12 @@ export class SessionCoordinatorService {
           status: 'queued',
           expectedFenceToken: ctx.fenceToken,
         });
+        return { queueItem, alreadyQueued: false };
       });
     });
 
     return {
-      queueItem: coordinated.result,
+      ...coordinated.result,
       state: await this.getSessionState(params.sessionId, coordinated.degradedCoordination),
     };
   }
@@ -1396,12 +1449,33 @@ export class SessionCoordinatorService {
   ): Promise<() => void> {
     const queue = await this.repo.listQueue(sessionId);
     const state = await this.repo.getRoomState(sessionId);
-    const nextReady = queue.find(
-      (q) =>
-        q.status === 'queued' &&
-        q.songId !== null &&
-        (!q.downloadStatus || q.downloadStatus === 'ready'),
-    );
+    const orderedQueuedIds = orderQueuedItemsByNextReady(queue);
+    const nextReadyId = orderedQueuedIds[0];
+    const nextReady = nextReadyId === undefined
+      ? undefined
+      : queue.find(
+          (item) =>
+            item.id === nextReadyId &&
+            item.songId !== null &&
+            (!item.downloadStatus || item.downloadStatus === 'ready'),
+        );
+    // Match OG Yimly Karaoke: bypass unready items without dropping them, and
+    // move them behind the first playable item while preserving their order.
+    // This only runs during a queue transition; it never mutates the active
+    // playback state while a song is playing.
+    if (orderedQueuedIds.length > 1) {
+      const currentQueuedOrder = queue
+        .filter((item) => item.status === 'queued')
+        .sort((a, b) => a.position - b.position || a.id - b.id)
+        .map((item) => item.id);
+      if (orderedQueuedIds.some((id, index) => id !== currentQueuedOrder[index])) {
+        await this.repo.reorderQueueItems(
+          sessionId,
+          orderedQueuedIds,
+          expectedFenceToken !== undefined ? { expectedFenceToken } : undefined,
+        );
+      }
+    }
     const nextSeekEpoch = this.nextSeekEpochValue(sessionId, state?.seekEpoch ?? 0);
     const nextPlaybackEpoch = this.nextPlaybackEpochValue(sessionId, state?.playbackEpoch ?? 0);
 
