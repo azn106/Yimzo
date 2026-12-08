@@ -31,11 +31,11 @@ interface DeezerSearchResponse {
 function normalizeMatchText(value: string): string {
   return value
     .normalize('NFKD')
-    .replace(/[\\u0300-\\u036f]/g, '')
+    .replace(/[\u0300-\u036f]/g, '')
     .toLocaleLowerCase('en')
-    .replace(/[^\\p{L}\\p{N}]+/gu, ' ')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim()
-    .replace(/\\s+/g, ' ');
+    .replace(/\s+/g, ' ');
 }
 
 export class ArtistArtworkProviders {
@@ -55,8 +55,8 @@ export class ArtistArtworkProviders {
     const wantedTitle = normalizeMatchText(songTitle);
     if (!wantedArtist || !wantedTitle || wantedArtist === 'unknown artist') return null;
 
-    const term = `${artistName.trim()} - ${songTitle.trim()}`;
-    const url = `https://api.deezer.com/search?q=${encodeURIComponent(term)}`;
+    const term = artistName.trim() + ' - ' + songTitle.trim();
+    const url = 'https://api.deezer.com/search?q=' + encodeURIComponent(term);
     const response = await this.fetchImpl(url, {
       method: 'GET',
       headers: { accept: 'application/json' },
@@ -66,12 +66,12 @@ export class ArtistArtworkProviders {
 
     if (response.status === 404) return null;
     if (!response.ok) {
-      throw new Error(`Deezer artist artwork search returned HTTP ${response.status}`);
+      throw new Error('Deezer artist artwork search returned HTTP ' + response.status);
     }
 
     const payload = await response.json() as DeezerSearchResponse;
     if (payload.error) {
-      throw new Error(`Deezer artist artwork search failed: ${payload.error.message ?? 'unknown API error'}`);
+      throw new Error('Deezer artist artwork search failed: ' + (payload.error.message ?? 'unknown API error'));
     }
 
     for (const track of payload.data ?? []) {
