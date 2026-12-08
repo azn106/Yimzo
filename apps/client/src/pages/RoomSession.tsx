@@ -34,6 +34,7 @@ import {
   getCalibrationTargetTimeSec,
 } from '../utils/lyricsCalibration';
 import { filterSongs, SearchableSong } from '../lib/search-utils';
+import { searchExternalRoomTracks } from '../lib/room-song-search';
 import { isAutoplayBlockedError, shouldPlayBackgroundMusic, stopKaraokeAudio } from '../lib/room-audio-policy';
 import {
   detectLibraryKeyboardMode,
@@ -256,6 +257,7 @@ export default function RoomSession() {
   const focusKeyboardOnOpenRef = useRef(false);
   const [librarySearchResults, setLibrarySearchResults] = useState<SongItem[]>([]);
   const [externalSearchResults, setExternalSearchResults] = useState<any[]>([]);
+  const [externalSearchError, setExternalSearchError] = useState<string | null>(null);
   const [isSearching, setIsSearching] = useState(false);
   const [addingQueueKeys, setAddingQueueKeys] = useState<Set<string | number>>(() => new Set());
   const [addedQueueKeys, setAddedQueueKeys] = useState<Set<string | number>>(() => new Set());
@@ -1486,13 +1488,16 @@ export default function RoomSession() {
     }
   }, [showLibrary]);
 
-  // Debounced search for library and external songs
+  // Search the local catalogue and the external downloader independently.
+  // /api/songs only searches tracks already in the catalogue; external matches
+  // come from POST /api/downloader/resolve.
   useEffect(() => {
     const trimmed = searchQuery.trim();
     if (!trimmed) {
       lastCompletedSearchQueryRef.current = '';
       setLibrarySearchResults([]);
       setExternalSearchResults([]);
+      setExternalSearchError(null);
       setIsSearching(false);
       return;
     }
@@ -1502,39 +1507,47 @@ export default function RoomSession() {
     const delay = immediateSearchSubmitRef.current ? 0 : 400;
     immediateSearchSubmitRef.current = false;
     setIsSearching(true);
+    setExternalSearchError(null);
 
     const handler = setTimeout(() => {
-      fetch(`/api/songs?query=${encodeURIComponent(searchQuery)}`, {
+      const guestJwt = getGuestToken(sessionId);
+      const headers = guestJwt ? { Authorization: `Bearer ${guestJwt}` } : {};
+      const catalogueRequest = fetch(`/api/songs?query=${encodeURIComponent(trimmed)}&limit=50`, {
         credentials: 'include',
-        headers: getGuestToken(sessionId) ? { Authorization: `Bearer ${getGuestToken(sessionId)}` } : {},
+        headers,
         signal: controller.signal,
-      })
-        .then(async res => {
-          if (res.ok) {
-            return await res.json();
-          }
-          return { library: [], external: [] };
-        })
-        .then(data => {
-          if (cancelled) return;
-          lastCompletedSearchQueryRef.current = trimmed;
-          const libraryResults = Array.isArray(data?.library)
-            ? data.library
-            : Array.isArray(data)
-              ? data
-              : data?.items || data?.songs || [];
-          setLibrarySearchResults(libraryResults);
-          setExternalSearchResults(Array.isArray(data?.external) ? data.external : []);
-        })
-        .catch(err => {
-          if (cancelled || err?.name === 'AbortError') return;
-          console.error('Failed to search songs:', err);
-        })
-        .finally(() => {
-          if (!cancelled) {
-            setIsSearching(false);
-          }
-        });
+      }).then(async response => {
+        if (!response.ok) throw new Error(`Catalogue search failed (HTTP ${response.status})`);
+        const data = await response.json();
+        return Array.isArray(data) ? data : data.items || data.songs || [];
+      });
+
+      const externalRequest = searchExternalRoomTracks(trimmed, guestJwt, controller.signal);
+
+      Promise.allSettled([catalogueRequest, externalRequest]).then(([catalogueResult, externalResult]) => {
+        if (cancelled) return;
+        lastCompletedSearchQueryRef.current = trimmed;
+
+        if (catalogueResult.status === 'fulfilled') {
+          setLibrarySearchResults(catalogueResult.value);
+        } else if (catalogueResult.reason?.name !== 'AbortError') {
+          console.error('Failed to search catalogue songs:', catalogueResult.reason);
+          setLibrarySearchResults([]);
+        }
+
+        if (externalResult.status === 'fulfilled') {
+          setExternalSearchResults(externalResult.value);
+          setExternalSearchError(null);
+        } else if (externalResult.reason?.name !== 'AbortError') {
+          console.error('Failed to search downloadable songs:', externalResult.reason);
+          setExternalSearchResults([]);
+          setExternalSearchError(externalResult.reason instanceof Error
+            ? externalResult.reason.message
+            : 'External download search is unavailable.');
+        }
+      }).finally(() => {
+        if (!cancelled) setIsSearching(false);
+      });
     }, delay);
 
     return () => {
@@ -1542,7 +1555,7 @@ export default function RoomSession() {
       clearTimeout(handler);
       controller.abort();
     };
-  }, [searchQuery, searchSubmitNonce]);
+  }, [searchQuery, searchSubmitNonce, sessionId]);
 
   const handleAddTrackToQueue = async (track: any) => {
     if (!sessionId) return;
@@ -3304,6 +3317,12 @@ export default function RoomSession() {
                       </div>
                     );
                   })}
+
+                  {externalSearchError && (
+                    <div className="mx-1 mb-3 rounded-xl border border-amber-500/20 bg-amber-500/5 px-3 py-2 text-xs text-amber-300">
+                      Download search unavailable: {externalSearchError}
+                    </div>
+                  )}
 
                   {isSearching && (
                     <div className="py-8 text-center text-zinc-400">
