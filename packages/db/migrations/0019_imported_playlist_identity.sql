@@ -6,7 +6,7 @@ ALTER TABLE playlists
   ADD COLUMN IF NOT EXISTS source_type TEXT,
   ADD COLUMN IF NOT EXISTS source_id TEXT;
 
-DO $
+DO $$
 BEGIN
   IF EXISTS (
     SELECT 1
@@ -17,7 +17,7 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'Cannot enforce imported playlist identity: duplicate provider playlist identities already exist';
   END IF;
-END $;
+END $$;
 
 CREATE UNIQUE INDEX IF NOT EXISTS playlists_source_identity_uidx
   ON playlists (user_id, source_type, source_id)
