@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DefaultExternalResolver } from '@yimsta/domain';
+import { DefaultExternalResolver } from '../../packages/domain/src/resolver.js';
 
 function video(id: string, title: string) {
   return {
