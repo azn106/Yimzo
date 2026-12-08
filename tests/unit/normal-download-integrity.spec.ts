@@ -74,6 +74,9 @@ async function createTestHarness(baseDir: string, options?: {
   mediaRepo?: InMemoryMediaAssetRepository;
   executor?: TrackDownloadExecutor;
   notifyOutbox?: (channel: string, payload: string) => Promise<void>;
+  requireEmbeddedArtwork?: boolean;
+  fetchFn?: typeof fetch;
+  fetchArtworkFn?: (url: string) => Promise<{ buffer: Buffer; mime?: string } | null>;
 }) {
   const libDir = path.join(baseDir, 'library');
   const mediaRoot = path.join(baseDir, 'media');
@@ -159,6 +162,9 @@ async function createTestHarness(baseDir: string, options?: {
     logger,
     previewMode: false,
     notifyOutbox: options?.notifyOutbox,
+    requireEmbeddedArtwork: options?.requireEmbeddedArtwork,
+    fetchFn: options?.fetchFn,
+    fetchArtworkFn: options?.fetchArtworkFn,
   });
 
   return {
@@ -212,6 +218,25 @@ describe('Targeted Pipeline Fix 1: Normal Download Integrity', () => {
 
   afterAll(async () => {
     await fs.rm(tmpRoot, { recursive: true, force: true });
+  });
+
+  it('requires embedded artwork in production mode and fails cleanly when no matching cover can be found', async () => {
+    const dir = path.join(tmpRoot, 'case-artwork-required');
+    const h = await createTestHarness(dir, {
+      autoSeparateInstrumental: false,
+      requireEmbeddedArtwork: true,
+      fetchFn: async () => new Response(JSON.stringify({ results: [] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+      fetchArtworkFn: async () => null,
+    });
+    const created = await enqueueSingleTrack(h);
+    await h.processor.processTrackJob(created.tracks[0].id);
+    const state = await h.pipelineRepo.findDownloadJob(created.job.id);
+    expect(state?.tracks[0].status).toBe('failed');
+    expect(state?.tracks[0].error).toContain('SONG_ARTWORK_UNAVAILABLE');
+    expect(await h.catalogRepo.listSongs()).toHaveLength(0);
   });
 
   it('1. Original download + Demucs instrumental generation succeed: activates both variants and marks track ready', async () => {
