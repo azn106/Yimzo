@@ -59,7 +59,7 @@ function isAllowedPlaylistArtworkUrl(raw: string): boolean {
 
 async function fetchPlaylistArtwork(rawUrl: string): Promise<{ data: Buffer; mime: string }> {
   let url = rawUrl;
-  let response: Response | null = null;
+  let response: Awaited<ReturnType<typeof fetch>> | null = null;
   for (let redirects = 0; redirects <= 3; redirects++) {
     if (!isAllowedPlaylistArtworkUrl(url)) {
       throw new BadRequestException('Playlist artwork URL is not from a supported image provider');
