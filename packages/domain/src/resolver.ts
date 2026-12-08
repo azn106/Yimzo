@@ -1750,74 +1750,132 @@ export async function matchSpotifyTrackToYouTube(
 async function resolveYouTubePlaylistItems(
   playlistId: string,
   fetchFn: typeof fetch = fetch,
-): Promise<ResolvedTrack[]> {
-  try {
-    const res = await fetchFn('https://www.youtube.com/youtubei/v1/browse?prettyPrint=false', {
+): Promise<{ title: string; artworkUrl: string | null; tracks: ResolvedTrack[] }> {
+  const context = {
+    client: {
+      hl: 'en',
+      gl: 'US',
+      clientName: 'WEB',
+      clientVersion: '2.20240401.00.00',
+    },
+  };
+  const tracks: ResolvedTrack[] = [];
+  const seen = new Set<string>();
+  let title = 'YouTube Playlist';
+  let artworkUrl: string | null = null;
+  let continuation: string | null = null;
+  let page = 0;
+
+  const findContinuation = (node: any): string | null => {
+    if (!node || typeof node !== 'object') return null;
+    if (typeof node.continuationCommand?.token === 'string') {
+      return node.continuationCommand.token;
+    }
+    if (Array.isArray(node)) {
+      for (const item of node) {
+        const found = findContinuation(item);
+        if (found) return found;
+      }
+    } else {
+      for (const value of Object.values(node)) {
+        const found = findContinuation(value);
+        if (found) return found;
+      }
+    }
+    return null;
+  };
+
+  const collectTracks = (node: any) => {
+    if (!node || typeof node !== 'object') return;
+    if (node.playlistVideoRenderer?.videoId) {
+      const v = node.playlistVideoRenderer;
+      const videoId = String(v.videoId);
+      if (!seen.has(videoId)) {
+        seen.add(videoId);
+        const rawTitle = v.title?.runs?.[0]?.text || `YouTube Video (${videoId})`;
+        const rawUploader = v.shortBylineText?.runs?.[0]?.text || 'YouTube';
+        const normalized = normalizeTopicTrackMetadata(rawTitle, rawUploader);
+        const duration = v.lengthSeconds
+          ? parseInt(String(v.lengthSeconds), 10) || 0
+          : parseDurationSeconds(v.lengthText?.simpleText);
+        const thumbnail = v.thumbnail?.thumbnails?.slice(-1)[0]?.url;
+        tracks.push({
+          id: `yt_${videoId}`,
+          title: normalized.title,
+          artist: normalized.artist,
+          artists: normalized.artists,
+          album: null,
+          duration,
+          source: 'youtube',
+          youtubeUrl: `https://www.youtube.com/watch?v=${videoId}`,
+          artworkUrl: isValidArtworkUrl(thumbnail) ? thumbnail : null,
+        });
+      }
+    }
+    if (Array.isArray(node)) {
+      for (const item of node) collectTracks(item);
+    } else {
+      for (const value of Object.values(node)) collectTracks(value);
+    }
+  };
+
+  do {
+    if (page >= 200) {
+      throw new Error('YouTube playlist exceeded the 200-page safety limit; refusing to return an incomplete playlist');
+    }
+    const url = 'https://www.youtube.com/youtubei/v1/browse?prettyPrint=false';
+    const body = continuation
+      ? { context, continuation }
+      : { context, browseId: playlistId.startsWith('VL') ? playlistId : `VL${playlistId}` };
+    const response = await fetchFn(url, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'User-Agent': USER_AGENT,
       },
-      body: JSON.stringify({
-        context: {
-          client: {
-            hl: 'en',
-            gl: 'US',
-            clientName: 'WEB',
-            clientVersion: '2.20240401.00.00',
-          },
-        },
-        browseId: playlistId.startsWith('VL') ? playlistId : `VL${playlistId}`,
-      }),
-      signal: AbortSignal.timeout(10000),
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(15000),
     });
-
-    if (!res.ok) return [];
-    const data = (await res.json()) as any;
-    const tabs = data.contents?.twoColumnBrowseResultsRenderer?.tabs || [];
-    const tracks: ResolvedTrack[] = [];
-    const seen = new Set<string>();
-
-    const visit = (node: any) => {
-      if (!node || typeof node !== 'object') return;
-      if (node.playlistVideoRenderer?.videoId) {
-        const v = node.playlistVideoRenderer;
-        const vid = String(v.videoId);
-        if (!seen.has(vid)) {
-          seen.add(vid);
-          const rawTitle = v.title?.runs?.[0]?.text || `YouTube Video (${vid})`;
-          const rawUploader = v.shortBylineText?.runs?.[0]?.text || 'YouTube';
-          const normalized = normalizeTopicTrackMetadata(rawTitle, rawUploader);
-          const durSec = v.lengthSeconds
-            ? parseInt(String(v.lengthSeconds), 10) || 0
-            : parseDurationSeconds(v.lengthText?.simpleText);
-          const thumb = v.thumbnail?.thumbnails?.slice(-1)[0]?.url;
-          tracks.push({
-            id: `yt_${vid}`,
-            title: normalized.title,
-            artist: normalized.artist,
-            artists: normalized.artists,
-            album: null,
-            duration: durSec,
-            source: 'youtube',
-            youtubeUrl: `https://www.youtube.com/watch?v=${vid}`,
-            artworkUrl: isValidArtworkUrl(thumb) ? thumb : null,
-          });
+    if (!response.ok) {
+      throw new Error(`YouTube playlist page ${page + 1} failed with HTTP ${response.status}`);
+    }
+    const data = (await response.json()) as any;
+    if (page === 0) {
+      const tabs = data.contents?.twoColumnBrowseResultsRenderer?.tabs || [];
+      const header = data.header?.playlistHeaderRenderer
+        ?? data.header?.pageHeaderRenderer?.content?.pageHeaderViewModel
+        ?? null;
+      title = header?.title?.simpleText
+        || header?.title
+        || data.metadata?.playlistMetadataRenderer?.title
+        || title;
+      const thumbnailCandidates: string[] = [];
+      const collectImages = (node: any) => {
+        if (!node || typeof node !== 'object') return;
+        if (Array.isArray(node.thumbnails)) {
+          for (const item of node.thumbnails) {
+            if (typeof item?.url === 'string') thumbnailCandidates.push(item.url);
+          }
         }
-      }
-      if (Array.isArray(node)) {
-        for (const item of node) visit(item);
-      } else {
-        for (const val of Object.values(node)) visit(val);
-      }
-    };
-    visit(tabs);
-    return tracks;
-  } catch {
-    return [];
-  }
-}
+        if (Array.isArray(node)) node.forEach(collectImages);
+        else Object.values(node).forEach(collectImages);
+      };
+      collectImages(header);
+      const validImage = thumbnailCandidates.filter(isValidArtworkUrl).at(-1);
+      if (validImage) artworkUrl = validImage;
+      collectTracks(tabs);
+    } else {
+      collectTracks(data.onResponseReceivedActions || data.onResponseReceivedEndpoints || data);
+    }
+    continuation = findContinuation(data);
+    page += 1;
+  } while (continuation);
 
+  if (tracks.length === 0) {
+    throw new Error('YouTube playlist returned no playable tracks');
+  }
+  return { title, artworkUrl, tracks };
+}
 async function resolveYouTubeSingleVideo(
   videoId: string,
   canonicalUrl: string,
@@ -1923,10 +1981,8 @@ export class DefaultExternalResolver implements ExternalResolverPort {
       const yt = validateAndCanonicalizeYouTubeUrl(trimmed, { allowPlaylist: true });
       if (yt.valid) {
         if (yt.isPlaylist && yt.playlistId) {
-          const plTracks = await resolveYouTubePlaylistItems(yt.playlistId, this.fetchFn);
-          if (plTracks.length > 0) {
-            return plTracks.slice(offset, offset + limit);
-          }
+          const playlist = await resolveYouTubePlaylistItems(yt.playlistId, this.fetchFn);
+          return playlist.tracks.slice(offset, offset + limit);
         }
         if (yt.videoId && yt.canonicalUrl) {
           const single = await resolveYouTubeSingleVideo(
