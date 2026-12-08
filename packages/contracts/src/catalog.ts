@@ -36,6 +36,14 @@ export const AddPlaylistSongsSchema = z.object({
 });
 export type AddPlaylistSongsRequest = z.infer<typeof AddPlaylistSongsSchema>;
 
+export const AddImportedPlaylistSongsSchema = z.object({
+  items: z.array(z.object({
+    songId: z.number().int().positive(),
+    sourcePosition: z.number().int().nonnegative(),
+  })).min(1).max(500),
+});
+export type AddImportedPlaylistSongsRequest = z.infer<typeof AddImportedPlaylistSongsSchema>;
+
 export const SharePlaylistSchema = z.object({
   userIds: z.array(z.number().int().positive()).max(100),
 });
