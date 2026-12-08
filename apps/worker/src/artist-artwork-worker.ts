@@ -12,6 +12,7 @@ export interface ArtistArtworkJobResult {
   status: 'saved' | 'no-match' | 'no-image' | 'no-library' | 'missing-artist';
   source?: string;
   artworkPath?: string;
+  songsChecked?: number;
 }
 
 export async function processArtistArtworkJob(params: {
@@ -25,73 +26,74 @@ export async function processArtistArtworkJob(params: {
   const artist = (await params.catalogRepo.listArtists()).find((item) => item.id === params.artistId);
   if (!artist) return { artistId: params.artistId, status: 'missing-artist' };
 
-  const musicbrainzId = await params.providers.resolveMusicBrainzArtist(
-    artist.name,
-    artist.musicbrainzId,
-  );
-  if (!musicbrainzId) {
-    await params.catalogRepo.updateArtistMetadata(artist.id, {
-      artworkRefreshAfter: new Date(now().getTime() + DAY_MS),
+  const songs = await params.catalogRepo.listSongs({ artistId: artist.id });
+  const eligibleSongs = songs
+    .filter((song) => typeof song.title === 'string' && song.title.trim() &&
+      (song.mainAudioPath || song.instrumentalAudioPath))
+    .sort((a, b) => {
+      const aPath = a.mainAudioPath || a.instrumentalAudioPath || '';
+      const bPath = b.mainAudioPath || b.instrumentalAudioPath || '';
+      return aPath.localeCompare(bPath) || a.title.localeCompare(b.title);
     });
-    return { artistId: artist.id, status: 'no-match' };
-  }
 
-  const candidate = await params.providers.findPortrait(musicbrainzId);
-  if (!candidate) {
+  if (eligibleSongs.length === 0) {
     await params.catalogRepo.updateArtistMetadata(artist.id, {
-      musicbrainzId,
       artworkRefreshAfter: new Date(now().getTime() + 7 * DAY_MS),
     });
-    return { artistId: artist.id, status: 'no-image' };
+    return { artistId: artist.id, status: 'no-library', songsChecked: 0 };
   }
 
   const fetchImage = params.fetchImage ?? fetchArtworkSafely;
-  const fetched = await fetchImage(candidate.imageUrl);
-  if (!fetched) {
-    throw new Error(`Unable to safely fetch artist artwork from ${candidate.source}`);
-  }
+  let songsChecked = 0;
+  let hadExactMatch = false;
 
-  const songs = await params.catalogRepo.listSongs({ artistId: artist.id });
-  const song = songs.find((item) => item.mainAudioPath || item.instrumentalAudioPath);
-  if (!song) {
-    await params.catalogRepo.updateArtistMetadata(artist.id, {
-      musicbrainzId,
-      artworkRefreshAfter: new Date(now().getTime() + 7 * DAY_MS),
+  // Try one track at a time. A failed exact artist+title match advances to the
+  // next catalogue song; the first verified artist portrait ends the search.
+  for (const song of eligibleSongs) {
+    songsChecked++;
+    const candidate = await params.providers.findPortraitForTrack(artist.name, song.title);
+    if (!candidate) continue;
+    hadExactMatch = true;
+
+    const fetched = await fetchImage(candidate.imageUrl);
+    if (!fetched) continue;
+
+    const audioPath = song.mainAudioPath || song.instrumentalAudioPath!;
+    const library = await params.catalogRepo.findLibraryById(song.libraryId);
+    if (!library || !(await isPathWithinRoot(audioPath, library.path))) continue;
+
+    const saved = await saveArtistArtworkAtomic({
+      libraryRoot: path.resolve(library.path),
+      artistName: artist.name,
+      data: fetched.buffer,
     });
-    return { artistId: artist.id, status: 'no-library' };
-  }
-
-  const library = await params.catalogRepo.findLibraryById(song.libraryId);
-  if (!library || !(await isPathWithinRoot(song.mainAudioPath || song.instrumentalAudioPath!, library.path))) {
+    const fetchedAt = now();
     await params.catalogRepo.updateArtistMetadata(artist.id, {
-      musicbrainzId,
-      artworkRefreshAfter: new Date(now().getTime() + 7 * DAY_MS),
+      artworkPath: saved.relativePath,
+      artworkSource: candidate.source,
+      artworkSourceUrl: candidate.imageUrl,
+      artworkVerified: true,
+      artworkFetchedAt: fetchedAt,
+      artworkRefreshAfter: new Date(fetchedAt.getTime() + 30 * DAY_MS),
+      artworkLibraryId: library.id,
     });
-    return { artistId: artist.id, status: 'no-library' };
+
+    return {
+      artistId: artist.id,
+      status: 'saved',
+      source: candidate.source,
+      artworkPath: saved.relativePath,
+      songsChecked,
+    };
   }
 
-  const saved = await saveArtistArtworkAtomic({
-    libraryRoot: path.resolve(library.path),
-    artistName: artist.name,
-    data: fetched.buffer,
-  });
-  const fetchedAt = now();
   await params.catalogRepo.updateArtistMetadata(artist.id, {
-    artworkPath: saved.relativePath,
-    artworkSource: candidate.source,
-    artworkSourceUrl: candidate.imageUrl,
-    artworkVerified: true,
-    artworkFetchedAt: fetchedAt,
-    artworkRefreshAfter: new Date(fetchedAt.getTime() + 30 * DAY_MS),
-    artworkLibraryId: library.id,
-    musicbrainzId,
+    artworkRefreshAfter: new Date(now().getTime() + (hadExactMatch ? 7 : 1) * DAY_MS),
   });
-
   return {
     artistId: artist.id,
-    status: 'saved',
-    source: candidate.source,
-    artworkPath: saved.relativePath,
+    status: hadExactMatch ? 'no-image' : 'no-match',
+    songsChecked,
   };
 }
 
