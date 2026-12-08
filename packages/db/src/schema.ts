@@ -324,6 +324,9 @@ export const playlists = pgTable(
   (table) => [
     index('playlists_owner_updated_idx').on(table.userId, table.updatedAt),
     index('playlists_public_updated_idx').on(table.isPublic, table.updatedAt),
+    uniqueIndex('playlists_source_identity_uidx')
+      .on(table.userId, table.sourceType, table.sourceId)
+      .where(sql`${table.sourceType} IS NOT NULL AND ${table.sourceId} IS NOT NULL`),
   ],
 );
 
