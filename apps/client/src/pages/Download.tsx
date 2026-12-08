@@ -198,7 +198,7 @@ export default function DownloadMusic() {
         let pages = 1;
         while (data.hasMore) {
           if (pages >= 200 || allTracks.length >= 10000) {
-            throw new Error('This playlist exceeds the safe import limit of 10,000 tracks. No partial playlist was started.');
+            throw new Error('This collection exceeds the safe limit of 10,000 tracks. No partial import was started.');
           }
           const pageRes = await fetch('/api/downloader/resolve', {
             method: 'POST',
@@ -207,12 +207,12 @@ export default function DownloadMusic() {
           });
           const pageData: any = await pageRes.json().catch(() => ({}));
           if (!pageRes.ok) throw new Error(pageData.error || 'Playlist pagination failed');
-          if (pageData.type !== 'playlist' || pageData.id !== data.id) {
-            throw new Error('Playlist identity changed while loading pages; refusing a partial import.');
+          if (pageData.type !== data.type || pageData.id !== data.id) {
+            throw new Error('Collection identity changed while loading pages; refusing a partial import.');
           }
           const pageTracks: ResolvedTrack[] = Array.isArray(pageData.tracks) ? pageData.tracks : [];
           if (pageTracks.length === 0 && pageData.hasMore) {
-            throw new Error('Playlist pagination stopped before all tracks were returned.');
+            throw new Error('Collection pagination stopped before all tracks were returned.');
           }
           allTracks.push(...pageTracks);
           nextOffset = Number(pageData.nextOffset) || nextOffset + pageTracks.length;
