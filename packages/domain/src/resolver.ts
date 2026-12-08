@@ -6,7 +6,7 @@ import {
   validateAndCanonicalizeYouTubeUrl,
   validateSpotifyUrl,
 } from '@yimsta/shared';
-import type { ExternalResolverPort } from './pipeline-service.js';
+import type { ExternalResolverPort, ResolvedCollectionPage } from './pipeline-service.js';
 
 export interface CanonicalSongMetadata {
   title: string;
@@ -1921,6 +1921,119 @@ async function resolveYouTubeSingleVideo(
 
 export class DefaultExternalResolver implements ExternalResolverPort {
   constructor(private readonly fetchFn: typeof fetch = fetch) {}
+
+  async resolveCollection(
+    query: string,
+    limit = 10,
+    offset = 0,
+  ): Promise<ResolvedCollectionPage> {
+    const trimmed = query.trim();
+    if (!trimmed) return { type: 'search', tracks: [], hasMore: false, nextOffset: offset };
+
+    if (isUrlOrUri(trimmed)) {
+      const spotify = validateSpotifyUrl(trimmed);
+      if (spotify.valid) {
+        const entity = await resolveSpotifyEntity(trimmed, this.fetchFn);
+        const mapped: ResolvedTrack[] = entity.tracks.map((track, index) => {
+          const canonical = normalizeCanonicalMetadata({
+            title: track.title,
+            artist: track.artist,
+            artists: track.artists,
+            albumArtist: track.albumArtist,
+            album: track.album,
+            duration: track.duration,
+            artworkUrl: track.artworkUrl,
+            trackNumber: track.trackNumber,
+            totalTracks: track.totalTracks,
+            discNumber: track.discNumber,
+            releaseYear: track.releaseYear,
+            releaseDate: track.releaseDate,
+            genre: track.genre,
+            isrc: track.isrc,
+            spotifyId: track.spotifyId,
+            provenance: track.provenance || 'spotify',
+            sourceType: 'spotify',
+          });
+          return {
+            id: `sp_${track.spotifyId || `${entity.id || 'collection'}_${index}`}`,
+            title: canonical.title,
+            artist: canonical.artist,
+            artists: canonical.artists ?? [canonical.artist],
+            albumArtist: canonical.albumArtist ?? null,
+            album: canonical.album ?? null,
+            trackNumber: canonical.trackNumber ?? null,
+            totalTracks: canonical.totalTracks ?? null,
+            discNumber: canonical.discNumber ?? null,
+            releaseYear: canonical.releaseYear ?? null,
+            releaseDate: canonical.releaseDate ?? null,
+            genre: canonical.genre ?? null,
+            isrc: canonical.isrc ?? null,
+            spotifyId: canonical.spotifyId ?? null,
+            provenance: canonical.provenance ?? 'spotify',
+            duration: canonical.duration ?? 0,
+            source: 'spotify',
+            spotifyUrl: track.spotifyId
+              ? `https://open.spotify.com/track/${track.spotifyId}`
+              : spotify.canonicalUrl,
+            artworkUrl: canonical.artworkUrl ?? null,
+          };
+        });
+        const page = mapped.slice(offset, offset + limit);
+        return {
+          type: entity.type,
+          id: entity.id,
+          title: entity.title,
+          artworkUrl: entity.artworkUrl ?? null,
+          totalTracks: entity.totalTracks ?? mapped.length,
+          tracks: page,
+          hasMore: offset + page.length < mapped.length,
+          nextOffset: offset + page.length,
+        };
+      }
+
+      const youtube = validateAndCanonicalizeYouTubeUrl(trimmed, { allowPlaylist: true });
+      if (youtube.valid && youtube.isPlaylist && youtube.playlistId) {
+        const playlist = await resolveYouTubePlaylistItems(youtube.playlistId, this.fetchFn);
+        const page = playlist.tracks.slice(offset, offset + limit);
+        return {
+          type: 'playlist',
+          id: youtube.playlistId,
+          title: playlist.title,
+          artworkUrl: playlist.artworkUrl,
+          totalTracks: playlist.tracks.length,
+          tracks: page,
+          hasMore: offset + page.length < playlist.tracks.length,
+          nextOffset: offset + page.length,
+        };
+      }
+      if (youtube.valid && youtube.videoId && youtube.canonicalUrl) {
+        const track = await resolveYouTubeSingleVideo(
+          youtube.videoId,
+          `https://www.youtube.com/watch?v=${youtube.videoId}`,
+          this.fetchFn,
+        );
+        return {
+          type: 'track',
+          id: youtube.videoId,
+          title: track.title,
+          artworkUrl: track.artworkUrl,
+          totalTracks: 1,
+          tracks: offset === 0 ? [track].slice(0, limit) : [],
+          hasMore: false,
+          nextOffset: 1,
+        };
+      }
+    }
+
+    const tracks = await this.resolveQuery(trimmed, limit + 1, offset);
+    const hasMore = tracks.length > limit;
+    return {
+      type: 'search',
+      tracks: tracks.slice(0, limit),
+      hasMore,
+      nextOffset: offset + limit,
+    };
+  }
 
   async resolveQuery(query: string, limit = 10, offset = 0): Promise<ResolvedTrack[]> {
     const trimmed = query.trim();
