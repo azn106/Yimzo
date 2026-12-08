@@ -378,7 +378,8 @@ export default function DownloadMusic() {
 
     try {
       if (result.type === 'playlist') {
-        const sourceType = result.tracks[0]?.source;
+        const firstTrack = result.tracks[0];
+        const sourceType = firstTrack?.spotifyUrl ? 'spotify' : firstTrack?.youtubeUrl ? 'youtube' : undefined;
         if (!sourceType || !result.id) {
           throw new Error('The resolved playlist is missing its provider identity; refusing to create a duplicate or incorrectly named playlist.');
         }
