@@ -2019,7 +2019,7 @@ async function enrichYouTubePlaylistTracksWithSpotify(
         genre: canonical.genre ?? null,
         isrc: canonical.isrc ?? null,
         spotifyId: canonical.spotifyId ?? null,
-        provenance: 'spotify',
+        provenance: canonical.provenance || 'spotify',
         source: 'youtube',
         spotifyUrl: canonical.spotifyId
           ? `https://open.spotify.com/track/${canonical.spotifyId}`
