@@ -215,7 +215,7 @@ export default function RoomSession() {
   const rawLyricsByFormatRef = useRef<{ lrc: string; elrc: string }>({ lrc: '', elrc: '' });
 
   const handleToggleLyricsFormat = () => {
-    if (!currentSongDetails?.hasElrc) return;
+    if (!currentSong || !currentSongDetails?.hasElrc) return;
     const newFormat = lyricsFormat === 'elrc' ? 'lrc' : 'elrc';
     preferredLyricsFormatRef.current = newFormat;
     setLyricsFormat(newFormat);
@@ -637,7 +637,7 @@ export default function RoomSession() {
 
   // Keydown Spatial & Back Key Handler for TV Remote / Keyboard
   useEffect(() => {
-    if (!isHost) return;
+    if (!isHost || !currentSong) return;
 
     const getFocusable = (container: HTMLElement | Document = document): HTMLElement[] => {
       const selectors = [
@@ -2979,19 +2979,19 @@ export default function RoomSession() {
 
         {/* Right: Instrumental, lyrics format, expanded sync/fullscreen, collapse */}
         <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-          <button data-tv-id="inst-toggle-button" onClick={handleToggleInstrumental}
-            className={`px-2 sm:px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all border backdrop-blur-md focus:outline-none focus:ring-4 focus:ring-[#F472B6] ${variant === 'instrumental' ? 'bg-[#F472B6] text-white border-[#F472B6] shadow-lg shadow-[#F472B6]/25' : 'bg-white/5 text-zinc-300 border-white/10 hover:bg-white/15 hover:border-white/25'}`}
-            title="Switch between Original Vocal and Instrumental backing track">
+          <button data-tv-id="inst-toggle-button" onClick={handleToggleInstrumental} disabled={!currentSong}
+            className={`px-2 sm:px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all border backdrop-blur-md focus:outline-none focus:ring-4 focus:ring-[#F472B6] ${!currentSong ? 'opacity-50 cursor-not-allowed bg-white/5 text-zinc-500 border-white/5' : variant === 'instrumental' ? 'bg-[#F472B6] text-white border-[#F472B6] shadow-lg shadow-[#F472B6]/25' : 'bg-white/5 text-zinc-300 border-white/10 hover:bg-white/15 hover:border-white/25'}`}
+            title={!currentSong ? 'Available when a song is playing' : 'Switch between Original Vocal and Instrumental backing track'}>
             <Music className="w-3.5 h-3.5" /><span className="hidden xs:inline">Inst:</span> {variant === 'instrumental' ? 'ON' : 'OFF'}
           </button>
 
-          <button data-tv-id="lyrics-format-toggle" onClick={handleToggleLyricsFormat} disabled={!currentSongDetails?.hasElrc}
+          <button data-tv-id="lyrics-format-toggle" onClick={handleToggleLyricsFormat} disabled={!currentSong || !currentSongDetails?.hasElrc}
             className={`px-2 sm:px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all border backdrop-blur-md focus:outline-none focus:ring-4 focus:ring-[#F472B6] ${
-              !currentSongDetails?.hasElrc ? 'opacity-50 cursor-not-allowed bg-white/5 text-zinc-500 border-white/5' :
+              !currentSong || !currentSongDetails?.hasElrc ? 'opacity-50 cursor-not-allowed bg-white/5 text-zinc-500 border-white/5' :
               lyricsFormat === 'elrc' ? 'bg-cyan-500 text-white border-cyan-500 shadow-lg shadow-cyan-500/25' :
               'bg-white/5 text-zinc-300 border-white/10 hover:bg-white/15 hover:border-white/25'
             }`}
-            title={!currentSongDetails?.hasElrc ? 'Enhanced LRC (eLRC) not available for this song (LRC mode active)' : `Switch lyric format (Current: ${lyricsFormat.toUpperCase()})`}>
+            title={!currentSong ? 'Available when a song is playing' : !currentSongDetails?.hasElrc ? 'Enhanced LRC (eLRC) not available for this song (LRC mode active)' : `Switch lyric format (Current: ${lyricsFormat.toUpperCase()})`}>
             <Clock className="w-3.5 h-3.5 text-cyan-400" /><span className="hidden xs:inline">Lyrics:</span> {lyricsFormat.toUpperCase()}
           </button>
 
