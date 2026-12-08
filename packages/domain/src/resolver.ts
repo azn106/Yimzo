@@ -1919,8 +1919,58 @@ async function resolveYouTubeSingleVideo(
   };
 }
 
+type CachedResolvedCollection = {
+  type: 'track' | 'album' | 'playlist' | 'search';
+  id?: string;
+  title?: string;
+  artworkUrl?: string | null;
+  totalTracks?: number;
+  tracks: ResolvedTrack[];
+  expiresAt: number;
+};
+
 export class DefaultExternalResolver implements ExternalResolverPort {
+  private readonly collectionCache = new Map<string, CachedResolvedCollection>();
+
   constructor(private readonly fetchFn: typeof fetch = fetch) {}
+
+  private getCachedCollection(key: string): CachedResolvedCollection | null {
+    const cached = this.collectionCache.get(key);
+    if (!cached) return null;
+    if (cached.expiresAt <= Date.now()) {
+      this.collectionCache.delete(key);
+      return null;
+    }
+    return cached;
+  }
+
+  private setCachedCollection(key: string, value: Omit<CachedResolvedCollection, 'expiresAt'>): CachedResolvedCollection {
+    if (this.collectionCache.size >= 100) {
+      const oldest = this.collectionCache.keys().next().value;
+      if (oldest) this.collectionCache.delete(oldest);
+    }
+    const cached = { ...value, expiresAt: Date.now() + 10 * 60 * 1000 };
+    this.collectionCache.set(key, cached);
+    return cached;
+  }
+
+  private pageCollection(
+    collection: CachedResolvedCollection,
+    limit: number,
+    offset: number,
+  ): ResolvedCollectionPage {
+    const tracks = collection.tracks.slice(offset, offset + limit);
+    return {
+      type: collection.type,
+      id: collection.id,
+      title: collection.title,
+      artworkUrl: collection.artworkUrl,
+      totalTracks: collection.totalTracks ?? collection.tracks.length,
+      tracks,
+      hasMore: offset + tracks.length < collection.tracks.length,
+      nextOffset: offset + tracks.length,
+    };
+  }
 
   async resolveCollection(
     query: string,
@@ -1933,8 +1983,11 @@ export class DefaultExternalResolver implements ExternalResolverPort {
     if (isUrlOrUri(trimmed)) {
       const spotify = validateSpotifyUrl(trimmed);
       if (spotify.valid) {
-        const entity = await resolveSpotifyEntity(trimmed, this.fetchFn);
-        const mapped: ResolvedTrack[] = entity.tracks.map((track, index) => {
+        const cacheKey = `spotify:${spotify.type}:${spotify.id}`;
+        let collection = this.getCachedCollection(cacheKey);
+        if (!collection) {
+          const entity = await resolveSpotifyEntity(trimmed, this.fetchFn);
+          const mapped: ResolvedTrack[] = entity.tracks.map((track, index) => {
           const canonical = normalizeCanonicalMetadata({
             title: track.title,
             artist: track.artist,
@@ -1978,33 +2031,34 @@ export class DefaultExternalResolver implements ExternalResolverPort {
             artworkUrl: canonical.artworkUrl ?? null,
           };
         });
-        const page = mapped.slice(offset, offset + limit);
-        return {
-          type: entity.type,
-          id: entity.id,
-          title: entity.title,
-          artworkUrl: entity.artworkUrl ?? null,
-          totalTracks: entity.totalTracks ?? mapped.length,
-          tracks: page,
-          hasMore: offset + page.length < mapped.length,
-          nextOffset: offset + page.length,
-        };
+          collection = this.setCachedCollection(cacheKey, {
+            type: entity.type,
+            id: entity.id,
+            title: entity.title,
+            artworkUrl: entity.artworkUrl ?? null,
+            totalTracks: entity.totalTracks ?? mapped.length,
+            tracks: mapped,
+          });
+        }
+        return this.pageCollection(collection, limit, offset);
       }
 
       const youtube = validateAndCanonicalizeYouTubeUrl(trimmed, { allowPlaylist: true });
       if (youtube.valid && youtube.isPlaylist && youtube.playlistId) {
-        const playlist = await resolveYouTubePlaylistItems(youtube.playlistId, this.fetchFn);
-        const page = playlist.tracks.slice(offset, offset + limit);
-        return {
-          type: 'playlist',
-          id: youtube.playlistId,
-          title: playlist.title,
-          artworkUrl: playlist.artworkUrl,
-          totalTracks: playlist.tracks.length,
-          tracks: page,
-          hasMore: offset + page.length < playlist.tracks.length,
-          nextOffset: offset + page.length,
-        };
+        const cacheKey = `youtube:playlist:${youtube.playlistId}`;
+        let collection = this.getCachedCollection(cacheKey);
+        if (!collection) {
+          const playlist = await resolveYouTubePlaylistItems(youtube.playlistId, this.fetchFn);
+          collection = this.setCachedCollection(cacheKey, {
+            type: 'playlist',
+            id: youtube.playlistId,
+            title: playlist.title,
+            artworkUrl: playlist.artworkUrl,
+            totalTracks: playlist.tracks.length,
+            tracks: playlist.tracks,
+          });
+        }
+        return this.pageCollection(collection, limit, offset);
       }
       if (youtube.valid && youtube.videoId && youtube.canonicalUrl) {
         const track = await resolveYouTubeSingleVideo(
@@ -2094,8 +2148,20 @@ export class DefaultExternalResolver implements ExternalResolverPort {
       const yt = validateAndCanonicalizeYouTubeUrl(trimmed, { allowPlaylist: true });
       if (yt.valid) {
         if (yt.isPlaylist && yt.playlistId) {
-          const playlist = await resolveYouTubePlaylistItems(yt.playlistId, this.fetchFn);
-          return playlist.tracks.slice(offset, offset + limit);
+          const cacheKey = `youtube:playlist:${yt.playlistId}`;
+          let collection = this.getCachedCollection(cacheKey);
+          if (!collection) {
+            const playlist = await resolveYouTubePlaylistItems(yt.playlistId, this.fetchFn);
+            collection = this.setCachedCollection(cacheKey, {
+              type: 'playlist',
+              id: yt.playlistId,
+              title: playlist.title,
+              artworkUrl: playlist.artworkUrl,
+              totalTracks: playlist.tracks.length,
+              tracks: playlist.tracks,
+            });
+          }
+          return collection.tracks.slice(offset, offset + limit);
         }
         if (yt.videoId && yt.canonicalUrl) {
           const single = await resolveYouTubeSingleVideo(
