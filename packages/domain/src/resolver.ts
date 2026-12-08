@@ -1811,6 +1811,142 @@ export async function matchSpotifyTrackToYouTube(
 // YouTube URL Resolution (Video & Playlist) + ExternalResolverPort
 // ---------------------------------------------------------------------------
 
+/**
+ * Enrich a YouTube playlist item with Spotify's canonical recording metadata
+ * while deliberately retaining the YouTube URL as the selected audio source.
+ */
+async function resolveSpotifyCanonicalForYouTubeTrack(
+  track: ResolvedTrack,
+  accessToken: string,
+  fetchFn: typeof fetch,
+): Promise<SpotifyResolvedTrack | null> {
+  const intent = detectTrackIntent(track.title, track.artist);
+  // Do not silently relabel karaoke, cover, live, remix or instrumental audio
+  // as the canonical studio recording.
+  if (intent.isCover || intent.isKaraoke || intent.isLive || intent.isRemix || intent.isInstrumental) {
+    return null;
+  }
+
+  const query = encodeURIComponent(`track:"${intent.coreTitle}" artist:"${intent.mainArtist}"`);
+  const response = await fetchFn(
+    `https://api.spotify.com/v1/search?q=${query}&type=track&limit=5`,
+    {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      signal: AbortSignal.timeout(8000),
+    },
+  );
+  if (!response.ok) return null;
+
+  const data = (await response.json()) as any;
+  const candidates: Array<{ id: string; score: number }> = [];
+  const targetTitle = cleanString(intent.coreTitle);
+  const targetArtist = cleanString(intent.mainArtist);
+
+  for (const item of data.tracks?.items ?? []) {
+    const candidateTitle = cleanString(String(item?.name || ''));
+    if (!item?.id || !candidateTitle) continue;
+    const titleExact = candidateTitle === targetTitle;
+    const titleNear =
+      (candidateTitle.includes(targetTitle) || targetTitle.includes(candidateTitle)) &&
+      Math.min(candidateTitle.length, targetTitle.length) /
+        Math.max(candidateTitle.length, targetTitle.length) >= 0.85;
+    if (!titleExact && !titleNear) continue;
+
+    const candidateArtists = (item.artists ?? [])
+      .map((a: any) => cleanString(String(a?.name || '')))
+      .filter(Boolean);
+    const artistMatch = candidateArtists.some((a: string) =>
+      a === targetArtist || a.includes(targetArtist) || targetArtist.includes(a),
+    );
+    if (!artistMatch) continue;
+
+    const candidateDuration =
+      typeof item.duration_ms === 'number' ? Math.round(item.duration_ms / 1000) : 0;
+    const durationDiff =
+      track.duration > 0 && candidateDuration > 0
+        ? Math.abs(track.duration - candidateDuration)
+        : null;
+    if (durationDiff !== null && durationDiff > 30) continue;
+
+    const score =
+      (titleExact ? 100 : 80) +
+      50 +
+      (durationDiff === null ? 0 : durationDiff <= 5 ? 20 : durationDiff <= 15 ? 10 : 0);
+    candidates.push({ id: String(item.id), score });
+  }
+
+  candidates.sort((a, b) => b.score - a.score);
+  if (!candidates[0]) return null;
+
+  try {
+    const resolved = await resolveSpotifyTrack(candidates[0].id, fetchFn);
+    return resolved.tracks[0] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+async function enrichYouTubePlaylistTracksWithSpotify(
+  tracks: ResolvedTrack[],
+  fetchFn: typeof fetch,
+): Promise<ResolvedTrack[]> {
+  let accessToken: string;
+  try {
+    accessToken = await getSpotifyWebPlayerToken(false, fetchFn);
+  } catch {
+    // Spotify is an optional metadata enrichment source. Keep the original
+    // YouTube-derived metadata intact if Spotify cannot be reached.
+    return tracks;
+  }
+
+  const enriched = [...tracks];
+  const concurrency = 3;
+  for (let start = 0; start < tracks.length; start += concurrency) {
+    const batch = tracks.slice(start, start + concurrency);
+    const results = await Promise.all(
+      batch.map(async (track) => {
+        try {
+          return await resolveSpotifyCanonicalForYouTubeTrack(track, accessToken, fetchFn);
+        } catch {
+          return null;
+        }
+      }),
+    );
+
+    results.forEach((canonical, index) => {
+      if (!canonical) return;
+      const original = batch[index];
+      enriched[start + index] = {
+        ...original,
+        title: canonical.title,
+        artist: canonical.artist,
+        artists: canonical.artists?.length ? canonical.artists : [canonical.artist],
+        albumArtist: canonical.albumArtist ?? canonical.artists?.[0] ?? canonical.artist,
+        album: canonical.album || original.album,
+        duration: canonical.duration || original.duration,
+        trackNumber: canonical.trackNumber ?? null,
+        totalTracks: canonical.totalTracks ?? null,
+        discNumber: canonical.discNumber ?? null,
+        releaseYear: canonical.releaseYear ?? null,
+        releaseDate: canonical.releaseDate ?? null,
+        genre: canonical.genre ?? null,
+        isrc: canonical.isrc ?? null,
+        spotifyId: canonical.spotifyId ?? null,
+        provenance: 'spotify',
+        source: 'youtube',
+        spotifyUrl: canonical.spotifyId
+          ? `https://open.spotify.com/track/${canonical.spotifyId}`
+          : undefined,
+        // Keep the original YouTube video as the audio source and keep
+        // Spotify's per-track artwork, never the playlist thumbnail.
+        youtubeUrl: original.youtubeUrl,
+        artworkUrl: canonical.artworkUrl ?? original.artworkUrl,
+      };
+    });
+  }
+  return enriched;
+}
+
 async function resolveYouTubePlaylistItems(
   playlistId: string,
   fetchFn: typeof fetch = fetch,
@@ -1941,7 +2077,8 @@ async function resolveYouTubePlaylistItems(
   if (tracks.length === 0) {
     throw new Error('YouTube playlist returned no playable tracks');
   }
-  return { title, artworkUrl, tracks };
+  const canonicalTracks = await enrichYouTubePlaylistTracksWithSpotify(tracks, fetchFn);
+  return { title, artworkUrl, tracks: canonicalTracks };
 }
 async function resolveYouTubeSingleVideo(
   videoId: string,
