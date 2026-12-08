@@ -24,6 +24,7 @@ import {
   AddPlaylistSongsSchema,
   CreateLibrarySchema,
   CreatePlaylistSchema,
+  ImportPlaylistSchema,
   SharePlaylistSchema,
   SongFilterQuerySchema,
   InstantSearchQuerySchema,
@@ -34,6 +35,78 @@ import {
 import { DomainAuthError, validateMediaLibraryPath } from '@yimsta/domain';
 import { extractGuestToken, requireAdmin, requireUser, tryOptionalUser } from '../runtime/auth-guards.js';
 import { YIMSTA_CONTEXT, type YimstaContext } from '../runtime/yimsta-context.js';
+
+const PLAYLIST_ARTWORK_HOSTS = [
+  'i.scdn.co',
+  'mosaic.scdn.co',
+  'image-cdn-ak.spotifycdn.com',
+  'i.ytimg.com',
+  'yt3.ggpht.com',
+  'cdn-images.dzcdn.net',
+];
+
+function isAllowedPlaylistArtworkUrl(raw: string): boolean {
+  try {
+    const url = new URL(raw);
+    const host = url.hostname.toLowerCase();
+    const allowed = PLAYLIST_ARTWORK_HOSTS.some((entry) => host === entry || host.endsWith(`.${entry}`))
+      || host.endsWith('.mzstatic.com');
+    return url.protocol === 'https:' && !url.username && !url.password && !url.port && allowed;
+  } catch {
+    return false;
+  }
+}
+
+async function fetchPlaylistArtwork(rawUrl: string): Promise<{ data: Buffer; mime: string }> {
+  let url = rawUrl;
+  let response: Response | null = null;
+  for (let redirects = 0; redirects <= 3; redirects++) {
+    if (!isAllowedPlaylistArtworkUrl(url)) {
+      throw new BadRequestException('Playlist artwork URL is not from a supported image provider');
+    }
+    response = await fetch(url, {
+      redirect: 'manual',
+      signal: AbortSignal.timeout(10000),
+      headers: { 'User-Agent': 'Yimzo/1.0 playlist artwork importer' },
+    });
+    if ([301, 302, 303, 307, 308].includes(response.status)) {
+      const location = response.headers.get('location');
+      if (!location || redirects === 3) throw new BadRequestException('Playlist artwork redirect could not be followed');
+      url = new URL(location, url).toString();
+      continue;
+    }
+    break;
+  }
+  if (!response?.ok) throw new BadRequestException('Playlist artwork provider could not return the cover image');
+  const mime = String(response.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(mime)) {
+    throw new BadRequestException('Playlist artwork must be JPEG, PNG, or WebP');
+  }
+  const declaredLength = Number(response.headers.get('content-length') || 0);
+  if (declaredLength > 5 * 1024 * 1024) throw new BadRequestException('Playlist artwork exceeds the 5 MB limit');
+  const chunks: Buffer[] = [];
+  let size = 0;
+  if (!response.body) throw new BadRequestException('Playlist artwork response was empty');
+  const reader = response.body.getReader();
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    const chunk = Buffer.from(value);
+    size += chunk.length;
+    if (size > 5 * 1024 * 1024) {
+      await reader.cancel();
+      throw new BadRequestException('Playlist artwork exceeds the 5 MB limit');
+    }
+    chunks.push(chunk);
+  }
+  const data = Buffer.concat(chunks);
+  const validSignature =
+    (mime === 'image/jpeg' && data.length >= 3 && data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff) ||
+    (mime === 'image/png' && data.length >= 8 && data.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) ||
+    (mime === 'image/webp' && data.length >= 12 && data.toString('ascii', 0, 4) === 'RIFF' && data.toString('ascii', 8, 12) === 'WEBP');
+  if (!validSignature) throw new BadRequestException('Playlist artwork response is not a valid image');
+  return { data, mime };
+}
 
 function decodeCatalogCursor(raw?: string): { value: string; id: number } | undefined {
   if (!raw) return undefined;
@@ -644,6 +717,48 @@ export class CatalogController {
     const input = CreatePlaylistSchema.parse(body);
     return {
       playlist: await this.ctx.catalogRepo.createPlaylist(user.sub, input.name, input.description, input.isPublic),
+    };
+  }
+
+  @Post('playlists/import')
+  async importPlaylist(@Req() req: Request, @Body() body: unknown) {
+    const user = await requireUser(this.ctx, req);
+    const input = ImportPlaylistSchema.parse(body);
+    let playlist = await this.ctx.catalogRepo.findImportedPlaylist(user.sub, input.sourceType, input.sourceId);
+    if (!playlist) {
+      try {
+        playlist = await this.ctx.catalogRepo.createPlaylist(
+          user.sub,
+          input.name,
+          `Imported from ${input.sourceType}`,
+          false,
+          { sourceType: input.sourceType, sourceId: input.sourceId },
+        );
+      } catch (error) {
+        // Concurrent requests for the same provider playlist converge on the
+        // unique source identity instead of creating duplicate Yimzo playlists.
+        playlist = await this.ctx.catalogRepo.findImportedPlaylist(user.sub, input.sourceType, input.sourceId);
+        if (!playlist) throw error;
+      }
+    }
+
+    let artworkWarning: string | null = null;
+    if (!playlist.coverPath && input.artworkUrl) {
+      try {
+        const artwork = await fetchPlaylistArtwork(input.artworkUrl);
+        const coverPath = await this.ctx.catalogService.saveArtworkBuffer(artwork.data, artwork.mime);
+        playlist = await this.ctx.catalogRepo.updatePlaylist(playlist.id, user.sub, { coverPath });
+      } catch (error) {
+        artworkWarning = error instanceof Error ? error.message : 'Playlist cover could not be saved';
+      }
+    }
+
+    return {
+      playlist: {
+        ...playlist,
+        coverUrl: playlist.coverPath ? `/api/playlists/${playlist.id}/cover` : null,
+      },
+      artworkWarning,
     };
   }
 
