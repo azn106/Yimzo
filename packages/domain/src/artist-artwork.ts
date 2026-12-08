@@ -1,7 +1,12 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import os from 'node:os';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { isPathWithinRoot, resolveArtistDirectory } from './library-paths.js';
+
+const execFileAsync = promisify(execFile);
 
 export const MAX_ARTIST_ARTWORK_BYTES = 10 * 1024 * 1024;
 
@@ -55,6 +60,29 @@ export async function saveArtistArtworkAtomic(params: {
     throw new Error('Artist artwork must be a valid JPEG, PNG, or WebP image');
   }
 
+  let webpData = params.data;
+  if (format !== 'webp') {
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'yimzo-artist-webp-'));
+    const inputPath = path.join(tempDir, `source.${format}`);
+    const outputPath = path.join(tempDir, 'artist.webp');
+    try {
+      await fs.writeFile(inputPath, params.data, { flag: 'wx', mode: 0o600 });
+      await execFileAsync('ffmpeg', [
+        '-y', '-v', 'error', '-i', inputPath, '-frames:v', '1',
+        '-c:v', 'libwebp', '-quality', '90', outputPath,
+      ], { timeout: 20_000, maxBuffer: 1024 * 1024 });
+      webpData = await fs.readFile(outputPath);
+      if (detectArtistArtworkFormat(webpData) !== 'webp') {
+        throw new Error('Artist artwork conversion did not produce a valid WebP image');
+      }
+      if (webpData.length > MAX_ARTIST_ARTWORK_BYTES) {
+        throw new Error('Converted artist artwork exceeds 10 MB');
+      }
+    } finally {
+      await fs.rm(tempDir, { recursive: true, force: true });
+    }
+  }
+
   const root = path.resolve(params.libraryRoot);
   const artistDir = await resolveArtistDirectory(root, params.artistName, {
     createIfMissing: true,
@@ -63,15 +91,15 @@ export async function saveArtistArtworkAtomic(params: {
     throw new Error('Artist artwork directory escapes library root');
   }
 
-  const target = path.join(artistDir, `artist.${format}`);
+  const target = path.join(artistDir, 'artist.webp');
   if (!(await isPathWithinRoot(target, artistDir))) {
     throw new Error('Artist artwork target escapes artist directory');
   }
 
-  const sha256 = crypto.createHash('sha256').update(params.data).digest('hex');
+  const sha256 = crypto.createHash('sha256').update(webpData).digest('hex');
   const temp = path.join(artistDir, `.artist-${crypto.randomUUID()}.tmp`);
   try {
-    await fs.writeFile(temp, params.data, { flag: 'wx', mode: 0o644 });
+    await fs.writeFile(temp, webpData, { flag: 'wx', mode: 0o644 });
     await fs.rename(temp, target);
   } catch (error) {
     await fs.rm(temp, { force: true }).catch(() => {});
@@ -81,7 +109,7 @@ export async function saveArtistArtworkAtomic(params: {
   return {
     absolutePath: target,
     relativePath: path.relative(root, target).split(path.sep).join('/'),
-    format,
+    format: 'webp',
     sha256,
   };
 }
