@@ -1405,6 +1405,32 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
     }
   }
 
+  async addImportedSongsToPlaylist(
+    playlistId: number,
+    userId: number,
+    items: Array<{ songId: number; sourcePosition: number }>,
+  ): Promise<void> {
+    const playlist = this.store.data.playlists.find((entry) => entry.id === playlistId && entry.userId === userId);
+    if (!playlist) throw new Error('Playlist not found or access denied');
+    for (const item of items) {
+      const existing = this.store.data.playlistSongs.find((entry) =>
+        entry.playlistId === playlistId && entry.sourcePosition === item.sourcePosition
+      );
+      if (existing) {
+        existing.songId = item.songId;
+        existing.position = item.sourcePosition;
+      } else {
+        this.store.data.playlistSongs.push({
+          playlistId,
+          songId: item.songId,
+          position: item.sourcePosition,
+          sourcePosition: item.sourcePosition,
+        });
+      }
+    }
+    playlist.updatedAt = new Date();
+  }
+
   async removeSongFromPlaylist(playlistId: number, userId: number, songId: number): Promise<void> {
     const pl = this.store.data.playlists.find((p) => p.id === playlistId && p.userId === userId);
     if (!pl) throw new Error('Playlist not found or access denied');
