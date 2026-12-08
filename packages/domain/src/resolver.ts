@@ -94,14 +94,16 @@ export function selectMatchingItunesResult(
     }
     if (titleScore < 70) continue;
 
-    const candidateArtists = [
-      result?.artistName,
-      result?.collectionArtistName,
-    ].map((value) => cleanString(String(value || ''))).filter(Boolean);
-    const artistMatched = candidateArtists.some((candidate) =>
-      candidate === targetArtist ||
-      candidate.includes(targetArtist) ||
-      targetArtist.includes(candidate),
+    const trackArtist = cleanString(String(result?.artistName || ''));
+    const albumArtist = cleanString(String(result?.collectionArtistName || ''));
+    const artistToCompare = trackArtist || albumArtist;
+    const artistMatched = Boolean(
+      artistToCompare &&
+      (
+        artistToCompare === targetArtist ||
+        artistToCompare.includes(targetArtist) ||
+        targetArtist.includes(artistToCompare)
+      ),
     );
     if (!artistMatched) continue;
 
