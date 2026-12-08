@@ -69,10 +69,8 @@ export function selectMatchingItunesResult(
 ): any | null {
   if (!Array.isArray(results) || results.length === 0) return null;
   const targetTitle = cleanString(title);
-  const targetArtists = detectTrackIntent(title, artist).allArtists
-    .map(cleanString)
-    .filter(Boolean);
-  if (!targetTitle || targetArtists.length === 0) return null;
+  const targetArtist = cleanString(detectTrackIntent(title, artist).mainArtist);
+  if (!targetTitle || !targetArtist) return null;
 
   let best: { result: any; score: number } | null = null;
   for (const result of results) {
@@ -100,12 +98,10 @@ export function selectMatchingItunesResult(
       result?.artistName,
       result?.collectionArtistName,
     ].map((value) => cleanString(String(value || ''))).filter(Boolean);
-    const artistMatched = targetArtists.some((target) =>
-      candidateArtists.some((candidate) =>
-        candidate === target ||
-        candidate.includes(target) ||
-        target.includes(candidate),
-      ),
+    const artistMatched = candidateArtists.some((candidate) =>
+      candidate === targetArtist ||
+      candidate.includes(targetArtist) ||
+      targetArtist.includes(candidate),
     );
     if (!artistMatched) continue;
 
