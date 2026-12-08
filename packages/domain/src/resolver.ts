@@ -1976,7 +1976,7 @@ async function resolveSpotifyCanonicalForYouTubeTrack(
   return candidates[0]?.track ?? resolveItunesCanonicalForYouTubeTrack(track, fetchFn);
 }
 
-async function enrichYouTubePlaylistTracksWithSpotify(
+async function enrichYouTubeTracksWithCanonicalMetadata(
   tracks: ResolvedTrack[],
   fetchFn: typeof fetch,
 ): Promise<ResolvedTrack[]> {
@@ -2197,7 +2197,7 @@ async function resolveYouTubePlaylistItems(
   if (tracks.length === 0) {
     throw new Error('YouTube playlist returned no playable tracks');
   }
-  const canonicalTracks = await enrichYouTubePlaylistTracksWithSpotify(tracks, fetchFn);
+  const canonicalTracks = await enrichYouTubeTracksWithCanonicalMetadata(tracks, fetchFn);
   return { title, artworkUrl, tracks: canonicalTracks };
 }
 async function resolveYouTubeSingleVideo(
@@ -2390,13 +2390,17 @@ export class DefaultExternalResolver implements ExternalResolverPort {
           `https://www.youtube.com/watch?v=${youtube.videoId}`,
           this.fetchFn,
         );
+        const [canonicalTrack] = await enrichYouTubeTracksWithCanonicalMetadata(
+          [track],
+          this.fetchFn,
+        );
         return {
           type: 'track',
           id: youtube.videoId,
-          title: track.title,
-          artworkUrl: track.artworkUrl,
+          title: canonicalTrack.title,
+          artworkUrl: canonicalTrack.artworkUrl,
           totalTracks: 1,
-          tracks: offset === 0 ? [track].slice(0, limit) : [],
+          tracks: offset === 0 ? [canonicalTrack].slice(0, limit) : [],
           hasMore: false,
           nextOffset: 1,
         };
@@ -2493,15 +2497,101 @@ export class DefaultExternalResolver implements ExternalResolverPort {
             `https://www.youtube.com/watch?v=${yt.videoId}`,
             this.fetchFn,
           );
-          return offset === 0 ? [single] : [];
+          const [canonicalSingle] = await enrichYouTubeTracksWithCanonicalMetadata(
+            [single],
+            this.fetchFn,
+          );
+          return offset === 0 ? [canonicalSingle] : [];
         }
       }
       return [];
     }
 
-    // 2. Text search: combine iTunes catalog metadata + YouTube Music search candidates
+    // 2. Text search: Spotify is the canonical metadata source; iTunes and
+    // YouTube Music remain ordered fallbacks when Spotify cannot fill the page.
     const results: ResolvedTrack[] = [];
     const seenKeys = new Set<string>();
+
+    try {
+      const accessToken = await getSpotifyWebPlayerToken(false, this.fetchFn);
+      const spotifyResponse = await this.fetchFn(
+        `https://api.spotify.com/v1/search?q=${encodeURIComponent(trimmed)}&type=track&limit=${Math.min(25, Math.max(10, limit + offset))}`,
+        {
+          headers: { Authorization: `Bearer ${accessToken}` },
+          signal: AbortSignal.timeout(8000),
+        },
+      );
+      if (spotifyResponse.ok) {
+        const spotifyData = (await spotifyResponse.json()) as any;
+        for (const item of spotifyData.tracks?.items ?? []) {
+          const artistNames = (item.artists ?? [])
+            .map((artist: any) => String(artist?.name || '').trim())
+            .filter(Boolean);
+          const album = item.album ?? {};
+          const albumArtists = (album.artists ?? [])
+            .map((artist: any) => String(artist?.name || '').trim())
+            .filter(Boolean);
+          const releaseDate =
+            typeof album.release_date === 'string' ? album.release_date.slice(0, 10) : undefined;
+          const yearMatch = releaseDate?.match(/^(\\d{4})/);
+          const releaseYear = yearMatch ? Number(yearMatch[1]) : undefined;
+          const images = Array.isArray(album.images) ? [...album.images] : [];
+          images.sort((a: any, b: any) =>
+            (Number(b?.width) || 0) * (Number(b?.height) || 0) -
+            (Number(a?.width) || 0) * (Number(a?.height) || 0),
+          );
+          const artworkUrl = images.find((image: any) =>
+            typeof image?.url === 'string' && isValidArtworkUrl(image.url),
+          )?.url;
+          const canon = normalizeCanonicalMetadata({
+            title: item.name,
+            artist: artistNames.join(', '),
+            artists: artistNames,
+            album: album.name,
+            albumArtist: albumArtists[0] || artistNames[0],
+            duration: item.duration_ms,
+            trackNumber: item.track_number,
+            totalTracks: album.total_tracks,
+            discNumber: item.disc_number,
+            releaseYear:
+              releaseYear && releaseYear > 1900 && releaseYear < 2100 ? releaseYear : undefined,
+            releaseDate,
+            isrc: item.external_ids?.isrc,
+            spotifyId: item.id,
+            artworkUrl,
+            provenance: 'spotify',
+            sourceType: 'spotify',
+          });
+          const dedupKey = `${cleanString(canon.artist)}::${cleanString(canon.title)}`;
+          if (seenKeys.has(dedupKey)) continue;
+          seenKeys.add(dedupKey);
+          results.push({
+            id: `sp_${item.id}`,
+            title: canon.title,
+            artist: canon.artist,
+            artists: canon.artists ?? [canon.artist],
+            albumArtist: canon.albumArtist ?? null,
+            album: canon.album ?? null,
+            trackNumber: canon.trackNumber ?? null,
+            totalTracks: canon.totalTracks ?? null,
+            discNumber: canon.discNumber ?? null,
+            releaseYear: canon.releaseYear ?? null,
+            releaseDate: canon.releaseDate ?? null,
+            isrc: canon.isrc ?? null,
+            spotifyId: canon.spotifyId ?? null,
+            provenance: 'spotify',
+            duration: canon.duration ?? 0,
+            source: 'spotify',
+            spotifyUrl: typeof item.external_urls?.spotify === 'string'
+              ? item.external_urls.spotify
+              : `https://open.spotify.com/track/${item.id}`,
+            artworkUrl: canon.artworkUrl ?? null,
+          });
+        }
+      }
+    } catch {
+      // Continue with the iTunes catalog and YouTube Music fallbacks.
+    }
 
     try {
       const itunesRes = await this.fetchFn(
