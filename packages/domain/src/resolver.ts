@@ -1934,7 +1934,7 @@ async function resolveSpotifyCanonicalForYouTubeTrack(
       .filter(Boolean);
     const releaseDate =
       typeof album.release_date === 'string' ? album.release_date.slice(0, 10) : undefined;
-    const yearMatch = releaseDate?.match(/^(\\d{4})/);
+    const yearMatch = releaseDate?.match(/^(\d{4})/);
     const releaseYear = yearMatch ? Number(yearMatch[1]) : undefined;
     const images = Array.isArray(album.images) ? [...album.images] : [];
     images.sort((a: any, b: any) =>
