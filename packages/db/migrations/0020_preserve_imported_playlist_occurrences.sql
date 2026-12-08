@@ -5,7 +5,7 @@
 ALTER TABLE playlist_songs
   ADD COLUMN IF NOT EXISTS source_position INTEGER;
 
-DROP INDEX IF EXISTS playlist_songs_uidx;
+ALTER TABLE playlist_songs DROP CONSTRAINT IF EXISTS playlist_songs_uidx;
 
 CREATE INDEX IF NOT EXISTS playlist_songs_playlist_song_idx
   ON playlist_songs (playlist_id, song_id);
