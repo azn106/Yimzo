@@ -22,6 +22,7 @@ import {
 import type { Request, Response } from 'express';
 import {
   AddPlaylistSongsSchema,
+  AddImportedPlaylistSongsSchema,
   CreateLibrarySchema,
   CreatePlaylistSchema,
   ImportPlaylistSchema,
@@ -900,6 +901,18 @@ export class CatalogController {
     const input = AddPlaylistSongsSchema.parse(body);
     await this.ctx.catalogRepo.addSongsToPlaylist(id, user.sub, input.songIds);
     return { ok: true };
+  }
+
+  @Post('playlists/:id/imported-songs')
+  async addImportedPlaylistSongs(
+    @Req() req: Request,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: unknown,
+  ) {
+    const user = await requireUser(this.ctx, req);
+    const input = AddImportedPlaylistSongsSchema.parse(body);
+    await this.ctx.catalogRepo.addImportedSongsToPlaylist(id, user.sub, input.items);
+    return { ok: true, importedOccurrences: input.items.length };
   }
 
   @Delete('playlists/:id/songs/:songId')
