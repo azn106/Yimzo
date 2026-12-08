@@ -2343,11 +2343,38 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
     for (let i = 0; i < songIds.length; i++) {
       await this.db.query(
         `INSERT INTO playlist_songs (playlist_id, song_id, position)
-         VALUES ($1, $2, COALESCE((SELECT MAX(position) + 1 FROM playlist_songs WHERE playlist_id = $1), 0))
+         SELECT $1, $2, COALESCE((SELECT MAX(position) + 1 FROM playlist_songs WHERE playlist_id = $1), 0)
+         WHERE NOT EXISTS (
+           SELECT 1 FROM playlist_songs WHERE playlist_id = $1 AND song_id = $2
+         )
          ON CONFLICT DO NOTHING`,
         [playlistId, songIds[i]],
       );
     }
+  }
+
+  async addImportedSongsToPlaylist(
+    playlistId: number,
+    userId: number,
+    items: Array<{ songId: number; sourcePosition: number }>,
+  ): Promise<void> {
+    await this.db.withTransaction(async (_tx, client) => {
+      const own = await client.query(
+        'SELECT 1 FROM playlists WHERE id = $1 AND user_id = $2 FOR UPDATE',
+        [playlistId, userId],
+      );
+      if (!own.rows[0]) throw new Error('Playlist not found or access denied');
+      for (const item of items) {
+        await client.query(
+          `INSERT INTO playlist_songs (playlist_id, song_id, position, source_position)
+           VALUES ($1, $2, $3, $4)
+           ON CONFLICT (playlist_id, source_position) WHERE source_position IS NOT NULL
+           DO UPDATE SET song_id = EXCLUDED.song_id, position = EXCLUDED.position`,
+          [playlistId, item.songId, item.sourcePosition, item.sourcePosition],
+        );
+      }
+      await client.query('UPDATE playlists SET updated_at = NOW() WHERE id = $1', [playlistId]);
+    });
   }
 
   async removeSongFromPlaylist(playlistId: number, userId: number, songId: number): Promise<void> {
