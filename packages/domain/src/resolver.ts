@@ -56,6 +56,74 @@ const PLAYLIST_ALBUM_PLACEHOLDERS = new Set([
   '',
 ]);
 
+/**
+ * Select an iTunes enrichment result only when title and credited artist
+ * agree with the canonical Spotify track. Never fall back to results[0]:
+ * an unrelated result can silently poison album, year, duration and artwork.
+ */
+export function selectMatchingItunesResult(
+  results: any[],
+  title: string,
+  artist: string,
+  durationSeconds?: number,
+): any | null {
+  if (!Array.isArray(results) || results.length === 0) return null;
+  const targetTitle = cleanString(title);
+  const targetArtists = detectTrackIntent(title, artist).allArtists
+    .map(cleanString)
+    .filter(Boolean);
+  if (!targetTitle || targetArtists.length === 0) return null;
+
+  let best: { result: any; score: number } | null = null;
+  for (const result of results) {
+    const candidateTitle = cleanString(String(result?.trackName || ''));
+    if (!candidateTitle) continue;
+
+    let titleScore = 0;
+    if (candidateTitle === targetTitle) titleScore = 100;
+    else if (
+      (candidateTitle.includes(targetTitle) || targetTitle.includes(candidateTitle)) &&
+      Math.min(candidateTitle.length, targetTitle.length) /
+        Math.max(candidateTitle.length, targetTitle.length) >= 0.8
+    ) titleScore = 80;
+    else {
+      const targetWords = targetTitle.split(' ').filter((word) => word.length > 1);
+      const candidateWords = new Set(candidateTitle.split(' '));
+      const overlap = targetWords.length
+        ? targetWords.filter((word) => candidateWords.has(word)).length / targetWords.length
+        : 0;
+      if (overlap >= 0.8) titleScore = 70;
+    }
+    if (titleScore < 70) continue;
+
+    const candidateArtists = [
+      result?.artistName,
+      result?.collectionArtistName,
+    ].map((value) => cleanString(String(value || ''))).filter(Boolean);
+    const artistMatched = targetArtists.some((target) =>
+      candidateArtists.some((candidate) =>
+        candidate === target ||
+        candidate.includes(target) ||
+        target.includes(candidate),
+      ),
+    );
+    if (!artistMatched) continue;
+
+    let score = titleScore + 40;
+    const candidateDuration =
+      typeof result?.trackTimeMillis === 'number' && result.trackTimeMillis > 0
+        ? Math.round(result.trackTimeMillis / 1000)
+        : undefined;
+    if (durationSeconds && candidateDuration) {
+      const difference = Math.abs(durationSeconds - candidateDuration);
+      if (difference > 30) continue;
+      score += difference <= 5 ? 20 : difference <= 15 ? 10 : 0;
+    }
+    if (!best || score > best.score) best = { result, score };
+  }
+  return best?.result ?? null;
+}
+
 export function cleanString(str: string): string {
   if (!str) return '';
   return str
@@ -670,12 +738,12 @@ export async function resolveSpotifyTrack(
       );
       if (itunesRes.ok) {
         const itunesData = (await itunesRes.json()) as any;
-        const cleanedT = cleanString(title);
-        const match =
-          itunesData.results?.find((r: any) => {
-            const rTitle = cleanString(r.trackName);
-            return rTitle.includes(cleanedT) || cleanedT.includes(rTitle);
-          }) || itunesData.results?.[0];
+        const match = selectMatchingItunesResult(
+          itunesData.results,
+          title,
+          artist,
+          duration > 0 ? duration : undefined,
+        );
 
         if (match) {
           album = album === 'Single' && match.collectionName ? match.collectionName : album;
