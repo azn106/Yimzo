@@ -1790,8 +1790,11 @@ async function resolveYouTubePlaylistItems(
     if (node.playlistVideoRenderer?.videoId) {
       const v = node.playlistVideoRenderer;
       const videoId = String(v.videoId);
-      if (!seen.has(videoId)) {
-        seen.add(videoId);
+      // playlistSetVideoId identifies an occurrence, so repeated videos in a
+      // playlist remain distinct while overlapping continuation pages dedupe.
+      const occurrenceId = String(v.playlistSetVideoId || videoId);
+      if (!seen.has(occurrenceId)) {
+        seen.add(occurrenceId);
         const rawTitle = v.title?.runs?.[0]?.text || `YouTube Video (${videoId})`;
         const rawUploader = v.shortBylineText?.runs?.[0]?.text || 'YouTube';
         const normalized = normalizeTopicTrackMetadata(rawTitle, rawUploader);
