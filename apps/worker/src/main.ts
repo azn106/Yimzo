@@ -454,12 +454,7 @@ async function bootstrap(): Promise<void> {
       redisStartupTimeoutMs,
       'Artist artwork queue initialization',
     );
-    const artistArtworkProviders = new ArtistArtworkProviders({
-      fanartTvApiKey: config.fanartTvApiKey,
-      fanartTvClientKey: config.fanartTvClientKey,
-      audioDbApiKey: config.audioDbApiKey,
-      musicBrainzRateLimitStore: redis,
-    });
+    const artistArtworkProviders = new ArtistArtworkProviders();
     artistArtworkWorker = new Worker(
       'yimsta-artist-artwork',
       async (job) => processArtistArtworkJob({
@@ -480,7 +475,7 @@ async function bootstrap(): Promise<void> {
     });
 
     const enqueueStaleArtistArtwork = async () => {
-      if (!config.fanartTvApiKey && !config.audioDbApiKey) return;
+      // Deezer search is keyless; schedule artist artwork for all catalogue artists.
       const artists = await catalogRepo.listArtists();
       const now = new Date();
       for (const artist of artists) {
