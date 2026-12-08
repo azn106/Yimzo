@@ -190,9 +190,9 @@ export default function DownloadMusic() {
         throw new Error(data.error || 'Failed to resolve link or search music');
       }
 
-      // Playlists are collection imports, not search results. Resolve every
-      // page before presenting the list so Select All genuinely means all tracks.
-      if (data.type === 'playlist') {
+      // Collections are imports, not search results. Resolve every page before
+      // presenting them so Select All genuinely means all tracks.
+      if (data.type === 'playlist' || data.type === 'album') {
         const allTracks: ResolvedTrack[] = Array.isArray(data.tracks) ? [...data.tracks] : [];
         let nextOffset = Number(data.nextOffset) || allTracks.length;
         let pages = 1;
