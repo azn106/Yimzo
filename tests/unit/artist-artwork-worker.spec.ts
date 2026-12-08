@@ -59,7 +59,7 @@ describe('processArtistArtworkJob', () => {
     expect(result.artworkPath).toBe('Artist Name/artist.webp');
     expect(await fs.readFile(path.join(root, 'Artist Name', 'artist.webp'))).toEqual(webp);
     expect(repo.updateArtistMetadata).toHaveBeenCalledWith(7, expect.objectContaining({
-      artworkPath: 'Artist Name/artist.jpg',
+      artworkPath: 'Artist Name/artist.webp',
       artworkSource: 'fanart.tv',
       artworkVerified: true,
       musicbrainzId: MBID,
@@ -74,7 +74,7 @@ describe('processArtistArtworkJob', () => {
     const artist = {
       id: 7,
       name: 'Artist Name',
-      artworkPath: 'Artist Name/artist.jpg',
+      artworkPath: 'Artist Name/artist.webp',
       artworkSource: 'fanart.tv',
       artworkSourceUrl: 'https://images.example/old.jpg',
       artworkVerified: true,
