@@ -1815,6 +1815,63 @@ export async function matchSpotifyTrackToYouTube(
  * Enrich a YouTube playlist item with Spotify's canonical recording metadata
  * while deliberately retaining the YouTube URL as the selected audio source.
  */
+async function resolveItunesCanonicalForYouTubeTrack(
+  track: ResolvedTrack,
+  fetchFn: typeof fetch,
+): Promise<SpotifyResolvedTrack | null> {
+  const intent = detectTrackIntent(track.title, track.artist);
+  if (intent.isCover || intent.isKaraoke || intent.isLive || intent.isRemix || intent.isInstrumental) {
+    return null;
+  }
+  try {
+    const response = await fetchFn(
+      `https://itunes.apple.com/search?term=${encodeURIComponent(`${intent.mainArtist} ${intent.coreTitle}`)}&entity=song&limit=5`,
+      { signal: AbortSignal.timeout(8000) },
+    );
+    if (!response.ok) return null;
+    const data = (await response.json()) as any;
+    const match = selectMatchingItunesResult(
+      data.results,
+      intent.coreTitle,
+      intent.mainArtist,
+      track.duration > 0 ? track.duration : undefined,
+    );
+    if (!match) return null;
+
+    const releaseDate = typeof match.releaseDate === 'string'
+      ? match.releaseDate.slice(0, 10)
+      : undefined;
+    const parsedYear = releaseDate ? new Date(releaseDate).getFullYear() : undefined;
+    const artworkUrl = typeof match.artworkUrl100 === 'string' &&
+      isValidArtworkUrl(match.artworkUrl100)
+      ? match.artworkUrl100.replace('100x100bb', '600x600bb')
+      : undefined;
+    return {
+      title: String(match.trackName || intent.coreTitle),
+      artist: String(match.artistName || intent.mainArtist),
+      artists: detectTrackIntent(
+        String(match.trackName || intent.coreTitle),
+        String(match.artistName || intent.mainArtist),
+      ).allArtists,
+      albumArtist: String(match.collectionArtistName || match.artistName || intent.mainArtist),
+      album: String(match.collectionName || 'Single'),
+      trackNumber: typeof match.trackNumber === 'number' ? match.trackNumber : undefined,
+      totalTracks: typeof match.trackCount === 'number' ? match.trackCount : undefined,
+      discNumber: typeof match.discNumber === 'number' ? match.discNumber : undefined,
+      releaseYear: parsedYear && Number.isFinite(parsedYear) ? parsedYear : undefined,
+      releaseDate,
+      genre: typeof match.primaryGenreName === 'string' ? match.primaryGenreName : undefined,
+      duration: typeof match.trackTimeMillis === 'number'
+        ? Math.round(match.trackTimeMillis / 1000)
+        : track.duration,
+      artworkUrl,
+      provenance: 'itunes',
+    };
+  } catch {
+    return null;
+  }
+}
+
 async function resolveSpotifyCanonicalForYouTubeTrack(
   track: ResolvedTrack,
   accessToken: string,
@@ -1876,7 +1933,7 @@ async function resolveSpotifyCanonicalForYouTubeTrack(
   }
 
   candidates.sort((a, b) => b.score - a.score);
-  if (!candidates[0]) return null;
+  if (!candidates[0]) return resolveItunesCanonicalForYouTubeTrack(track, fetchFn);
 
   try {
     const resolved = await resolveSpotifyTrack(candidates[0].id, fetchFn);
@@ -1894,9 +1951,39 @@ async function enrichYouTubePlaylistTracksWithSpotify(
   try {
     accessToken = await getSpotifyWebPlayerToken(false, fetchFn);
   } catch {
-    // Spotify is an optional metadata enrichment source. Keep the original
-    // YouTube-derived metadata intact if Spotify cannot be reached.
-    return tracks;
+    // Spotify is preferred; use a strict iTunes title/artist/duration match
+    // when Spotify credentials or its token endpoint are unavailable.
+    const fallback: ResolvedTrack[] = [...tracks];
+    const concurrency = 3;
+    for (let start = 0; start < tracks.length; start += concurrency) {
+      const batch = tracks.slice(start, start + concurrency);
+      const results = await Promise.all(
+        batch.map((track) => resolveItunesCanonicalForYouTubeTrack(track, fetchFn)),
+      );
+      results.forEach((canonical, index) => {
+        if (!canonical) return;
+        fallback[start + index] = {
+          ...batch[index],
+          title: canonical.title,
+          artist: canonical.artist,
+          artists: canonical.artists ?? [canonical.artist],
+          albumArtist: canonical.albumArtist ?? canonical.artist,
+          album: canonical.album || batch[index].album,
+          duration: canonical.duration || batch[index].duration,
+          trackNumber: canonical.trackNumber ?? null,
+          totalTracks: canonical.totalTracks ?? null,
+          discNumber: canonical.discNumber ?? null,
+          releaseYear: canonical.releaseYear ?? null,
+          releaseDate: canonical.releaseDate ?? null,
+          genre: canonical.genre ?? null,
+          provenance: 'itunes',
+          source: 'youtube',
+          youtubeUrl: batch[index].youtubeUrl,
+          artworkUrl: canonical.artworkUrl ?? batch[index].artworkUrl,
+        };
+      });
+    }
+    return fallback;
   }
 
   const enriched = [...tracks];
