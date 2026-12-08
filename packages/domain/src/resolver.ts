@@ -1892,7 +1892,7 @@ async function resolveSpotifyCanonicalForYouTubeTrack(
       signal: AbortSignal.timeout(8000),
     },
   );
-  if (!response.ok) return null;
+  if (!response.ok) return resolveItunesCanonicalForYouTubeTrack(track, fetchFn);
 
   const data = (await response.json()) as any;
   const candidates: Array<{ id: string; score: number }> = [];
@@ -1939,7 +1939,7 @@ async function resolveSpotifyCanonicalForYouTubeTrack(
     const resolved = await resolveSpotifyTrack(candidates[0].id, fetchFn);
     return resolved.tracks[0] ?? null;
   } catch {
-    return null;
+    return resolveItunesCanonicalForYouTubeTrack(track, fetchFn);
   }
 }
 
