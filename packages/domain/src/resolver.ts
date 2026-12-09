@@ -1656,7 +1656,9 @@ export function scoreCandidate(
     );
   if (versionMismatch) {
     const durationDiff =
-      spotifyTrack.duration > 0 && candidate.duration > 0
+      typeof spotifyTrack.duration === 'number' &&
+      spotifyTrack.duration > 0 &&
+      candidate.duration > 0
         ? Math.abs(candidate.duration - spotifyTrack.duration)
         : 999;
     return { candidate, score: -1000, durationDiff, isCloseDuration: false };
