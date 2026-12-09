@@ -855,10 +855,6 @@ export class TrackPipelineProcessor {
     songArtworkValidOnDisk: boolean;
   }> {
     const songCatalogArt = await this.readCatalogArtworkBuffer(params.songArtworkPath);
-    const embedded = params.audioPath ? await readEmbeddedSongArtwork(params.audioPath) : null;
-    if (embedded) {
-      return { artwork: embedded, songArtworkValidOnDisk: Boolean(songCatalogArt) };
-    }
     if (songCatalogArt) {
       return { artwork: songCatalogArt, songArtworkValidOnDisk: true };
     }
@@ -866,6 +862,7 @@ export class TrackPipelineProcessor {
     if (albumCatalogArt) {
       return { artwork: albumCatalogArt, songArtworkValidOnDisk: false };
     }
+    const embedded = params.audioPath ? await readEmbeddedSongArtwork(params.audioPath) : null;
 
     const skipUnmockedRemoteInTest =
       process.env.NODE_ENV === 'test' &&
@@ -885,6 +882,12 @@ export class TrackPipelineProcessor {
           },
           { signal: params.signal },
         );
+    if (resolved && !resolved.source.startsWith('youtube')) {
+      return { artwork: { buffer: resolved.buffer, mime: resolved.mime }, songArtworkValidOnDisk: false };
+    }
+    if (embedded) {
+      return { artwork: embedded, songArtworkValidOnDisk: false };
+    }
     return {
       artwork: resolved ? { buffer: resolved.buffer, mime: resolved.mime } : null,
       songArtworkValidOnDisk: false,
