@@ -5,7 +5,7 @@ import path from 'node:path';
 import {
   YouTubeCookieRefreshService,
 } from '../../packages/domain/src/youtube-cookie-refresh.js';
-import { validateNetscapeCookieFile, YouTubeCookieStore } from '../../packages/domain/src/youtube-cookie-store.js';
+import { validateNetscapeCookieFile, YouTubeCookieStore, YOUTUBE_COOKIE_MAX_BYTES } from '../../packages/domain/src/youtube-cookie-store.js';
 
 const HEADER = '# Netscape HTTP Cookie File\n';
 const COOKIE_A = '.youtube.com\tTRUE\t/\tTRUE\t1893456000\tSID\tfirst\n';
@@ -54,6 +54,11 @@ describe('YouTubeCookieStore', () => {
     );
   });
 
+  it('rejects oversized cookie files and accepts HttpOnly Netscape rows', () => {
+    const httpOnly = Buffer.from(HEADER + '#HttpOnly_.youtube.com\\tTRUE\\t/\\tTRUE\\t1893456000\\tSID\\tsecret\\n');
+    expect(() => validateNetscapeCookieFile(httpOnly)).not.toThrow();
+    expect(() => validateNetscapeCookieFile(Buffer.alloc(YOUTUBE_COOKIE_MAX_BYTES + 1))).toThrow('COOKIE_FILE_TOO_LARGE');
+  });
   it('stores uploaded jars with restrictive permissions and reports status', async () => {
     const { store, file } = await createStore();
     const status = await store.upload(Buffer.from(HEADER + COOKIE_A));
