@@ -43,7 +43,7 @@ import {
 } from '@yimsta/domain';
 import { validateAndCanonicalizeYouTubeUrl } from '@yimsta/shared';
 import { validateArtworkImageBuffer } from './safe-artwork-fetch.js';
-import { SongArtworkResolver } from './song-artwork-resolver.js';
+import { SongArtworkResolver, type ResolvedSongArtwork } from './song-artwork-resolver.js';
 import { AudioEngineClient, CancellationNotConfirmedError } from './audio-engine-client.js';
 
 function terminateSpawnedProcessGroup(pid: number | undefined): void {
