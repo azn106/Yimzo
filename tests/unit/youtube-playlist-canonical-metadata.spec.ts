@@ -129,6 +129,81 @@ describe('YouTube playlist canonical metadata enrichment', () => {
     expect(calls.some((url) => url.includes('api.spotify.com/v1/search'))).toBe(true);
   });
 
+  it('rejects a Spotify live-version candidate when the YouTube source is the studio track', async () => {
+    const fetchFn: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.includes('youtubei/v1/browse')) {
+        return responseJson({
+          header: { playlistHeaderRenderer: { title: { simpleText: 'Playlist' } } },
+          contents: {
+            twoColumnBrowseResultsRenderer: {
+              tabs: [{
+                tabRenderer: {
+                  content: {
+                    sectionListRenderer: {
+                      contents: [{
+                        itemSectionRenderer: {
+                          contents: [{
+                            playlistVideoRenderer: {
+                              videoId: 'abcdefghijk',
+                              title: { runs: [{ text: 'SZA - Snooze' }] },
+                              shortBylineText: { runs: [{ text: 'SZA - Topic' }] },
+                              lengthSeconds: '202',
+                            },
+                          }],
+                        },
+                      }],
+                    },
+                  },
+                },
+              }],
+            },
+          },
+        });
+      }
+      if (url.includes('open.spotify.com/api/token')) {
+        return responseJson({
+          accessToken: 'test-spotify-token',
+          accessTokenExpirationTimestampMs: Date.now() + 60 * 60 * 1000,
+        });
+      }
+      if (url.includes('api.spotify.com/v1/search')) {
+        return responseJson({
+          tracks: {
+            items: [{
+              id: 'live-version-id',
+              name: 'Snooze - Live',
+              artists: [{ name: 'SZA' }],
+              album: {
+                name: 'Live Album',
+                artists: [{ name: 'SZA' }],
+                images: [{ url: 'https://i.scdn.co/image/live-cover', width: 640, height: 640 }],
+                release_date: '2024-01-01',
+                total_tracks: 10,
+              },
+              track_number: 1,
+              disc_number: 1,
+              duration_ms: 202000,
+            }],
+          },
+        });
+      }
+      if (url.includes('itunes.apple.com/search')) return responseJson({ results: [] });
+      return new Response('Not found', { status: 404 });
+    };
+
+    const resolver = new DefaultExternalResolver(fetchFn);
+    const page = await resolver.resolveCollection(playlistUrl, 10, 0);
+    expect(page.tracks[0]).toMatchObject({
+      title: 'Snooze',
+      artist: 'SZA',
+      source: 'youtube',
+      youtubeUrl: 'https://www.youtube.com/watch?v=abcdefghijk',
+    });
+    expect(page.tracks[0].provenance).toBeUndefined();
+    expect(page.tracks[0].spotifyId).toBeUndefined();
+  });
+
   it('keeps the YouTube metadata when Spotify canonical lookup is unavailable', async () => {
     const fetchFn: typeof fetch = async (input) => {
       const url = String(input);
