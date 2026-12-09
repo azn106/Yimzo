@@ -96,6 +96,8 @@ services:
       DOWNLOAD_MAX_ACTIVE_TRACKS_PER_USER: ${DOWNLOAD_MAX_ACTIVE_TRACKS_PER_USER:-25}
       DOWNLOAD_JOB_CREATIONS_PER_MINUTE: ${DOWNLOAD_JOB_CREATIONS_PER_MINUTE:-10}
       DATA_DIR: /data
+      YOUTUBE_COOKIES_FILE: /run/yimzo-secrets/youtube/cookies.txt
+      YOUTUBE_COOKIES_REFRESH_MINUTES: ${YOUTUBE_COOKIES_REFRESH_MINUTES:-15}
       # Versioned internal assets stay under /data; /media is the user library mount.
       MEDIA_ROOT: /data/media
       PREVIEW_MODE: "false"
@@ -120,6 +122,7 @@ services:
         target: /media
         bind:
           create_host_path: true
+      - youtube_cookies:/run/yimzo-secrets/youtube
     healthcheck:
       test:
         - CMD-SHELL
@@ -154,6 +157,7 @@ services:
       FANART_TV_CLIENT_KEY: ${FANART_TV_CLIENT_KEY:-}
       AUDIODB_API_KEY: ${AUDIODB_API_KEY:-}
       DATA_DIR: /data
+      YOUTUBE_COOKIES_FILE: /run/yimzo-secrets/youtube/cookies.txt
       # Versioned internal assets stay under /data; /media is the user library mount.
       MEDIA_ROOT: /data/media
       PREVIEW_MODE: "false"
@@ -170,6 +174,7 @@ services:
         target: /media
         bind:
           create_host_path: true
+      - youtube_cookies:/run/yimzo-secrets/youtube
     healthcheck:
       test:
         - CMD
@@ -217,3 +222,4 @@ volumes:
   redisdata:
   caddy_data:
   caddy_config:
+  youtube_cookies:
