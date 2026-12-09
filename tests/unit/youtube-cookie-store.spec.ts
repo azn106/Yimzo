@@ -55,7 +55,7 @@ describe('YouTubeCookieStore', () => {
   });
 
   it('rejects oversized cookie files and accepts HttpOnly Netscape rows', () => {
-    const httpOnly = Buffer.from(HEADER + '#HttpOnly_.youtube.com\\tTRUE\\t/\\tTRUE\\t1893456000\\tSID\\tsecret\\n');
+    const httpOnly = Buffer.from(HEADER + '#HttpOnly_.youtube.com\tTRUE\t/\tTRUE\t1893456000\tSID\tsecret\n');
     expect(() => validateNetscapeCookieFile(httpOnly)).not.toThrow();
     expect(() => validateNetscapeCookieFile(Buffer.alloc(YOUTUBE_COOKIE_MAX_BYTES + 1))).toThrow('COOKIE_FILE_TOO_LARGE');
   });
