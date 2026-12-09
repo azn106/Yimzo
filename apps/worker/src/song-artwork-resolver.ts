@@ -47,6 +47,17 @@ export interface SongArtworkResolverDeps {
   audioDbApiKey?: string;
 }
 
+function isYouTubeThumbnailArtworkUrl(raw?: string | null): boolean {
+  if (!raw) return false;
+  try {
+    const host = new URL(raw).hostname.toLowerCase();
+    return host === 'i.ytimg.com' || host.endsWith('.ytimg.com') ||
+      host === 'yt3.ggpht.com' || host.endsWith('.yt3.ggpht.com');
+  } catch {
+    return false;
+  }
+}
+
 const SIGNIFICANT_VERSION_TOKENS = [
   'remix',
   'acoustic',
@@ -725,14 +736,17 @@ export class SongArtworkResolver {
       if (cached) return cached;
     }
 
+    const suppliedArtworkIsYouTube = isYouTubeThumbnailArtworkUrl(input.artworkUrl);
     const providers: Array<() => Promise<ResolvedSongArtwork | null>> = [
-      () => this.tryUrl(input.artworkUrl, 'supplied-url', options?.signal),
+      // Prefer canonical song/album artwork sources before video thumbnails.
+      () => this.tryUrl(suppliedArtworkIsYouTube ? null : input.artworkUrl, 'supplied-url', options?.signal),
       () => this.trySpotifyLookup(input, options?.signal),
-      () => this.tryYouTubeThumbnails(input.youtubeUrl, options?.signal),
       () => this.tryDeezer(input, options?.signal),
       () => this.tryItunes(input, options?.signal),
       () => this.tryMusicBrainzAndCoverArt(input, options?.signal),
       () => this.tryAudioDb(input, options?.signal),
+      () => this.tryUrl(suppliedArtworkIsYouTube ? input.artworkUrl : null, 'youtube-supplied-url', options?.signal),
+      () => this.tryYouTubeThumbnails(input.youtubeUrl, options?.signal),
     ];
 
     for (const provider of providers) {
@@ -744,7 +758,7 @@ export class SongArtworkResolver {
           await this.writeCachedArtwork(input, result);
           return result;
         }
-      } catch (error) {
+      } catch {
         if (options?.signal?.aborted) throw new Error('Artwork resolution aborted');
         // Advance cleanly to next artwork provider.
       }
