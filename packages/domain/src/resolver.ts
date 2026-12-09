@@ -910,39 +910,91 @@ export async function resolveSpotifyAlbum(
       );
       if (itunesRes.ok) {
         const itunesData = (await itunesRes.json()) as any;
-        if (itunesData.results?.length) {
-          albumArtist = itunesData.results[0].artistName || albumArtist;
-          if (!artworkUrl && isValidArtworkUrl(itunesData.results[0].artworkUrl100)) {
-            artworkUrl = itunesData.results[0].artworkUrl100.replace('100x100bb', '600x600bb');
+        const normalizeAlbum = (value: unknown) => cleanString(
+          String(value || '').replace(/\\b(?:deluxe|expanded|special|anniversary|remaster(?:ed)?|edition|explicit|clean)\\b/gi, ' '),
+        );
+        const expectedAlbum = normalizeAlbum(albumTitle);
+        const targetArtists = albumArtist && cleanString(albumArtist) !== 'unknown artist'
+          ? detectTrackIntent('', albumArtist).allArtists.map(cleanString).filter(Boolean)
+          : [];
+        const matched = (Array.isArray(itunesData.results) ? itunesData.results : []).filter((item: any) => {
+          const candidateAlbum = normalizeAlbum(item.collectionName);
+          if (!expectedAlbum || !candidateAlbum || candidateAlbum !== expectedAlbum) return false;
+          if (targetArtists.length === 0) return true;
+          const candidateArtists = [
+            item.collectionArtistName,
+            item.artistName,
+          ].flatMap((name) => typeof name === 'string'
+            ? detectTrackIntent('', name).allArtists.map(cleanString)
+            : []).filter(Boolean);
+          return candidateArtists.some((name: string) => targetArtists.includes(name));
+        });
+
+        // iTunes search can return unrelated albums and multiple editions.
+        // Select one matching collection, never the first arbitrary result.
+        const groups = new Map<string, any[]>();
+        for (const item of matched) {
+          const groupKey = item.collectionId
+            ? `id:${item.collectionId}`
+            : `${normalizeAlbum(item.collectionName)}::${cleanString(item.collectionArtistName || item.artistName)}`;
+          const group = groups.get(groupKey) ?? [];
+          group.push(item);
+          groups.set(groupKey, group);
+        }
+        const selected = [...groups.values()].sort((a, b) => b.length - a.length)[0] ?? [];
+        if (selected.length > 0) {
+          albumArtist = selected[0].collectionArtistName || albumArtist;
+          if (!artworkUrl && isValidArtworkUrl(selected[0].artworkUrl100)) {
+            artworkUrl = selected[0].artworkUrl100.replace(/\\d+x\\d+bb(?=\\.)/i, '600x600bb');
           }
-          itunesData.results.forEach((item: any, idx: number) => {
+
+          const ordered = selected
+            .map((item, sourceIndex) => ({ item, sourceIndex }))
+            .sort((a, b) =>
+              (Number(a.item.discNumber) || 1) - (Number(b.item.discNumber) || 1) ||
+              (Number(a.item.trackNumber) || a.sourceIndex + 1) -
+                (Number(b.item.trackNumber) || b.sourceIndex + 1),
+            );
+          const seenTrackKeys = new Set<string>();
+          for (const { item, sourceIndex } of ordered) {
+            const trackTitle = String(item.trackName || '').trim();
+            if (!trackTitle) continue;
+            const discNumber = Number(item.discNumber) || 1;
+            const trackNumber = Number(item.trackNumber) || sourceIndex + 1;
+            const trackKey = `${discNumber}:${trackNumber}:${cleanString(trackTitle)}`;
+            if (seenTrackKeys.has(trackKey)) continue;
+            seenTrackKeys.add(trackKey);
+
             const itemArtist = item.artistName || albumArtist;
+            const itemReleaseDate = item.releaseDate ? String(item.releaseDate).slice(0, 10) : releaseDate;
+            const parsedReleaseYear = item.releaseDate ? new Date(item.releaseDate).getFullYear() : undefined;
+            const itemArtwork = item.artworkUrl100 && isValidArtworkUrl(item.artworkUrl100)
+              ? item.artworkUrl100.replace(/\\d+x\\d+bb(?=\\.)/i, '600x600bb')
+              : artworkUrl || undefined;
             tracks.push({
-              title: item.trackName || `Track ${idx + 1}`,
+              title: trackTitle,
               artist: itemArtist,
-              artists: detectTrackIntent(item.trackName || '', itemArtist).allArtists,
+              artists: detectTrackIntent(trackTitle, itemArtist).allArtists,
               albumArtist: item.collectionArtistName || albumArtist,
               album: item.collectionName || albumTitle,
-              trackNumber: item.trackNumber || idx + 1,
-              totalTracks: item.trackCount || itunesData.results.length,
-              discNumber: item.discNumber || 1,
-              releaseYear: item.releaseDate
-                ? new Date(item.releaseDate).getFullYear()
-                : releaseYear,
-              releaseDate: item.releaseDate ? String(item.releaseDate).slice(0, 10) : releaseDate,
+              trackNumber,
+              totalTracks: Number(item.trackCount) || selected.length,
+              discNumber,
+              releaseYear: Number.isFinite(parsedReleaseYear) ? parsedReleaseYear : releaseYear,
+              releaseDate: itemReleaseDate,
               genre: item.primaryGenreName || undefined,
-              duration: Math.round((item.trackTimeMillis || 0) / 1000),
-              artworkUrl:
-                item.artworkUrl100 && isValidArtworkUrl(item.artworkUrl100)
-                  ? item.artworkUrl100.replace('100x100bb', '600x600bb')
-                  : artworkUrl || undefined,
+              isrc: typeof item.isrc === 'string' ? item.isrc : undefined,
+              duration: Number(item.trackTimeMillis) > 0
+                ? Math.round(Number(item.trackTimeMillis) / 1000)
+                : undefined,
+              artworkUrl: itemArtwork,
               provenance: 'itunes',
             });
-          });
+          }
         }
       }
     } catch {
-      // Ignore
+      // A failed or ambiguous iTunes fallback must not invent an album tracklist.
     }
   }
 
