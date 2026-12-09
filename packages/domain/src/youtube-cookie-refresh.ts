@@ -100,7 +100,7 @@ export class YouTubeCookieRefreshService {
   constructor(private readonly store: YouTubeCookieStore, private readonly fetcher: FetchLike = fetch) {}
 
   async refresh(): Promise<YouTubeCookieHealth> {
-    const privatePath = await this.store.createPrivateCopy().catch(() => null);
+    const privatePath = await this.store.createPrivateCopy();
     if (!privatePath) {
       const health: YouTubeCookieHealth = { state: 'unknown', checkedAt: null, refreshedAt: null, botCheckAt: null, message: null };
       await this.store.setHealth(health);
