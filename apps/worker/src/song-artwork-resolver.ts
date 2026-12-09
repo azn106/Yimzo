@@ -47,6 +47,21 @@ export interface SongArtworkResolverDeps {
   audioDbApiKey?: string;
 }
 
+function sleepWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return Promise.reject(new Error('Artwork resolution aborted'));
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new Error('Artwork resolution aborted'));
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
 function isYouTubeThumbnailArtworkUrl(raw?: string | null): boolean {
   if (!raw) return false;
   try {
@@ -385,7 +400,7 @@ export class SongArtworkResolver {
         }
         if (!response.ok) {
           if (attempt + 1 < maxAttempts) {
-            await new Promise((r) => setTimeout(r, this.retryDelayMs * (attempt + 1)));
+            await sleepWithSignal(this.retryDelayMs * (attempt + 1), signal);
             continue;
           }
           return null;
