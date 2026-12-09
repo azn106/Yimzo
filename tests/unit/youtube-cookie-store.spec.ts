@@ -148,12 +148,12 @@ describe('YouTubeCookieStore', () => {
 
   it('classifies YouTube anti-bot pages in persistent session health', async () => {
     const { store } = await createStore();
-    const googleSession = '.google.com\\tTRUE\\t/\\tTRUE\\t1893456000\\tSID\\tgoogle-session\\n';
+    const googleSession = '.google.com\tTRUE\t/\tTRUE\t1893456000\tSID\tgoogle-session\n';
     await store.upload(Buffer.from(HEADER + googleSession));
     const service = new YouTubeCookieRefreshService(store, async (input) =>
       String(input).includes('/RotateCookies')
         ? new Response('', { status: 200 })
-        : new Response(\"Sign in to confirm you're not a bot\", { status: 200 }),
+        : new Response("Sign in to confirm you're not a bot", { status: 200 }),
     );
     const health = await service.refresh();
     expect(health.state).toBe('bot_check');
