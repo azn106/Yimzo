@@ -14,10 +14,21 @@ export interface CookieRedisLock {
   eval(script: string, numberOfKeys: number, ...args: Array<string | number>): Promise<unknown>;
 }
 
+export type YouTubeCookieHealthState = 'unknown' | 'valid' | 'signed_out' | 'no_account' | 'error' | 'bot_check';
+
+export interface YouTubeCookieHealth {
+  state: YouTubeCookieHealthState;
+  checkedAt: string | null;
+  refreshedAt: string | null;
+  botCheckAt: string | null;
+  message: string | null;
+}
+
 export interface CookieStoreStatus {
   configured: boolean;
   bytes: number;
   updatedAt: string | null;
+  health: YouTubeCookieHealth;
 }
 
 function cookieKey(line: string): string | null {
@@ -58,6 +69,35 @@ export class YouTubeCookieStore {
   ) {}
 
   private get generationPath(): string { return `${this.filePath}.generation`; }
+  private get healthPath(): string { return `${this.filePath}.health.json`; }
+
+  async getHealth(): Promise<YouTubeCookieHealth> {
+    try {
+      const parsed = JSON.parse(await fs.readFile(this.healthPath, 'utf8')) as Partial<YouTubeCookieHealth>;
+      return {
+        state: parsed.state ?? 'unknown',
+        checkedAt: parsed.checkedAt ?? null,
+        refreshedAt: parsed.refreshedAt ?? null,
+        botCheckAt: parsed.botCheckAt ?? null,
+        message: parsed.message ?? null,
+      };
+    } catch {
+      return { state: 'unknown', checkedAt: null, refreshedAt: null, botCheckAt: null, message: null };
+    }
+  }
+
+  async setHealth(health: YouTubeCookieHealth): Promise<void> {
+    await fs.mkdir(path.dirname(this.filePath), { recursive: true, mode: 0o700 });
+    await fs.chmod(path.dirname(this.filePath), 0o700);
+    const temp = `${this.healthPath}.${crypto.randomUUID()}.tmp`;
+    try {
+      await fs.writeFile(temp, JSON.stringify(health), { mode: 0o600, flag: 'wx' });
+      await fs.rename(temp, this.healthPath);
+      await fs.chmod(this.healthPath, 0o600);
+    } finally {
+      await fs.rm(temp, { force: true }).catch(() => undefined);
+    }
+  }
 
   private async readGeneration(): Promise<string> {
     try { return (await fs.readFile(this.generationPath, 'utf8')).trim() || '0'; } catch { return '0'; }
@@ -96,9 +136,9 @@ export class YouTubeCookieStore {
   async status(): Promise<CookieStoreStatus> {
     try {
       const stat = await fs.stat(this.filePath);
-      return { configured: stat.isFile() && stat.size > 0, bytes: stat.size, updatedAt: stat.mtime.toISOString() };
+      return { configured: stat.isFile() && stat.size > 0, bytes: stat.size, updatedAt: stat.mtime.toISOString(), health: await this.getHealth() };
     } catch {
-      return { configured: false, bytes: 0, updatedAt: null };
+      return { configured: false, bytes: 0, updatedAt: null, health: await this.getHealth() };
     }
   }
 
@@ -114,6 +154,7 @@ export class YouTubeCookieStore {
         await fs.rename(tempPath, this.filePath);
         await fs.chmod(this.filePath, 0o600);
         await this.bumpGeneration();
+        await this.setHealth({ state: 'unknown', checkedAt: null, refreshedAt: null, botCheckAt: null, message: null });
       } finally {
         await fs.rm(tempPath, { force: true }).catch(() => undefined);
       }
@@ -125,6 +166,7 @@ export class YouTubeCookieStore {
     await this.withWriteLock(async () => {
       await fs.rm(this.filePath, { force: true });
       await this.bumpGeneration();
+      await this.setHealth({ state: 'unknown', checkedAt: null, refreshedAt: null, botCheckAt: null, message: null });
     });
   }
 
