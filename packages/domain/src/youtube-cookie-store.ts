@@ -35,7 +35,7 @@ function cookieKey(line: string): string | null {
   if (!line || line.startsWith('#')) return null;
   const fields = line.split('\t');
   if (fields.length !== 7) return null;
-  return [fields[0], fields[2], fields[5]].join('\t').toLowerCase();
+  return [fields[0].toLowerCase(), fields[2], fields[5]].join('\t');
 }
 
 export function validateNetscapeCookieFile(input: Buffer): void {
