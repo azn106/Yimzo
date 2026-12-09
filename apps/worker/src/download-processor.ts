@@ -40,6 +40,7 @@ import {
   verifyImageBufferDecodable,
   verifyValidMp3File,
   writeMp3Tags,
+  YouTubeCookieStore,
 } from '@yimsta/domain';
 import { validateAndCanonicalizeYouTubeUrl } from '@yimsta/shared';
 import { validateArtworkImageBuffer } from './safe-artwork-fetch.js';
@@ -359,6 +360,7 @@ export class YtDlpTrackExecutor implements TrackDownloadExecutor {
     private readonly retryBaseDelayMs = 1200,
     private readonly executablePrefixArgs: string[] = [],
     private readonly sigtermGraceMs = 1500,
+    private readonly cookieStore?: YouTubeCookieStore,
   ) {}
 
   async downloadAudio(params: {
@@ -404,18 +406,23 @@ export class YtDlpTrackExecutor implements TrackDownloadExecutor {
       if (params.signal?.aborted) {
         throw new Error('Download aborted');
       }
+      let privateCookiePath: string | null = null;
       try {
+        privateCookiePath = (await this.cookieStore?.createPrivateCopy()) ?? null;
         await execProcessGroupCommand(
           bin,
           [
             ...this.executablePrefixArgs,
+            ...(privateCookiePath ? ['--cookies', privateCookiePath] : []),
             '--no-playlist',
             '--max-filesize',
             '100M',
             '--js-runtimes',
             'node',
+            '--remote-components',
+            'ejs:github',
             '--extractor-args',
-            'youtube:player_client=android,web',
+            'youtube:player_client=tv_samsung,visionos,ios,android,web_embedded,mweb,web,tv',
             '--extract-audio',
             '--audio-format',
             format,
@@ -455,6 +462,11 @@ export class YtDlpTrackExecutor implements TrackDownloadExecutor {
         }
         if (attempt + 1 < this.maxAttempts) {
           await sleepAbortable(this.retryBaseDelayMs * (attempt + 1), params.signal);
+        }
+      } finally {
+        if (privateCookiePath && this.cookieStore) {
+          await this.cookieStore.mergePrivateCopy(privateCookiePath).catch(() => undefined);
+          await this.cookieStore.disposePrivateCopy(privateCookiePath).catch(() => undefined);
         }
       }
     }
