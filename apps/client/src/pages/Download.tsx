@@ -374,7 +374,11 @@ export default function DownloadMusic() {
 
     setStartingDownload(true);
     setPlaylistImportStatus(resumeCheckpoint ? `Resuming "${resumeCheckpoint.title}"...` : null);
-    setPlaylistImportErrors(resumeCheckpoint ? [...resumeCheckpoint.failures] : []);
+    setPlaylistImportErrors(
+      resumeCheckpoint && !(resumeCheckpoint.retryingFailedTracks && resumeCheckpoint.nextBatchOffset === 0 && !resumeCheckpoint.activeJobId)
+        ? [...resumeCheckpoint.failures]
+        : [],
+    );
     setPlaylistCheckpointWarning(null);
 
     const batchSize = 20;
@@ -764,7 +768,9 @@ export default function DownloadMusic() {
           <div className="min-w-0">
             <p className="text-xs font-bold text-amber-200">Interrupted playlist import</p>
             <p className="text-xs text-amber-100/80 mt-1">
-              "{pendingPlaylistImport.title}" — {Math.max(0, pendingPlaylistImport.tracks.length - pendingPlaylistImport.nextBatchOffset)} track(s) remain. The saved batch job will be checked before another batch is created.
+              "{pendingPlaylistImport.title}" — {pendingPlaylistImport.retryingFailedTracks
+                ? `${pendingPlaylistImport.tracks.length} failed track(s) are ready to retry in their original playlist positions.`
+                : `${Math.max(0, pendingPlaylistImport.tracks.length - pendingPlaylistImport.nextBatchOffset)} track(s) remain. The saved batch job will be checked before another batch is created.`}
             </p>
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -774,7 +780,7 @@ export default function DownloadMusic() {
               disabled={startingDownload}
               className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-black text-xs font-bold rounded-xl disabled:opacity-50"
             >
-              {startingDownload ? 'Resuming...' : 'Resume Import'}
+              {startingDownload ? 'Resuming...' : pendingPlaylistImport.retryingFailedTracks ? 'Retry Failed Tracks' : 'Resume Import'}
             </button>
             <button
               type="button"
@@ -1065,7 +1071,7 @@ export default function DownloadMusic() {
             </div>
 
             <div className="flex items-center gap-3">
-              {activeJob.tracks.some(t => t.status === 'failed') && (
+              {!pendingPlaylistImport && activeJob.tracks.some(t => t.status === 'failed') && (
                 <button
                   type="button"
                   onClick={handleRetryFailed}
