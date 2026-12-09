@@ -1,6 +1,13 @@
 import { useState, useEffect, FormEvent } from 'react';
 import { Link, useOutletContext } from 'react-router-dom';
-import { splitPlaylistTracks } from '../lib/playlist-import.js';
+import {
+  clearPlaylistImportCheckpoint,
+  loadPlaylistImportCheckpoint,
+  savePlaylistImportCheckpoint,
+  splitPlaylistTracks,
+  type PlaylistImportCheckpoint,
+  type PersistedPlaylistTrack,
+} from '../lib/playlist-import.js';
 import { 
   Download, Search, Sparkles, Music, Disc, RefreshCw, CheckCircle2, 
   XCircle, AlertCircle, Settings as SettingsIcon, Play, HardDrive, 
@@ -12,8 +19,10 @@ interface ResolvedTrack {
   artist: string;
   album: string;
   trackNumber?: number;
+  totalTracks?: number;
   discNumber?: number;
   releaseYear?: number;
+  releaseDate?: string;
   artworkUrl?: string;
   duration?: number;
   sourceUrl?: string;
@@ -87,6 +96,8 @@ export default function DownloadMusic() {
   const [startingDownload, setStartingDownload] = useState(false);
   const [playlistImportStatus, setPlaylistImportStatus] = useState<string | null>(null);
   const [playlistImportErrors, setPlaylistImportErrors] = useState<string[]>([]);
+  const [pendingPlaylistImport, setPendingPlaylistImport] = useState<PlaylistImportCheckpoint | null>(null);
+  const [playlistCheckpointWarning, setPlaylistCheckpointWarning] = useState<string | null>(null);
 
   // Fetch libraries & default settings on mount
   useEffect(() => {
@@ -94,6 +105,17 @@ export default function DownloadMusic() {
       fetchLibraries();
     }
   }, [user]);
+
+  useEffect(() => {
+    const checkpoint = loadPlaylistImportCheckpoint();
+    if (checkpoint) {
+      setPendingPlaylistImport(checkpoint);
+      const remaining = Math.max(0, checkpoint.tracks.length - checkpoint.nextBatchOffset);
+      setPlaylistImportStatus(
+        `An interrupted import of "${checkpoint.title}" can be resumed (${remaining} track(s) remain).`,
+      );
+    }
+  }, []);
 
   // Poll active job status if present
   useEffect(() => {
