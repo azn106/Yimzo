@@ -799,16 +799,15 @@ export class TrackPipelineProcessor {
     signal?: AbortSignal;
   }): Promise<{ buffer: Buffer; mime: 'image/jpeg' | 'image/png' | 'image/webp' } | null> {
     const embedded = await readEmbeddedSongArtwork(params.audioPath);
-    if (embedded) return embedded;
-
     const skipUnmockedRemoteInTest =
       process.env.NODE_ENV === 'test' &&
       !this.deps.requireEmbeddedArtwork &&
       !this.deps.fetchFn &&
       !this.deps.fetchArtworkFn;
 
+    let resolved: ResolvedSongArtwork | null = null;
     if (!skipUnmockedRemoteInTest) {
-      const resolved = await this.artworkResolver.resolve(
+      resolved = await this.artworkResolver.resolve(
         {
           title: params.title,
           artist: params.artist,
@@ -821,17 +820,24 @@ export class TrackPipelineProcessor {
         },
         { signal: params.signal },
       );
-      if (resolved) {
+      // A canonical provider match takes priority over whatever thumbnail
+      // yt-dlp happened to embed in the downloaded audio.
+      if (resolved && !resolved.source.startsWith('youtube')) {
         return { buffer: resolved.buffer, mime: resolved.mime };
       }
     }
 
+    // Prefer a previously verified catalogue cover over unverified embedded
+    // audio art. This also preserves the correct cover when replacing a file.
     for (const candidatePath of params.existingArtworkPaths ?? []) {
       const existing = await this.readCatalogArtworkBuffer(candidatePath);
       if (existing) return existing;
     }
 
-    return null;
+    if (embedded) return embedded;
+    // Video thumbnails are a last resort when no canonical or catalogue art
+    // exists; they must never override a real song/album cover.
+    return resolved ? { buffer: resolved.buffer, mime: resolved.mime } : null;
   }
 
   private async resolveReplacementArtwork(params: {
