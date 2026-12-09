@@ -369,6 +369,69 @@ describe('download pipeline embedded song artwork', () => {
     });
   });
 
+  it('keeps verified catalogue artwork ahead of an unrelated embedded replacement thumbnail', async () => {
+    const dir = await createTempDir();
+    const catalogArtwork = await createCover(dir, 'jpg');
+    const wrongEmbeddedThumbnail = await createCover(dir, 'png');
+
+    const h = await createPipelineHarness(dir, {
+      requireEmbeddedArtwork: true,
+      downloadAudioImpl: async (targetPath) => {
+        await createAudioFile(path.dirname(targetPath), path.basename(targetPath));
+        await writeMp3Tags(targetPath, {
+          title: 'Snooze',
+          artist: 'SZA',
+          artworkBuffer: wrongEmbeddedThumbnail,
+          artworkMime: 'image/png',
+          variant: 'original',
+        });
+      },
+      fetchArtworkFn: async () => null,
+    });
+
+    const catalogArtworkPath = path.join(h.artworkDir, 'verified-snooze-cover.jpg');
+    await fs.writeFile(catalogArtworkPath, catalogArtwork);
+    const seedAudio = await createAudioFile(path.join(h.libDir, 'SZA'), 'SZA - Snooze.mp3');
+    const artist = await h.catalogRepo.getOrCreateArtist('SZA');
+    const song = await h.catalogRepo.upsertSongFromScan({
+      libraryId: h.library.id,
+      primaryArtistId: artist.id,
+      artistIds: [artist.id],
+      albumId: null,
+      title: 'Snooze',
+      normalizedTitle: 'snooze',
+      audioPath: seedAudio,
+      isInstrumental: false,
+      duration: 180,
+      fileSize: 12000,
+      format: 'mp3',
+      artworkPath: catalogArtworkPath,
+    });
+    await h.mediaStorage.stageAndActivate({
+      songId: song.id,
+      variant: 'original',
+      sourceFilePath: seedAudio,
+    });
+
+    const job = await h.pipelineService.scheduleReplacement(song.id, {
+      youtubeUrl: 'https://www.youtube.com/watch?v=rep12345678',
+      reSeparateInstrumental: true,
+      refetchLyrics: false,
+    });
+    await h.processor.processReplaceAudioJob(job.id);
+    expect((await h.pipelineRepo.findReplacementJob(job.id))?.status).toBe('completed');
+
+    const updated = (await h.catalogRepo.findSongById(song.id))!;
+    await verifyEmbeddedSongArtwork(updated.mainAudioPath!, {
+      buffer: catalogArtwork,
+      mime: 'image/jpeg',
+    });
+    await verifyEmbeddedSongArtwork(updated.instrumentalAudioPath!, {
+      buffer: catalogArtwork,
+      mime: 'image/jpeg',
+    });
+  });
+
   it('ignores corrupt embedded APIC frames during processTrackJob and recovers fallback artwork or fails closed', async () => {
     const dir = await createTempDir();
     const validCover = await createCover(dir, 'jpg');
