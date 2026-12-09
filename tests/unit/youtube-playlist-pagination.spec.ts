@@ -84,7 +84,11 @@ describe('YouTube playlist pagination', () => {
 
   it('preserves repeated videos by source index when YouTube omits occurrence IDs', async () => {
     const requests: any[] = [];
-    const fetchFn = async (_input: RequestInfo | URL, init?: RequestInit) => {
+    const fetchFn = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const requestUrl = String(input);
+      if (!requestUrl.includes('youtubei/v1/browse')) {
+        return new Response('Provider enrichment disabled in pagination test', { status: 503 });
+      }
       const body = JSON.parse(String(init?.body || '{}'));
       requests.push(body);
       if (!body.continuation) {
