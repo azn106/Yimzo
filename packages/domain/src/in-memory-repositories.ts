@@ -1403,9 +1403,10 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
     const pl = this.store.data.playlists.find((p) => p.id === playlistId && p.userId === userId);
     if (!pl) throw new Error('Playlist not found or access denied');
     let nextPos = this.store.data.playlistSongs.filter((ps) => ps.playlistId === playlistId).length;
+    let nextOccurrenceId = this.store.data.playlistSongs.reduce((max, row) => Math.max(max, row.id ?? 0), 0) + 1;
     for (const songId of songIds) {
       if (!this.store.data.playlistSongs.some((ps) => ps.playlistId === playlistId && ps.songId === songId)) {
-        this.store.data.playlistSongs.push({ playlistId, songId, position: nextPos++ });
+        this.store.data.playlistSongs.push({ id: nextOccurrenceId++, playlistId, songId, position: nextPos++ });
       }
     }
   }
@@ -1417,6 +1418,7 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
   ): Promise<void> {
     const playlist = this.store.data.playlists.find((entry) => entry.id === playlistId && entry.userId === userId);
     if (!playlist) throw new Error('Playlist not found or access denied');
+    let nextOccurrenceId = this.store.data.playlistSongs.reduce((max, row) => Math.max(max, row.id ?? 0), 0) + 1;
     for (const item of items) {
       const existing = this.store.data.playlistSongs.find((entry) =>
         entry.playlistId === playlistId && entry.sourcePosition === item.sourcePosition
@@ -1426,6 +1428,7 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
         existing.position = item.sourcePosition;
       } else {
         this.store.data.playlistSongs.push({
+          id: nextOccurrenceId++,
           playlistId,
           songId: item.songId,
           position: item.sourcePosition,
