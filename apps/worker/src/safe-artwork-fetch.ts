@@ -15,6 +15,7 @@ export interface ArtworkAddressRecord {
 }
 
 export interface FetchArtworkOptions {
+  signal?: AbortSignal;
   maxAttempts?: number;
   retryDelayMs?: number;
   lookupFn?: (hostname: string) => Promise<ArtworkAddressRecord[]>;
@@ -211,8 +212,19 @@ function isRetryableArtworkStatus(status: number): boolean {
   return status === 408 || status === 425 || status === 429 || status >= 500;
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return Promise.reject(new Error('Artwork request was aborted'));
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new Error('Artwork request was aborted'));
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
 }
 
 export async function validateArtworkImageBuffer(
@@ -235,6 +247,9 @@ async function fetchArtworkOnce(
   }
 
   const controller = new AbortController();
+  const abortFromCaller = () => controller.abort();
+  if (options?.signal?.aborted) controller.abort();
+  else options?.signal?.addEventListener('abort', abortFromCaller, { once: true });
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
   try {
@@ -275,6 +290,7 @@ async function fetchArtworkOnce(
     return null;
   } finally {
     clearTimeout(timer);
+    options?.signal?.removeEventListener('abort', abortFromCaller);
   }
 }
 
@@ -286,10 +302,12 @@ export async function fetchArtworkSafely(
   const retryDelayMs = options?.retryDelayMs ?? (process.env.NODE_ENV === 'test' ? 10 : 250);
 
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    if (options?.signal?.aborted) throw new Error('Artwork request was aborted');
     try {
       const result = await fetchArtworkOnce(input, options);
       return result;
     } catch (error) {
+      if (options?.signal?.aborted) throw new Error('Artwork request was aborted');
       if (error instanceof BlockedArtworkAddressError) {
         return null;
       }
@@ -297,7 +315,7 @@ export async function fetchArtworkSafely(
         return null;
       }
       if (attempt + 1 < maxAttempts) {
-        await sleep(retryDelayMs * (attempt + 1));
+        await sleep(retryDelayMs * (attempt + 1), options?.signal);
         continue;
       }
       return null;
