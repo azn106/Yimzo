@@ -2,6 +2,7 @@ import { useState, useEffect, FormEvent } from 'react';
 import { Link, useOutletContext } from 'react-router-dom';
 import {
   clearPlaylistImportCheckpoint,
+  getUnresolvedPlaylistTrackPositions,
   loadPlaylistImportCheckpoint,
   savePlaylistImportCheckpoint,
   splitPlaylistTracks,
@@ -585,8 +586,16 @@ export default function DownloadMusic() {
           throw new Error(`Batch ${batchNumber} was cancelled; remaining batches were not started. Resume will retry this batch.`);
         }
 
+        const unresolvedPositions = new Set(getUnresolvedPlaylistTrackPositions(
+          batch.length,
+          finished.tracks.map((track: any) => Number(track.position)),
+        ));
         const successful = finished.tracks
-          .filter((track: any) => track.status === 'completed' && Number(track.songId) > 0)
+          .filter((track: any) =>
+            track.status === 'completed' &&
+            Number(track.songId) > 0 &&
+            !unresolvedPositions.has(Number(track.position)),
+          )
           .sort((a: any, b: any) => Number(a.position ?? 0) - Number(b.position ?? 0));
         if (playlistId !== null && successful.length > 0) {
           const items = successful.map((track: any) => {
@@ -607,6 +616,13 @@ export default function DownloadMusic() {
             throw new Error(addPayload.error || `Could not add completed songs from batch ${batchNumber} to the playlist`);
           }
           completedSongs += items.length;
+        }
+
+        for (const missingPosition of unresolvedPositions) {
+          const missingTrack = batch[missingPosition] as ResolvedTrack & { sourcePosition: number };
+          const failure = `${missingTrack.title} — ${missingTrack.artist}: Worker did not return exactly one result for this playlist position`;
+          if (!failures.includes(failure)) failures.push(failure);
+          failedTrackEntries.set(missingTrack.sourcePosition, toPersistedPlaylistTrack(missingTrack));
         }
 
         for (const track of finished.tracks) {
