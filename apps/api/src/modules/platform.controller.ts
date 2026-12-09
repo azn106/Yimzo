@@ -26,6 +26,7 @@ import {
   KaraokeDefaultsSettingsPayloadSchema,
   LyricsAppearancePayloadSchema,
 } from '@yimsta/contracts';
+import { YouTubeCookieStore, YOUTUBE_COOKIE_MAX_BYTES } from '@yimsta/domain';
 import { requireAdmin, requireUser } from '../runtime/auth-guards.js';
 import { YIMSTA_CONTEXT, type YimstaContext } from '../runtime/yimsta-context.js';
 
@@ -244,6 +245,40 @@ export class PlatformController {
     return { fonts };
   }
 
+  private getYouTubeCookieStore(): YouTubeCookieStore {
+    if (!this.ctx.redis) throw new BadRequestException('YouTube cookie management requires Redis');
+    const filePath =
+      process.env.YOUTUBE_COOKIES_FILE ??
+      path.join(this.ctx.config.storage.dataDir, 'secrets', 'youtube', 'cookies.txt');
+    return new YouTubeCookieStore(filePath, this.ctx.redis);
+  }
+
+  @Get('youtube/cookies')
+  async getYouTubeCookieStatus(@Req() req: Request) {
+    await requireAdmin(this.ctx, req);
+    return this.getYouTubeCookieStore().status();
+  }
+
+  @Post('youtube/cookies')
+  @UseInterceptors(FileInterceptor('cookies', { limits: { fileSize: YOUTUBE_COOKIE_MAX_BYTES, files: 1 } }))
+  async uploadYouTubeCookies(@Req() req: Request, @UploadedFile() file?: { originalname: string; buffer: Buffer }) {
+    await requireAdmin(this.ctx, req);
+    if (!file?.buffer?.length) throw new BadRequestException('Upload a Netscape cookies.txt file');
+    try {
+      return await this.getYouTubeCookieStore().upload(file.buffer);
+    } catch (error) {
+      const code = error instanceof Error ? error.message : 'COOKIE_UPLOAD_FAILED';
+      throw new BadRequestException({ code, error: 'YouTube cookie file was rejected' });
+    }
+  }
+
+  @Delete('youtube/cookies')
+  @HttpCode(200)
+  async deleteYouTubeCookies(@Req() req: Request) {
+    await requireAdmin(this.ctx, req);
+    await this.getYouTubeCookieStore().remove();
+    return { ok: true };
+  }
   @Post('fonts')
   @UseInterceptors(FileInterceptor('font'))
   async uploadFont(
