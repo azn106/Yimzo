@@ -707,6 +707,45 @@ export default function DownloadMusic() {
         </Link>
       </div>
 
+      {pendingPlaylistImport && (
+        <div className="p-4 bg-amber-950/30 border border-amber-500/30 rounded-2xl flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-xs font-bold text-amber-200">Interrupted playlist import</p>
+            <p className="text-xs text-amber-100/80 mt-1">
+              "{pendingPlaylistImport.title}" — {Math.max(0, pendingPlaylistImport.tracks.length - pendingPlaylistImport.nextBatchOffset)} track(s) remain. The saved batch job will be checked before another batch is created.
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => handleStartDownload(pendingPlaylistImport)}
+              disabled={startingDownload}
+              className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-black text-xs font-bold rounded-xl disabled:opacity-50"
+            >
+              {startingDownload ? 'Resuming...' : 'Resume Import'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                clearPlaylistImportCheckpoint();
+                setPendingPlaylistImport(null);
+                setPlaylistCheckpointWarning(null);
+                setPlaylistImportStatus('Resume data discarded. Any already queued batch will continue, but remaining batches will not start.');
+              }}
+              disabled={startingDownload}
+              className="px-3 py-2 bg-white/5 hover:bg-white/10 text-zinc-300 text-xs font-semibold rounded-xl border border-white/10 disabled:opacity-50"
+            >
+              Discard
+            </button>
+          </div>
+        </div>
+      )}
+      {playlistCheckpointWarning && (
+        <div className="p-3 bg-amber-950/30 border border-amber-500/30 rounded-xl text-amber-200 text-xs">
+          {playlistCheckpointWarning}
+        </div>
+      )}
+
       {/* Input / Search Bar Card */}
       <div className="bg-[#141622] border border-white/10 rounded-3xl p-6 md:p-8 shadow-2xl space-y-4">
         <form onSubmit={handleResolve} className="space-y-4">
@@ -858,8 +897,8 @@ export default function DownloadMusic() {
             {/* Action Download Button */}
             <button
               type="button"
-              onClick={handleStartDownload}
-              disabled={selectedIndices.size === 0 || startingDownload || libraries.length === 0}
+              onClick={() => handleStartDownload()}
+              disabled={selectedIndices.size === 0 || startingDownload || libraries.length === 0 || Boolean(pendingPlaylistImport)}
               className="px-6 py-3 bg-[#F472B6] hover:bg-[#DB2777] text-white text-xs font-bold rounded-xl transition-all shadow-lg shadow-[#F472B6]/25 flex items-center gap-2 disabled:opacity-50"
             >
               {startingDownload ? (
