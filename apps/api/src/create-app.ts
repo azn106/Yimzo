@@ -15,6 +15,7 @@ import type { ConsistencyVerificationResult, StoredOutboxEvent } from '@yimsta/d
 import cookieParser from 'cookie-parser';
 import express from 'express';
 import type { ServerOptions } from 'socket.io';
+import { YouTubeCookieRefreshService, YouTubeCookieStore, startYouTubeCookieRefreshLoop } from '@yimsta/domain';
 import { AppModule } from './app.module.js';
 import { KaraokeGateway } from './realtime/karaoke.gateway.js';
 import { YimstaExceptionFilter } from './runtime/error-filter.js';
@@ -579,6 +580,7 @@ export async function createYimstaNestApp(
 
   let outboxTimer: NodeJS.Timeout | null = null;
   let reaperTimer: NodeJS.Timeout | null = null;
+  let stopYouTubeCookieRefresh: (() => void) | null = null;
 
   if (options.enableBackgroundLoops) {
     outboxTimer = setInterval(() => {
@@ -593,6 +595,18 @@ export async function createYimstaNestApp(
       });
     }, ctx.config.hostHeartbeatSweepIntervalMs);
 
+    if (ctx.redis) {
+      const cookiePath = process.env.YOUTUBE_COOKIES_FILE ?? `${ctx.config.storage.dataDir}/secrets/youtube/cookies.txt`;
+      const cookieStore = new YouTubeCookieStore(cookiePath, ctx.redis);
+      const rawInterval = Number(process.env.YOUTUBE_COOKIES_REFRESH_MINUTES ?? '15');
+      const intervalMinutes = Number.isFinite(rawInterval) ? rawInterval : 15;
+      stopYouTubeCookieRefresh = startYouTubeCookieRefreshLoop(
+        new YouTubeCookieRefreshService(cookieStore),
+        intervalMinutes,
+        (health) => ctx.logger.info({ state: health.state }, 'YouTube cookie keep-alive check completed'),
+      );
+    }
+
 
   }
 
@@ -605,6 +619,7 @@ export async function createYimstaNestApp(
     async close() {
       if (outboxTimer) clearInterval(outboxTimer);
       if (reaperTimer) clearInterval(reaperTimer);
+      stopYouTubeCookieRefresh?.();
       if (authTransportRetryTimer) {
         clearTimeout(authTransportRetryTimer);
         authTransportRetryTimer = null;
