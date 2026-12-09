@@ -57,6 +57,25 @@ export class YouTubeCookieStore {
     private readonly lockTtlMs = 15_000,
   ) {}
 
+  private get generationPath(): string { return `${this.filePath}.generation`; }
+
+  private async readGeneration(): Promise<string> {
+    try { return (await fs.readFile(this.generationPath, 'utf8')).trim() || '0'; } catch { return '0'; }
+  }
+
+  private async bumpGeneration(): Promise<string> {
+    const next = (BigInt(await this.readGeneration()) + 1n).toString();
+    const temp = `${this.generationPath}.${crypto.randomUUID()}.tmp`;
+    try {
+      await fs.writeFile(temp, next, { mode: 0o600, flag: 'wx' });
+      await fs.rename(temp, this.generationPath);
+      await fs.chmod(this.generationPath, 0o600);
+    } finally {
+      await fs.rm(temp, { force: true }).catch(() => undefined);
+    }
+    return next;
+  }
+
   private async withWriteLock<T>(operation: () => Promise<T>): Promise<T> {
     const token = crypto.randomUUID();
     const deadline = Date.now() + this.lockTtlMs;
@@ -87,12 +106,14 @@ export class YouTubeCookieStore {
     validateNetscapeCookieFile(input);
     return this.withWriteLock(async () => {
       await fs.mkdir(path.dirname(this.filePath), { recursive: true, mode: 0o700 });
+      await fs.chmod(path.dirname(this.filePath), 0o700);
       const tempPath = path.join(path.dirname(this.filePath), `.cookies-${crypto.randomUUID()}.tmp`);
       try {
         await fs.writeFile(tempPath, input, { mode: 0o600, flag: 'wx' });
         await fs.chmod(tempPath, 0o600);
         await fs.rename(tempPath, this.filePath);
         await fs.chmod(this.filePath, 0o600);
+        await this.bumpGeneration();
       } finally {
         await fs.rm(tempPath, { force: true }).catch(() => undefined);
       }
@@ -103,27 +124,27 @@ export class YouTubeCookieStore {
   async remove(): Promise<void> {
     await this.withWriteLock(async () => {
       await fs.rm(this.filePath, { force: true });
+      await this.bumpGeneration();
     });
   }
 
   /** Creates an isolated 0600 copy for one yt-dlp process. Caller must dispose it. */
   async createPrivateCopy(): Promise<string | null> {
-    try {
-      await fs.access(this.filePath);
-    } catch {
-      return null;
-    }
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'yimzo-youtube-cookies-'));
-    await fs.chmod(dir, 0o700);
-    const copyPath = path.join(dir, 'cookies.txt');
-    try {
-      await fs.copyFile(this.filePath, copyPath);
-      await fs.chmod(copyPath, 0o600);
-      return copyPath;
-    } catch (error) {
-      await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);
-      throw error;
-    }
+    return this.withWriteLock(async () => {
+      try { await fs.access(this.filePath); } catch { return null; }
+      const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'yimzo-youtube-cookies-'));
+      await fs.chmod(dir, 0o700);
+      const copyPath = path.join(dir, 'cookies.txt');
+      try {
+        await fs.copyFile(this.filePath, copyPath);
+        await fs.chmod(copyPath, 0o600);
+        await fs.writeFile(path.join(dir, '.generation'), await this.readGeneration(), { mode: 0o600, flag: 'wx' });
+        return copyPath;
+      } catch (error) {
+        await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);
+        throw error;
+      }
+    });
   }
 
   /** Merge a yt-dlp-mutated private jar into the newest shared jar without clobbering unrelated rows. */
@@ -145,6 +166,8 @@ export class YouTubeCookieStore {
     if (!incomingCookies.size) return;
 
     await this.withWriteLock(async () => {
+      const privateGeneration = await fs.readFile(path.join(path.dirname(privatePath), '.generation'), 'utf8').catch(() => '');
+      if (!privateGeneration || privateGeneration.trim() !== await this.readGeneration()) return;
       let currentText = NETSCAPE_HEADER + '\n';
       try {
         currentText = await fs.readFile(this.filePath, 'utf8');
@@ -173,6 +196,7 @@ export class YouTubeCookieStore {
       const output = Buffer.from(merged.join('\n').replace(/\n*$/, '\n'), 'utf8');
       validateNetscapeCookieFile(output);
       await fs.mkdir(path.dirname(this.filePath), { recursive: true, mode: 0o700 });
+      await fs.chmod(path.dirname(this.filePath), 0o700);
       const tempPath = path.join(path.dirname(this.filePath), `.cookies-${crypto.randomUUID()}.tmp`);
       try {
         await fs.writeFile(tempPath, output, { mode: 0o600, flag: 'wx' });
