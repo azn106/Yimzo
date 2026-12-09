@@ -30,12 +30,12 @@ export function splitPlaylistTracks<T>(
 /** Return source positions without exactly one worker result (missing or duplicated). */
 export function getUnresolvedPlaylistTrackPositions(
   expectedTrackCount: number,
-  returnedPositions: readonly number[],
+  returnedPositions: readonly unknown[],
 ): number[] {
   if (!Number.isSafeInteger(expectedTrackCount) || expectedTrackCount < 0) return [];
   const counts = new Map<number, number>();
   for (const position of returnedPositions) {
-    if (Number.isSafeInteger(position) && position >= 0 && position < expectedTrackCount) {
+    if (typeof position === 'number' && Number.isSafeInteger(position) && position >= 0 && position < expectedTrackCount) {
       counts.set(position, (counts.get(position) ?? 0) + 1);
     }
   }
