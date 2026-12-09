@@ -36,10 +36,8 @@ export interface PersistedPlaylistTrack {
   duration?: number;
   trackNumber?: number;
   totalTracks?: number;
-  totalTracks?: number;
   discNumber?: number;
   releaseYear?: number;
-  releaseDate?: string;
   releaseDate?: string;
   genre?: string;
   isrc?: string;
