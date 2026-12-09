@@ -409,7 +409,7 @@ export class YtDlpTrackExecutor implements TrackDownloadExecutor {
       }
       let privateCookiePath: string | null = null;
       try {
-        privateCookiePath = (await this.cookieStore?.createPrivateCopy()) ?? null;
+        privateCookiePath = (await this.cookieStore?.createPrivateCopy().catch(() => null)) ?? null;
         await execProcessGroupCommand(
           bin,
           [
@@ -458,7 +458,7 @@ export class YtDlpTrackExecutor implements TrackDownloadExecutor {
         return;
       } catch (err) {
         lastError = err;
-        if (this.cookieStore) {
+        if (privateCookiePath && this.cookieStore) {
           await noteYouTubeYtDlpMessage(this.cookieStore, err instanceof Error ? err.message : String(err)).catch(() => undefined);
         }
         if (params.signal?.aborted) {
