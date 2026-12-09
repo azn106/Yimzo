@@ -1413,19 +1413,26 @@ export default function Library() {
     const reordered = currentSongs.map((s, idx) => ({ ...s, position: idx }));
     setSelectedPlaylist({ ...selectedPlaylist, songs: reordered });
 
-    // Send to backend
+    // Persist the complete occurrence order. Roll back the optimistic update if the API rejects it.
     try {
       const songOrders = reordered.map((s, idx) => ({
         playlistSongId: s.playlistSongId,
         position: idx,
       }));
-      await fetch(`/api/playlists/${selectedPlaylist.id}/songs/reorder`, {
+      const response = await fetch(`/api/playlists/${selectedPlaylist.id}/songs/reorder`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ songOrders }),
       });
+      if (!response.ok) {
+        throw new Error(`Playlist reorder failed (HTTP ${response.status})`);
+      }
     } catch (e) {
       console.error('Failed to save song reorder:', e);
+      setSelectedPlaylist((prev) => prev?.id === selectedPlaylist.id
+        ? { ...prev, songs: currentSongs }
+        : prev);
+      alert(e instanceof Error ? e.message : 'Failed to save playlist order');
     }
   };
 
