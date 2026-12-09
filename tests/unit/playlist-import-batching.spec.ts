@@ -32,6 +32,9 @@ describe('playlist import batching', () => {
     expect(getUnresolvedPlaylistTrackPositions(4, [0, 1, 1, 3])).toEqual([1, 2]);
     expect(getUnresolvedPlaylistTrackPositions(3, [0, 1, 2])).toEqual([]);
     expect(getUnresolvedPlaylistTrackPositions(2, [0, 1, 9])).toEqual([]);
+    // Missing/null/string positions must never be coerced into a valid index (especially 0).
+    expect(getUnresolvedPlaylistTrackPositions(2, [null, '1'])).toEqual([0, 1]);
+    expect(getUnresolvedPlaylistTrackPositions(2, [0, null])).toEqual([1]);
   });
 
   it('persists and restores an interrupted playlist import checkpoint', () => {
