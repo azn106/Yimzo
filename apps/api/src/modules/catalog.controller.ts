@@ -15,6 +15,7 @@ import {
   ParseIntPipe,
   Patch,
   Post,
+  Put,
   Query,
   Req,
   Res,
@@ -923,6 +924,34 @@ export class CatalogController {
     const input = AddImportedPlaylistSongsSchema.parse(body);
     await this.ctx.catalogRepo.addImportedSongsToPlaylist(id, user.sub, input.items);
     return { ok: true, importedOccurrences: input.items.length };
+  }
+
+  @Put('playlists/:id/songs/reorder')
+  async reorderPlaylistSongs(
+    @Req() req: Request,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: unknown,
+  ) {
+    const user = await requireUser(this.ctx, req);
+    const songOrders = (body as { songOrders?: unknown } | null)?.songOrders;
+    if (!Array.isArray(songOrders) || songOrders.length > 10000) {
+      throw new BadRequestException('songOrders must be an array of at most 10,000 playlist occurrences');
+    }
+    const seenIds = new Set<number>();
+    const seenPositions = new Set<number>();
+    const orders = songOrders.map((entry) => {
+      const item = entry as { playlistSongId?: unknown; position?: unknown };
+      const playlistSongId = Number(item?.playlistSongId);
+      const position = Number(item?.position);
+      if (!Number.isSafeInteger(playlistSongId) || playlistSongId <= 0 || !Number.isSafeInteger(position) || position < 0 || seenIds.has(playlistSongId) || seenPositions.has(position)) {
+        throw new BadRequestException('Each playlist reorder entry must have a unique occurrence ID and position');
+      }
+      seenIds.add(playlistSongId);
+      seenPositions.add(position);
+      return { playlistSongId, position };
+    });
+    await this.ctx.catalogRepo.reorderPlaylistOccurrences(id, user.sub, orders);
+    return { ok: true };
   }
 
   @Delete('playlists/:id/songs/:songId')
