@@ -251,10 +251,11 @@ export default function DownloadMusic() {
           if (pages >= 200 || allTracks.length >= 10000) {
             throw new Error('This collection exceeds the safe limit of 10,000 tracks. No partial import was started.');
           }
+          const requestedOffset = nextOffset;
           const pageRes = await fetch('/api/downloader/resolve', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ query, limit: pageSize, offset: nextOffset }),
+            body: JSON.stringify({ query, limit: pageSize, offset: requestedOffset }),
           });
           const pageData: any = await pageRes.json().catch(() => ({}));
           if (!pageRes.ok) throw new Error(pageData.error || 'Playlist pagination failed');
@@ -265,8 +266,15 @@ export default function DownloadMusic() {
           if (pageTracks.length === 0 && pageData.hasMore) {
             throw new Error('Collection pagination stopped before all tracks were returned.');
           }
+          const reportedNextOffset = Number(pageData.nextOffset);
+          if (pageData.hasMore && Number.isSafeInteger(reportedNextOffset) &&
+              reportedNextOffset !== requestedOffset + pageTracks.length) {
+            throw new Error('Collection pagination returned a non-contiguous page; refusing to skip or duplicate playlist tracks.');
+          }
           allTracks.push(...pageTracks);
-          nextOffset = Number(pageData.nextOffset) || nextOffset + pageTracks.length;
+          nextOffset = Number.isSafeInteger(reportedNextOffset) && reportedNextOffset > requestedOffset
+            ? reportedNextOffset
+            : requestedOffset + pageTracks.length;
           data = { ...data, ...pageData, tracks: allTracks };
           pages += 1;
         }
