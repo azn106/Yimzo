@@ -32,10 +32,11 @@ export interface CookieStoreStatus {
 }
 
 function cookieKey(line: string): string | null {
-  if (!line || line.startsWith('#')) return null;
+  if (!line || (line.startsWith('#') && !line.startsWith('#HttpOnly_'))) return null;
   const fields = line.split('\t');
   if (fields.length !== 7) return null;
-  return [fields[0].toLowerCase(), fields[2], fields[5]].join('\t');
+  const domain = fields[0].replace(/^#HttpOnly_/, '');
+  return [domain.toLowerCase(), fields[2], fields[5]].join('\t');
 }
 
 export function validateNetscapeCookieFile(input: Buffer): void {
@@ -49,9 +50,9 @@ export function validateNetscapeCookieFile(input: Buffer): void {
   }
   let records = 0;
   for (const line of lines) {
-    if (!line || line.startsWith('#')) continue;
+    if (!line || (line.startsWith('#') && !line.startsWith('#HttpOnly_'))) continue;
     const fields = line.split('\t');
-    if (fields.length !== 7 || !fields[0] || !fields[2] || !fields[5]) {
+    if (fields.length !== 7 || !fields[0].replace(/^#HttpOnly_/, '') || !fields[2] || !fields[5]) {
       throw new Error('COOKIE_FILE_INVALID_RECORD');
     }
     if (!/^-?\d+$/.test(fields[4])) throw new Error('COOKIE_FILE_INVALID_EXPIRY');
