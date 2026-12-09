@@ -41,6 +41,7 @@ import {
   verifyValidMp3File,
   writeMp3Tags,
   YouTubeCookieStore,
+  noteYouTubeYtDlpMessage,
 } from '@yimsta/domain';
 import { validateAndCanonicalizeYouTubeUrl } from '@yimsta/shared';
 import { validateArtworkImageBuffer } from './safe-artwork-fetch.js';
@@ -457,6 +458,9 @@ export class YtDlpTrackExecutor implements TrackDownloadExecutor {
         return;
       } catch (err) {
         lastError = err;
+        if (this.cookieStore) {
+          await noteYouTubeYtDlpMessage(this.cookieStore, err instanceof Error ? err.message : String(err)).catch(() => undefined);
+        }
         if (params.signal?.aborted) {
           throw new Error('Download aborted');
         }
