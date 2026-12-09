@@ -1580,12 +1580,39 @@ export function scoreCandidate(
 
   const cleanTargetCoreTitle = cleanString(targetIntent.coreTitle);
   const cleanCandCoreTitle = cleanString(candIntent.coreTitle);
+  const cleanTargetTitle = cleanString(spotifyTrack.title);
+  const cleanCandTitle = cleanString(candidate.title);
+  const alteredTerms = [
+    'slowed',
+    'reverb',
+    'sped up',
+    'speed up',
+    'nightcore',
+    '8d audio',
+    '8d',
+    'bass boosted',
+  ];
+  const versionMismatch =
+    candIntent.isCover !== targetIntent.isCover ||
+    candIntent.isKaraoke !== targetIntent.isKaraoke ||
+    candIntent.isInstrumental !== targetIntent.isInstrumental ||
+    candIntent.isLive !== targetIntent.isLive ||
+    candIntent.isRemix !== targetIntent.isRemix ||
+    candIntent.isAcoustic !== targetIntent.isAcoustic ||
+    alteredTerms.some((term) =>
+      cleanCandTitle.includes(term) !== cleanTargetTitle.includes(term),
+    );
+  if (versionMismatch) {
+    const durationDiff =
+      spotifyTrack.duration > 0 && candidate.duration > 0
+        ? Math.abs(candidate.duration - spotifyTrack.duration)
+        : 999;
+    return { candidate, score: -1000, durationDiff, isCloseDuration: false };
+  }
   const cleanTargetArtist = cleanString(targetIntent.mainArtist);
   const cleanCandArtist = cleanString(
     (candidate.artist || '').replace(/([a-z])([A-Z])/g, '$1 $2'),
   );
-  const cleanCandTitle = cleanString(candidate.title);
-
   // 1. Core Title Similarity
   if (cleanCandCoreTitle === cleanTargetCoreTitle) {
     score += 100;
