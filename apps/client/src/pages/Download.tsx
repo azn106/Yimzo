@@ -1,5 +1,14 @@
 import { useState, useEffect, FormEvent } from 'react';
 import { Link, useOutletContext } from 'react-router-dom';
+import {
+  clearPlaylistImportCheckpoint,
+  getUnresolvedPlaylistTrackPositions,
+  loadPlaylistImportCheckpoint,
+  savePlaylistImportCheckpoint,
+  splitPlaylistTracks,
+  type PlaylistImportCheckpoint,
+  type PersistedPlaylistTrack,
+} from '../lib/playlist-import.js';
 import { 
   Download, Search, Sparkles, Music, Disc, RefreshCw, CheckCircle2, 
   XCircle, AlertCircle, Settings as SettingsIcon, Play, HardDrive, 
@@ -11,8 +20,10 @@ interface ResolvedTrack {
   artist: string;
   album: string;
   trackNumber?: number;
+  totalTracks?: number;
   discNumber?: number;
   releaseYear?: number;
+  releaseDate?: string;
   artworkUrl?: string;
   duration?: number;
   sourceUrl?: string;
@@ -28,6 +39,7 @@ interface ResolvedTrack {
 
 interface ResolvedResult {
   type: 'track' | 'album' | 'playlist' | 'search';
+  sourceType?: 'spotify' | 'youtube';
   id?: string;
   spotifyId?: string;
   title?: string;
@@ -66,6 +78,32 @@ interface ActiveJob {
   raw?: any;
 }
 
+function toPersistedPlaylistTrack(
+  track: ResolvedTrack & { sourcePosition: number },
+): PersistedPlaylistTrack {
+  return {
+    title: track.title,
+    artist: track.artist,
+    artists: track.artists,
+    album: track.album || '',
+    albumArtist: track.albumArtist,
+    duration: track.duration,
+    trackNumber: track.trackNumber,
+    totalTracks: track.totalTracks,
+    discNumber: track.discNumber,
+    releaseYear: track.releaseYear,
+    releaseDate: track.releaseDate,
+    genre: track.genre,
+    isrc: track.isrc,
+    spotifyId: track.spotifyId,
+    provenance: track.provenance,
+    spotifyUrl: track.spotifyUrl,
+    youtubeUrl: track.youtubeUrl,
+    artworkUrl: track.artworkUrl,
+    sourcePosition: track.sourcePosition,
+  };
+}
+
 export default function DownloadMusic() {
   const { user } = useOutletContext<{ user: any }>() || {};
   const [inputVal, setInputVal] = useState('');
@@ -85,6 +123,8 @@ export default function DownloadMusic() {
   const [startingDownload, setStartingDownload] = useState(false);
   const [playlistImportStatus, setPlaylistImportStatus] = useState<string | null>(null);
   const [playlistImportErrors, setPlaylistImportErrors] = useState<string[]>([]);
+  const [pendingPlaylistImport, setPendingPlaylistImport] = useState<PlaylistImportCheckpoint | null>(null);
+  const [playlistCheckpointWarning, setPlaylistCheckpointWarning] = useState<string | null>(null);
 
   // Fetch libraries & default settings on mount
   useEffect(() => {
@@ -92,6 +132,17 @@ export default function DownloadMusic() {
       fetchLibraries();
     }
   }, [user]);
+
+  useEffect(() => {
+    const checkpoint = loadPlaylistImportCheckpoint();
+    if (checkpoint) {
+      setPendingPlaylistImport(checkpoint);
+      const remaining = Math.max(0, checkpoint.tracks.length - checkpoint.nextBatchOffset);
+      setPlaylistImportStatus(
+        `An interrupted import of "${checkpoint.title}" can be resumed (${remaining} track(s) remain).`,
+      );
+    }
+  }, []);
 
   // Poll active job status if present
   useEffect(() => {
@@ -200,10 +251,11 @@ export default function DownloadMusic() {
           if (pages >= 200 || allTracks.length >= 10000) {
             throw new Error('This collection exceeds the safe limit of 10,000 tracks. No partial import was started.');
           }
+          const requestedOffset = nextOffset;
           const pageRes = await fetch('/api/downloader/resolve', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ query, limit: pageSize, offset: nextOffset }),
+            body: JSON.stringify({ query, limit: pageSize, offset: requestedOffset }),
           });
           const pageData: any = await pageRes.json().catch(() => ({}));
           if (!pageRes.ok) throw new Error(pageData.error || 'Playlist pagination failed');
@@ -214,8 +266,15 @@ export default function DownloadMusic() {
           if (pageTracks.length === 0 && pageData.hasMore) {
             throw new Error('Collection pagination stopped before all tracks were returned.');
           }
+          const reportedNextOffset = Number(pageData.nextOffset);
+          if (pageData.hasMore && Number.isSafeInteger(reportedNextOffset) &&
+              reportedNextOffset !== requestedOffset + pageTracks.length) {
+            throw new Error('Collection pagination returned a non-contiguous page; refusing to skip or duplicate playlist tracks.');
+          }
           allTracks.push(...pageTracks);
-          nextOffset = Number(pageData.nextOffset) || nextOffset + pageTracks.length;
+          nextOffset = Number.isSafeInteger(reportedNextOffset) && reportedNextOffset > requestedOffset
+            ? reportedNextOffset
+            : requestedOffset + pageTracks.length;
           data = { ...data, ...pageData, tracks: allTracks };
           pages += 1;
         }
@@ -296,21 +355,76 @@ export default function DownloadMusic() {
     setSelectedIndices(next);
   };
 
-  const handleStartDownload = async () => {
-    if (!result || selectedIndices.size === 0) return;
-    setStartingDownload(true);
-    setPlaylistImportStatus(null);
-    setPlaylistImportErrors([]);
+  const handleStartDownload = async (resumeCheckpoint?: PlaylistImportCheckpoint) => {
+    const activeResult: ResolvedResult | null = resumeCheckpoint
+      ? {
+          type: 'playlist',
+          sourceType: resumeCheckpoint.sourceType,
+          id: resumeCheckpoint.sourceId,
+          title: resumeCheckpoint.title,
+          artworkUrl: resumeCheckpoint.artworkUrl || undefined,
+          query: resumeCheckpoint.query,
+          tracks: resumeCheckpoint.tracks as ResolvedTrack[],
+        }
+      : result;
+    if (!activeResult || (!resumeCheckpoint && selectedIndices.size === 0)) return;
+    if (!resumeCheckpoint && pendingPlaylistImport) {
+      setPlaylistImportStatus('Resume or discard the interrupted playlist import before starting another one.');
+      return;
+    }
 
-    const chosenTracks = Array.from(selectedIndices)
-      .sort((a, b) => a - b)
-      .map((idx) => ({ ...result.tracks[idx], sourcePosition: idx }))
-      .filter((track) => Boolean(track.title));
+    const chosenTracks = resumeCheckpoint
+      ? resumeCheckpoint.tracks as (ResolvedTrack & { sourcePosition: number })[]
+      : Array.from(selectedIndices)
+          .sort((a, b) => a - b)
+          .map((idx) => ({ ...activeResult.tracks[idx], sourcePosition: idx }))
+          .filter((track) => Boolean(track.title));
+    if (chosenTracks.length === 0) return;
+
+    setStartingDownload(true);
+    setPlaylistImportStatus(resumeCheckpoint ? `Resuming "${resumeCheckpoint.title}"...` : null);
+    setPlaylistImportErrors(
+      resumeCheckpoint && !(resumeCheckpoint.retryingFailedTracks && resumeCheckpoint.nextBatchOffset === 0 && !resumeCheckpoint.activeJobId)
+        ? [...resumeCheckpoint.failures]
+        : [],
+    );
+    setPlaylistCheckpointWarning(null);
+
     const batchSize = 20;
-    const failures: string[] = [];
-    let playlistId: number | null = null;
-    let completedSongs = 0;
-    let lastJobCreatedAt = 0;
+    const retryingFailedTracks = Boolean(resumeCheckpoint?.retryingFailedTracks);
+    const isFreshRetry = Boolean(
+      retryingFailedTracks &&
+      resumeCheckpoint?.nextBatchOffset === 0 &&
+      !resumeCheckpoint.activeJobId,
+    );
+    const failures: string[] = resumeCheckpoint
+      ? (isFreshRetry ? [] : [...resumeCheckpoint.failures])
+      : [];
+    const failedTrackEntries = new Map<number, PersistedPlaylistTrack>(
+      (isFreshRetry ? [] : (resumeCheckpoint?.failedTracks ?? []))
+        .map((track) => [track.sourcePosition, track]),
+    );
+    let playlistId: number | null = resumeCheckpoint?.playlistId ?? null;
+    let completedSongs = resumeCheckpoint?.completedSongs ?? 0;
+    let lastJobCreatedAt = resumeCheckpoint?.lastJobCreatedAt ?? 0;
+    let checkpoint: PlaylistImportCheckpoint | null = resumeCheckpoint ? { ...resumeCheckpoint } : null;
+    const libraryId = resumeCheckpoint?.libraryId ?? (Number(selectedLibraryId) || libraries[0]?.id || 1);
+
+    const persistCheckpoint = (next: PlaylistImportCheckpoint) => {
+      checkpoint = next;
+      if (savePlaylistImportCheckpoint(next)) {
+        setPendingPlaylistImport(next);
+      } else {
+        setPendingPlaylistImport(null);
+        setPlaylistCheckpointWarning(
+          'Browser storage could not save the import checkpoint. Keep this page open until the playlist finishes.',
+        );
+      }
+    };
+
+    if (isFreshRetry && checkpoint) {
+      persistCheckpoint({ ...checkpoint, failures: [], failedTracks: [] });
+    }
 
     const createJob = async (tracks: ResolvedTrack[]) => {
       const res = await fetch('/api/downloader/jobs', {
@@ -318,8 +432,8 @@ export default function DownloadMusic() {
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          urlOrQuery: result.query || inputVal.trim(),
-          libraryId: Number(selectedLibraryId) || undefined,
+          urlOrQuery: activeResult.query || inputVal.trim(),
+          libraryId,
           tracks: tracks.map((track) => ({
             title: track.title,
             artist: track.artist,
@@ -328,10 +442,10 @@ export default function DownloadMusic() {
             albumArtist: track.albumArtist ?? undefined,
             duration: Number.isFinite(Number(track.duration)) ? Math.max(0, Math.round(Number(track.duration))) : undefined,
             trackNumber: track.trackNumber ?? undefined,
-            totalTracks: (track as any).totalTracks ?? undefined,
+            totalTracks: track.totalTracks ?? undefined,
             discNumber: track.discNumber ?? undefined,
             releaseYear: track.releaseYear ?? undefined,
-            releaseDate: (track as any).releaseDate ?? undefined,
+            releaseDate: track.releaseDate ?? undefined,
             genre: track.genre ?? undefined,
             isrc: track.isrc ?? undefined,
             spotifyId: track.spotifyId ?? undefined,
@@ -355,9 +469,11 @@ export default function DownloadMusic() {
 
     const waitForJob = async (jobId: string, batchNumber: number): Promise<ActiveJob> => {
       const startedAt = Date.now();
+      let missingPolls = 0;
       while (Date.now() - startedAt < 3 * 60 * 60 * 1000) {
         const latest = await fetchDownloadJob(jobId);
         if (latest) {
+          missingPolls = 0;
           setActiveJobId(jobId);
           setActiveJob(latest);
           const terminal = ['completed', 'failed', 'cancelled'].includes(latest.status)
@@ -365,9 +481,17 @@ export default function DownloadMusic() {
               ['completed', 'failed', 'cancelled'].includes(track.status),
             ));
           if (terminal) return latest;
+        } else {
+          missingPolls += 1;
+          if (missingPolls >= 20) {
+            // Keep the original job ID in the checkpoint. Clearing it here
+            // would make Resume create a second job for a batch that may still
+            // exist or be processing but is temporarily absent from the list.
+            throw new Error('The saved batch job could not be found. Its job ID and batch checkpoint were kept; resume will check the same job again rather than create a duplicate.');
+          }
         }
         setPlaylistImportStatus(
-          result.type === 'playlist'
+          activeResult.type === 'playlist'
             ? `Downloading batch ${batchNumber} of ${Math.ceil(chosenTracks.length / batchSize)} — ${completedSongs} songs added to Yimzo playlist`
             : `Downloading batch ${batchNumber} of ${Math.ceil(chosenTracks.length / batchSize)}`,
         );
@@ -377,52 +501,113 @@ export default function DownloadMusic() {
     };
 
     try {
-      if (result.type === 'playlist') {
-        const firstTrack = result.tracks[0];
-        const sourceType = firstTrack?.spotifyUrl ? 'spotify' : firstTrack?.youtubeUrl ? 'youtube' : undefined;
-        if (!sourceType || !result.id) {
-          throw new Error('The resolved playlist is missing its provider identity; refusing to create a duplicate or incorrectly named playlist.');
-        }
-        const importRes = await fetch('/api/playlists/import', {
-          method: 'POST',
-          credentials: 'include',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
+      if (activeResult.type === 'playlist') {
+        if (playlistId === null) {
+          const sourceType = activeResult.sourceType;
+          const sourceId = activeResult.id;
+          if (!sourceType || !sourceId) {
+            throw new Error('The resolved playlist is missing its provider identity; refusing to create a duplicate or incorrectly named playlist.');
+          }
+          const importRes = await fetch('/api/playlists/import', {
+            method: 'POST',
+            credentials: 'include',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              sourceType,
+              sourceId,
+              name: activeResult.title || 'Imported Playlist',
+              artworkUrl: activeResult.artworkUrl || null,
+            }),
+          });
+          const importPayload: any = await importRes.json().catch(() => ({}));
+          if (!importRes.ok || !importPayload.playlist?.id) {
+            throw new Error(importPayload.error || 'Could not create or reuse the Yimzo playlist');
+          }
+          playlistId = Number(importPayload.playlist.id);
+          setPlaylistImportStatus(
+            importPayload.artworkWarning
+              ? `Yimzo playlist created, but its cover could not be saved: ${importPayload.artworkWarning}`
+              : `Yimzo playlist ready: ${activeResult.title || 'Imported Playlist'}`,
+          );
+
+          const checkpointTracks = chosenTracks.map(toPersistedPlaylistTrack);
+          persistCheckpoint({
+            version: 1,
+            playlistId,
             sourceType,
-            sourceId: result.id,
-            name: result.title || 'Imported Playlist',
-            artworkUrl: result.artworkUrl || null,
-          }),
-        });
-        const importPayload: any = await importRes.json().catch(() => ({}));
-        if (!importRes.ok || !importPayload.playlist?.id) {
-          throw new Error(importPayload.error || 'Could not create or reuse the Yimzo playlist');
+            sourceId,
+            title: activeResult.title || 'Imported Playlist',
+            artworkUrl: activeResult.artworkUrl || null,
+            query: activeResult.query || inputVal.trim(),
+            libraryId,
+            tracks: checkpointTracks,
+            failedTracks: [],
+            retryingFailedTracks: false,
+            nextBatchOffset: 0,
+            activeJobId: null,
+            activeBatchOffset: null,
+            completedSongs: 0,
+            lastJobCreatedAt: 0,
+            failures: [],
+          });
+        } else {
+          setPlaylistImportStatus(`Resuming playlist "${activeResult.title}" from its saved batch checkpoint.`);
         }
-        playlistId = Number(importPayload.playlist.id);
-        setPlaylistImportStatus(
-          importPayload.artworkWarning
-            ? `Yimzo playlist created, but its cover could not be saved: ${importPayload.artworkWarning}`
-            : `Yimzo playlist ready: ${result.title || 'Imported Playlist'}`,
-        );
       }
 
-      for (let offset = 0; offset < chosenTracks.length; offset += batchSize) {
-        const batch = chosenTracks.slice(offset, offset + batchSize);
-        const batchNumber = Math.floor(offset / batchSize) + 1;
-        if (lastJobCreatedAt > 0) {
-          const waitMs = Math.max(0, 6100 - (Date.now() - lastJobCreatedAt));
-          if (waitMs > 0) await new Promise((resolve) => setTimeout(resolve, waitMs));
+      const batches = splitPlaylistTracks(chosenTracks, batchSize);
+      const startOffset = checkpoint?.nextBatchOffset ?? 0;
+      for (const { offset, batchNumber, tracks: batch } of batches.filter((item) => item.offset >= startOffset)) {
+        let jobId: string | null = null;
+        if (checkpoint?.activeJobId) {
+          if (checkpoint.activeBatchOffset !== offset) {
+            throw new Error('The saved playlist batch checkpoint does not match the next batch. No duplicate job was started.');
+          }
+          jobId = checkpoint.activeJobId;
+        } else {
+          if (lastJobCreatedAt > 0) {
+            const waitMs = Math.max(0, 6100 - (Date.now() - lastJobCreatedAt));
+            if (waitMs > 0) await new Promise((resolve) => setTimeout(resolve, waitMs));
+          }
+          jobId = await createJob(batch);
+          lastJobCreatedAt = Date.now();
+          if (checkpoint) {
+            persistCheckpoint({
+              ...checkpoint,
+              activeJobId: jobId,
+              activeBatchOffset: offset,
+              lastJobCreatedAt,
+            });
+          }
         }
-        const jobId = await createJob(batch);
-        lastJobCreatedAt = Date.now();
+
         setActiveJobId(jobId);
         const finished = await waitForJob(jobId, batchNumber);
         if (finished.status === 'cancelled') {
-          throw new Error(`Batch ${batchNumber} was cancelled; remaining batches were not started.`);
+          if (checkpoint) {
+            persistCheckpoint({
+              ...checkpoint,
+              activeJobId: null,
+              activeBatchOffset: null,
+            });
+          }
+          throw new Error(`Batch ${batchNumber} was cancelled; remaining batches were not started. Resume will retry this batch.`);
         }
 
+        const unresolvedPositions = new Set(getUnresolvedPlaylistTrackPositions(
+          batch.length,
+          finished.tracks.map((track: any) => track.position),
+        ));
         const successful = finished.tracks
-          .filter((track: any) => track.status === 'completed' && Number(track.songId) > 0)
+          .filter((track: any) =>
+            track.status === 'completed' &&
+            Number(track.songId) > 0 &&
+            typeof track.position === 'number' &&
+            Number.isSafeInteger(track.position) &&
+            track.position >= 0 &&
+            track.position < batch.length &&
+            !unresolvedPositions.has(Number(track.position)),
+          )
           .sort((a: any, b: any) => Number(a.position ?? 0) - Number(b.position ?? 0));
         if (playlistId !== null && successful.length > 0) {
           const items = successful.map((track: any) => {
@@ -445,22 +630,78 @@ export default function DownloadMusic() {
           completedSongs += items.length;
         }
 
+        for (const missingPosition of unresolvedPositions) {
+          const missingTrack = batch[missingPosition] as ResolvedTrack & { sourcePosition: number };
+          const failure = `${missingTrack.title} — ${missingTrack.artist}: Worker did not return exactly one result for this playlist position`;
+          if (!failures.includes(failure)) failures.push(failure);
+          failedTrackEntries.set(missingTrack.sourcePosition, toPersistedPlaylistTrack(missingTrack));
+        }
+
         for (const track of finished.tracks) {
-          if (track.status === 'failed') {
-            failures.push(`${track.title} — ${track.artist}: ${track.error || 'Download failed'}`);
-          } else if (track.status !== 'completed') {
-            failures.push(`${track.title} — ${track.artist}: Batch ended before this track completed (${track.status})`);
+          const hasLinkedSong = track.status === 'completed' && Number((track as any).songId) > 0;
+          const failure = track.status === 'failed'
+            ? `${track.title} — ${track.artist}: ${track.error || 'Download failed'}`
+            : track.status !== 'completed'
+              ? `${track.title} — ${track.artist}: Batch ended before this track completed (${track.status})`
+              : !hasLinkedSong
+                ? `${track.title} — ${track.artist}: Download completed but no song record was linked`
+                : null;
+          if (failure) {
+            if (!failures.includes(failure)) failures.push(failure);
+            const failedPosition = (track as any).position;
+            const failedTrack = typeof failedPosition === 'number' && Number.isSafeInteger(failedPosition)
+              ? batch[failedPosition]
+              : undefined;
+            if (failedTrack) {
+              failedTrackEntries.set(
+                failedTrack.sourcePosition,
+                toPersistedPlaylistTrack(failedTrack),
+              );
+            }
           }
         }
         setPlaylistImportErrors([...failures]);
+
+        if (checkpoint) {
+          persistCheckpoint({
+            ...checkpoint,
+            nextBatchOffset: offset + batch.length,
+            activeJobId: null,
+            activeBatchOffset: null,
+            completedSongs,
+            lastJobCreatedAt,
+            failures: [...failures],
+            failedTracks: [...failedTrackEntries.values()],
+            retryingFailedTracks,
+          });
+        }
       }
 
-      if (result.type === 'playlist') {
-        setPlaylistImportStatus(
-          failures.length === 0
-            ? `Finished: all selected tracks processed; ${completedSongs} songs linked to the Yimzo playlist.`
-            : `Finished with ${failures.length} failed track(s); ${completedSongs} successful songs linked to the Yimzo playlist.`,
-        );
+      if (activeResult.type === 'playlist') {
+        const remainingFailedTracks = [...failedTrackEntries.values()];
+        if (checkpoint && remainingFailedTracks.length > 0) {
+          persistCheckpoint({
+            ...checkpoint,
+            tracks: remainingFailedTracks,
+            failedTracks: [],
+            retryingFailedTracks: true,
+            nextBatchOffset: 0,
+            activeJobId: null,
+            activeBatchOffset: null,
+            failures: [...failures],
+          });
+          setPlaylistImportStatus(
+            `Finished with ${remainingFailedTracks.length} failed track(s); ${completedSongs} successful songs linked. Use Retry Failed Tracks to try the remaining songs again.`,
+          );
+        } else {
+          setPlaylistImportStatus(
+            failures.length === 0
+              ? `Finished: all selected tracks processed; ${completedSongs} songs linked to the Yimzo playlist.`
+              : `Finished with ${failures.length} failed track(s); ${completedSongs} successful songs linked to the Yimzo playlist.`,
+          );
+          clearPlaylistImportCheckpoint();
+          setPendingPlaylistImport(null);
+        }
       } else if (failures.length > 0) {
         setPlaylistImportStatus(`Finished with ${failures.length} failed track(s).`);
       }
@@ -551,6 +792,47 @@ export default function DownloadMusic() {
           <span>Downloader Settings</span>
         </Link>
       </div>
+
+      {pendingPlaylistImport && (
+        <div className="p-4 bg-amber-950/30 border border-amber-500/30 rounded-2xl flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-xs font-bold text-amber-200">Interrupted playlist import</p>
+            <p className="text-xs text-amber-100/80 mt-1">
+              "{pendingPlaylistImport.title}" — {pendingPlaylistImport.retryingFailedTracks
+                ? `${pendingPlaylistImport.tracks.length} failed track(s) are ready to retry in their original playlist positions.`
+                : `${Math.max(0, pendingPlaylistImport.tracks.length - pendingPlaylistImport.nextBatchOffset)} track(s) remain. The saved batch job will be checked before another batch is created.`}
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => handleStartDownload(pendingPlaylistImport)}
+              disabled={startingDownload}
+              className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-black text-xs font-bold rounded-xl disabled:opacity-50"
+            >
+              {startingDownload ? 'Resuming...' : pendingPlaylistImport.retryingFailedTracks ? 'Retry Failed Tracks' : 'Resume Import'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                clearPlaylistImportCheckpoint();
+                setPendingPlaylistImport(null);
+                setPlaylistCheckpointWarning(null);
+                setPlaylistImportStatus('Resume data discarded. Any already queued batch will continue, but remaining batches will not start.');
+              }}
+              disabled={startingDownload}
+              className="px-3 py-2 bg-white/5 hover:bg-white/10 text-zinc-300 text-xs font-semibold rounded-xl border border-white/10 disabled:opacity-50"
+            >
+              Discard
+            </button>
+          </div>
+        </div>
+      )}
+      {playlistCheckpointWarning && (
+        <div className="p-3 bg-amber-950/30 border border-amber-500/30 rounded-xl text-amber-200 text-xs">
+          {playlistCheckpointWarning}
+        </div>
+      )}
 
       {/* Input / Search Bar Card */}
       <div className="bg-[#141622] border border-white/10 rounded-3xl p-6 md:p-8 shadow-2xl space-y-4">
@@ -703,8 +985,8 @@ export default function DownloadMusic() {
             {/* Action Download Button */}
             <button
               type="button"
-              onClick={handleStartDownload}
-              disabled={selectedIndices.size === 0 || startingDownload || libraries.length === 0}
+              onClick={() => handleStartDownload()}
+              disabled={selectedIndices.size === 0 || startingDownload || libraries.length === 0 || Boolean(pendingPlaylistImport)}
               className="px-6 py-3 bg-[#F472B6] hover:bg-[#DB2777] text-white text-xs font-bold rounded-xl transition-all shadow-lg shadow-[#F472B6]/25 flex items-center gap-2 disabled:opacity-50"
             >
               {startingDownload ? (
@@ -819,7 +1101,7 @@ export default function DownloadMusic() {
             </div>
 
             <div className="flex items-center gap-3">
-              {activeJob.tracks.some(t => t.status === 'failed') && (
+              {!pendingPlaylistImport && activeJob.tracks.some(t => t.status === 'failed') && (
                 <button
                   type="button"
                   onClick={handleRetryFailed}

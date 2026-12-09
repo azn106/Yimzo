@@ -1345,14 +1345,15 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
       (ps) => ps.playlistId === playlistId && ps.userId === userId,
     );
     if (pl.userId !== userId && !isShared && pl.isPublic !== true) return null;
-    const songIds = this.store.data.playlistSongs
+    const songOccurrences = this.store.data.playlistSongs
       .filter((ps) => ps.playlistId === playlistId)
       .sort((a, b) => a.position - b.position)
-      .map((ps) => ps.songId);
+      .map((ps) => ({ id: ps.id ?? ps.position, songId: ps.songId, position: ps.position }));
+    const songIds = songOccurrences.map((occurrence) => occurrence.songId);
     const sharedUserIds = this.store.data.playlistShares
       .filter((ps) => ps.playlistId === playlistId)
       .map((ps) => ps.userId);
-    return { playlist: pl, songIds, sharedUserIds };
+    return { playlist: pl, songIds, songOccurrences, sharedUserIds };
   }
 
   async createPlaylist(
@@ -1402,9 +1403,10 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
     const pl = this.store.data.playlists.find((p) => p.id === playlistId && p.userId === userId);
     if (!pl) throw new Error('Playlist not found or access denied');
     let nextPos = this.store.data.playlistSongs.filter((ps) => ps.playlistId === playlistId).length;
+    let nextOccurrenceId = this.store.data.playlistSongs.reduce((max, row) => Math.max(max, row.id ?? 0), 0) + 1;
     for (const songId of songIds) {
       if (!this.store.data.playlistSongs.some((ps) => ps.playlistId === playlistId && ps.songId === songId)) {
-        this.store.data.playlistSongs.push({ playlistId, songId, position: nextPos++ });
+        this.store.data.playlistSongs.push({ id: nextOccurrenceId++, playlistId, songId, position: nextPos++ });
       }
     }
   }
@@ -1416,6 +1418,7 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
   ): Promise<void> {
     const playlist = this.store.data.playlists.find((entry) => entry.id === playlistId && entry.userId === userId);
     if (!playlist) throw new Error('Playlist not found or access denied');
+    let nextOccurrenceId = this.store.data.playlistSongs.reduce((max, row) => Math.max(max, row.id ?? 0), 0) + 1;
     for (const item of items) {
       const existing = this.store.data.playlistSongs.find((entry) =>
         entry.playlistId === playlistId && entry.sourcePosition === item.sourcePosition
@@ -1425,6 +1428,7 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
         existing.position = item.sourcePosition;
       } else {
         this.store.data.playlistSongs.push({
+          id: nextOccurrenceId++,
           playlistId,
           songId: item.songId,
           position: item.sourcePosition,
@@ -1441,6 +1445,33 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
     this.store.data.playlistSongs = this.store.data.playlistSongs.filter(
       (ps) => !(ps.playlistId === playlistId && ps.songId === songId),
     );
+  }
+
+  async removePlaylistOccurrence(playlistId: number, userId: number, occurrenceId: number): Promise<void> {
+    const pl = this.store.data.playlists.find((p) => p.id === playlistId && p.userId === userId);
+    if (!pl) throw new Error('Playlist not found or access denied');
+    this.store.data.playlistSongs = this.store.data.playlistSongs.filter((ps) =>
+      !(ps.playlistId === playlistId && (ps.id ?? ps.position) === occurrenceId),
+    );
+  }
+
+  async reorderPlaylistOccurrences(
+    playlistId: number,
+    userId: number,
+    orders: Array<{ playlistSongId: number; position: number }>,
+  ): Promise<void> {
+    const playlist = this.store.data.playlists.find((entry) => entry.id === playlistId && entry.userId === userId);
+    if (!playlist) throw new Error('Playlist not found or access denied');
+    const rows = this.store.data.playlistSongs.filter((entry) => entry.playlistId === playlistId);
+    const byOccurrence = new Map(rows.map((entry) => [entry.id ?? entry.position, entry]));
+    for (const order of orders) {
+      if (!byOccurrence.has(order.playlistSongId)) throw new Error(`Playlist occurrence ${order.playlistSongId} not found`);
+    }
+    for (const order of orders) {
+      const row = byOccurrence.get(order.playlistSongId)!;
+      row.position = order.position;
+    }
+    playlist.updatedAt = new Date();
   }
 
   async sharePlaylist(playlistId: number, userId: number, targetUserIds: number[]): Promise<void> {

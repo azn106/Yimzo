@@ -134,6 +134,7 @@ export interface PipelineRepositoryPort {
 
 export interface ResolvedCollectionPage {
   type: 'track' | 'album' | 'playlist' | 'search';
+  sourceType?: 'spotify' | 'youtube';
   id?: string;
   title?: string;
   artworkUrl?: string | null;

@@ -43,7 +43,7 @@ import {
 } from '@yimsta/domain';
 import { validateAndCanonicalizeYouTubeUrl } from '@yimsta/shared';
 import { validateArtworkImageBuffer } from './safe-artwork-fetch.js';
-import { SongArtworkResolver } from './song-artwork-resolver.js';
+import { SongArtworkResolver, type ResolvedSongArtwork } from './song-artwork-resolver.js';
 import { AudioEngineClient, CancellationNotConfirmedError } from './audio-engine-client.js';
 
 function terminateSpawnedProcessGroup(pid: number | undefined): void {
@@ -799,16 +799,15 @@ export class TrackPipelineProcessor {
     signal?: AbortSignal;
   }): Promise<{ buffer: Buffer; mime: 'image/jpeg' | 'image/png' | 'image/webp' } | null> {
     const embedded = await readEmbeddedSongArtwork(params.audioPath);
-    if (embedded) return embedded;
-
     const skipUnmockedRemoteInTest =
       process.env.NODE_ENV === 'test' &&
       !this.deps.requireEmbeddedArtwork &&
       !this.deps.fetchFn &&
       !this.deps.fetchArtworkFn;
 
+    let resolved: ResolvedSongArtwork | null = null;
     if (!skipUnmockedRemoteInTest) {
-      const resolved = await this.artworkResolver.resolve(
+      resolved = await this.artworkResolver.resolve(
         {
           title: params.title,
           artist: params.artist,
@@ -821,17 +820,24 @@ export class TrackPipelineProcessor {
         },
         { signal: params.signal },
       );
-      if (resolved) {
+      // A canonical provider match takes priority over whatever thumbnail
+      // yt-dlp happened to embed in the downloaded audio.
+      if (resolved && !resolved.source.startsWith('youtube')) {
         return { buffer: resolved.buffer, mime: resolved.mime };
       }
     }
 
+    // Prefer a previously verified catalogue cover over unverified embedded
+    // audio art. This also preserves the correct cover when replacing a file.
     for (const candidatePath of params.existingArtworkPaths ?? []) {
       const existing = await this.readCatalogArtworkBuffer(candidatePath);
       if (existing) return existing;
     }
 
-    return null;
+    if (embedded) return embedded;
+    // Video thumbnails are a last resort when no canonical or catalogue art
+    // exists; they must never override a real song/album cover.
+    return resolved ? { buffer: resolved.buffer, mime: resolved.mime } : null;
   }
 
   private async resolveReplacementArtwork(params: {
@@ -849,10 +855,6 @@ export class TrackPipelineProcessor {
     songArtworkValidOnDisk: boolean;
   }> {
     const songCatalogArt = await this.readCatalogArtworkBuffer(params.songArtworkPath);
-    const embedded = params.audioPath ? await readEmbeddedSongArtwork(params.audioPath) : null;
-    if (embedded) {
-      return { artwork: embedded, songArtworkValidOnDisk: Boolean(songCatalogArt) };
-    }
     if (songCatalogArt) {
       return { artwork: songCatalogArt, songArtworkValidOnDisk: true };
     }
@@ -860,6 +862,7 @@ export class TrackPipelineProcessor {
     if (albumCatalogArt) {
       return { artwork: albumCatalogArt, songArtworkValidOnDisk: false };
     }
+    const embedded = params.audioPath ? await readEmbeddedSongArtwork(params.audioPath) : null;
 
     const skipUnmockedRemoteInTest =
       process.env.NODE_ENV === 'test' &&
@@ -879,6 +882,12 @@ export class TrackPipelineProcessor {
           },
           { signal: params.signal },
         );
+    if (resolved && !resolved.source.startsWith('youtube')) {
+      return { artwork: { buffer: resolved.buffer, mime: resolved.mime }, songArtworkValidOnDisk: false };
+    }
+    if (embedded) {
+      return { artwork: embedded, songArtworkValidOnDisk: false };
+    }
     return {
       artwork: resolved ? { buffer: resolved.buffer, mime: resolved.mime } : null,
       songArtworkValidOnDisk: false,

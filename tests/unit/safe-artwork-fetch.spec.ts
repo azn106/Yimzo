@@ -92,6 +92,31 @@ describe('safe artwork fetch SSRF guards', () => {
     expect(fallbackRes?.buffer.equals(png)).toBe(true);
   });
 
+  it('aborts an in-flight image request when the download job is cancelled', async () => {
+    const controller = new AbortController();
+    let startedResolve!: () => void;
+    const started = new Promise<void>((resolve) => { startedResolve = resolve; });
+    const pending = fetchArtworkSafely('https://i.scdn.co/image/slow-cover.png', {
+      signal: controller.signal,
+      maxAttempts: 1,
+      lookupFn: async () => [{ address: '104.18.10.20', family: 4 }],
+      requestFn: async (_url, _address, signal) => {
+        startedResolve();
+        return await new Promise((_resolve, reject) => {
+          if (signal.aborted) {
+            reject(new Error('aborted'));
+            return;
+          }
+          signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+        });
+      },
+    });
+
+    await started;
+    controller.abort();
+    await expect(pending).rejects.toThrow(/aborted/i);
+  });
+
   it('rejects corrupt non-image payloads even when Content-Type claims image/jpeg', async () => {
     const htmlPayload = Buffer.from('<html><body>502 Bad Gateway</body></html>', 'utf8');
     const truncatedJpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01]);

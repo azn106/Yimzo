@@ -15,6 +15,7 @@ import {
   ParseIntPipe,
   Patch,
   Post,
+  Put,
   Query,
   Req,
   Res,
@@ -774,10 +775,14 @@ export class CatalogController {
     const songsById = new Map(songDtos.map((song) => [song.id, song]));
     // Rebuild by the ordered playlist occurrence list so repeated source
     // entries remain visible even though the catalogue lookup is de-duplicated.
+    const occurrences = found.songOccurrences ?? found.songIds.map((songId, position) => ({ id: position, songId, position }));
     const songs = await Promise.all(
-      found.songIds
-        .map((songId) => songsById.get(songId))
-        .filter((song): song is SongDto => Boolean(song))
+      occurrences
+        .map((occurrence) => {
+          const song = songsById.get(occurrence.songId);
+          return song ? { ...song, playlistSongId: occurrence.id, position: occurrence.position, addedAt: null } : null;
+        })
+        .filter((song): song is SongDto & { playlistSongId: number; position: number; addedAt: null } => Boolean(song))
         .map((song) => this.withInstrumentalAvailability(song)),
     );
     const sharedUsers = await Promise.all(
@@ -921,6 +926,34 @@ export class CatalogController {
     return { ok: true, importedOccurrences: input.items.length };
   }
 
+  @Put('playlists/:id/songs/reorder')
+  async reorderPlaylistSongs(
+    @Req() req: Request,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: unknown,
+  ) {
+    const user = await requireUser(this.ctx, req);
+    const songOrders = (body as { songOrders?: unknown } | null)?.songOrders;
+    if (!Array.isArray(songOrders) || songOrders.length > 10000) {
+      throw new BadRequestException('songOrders must be an array of at most 10,000 playlist occurrences');
+    }
+    const seenIds = new Set<number>();
+    const seenPositions = new Set<number>();
+    const orders = songOrders.map((entry) => {
+      const item = entry as { playlistSongId?: unknown; position?: unknown };
+      const playlistSongId = Number(item?.playlistSongId);
+      const position = Number(item?.position);
+      if (!Number.isSafeInteger(playlistSongId) || playlistSongId <= 0 || !Number.isSafeInteger(position) || position < 0 || seenIds.has(playlistSongId) || seenPositions.has(position)) {
+        throw new BadRequestException('Each playlist reorder entry must have a unique occurrence ID and position');
+      }
+      seenIds.add(playlistSongId);
+      seenPositions.add(position);
+      return { playlistSongId, position };
+    });
+    await this.ctx.catalogRepo.reorderPlaylistOccurrences(id, user.sub, orders);
+    return { ok: true };
+  }
+
   @Delete('playlists/:id/songs/:songId')
   async removePlaylistSong(
     @Req() req: Request,
@@ -929,6 +962,17 @@ export class CatalogController {
   ) {
     const user = await requireUser(this.ctx, req);
     await this.ctx.catalogRepo.removeSongFromPlaylist(id, user.sub, songId);
+    return { ok: true };
+  }
+
+  @Delete('playlists/:id/occurrences/:occurrenceId')
+  async removePlaylistOccurrence(
+    @Req() req: Request,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('occurrenceId', ParseIntPipe) occurrenceId: number,
+  ) {
+    const user = await requireUser(this.ctx, req);
+    await this.ctx.catalogRepo.removePlaylistOccurrence(id, user.sub, occurrenceId);
     return { ok: true };
   }
 

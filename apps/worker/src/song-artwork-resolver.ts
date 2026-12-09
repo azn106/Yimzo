@@ -40,11 +40,38 @@ export interface SongArtworkResolverDeps {
   cacheTtlMs?: number;
   now?: () => Date;
   fetchFn?: typeof fetch;
-  fetchArtworkFn?: (url: string) => Promise<{ buffer: Buffer; mime?: string } | null>;
+  fetchArtworkFn?: (url: string, signal?: AbortSignal) => Promise<{ buffer: Buffer; mime?: string } | null>;
   retryDelayMs?: number;
   fanartTvApiKey?: string;
   fanartTvClientKey?: string;
   audioDbApiKey?: string;
+}
+
+function sleepWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return Promise.reject(new Error('Artwork resolution aborted'));
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new Error('Artwork resolution aborted'));
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+function isYouTubeThumbnailArtworkUrl(raw?: string | null): boolean {
+  if (!raw) return false;
+  try {
+    const host = new URL(raw).hostname.toLowerCase();
+    return host === 'i.ytimg.com' || host.endsWith('.ytimg.com') ||
+      host === 'img.youtube.com' || host.endsWith('.img.youtube.com') ||
+      host === 'yt3.ggpht.com' || host.endsWith('.yt3.ggpht.com');
+  } catch {
+    return false;
+  }
 }
 
 const SIGNIFICANT_VERSION_TOKENS = [
@@ -260,7 +287,8 @@ export class SongArtworkResolver {
     const normTitle = normalizeSongArtworkTitle(input.title);
     const variants = extractSignificantVariants(input.title).join(',');
     const primaryArtist = buildArtistList(input.artist, input.artists)[0] || normalizeArtistName(input.artist);
-    const canonical = `${primaryArtist}::${normTitle}::${variants}`;
+    const normAlbum = normalizeSongArtworkTitle(input.album ?? '');
+    const canonical = `${primaryArtist}::${normTitle}::${variants}::${normAlbum}`;
     return crypto.createHash('sha256').update(canonical).digest('hex');
   }
 
@@ -283,6 +311,9 @@ export class SongArtworkResolver {
       if (!isMatchingTrackCandidate(input, { title: meta.title, artist: meta.artist })) {
         return null;
       }
+      const expectedAlbum = normalizeSongArtworkTitle(input.album ?? '');
+      const cachedAlbum = normalizeSongArtworkTitle(meta.album ?? '');
+      if (expectedAlbum && expectedAlbum !== cachedAlbum) return null;
 
       const imagePath = path.join(baseDir, path.basename(meta.imageFilename));
       if (!fsSync.existsSync(imagePath)) return null;
@@ -293,7 +324,9 @@ export class SongArtworkResolver {
       return {
         buffer: validated.buffer,
         mime: validated.mime,
-        source: meta.source || 'cache',
+        source: isYouTubeThumbnailArtworkUrl(meta.sourceUrl)
+          ? `youtube-cached-${meta.source || 'artwork'}`
+          : meta.source || 'cache',
         sourceUrl: meta.sourceUrl,
         fromCache: true,
       };
@@ -368,7 +401,7 @@ export class SongArtworkResolver {
         }
         if (!response.ok) {
           if (attempt + 1 < maxAttempts) {
-            await new Promise((r) => setTimeout(r, this.retryDelayMs * (attempt + 1)));
+            await sleepWithSignal(this.retryDelayMs * (attempt + 1), signal);
             continue;
           }
           return null;
@@ -387,11 +420,13 @@ export class SongArtworkResolver {
 
   private async fetchValidatedImageFromUrl(
     artworkUrl?: string | null,
+    signal?: AbortSignal,
   ): Promise<{ buffer: Buffer; mime: 'image/jpeg' | 'image/png' | 'image/webp' } | null> {
     if (!artworkUrl || !isValidArtworkUrl(artworkUrl)) return null;
+    if (signal?.aborted) throw new Error('Artwork resolution aborted');
     const raw = this.deps.fetchArtworkFn
-      ? await this.deps.fetchArtworkFn(artworkUrl)
-      : await fetchArtworkSafely(artworkUrl, { retryDelayMs: this.retryDelayMs });
+      ? await this.deps.fetchArtworkFn(artworkUrl, signal)
+      : await fetchArtworkSafely(artworkUrl, { retryDelayMs: this.retryDelayMs, signal });
     if (!raw?.buffer?.length) return null;
     return validateArtworkImageBuffer(raw.buffer);
   }
@@ -399,9 +434,10 @@ export class SongArtworkResolver {
   private async tryUrl(
     url: string | null | undefined,
     source: string,
+    signal?: AbortSignal,
   ): Promise<ResolvedSongArtwork | null> {
     if (!url) return null;
-    const img = await this.fetchValidatedImageFromUrl(url);
+    const img = await this.fetchValidatedImageFromUrl(url, signal);
     if (!img) return null;
     return {
       buffer: img.buffer,
@@ -438,7 +474,7 @@ export class SongArtworkResolver {
         2,
       );
       if (typeof oembed?.thumbnail_url === 'string') {
-        const hit = await this.tryUrl(oembed.thumbnail_url, 'spotify-oembed');
+        const hit = await this.tryUrl(oembed.thumbnail_url, 'spotify-oembed', signal);
         if (hit) return hit;
       }
     }
@@ -448,7 +484,7 @@ export class SongArtworkResolver {
         const entity = await resolveSpotifyTrack(spotifyId, this.fetchFn);
         const candidateArt = entity.tracks[0]?.artworkUrl ?? entity.artworkUrl;
         if (candidateArt) {
-          const hit = await this.tryUrl(candidateArt, 'spotify-embed');
+          const hit = await this.tryUrl(candidateArt, 'spotify-embed', signal);
           if (hit) return hit;
         }
       } catch {
@@ -474,13 +510,13 @@ export class SongArtworkResolver {
       2,
     );
     if (typeof oembed?.thumbnail_url === 'string') {
-      const hit = await this.tryUrl(oembed.thumbnail_url, 'youtube-oembed');
+      const hit = await this.tryUrl(oembed.thumbnail_url, 'youtube-oembed', signal);
       if (hit) return hit;
     }
 
     for (const quality of ['maxresdefault', 'sddefault', 'hqdefault', 'mqdefault']) {
       const candidateUrl = `https://i.ytimg.com/vi/${youtube.videoId}/${quality}.jpg`;
-      const hit = await this.tryUrl(candidateUrl, `youtube-${quality}`);
+      const hit = await this.tryUrl(candidateUrl, `youtube-${quality}`, signal);
       if (hit) return hit;
     }
 
@@ -537,7 +573,7 @@ export class SongArtworkResolver {
           item.album?.cover_medium,
         ].filter((u): u is string => typeof u === 'string' && u.length > 0);
         for (const coverUrl of coverUrls) {
-          const hit = await this.tryUrl(coverUrl, 'deezer');
+          const hit = await this.tryUrl(coverUrl, 'deezer', signal);
           if (hit) return hit;
         }
       }
@@ -582,10 +618,10 @@ export class SongArtworkResolver {
         }
         if (typeof item.artworkUrl100 !== 'string' || !item.artworkUrl100.trim()) continue;
         const hiResUrl = item.artworkUrl100.replace(/\d+x\d+bb(?=\.)/i, '600x600bb');
-        const hiHit = await this.tryUrl(hiResUrl, 'itunes');
+        const hiHit = await this.tryUrl(hiResUrl, 'itunes', signal);
         if (hiHit) return hiHit;
         if (hiResUrl !== item.artworkUrl100) {
-          const baseHit = await this.tryUrl(item.artworkUrl100, 'itunes');
+          const baseHit = await this.tryUrl(item.artworkUrl100, 'itunes', signal);
           if (baseHit) return baseHit;
         }
       }
@@ -641,7 +677,7 @@ export class SongArtworkResolver {
         if (rel.id) {
           for (const variant of ['front-500', 'front']) {
             const caaUrl = `https://coverartarchive.org/release/${encodeURIComponent(rel.id)}/${variant}`;
-            const hit = await this.tryUrl(caaUrl, 'coverartarchive');
+            const hit = await this.tryUrl(caaUrl, 'coverartarchive', signal);
             if (hit) return hit;
           }
         }
@@ -650,7 +686,7 @@ export class SongArtworkResolver {
 
     for (const rgId of releaseGroupIds) {
       const rgUrl = `https://coverartarchive.org/release-group/${encodeURIComponent(rgId)}/front-500`;
-      const hit = await this.tryUrl(rgUrl, 'coverartarchive-group');
+      const hit = await this.tryUrl(rgUrl, 'coverartarchive-group', signal);
       if (hit) return hit;
 
       if (this.deps.fanartTvApiKey) {
@@ -664,7 +700,7 @@ export class SongArtworkResolver {
         }>(fanartUrl, { headers }, signal);
         const covers = fanart?.albums?.[rgId]?.albumcover ?? [];
         for (const cover of covers) {
-          const fanartHit = await this.tryUrl(cover.url, 'fanarttv');
+          const fanartHit = await this.tryUrl(cover.url, 'fanarttv', signal);
           if (fanartHit) return fanartHit;
         }
       }
@@ -703,7 +739,7 @@ export class SongArtworkResolver {
       ) {
         continue;
       }
-      const hit = await this.tryUrl(item.strTrackThumb, 'theaudiodb');
+      const hit = await this.tryUrl(item.strTrackThumb, 'theaudiodb', signal);
       if (hit) return hit;
     }
 
@@ -717,34 +753,58 @@ export class SongArtworkResolver {
       bypassCache?: boolean;
     },
   ): Promise<ResolvedSongArtwork | null> {
+    let cachedYouTubeFallback: ResolvedSongArtwork | null = null;
     if (!options?.bypassCache) {
       const cached = await this.readCachedArtwork(input);
-      if (cached) return cached;
+      if (cached && !cached.source.startsWith('youtube')) return cached;
+      cachedYouTubeFallback = cached;
     }
 
-    const providers: Array<() => Promise<ResolvedSongArtwork | null>> = [
-      () => this.tryUrl(input.artworkUrl, 'supplied-url'),
+    const suppliedArtworkIsYouTube = isYouTubeThumbnailArtworkUrl(input.artworkUrl);
+    const canonicalProviders: Array<() => Promise<ResolvedSongArtwork | null>> = [
+      () => this.tryUrl(suppliedArtworkIsYouTube ? null : input.artworkUrl, 'supplied-url', options?.signal),
       () => this.trySpotifyLookup(input, options?.signal),
-      () => this.tryYouTubeThumbnails(input.youtubeUrl, options?.signal),
       () => this.tryDeezer(input, options?.signal),
       () => this.tryItunes(input, options?.signal),
       () => this.tryMusicBrainzAndCoverArt(input, options?.signal),
       () => this.tryAudioDb(input, options?.signal),
     ];
+    const videoProviders: Array<() => Promise<ResolvedSongArtwork | null>> = [
+      () => this.tryUrl(suppliedArtworkIsYouTube ? input.artworkUrl : null, 'youtube-supplied-url', options?.signal),
+      () => this.tryYouTubeThumbnails(input.youtubeUrl, options?.signal),
+    ];
 
-    for (const provider of providers) {
-      if (options?.signal?.aborted) return null;
+    for (const provider of canonicalProviders) {
+      if (options?.signal?.aborted) throw new Error('Artwork resolution aborted');
       try {
         const result = await provider();
+        if (options?.signal?.aborted) throw new Error('Artwork resolution aborted');
         if (result) {
           await this.writeCachedArtwork(input, result);
           return result;
         }
       } catch {
-        // Advance cleanly to next artwork provider.
+        if (options?.signal?.aborted) throw new Error('Artwork resolution aborted');
+        // Continue through canonical metadata providers.
       }
     }
 
+    if (cachedYouTubeFallback) return cachedYouTubeFallback;
+
+    for (const provider of videoProviders) {
+      if (options?.signal?.aborted) throw new Error('Artwork resolution aborted');
+      try {
+        const result = await provider();
+        if (options?.signal?.aborted) throw new Error('Artwork resolution aborted');
+        if (result) {
+          await this.writeCachedArtwork(input, result);
+          return result;
+        }
+      } catch {
+        if (options?.signal?.aborted) throw new Error('Artwork resolution aborted');
+        // Video thumbnails are the final artwork fallback.
+      }
+    }
     return null;
   }
 }

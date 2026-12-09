@@ -2255,7 +2255,7 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
     if (!res.rows[0]) return null;
     const p = res.rows[0];
     const songsRes = await this.db.query(
-      'SELECT song_id FROM playlist_songs WHERE playlist_id = $1 ORDER BY position ASC',
+      'SELECT id, song_id, position FROM playlist_songs WHERE playlist_id = $1 ORDER BY position ASC, id ASC',
       [playlistId],
     );
     const sharesRes = await this.db.query(
@@ -2274,6 +2274,7 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
         updatedAt: new Date(p.updated_at),
       },
       songIds: songsRes.rows.map((r) => r.song_id),
+      songOccurrences: songsRes.rows.map((r) => ({ id: r.id, songId: r.song_id, position: r.position })),
       sharedUserIds: sharesRes.rows.map((r) => r.user_id),
     };
   }
@@ -2397,6 +2398,37 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
       playlistId,
       songId,
     ]);
+  }
+
+  async removePlaylistOccurrence(playlistId: number, userId: number, occurrenceId: number): Promise<void> {
+    const own = await this.db.query(
+      'SELECT 1 FROM playlists WHERE id = $1 AND user_id = $2 LIMIT 1',
+      [playlistId, userId],
+    );
+    if (!own.rows[0]) throw new Error('Playlist not found or access denied');
+    await this.db.query('DELETE FROM playlist_songs WHERE playlist_id = $1 AND id = $2', [playlistId, occurrenceId]);
+  }
+
+  async reorderPlaylistOccurrences(
+    playlistId: number,
+    userId: number,
+    orders: Array<{ playlistSongId: number; position: number }>,
+  ): Promise<void> {
+    await this.db.withTransaction(async (_tx, client) => {
+      const own = await client.query(
+        'SELECT 1 FROM playlists WHERE id = $1 AND user_id = $2 FOR UPDATE',
+        [playlistId, userId],
+      );
+      if (!own.rows[0]) throw new Error('Playlist not found or access denied');
+      for (const order of orders) {
+        const updated = await client.query(
+          'UPDATE playlist_songs SET position = $3 WHERE playlist_id = $1 AND id = $2',
+          [playlistId, order.playlistSongId, order.position],
+        );
+        if ((updated.rowCount ?? 0) !== 1) throw new Error(`Playlist occurrence ${order.playlistSongId} not found`);
+      }
+      await client.query('UPDATE playlists SET updated_at = NOW() WHERE id = $1', [playlistId]);
+    });
   }
 
   async sharePlaylist(playlistId: number, userId: number, targetUserIds: number[]): Promise<void> {

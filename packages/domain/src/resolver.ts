@@ -56,6 +56,72 @@ const PLAYLIST_ALBUM_PLACEHOLDERS = new Set([
   '',
 ]);
 
+/**
+ * Select an iTunes enrichment result only when title and credited artist
+ * agree with the canonical Spotify track. Never fall back to results[0]:
+ * an unrelated result can silently poison album, year, duration and artwork.
+ */
+export function selectMatchingItunesResult(
+  results: any[],
+  title: string,
+  artist: string,
+  durationSeconds?: number,
+): any | null {
+  if (!Array.isArray(results) || results.length === 0) return null;
+  const targetTitle = cleanString(title);
+  const targetArtist = cleanString(artist);
+  if (!targetTitle || !targetArtist) return null;
+
+  let best: { result: any; score: number } | null = null;
+  for (const result of results) {
+    const candidateTitle = cleanString(String(result?.trackName || ''));
+    if (!candidateTitle) continue;
+
+    let titleScore = 0;
+    if (candidateTitle === targetTitle) titleScore = 100;
+    else if (
+      (candidateTitle.includes(targetTitle) || targetTitle.includes(candidateTitle)) &&
+      Math.min(candidateTitle.length, targetTitle.length) /
+        Math.max(candidateTitle.length, targetTitle.length) >= 0.8
+    ) titleScore = 80;
+    else {
+      const targetWords = targetTitle.split(' ').filter((word) => word.length > 1);
+      const candidateWords = new Set(candidateTitle.split(' '));
+      const overlap = targetWords.length
+        ? targetWords.filter((word) => candidateWords.has(word)).length / targetWords.length
+        : 0;
+      if (overlap >= 0.8) titleScore = 70;
+    }
+    if (titleScore < 70) continue;
+
+    const trackArtist = cleanString(String(result?.artistName || ''));
+    const albumArtist = cleanString(String(result?.collectionArtistName || ''));
+    const artistToCompare = trackArtist || albumArtist;
+    const artistMatched = Boolean(
+      artistToCompare &&
+      (
+        artistToCompare === targetArtist ||
+        artistToCompare.includes(targetArtist) ||
+        targetArtist.includes(artistToCompare)
+      ),
+    );
+    if (!artistMatched) continue;
+
+    let score = titleScore + 40;
+    const candidateDuration =
+      typeof result?.trackTimeMillis === 'number' && result.trackTimeMillis > 0
+        ? Math.round(result.trackTimeMillis / 1000)
+        : undefined;
+    if (durationSeconds && candidateDuration) {
+      const difference = Math.abs(durationSeconds - candidateDuration);
+      if (difference > 30) continue;
+      score += difference <= 5 ? 20 : difference <= 15 ? 10 : 0;
+    }
+    if (!best || score > best.score) best = { result, score };
+  }
+  return best?.result ?? null;
+}
+
 export function cleanString(str: string): string {
   if (!str) return '';
   return str
@@ -670,12 +736,12 @@ export async function resolveSpotifyTrack(
       );
       if (itunesRes.ok) {
         const itunesData = (await itunesRes.json()) as any;
-        const cleanedT = cleanString(title);
-        const match =
-          itunesData.results?.find((r: any) => {
-            const rTitle = cleanString(r.trackName);
-            return rTitle.includes(cleanedT) || cleanedT.includes(rTitle);
-          }) || itunesData.results?.[0];
+        const match = selectMatchingItunesResult(
+          itunesData.results,
+          title,
+          artist,
+          duration > 0 ? duration : undefined,
+        );
 
         if (match) {
           album = album === 'Single' && match.collectionName ? match.collectionName : album;
@@ -844,39 +910,91 @@ export async function resolveSpotifyAlbum(
       );
       if (itunesRes.ok) {
         const itunesData = (await itunesRes.json()) as any;
-        if (itunesData.results?.length) {
-          albumArtist = itunesData.results[0].artistName || albumArtist;
-          if (!artworkUrl && isValidArtworkUrl(itunesData.results[0].artworkUrl100)) {
-            artworkUrl = itunesData.results[0].artworkUrl100.replace('100x100bb', '600x600bb');
+        const normalizeAlbum = (value: unknown) => cleanString(
+          String(value || '').replace(/\b(?:deluxe|expanded|special|anniversary|remaster(?:ed)?|edition|explicit|clean)\b/gi, ' '),
+        );
+        const expectedAlbum = normalizeAlbum(albumTitle);
+        const targetArtists = albumArtist && cleanString(albumArtist) !== 'unknown artist'
+          ? detectTrackIntent('', albumArtist).allArtists.map(cleanString).filter(Boolean)
+          : [];
+        const matched = (Array.isArray(itunesData.results) ? itunesData.results : []).filter((item: any) => {
+          const candidateAlbum = normalizeAlbum(item.collectionName);
+          if (!expectedAlbum || !candidateAlbum || candidateAlbum !== expectedAlbum) return false;
+          if (targetArtists.length === 0) return false;
+          const candidateArtists = [
+            item.collectionArtistName,
+            item.artistName,
+          ].flatMap((name) => typeof name === 'string'
+            ? detectTrackIntent('', name).allArtists.map(cleanString)
+            : []).filter(Boolean);
+          return candidateArtists.some((name: string) => targetArtists.includes(name));
+        });
+
+        // iTunes search can return unrelated albums and multiple editions.
+        // Select one matching collection, never the first arbitrary result.
+        const groups = new Map<string, any[]>();
+        for (const item of matched) {
+          const groupKey = item.collectionId
+            ? `id:${item.collectionId}`
+            : `${normalizeAlbum(item.collectionName)}::${cleanString(item.collectionArtistName || item.artistName)}`;
+          const group = groups.get(groupKey) ?? [];
+          group.push(item);
+          groups.set(groupKey, group);
+        }
+        const selected = [...groups.values()].sort((a, b) => b.length - a.length)[0] ?? [];
+        if (selected.length > 0) {
+          albumArtist = selected[0].collectionArtistName || albumArtist;
+          if (!artworkUrl && isValidArtworkUrl(selected[0].artworkUrl100)) {
+            artworkUrl = selected[0].artworkUrl100.replace(/\d+x\d+bb(?=\.)/i, '600x600bb');
           }
-          itunesData.results.forEach((item: any, idx: number) => {
+
+          const ordered = selected
+            .map((item, sourceIndex) => ({ item, sourceIndex }))
+            .sort((a, b) =>
+              (Number(a.item.discNumber) || 1) - (Number(b.item.discNumber) || 1) ||
+              (Number(a.item.trackNumber) || a.sourceIndex + 1) -
+                (Number(b.item.trackNumber) || b.sourceIndex + 1),
+            );
+          const seenTrackKeys = new Set<string>();
+          for (const { item, sourceIndex } of ordered) {
+            const trackTitle = String(item.trackName || '').trim();
+            if (!trackTitle) continue;
+            const discNumber = Number(item.discNumber) || 1;
+            const trackNumber = Number(item.trackNumber) || sourceIndex + 1;
+            const trackKey = `${discNumber}:${trackNumber}:${cleanString(trackTitle)}`;
+            if (seenTrackKeys.has(trackKey)) continue;
+            seenTrackKeys.add(trackKey);
+
             const itemArtist = item.artistName || albumArtist;
+            const itemReleaseDate = item.releaseDate ? String(item.releaseDate).slice(0, 10) : releaseDate;
+            const parsedReleaseYear = item.releaseDate ? new Date(item.releaseDate).getFullYear() : undefined;
+            const itemArtwork = item.artworkUrl100 && isValidArtworkUrl(item.artworkUrl100)
+              ? item.artworkUrl100.replace(/\d+x\d+bb(?=\.)/i, '600x600bb')
+              : artworkUrl || undefined;
             tracks.push({
-              title: item.trackName || `Track ${idx + 1}`,
+              title: trackTitle,
               artist: itemArtist,
-              artists: detectTrackIntent(item.trackName || '', itemArtist).allArtists,
+              artists: detectTrackIntent(trackTitle, itemArtist).allArtists,
               albumArtist: item.collectionArtistName || albumArtist,
               album: item.collectionName || albumTitle,
-              trackNumber: item.trackNumber || idx + 1,
-              totalTracks: item.trackCount || itunesData.results.length,
-              discNumber: item.discNumber || 1,
-              releaseYear: item.releaseDate
-                ? new Date(item.releaseDate).getFullYear()
-                : releaseYear,
-              releaseDate: item.releaseDate ? String(item.releaseDate).slice(0, 10) : releaseDate,
+              trackNumber,
+              totalTracks: Number(item.trackCount) || selected.length,
+              discNumber,
+              releaseYear: Number.isFinite(parsedReleaseYear) ? parsedReleaseYear : releaseYear,
+              releaseDate: itemReleaseDate,
               genre: item.primaryGenreName || undefined,
-              duration: Math.round((item.trackTimeMillis || 0) / 1000),
-              artworkUrl:
-                item.artworkUrl100 && isValidArtworkUrl(item.artworkUrl100)
-                  ? item.artworkUrl100.replace('100x100bb', '600x600bb')
-                  : artworkUrl || undefined,
+              isrc: typeof item.isrc === 'string' ? item.isrc : undefined,
+              duration: Number(item.trackTimeMillis) > 0
+                ? Math.round(Number(item.trackTimeMillis) / 1000)
+                : undefined,
+              artworkUrl: itemArtwork,
               provenance: 'itunes',
             });
-          });
+          }
         }
       }
     } catch {
-      // Ignore
+      // A failed or ambiguous iTunes fallback must not invent an album tracklist.
     }
   }
 
@@ -1514,12 +1632,41 @@ export function scoreCandidate(
 
   const cleanTargetCoreTitle = cleanString(targetIntent.coreTitle);
   const cleanCandCoreTitle = cleanString(candIntent.coreTitle);
+  const cleanTargetTitle = cleanString(spotifyTrack.title);
+  const cleanCandTitle = cleanString(candidate.title);
+  const alteredTerms = [
+    'slowed',
+    'reverb',
+    'sped up',
+    'speed up',
+    'nightcore',
+    '8d audio',
+    '8d',
+    'bass boosted',
+  ];
+  const versionMismatch =
+    candIntent.isCover !== targetIntent.isCover ||
+    candIntent.isKaraoke !== targetIntent.isKaraoke ||
+    candIntent.isInstrumental !== targetIntent.isInstrumental ||
+    candIntent.isLive !== targetIntent.isLive ||
+    candIntent.isRemix !== targetIntent.isRemix ||
+    candIntent.isAcoustic !== targetIntent.isAcoustic ||
+    alteredTerms.some((term) =>
+      cleanCandTitle.includes(term) !== cleanTargetTitle.includes(term),
+    );
+  if (versionMismatch) {
+    const durationDiff =
+      typeof spotifyTrack.duration === 'number' &&
+      spotifyTrack.duration > 0 &&
+      candidate.duration > 0
+        ? Math.abs(candidate.duration - spotifyTrack.duration)
+        : 999;
+    return { candidate, score: -1000, durationDiff, isCloseDuration: false };
+  }
   const cleanTargetArtist = cleanString(targetIntent.mainArtist);
   const cleanCandArtist = cleanString(
     (candidate.artist || '').replace(/([a-z])([A-Z])/g, '$1 $2'),
   );
-  const cleanCandTitle = cleanString(candidate.title);
-
   // 1. Core Title Similarity
   if (cleanCandCoreTitle === cleanTargetCoreTitle) {
     score += 100;
@@ -1613,16 +1760,6 @@ export function scoreCandidate(
 
   if (candIntent.isAcoustic && !targetIntent.isAcoustic) score -= 90;
 
-  const alteredTerms = [
-    'slowed',
-    'reverb',
-    'sped up',
-    'speed up',
-    'nightcore',
-    '8d audio',
-    '8d',
-    'bass boosted',
-  ];
   for (const term of alteredTerms) {
     if (cleanCandTitle.includes(term)) score -= 200;
   }
@@ -1747,6 +1884,280 @@ export async function matchSpotifyTrackToYouTube(
 // YouTube URL Resolution (Video & Playlist) + ExternalResolverPort
 // ---------------------------------------------------------------------------
 
+/**
+ * Enrich a YouTube playlist item with Spotify's canonical recording metadata
+ * while deliberately retaining the YouTube URL as the selected audio source.
+ */
+async function resolveItunesCanonicalForYouTubeTrack(
+  track: ResolvedTrack,
+  fetchFn: typeof fetch,
+): Promise<SpotifyResolvedTrack | null> {
+  const intent = detectTrackIntent(track.title, track.artist);
+  if (intent.isCover || intent.isKaraoke || intent.isLive || intent.isRemix || intent.isInstrumental) {
+    return null;
+  }
+  try {
+    const response = await fetchFn(
+      `https://itunes.apple.com/search?term=${encodeURIComponent(`${track.artist} ${intent.coreTitle}`)}&entity=song&limit=5`,
+      { signal: AbortSignal.timeout(8000) },
+    );
+    if (!response.ok) return null;
+    const data = (await response.json()) as any;
+    const match = selectMatchingItunesResult(
+      data.results,
+      intent.coreTitle,
+      track.artist,
+      track.duration > 0 ? track.duration : undefined,
+    );
+    if (!match) return null;
+
+    const releaseDate = typeof match.releaseDate === 'string'
+      ? match.releaseDate.slice(0, 10)
+      : undefined;
+    const parsedYear = releaseDate ? new Date(releaseDate).getFullYear() : undefined;
+    const artworkUrl = typeof match.artworkUrl100 === 'string' &&
+      isValidArtworkUrl(match.artworkUrl100)
+      ? match.artworkUrl100.replace('100x100bb', '600x600bb')
+      : undefined;
+    return {
+      title: String(match.trackName || intent.coreTitle),
+      artist: String(match.artistName || intent.mainArtist),
+      artists: detectTrackIntent(
+        String(match.trackName || intent.coreTitle),
+        String(match.artistName || intent.mainArtist),
+      ).allArtists,
+      albumArtist: String(match.collectionArtistName || match.artistName || intent.mainArtist),
+      album: String(match.collectionName || 'Single'),
+      trackNumber: typeof match.trackNumber === 'number' ? match.trackNumber : undefined,
+      totalTracks: typeof match.trackCount === 'number' ? match.trackCount : undefined,
+      discNumber: typeof match.discNumber === 'number' ? match.discNumber : undefined,
+      releaseYear: parsedYear && Number.isFinite(parsedYear) ? parsedYear : undefined,
+      releaseDate,
+      genre: typeof match.primaryGenreName === 'string' ? match.primaryGenreName : undefined,
+      duration: typeof match.trackTimeMillis === 'number'
+        ? Math.round(match.trackTimeMillis / 1000)
+        : track.duration,
+      artworkUrl,
+      provenance: 'itunes',
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function resolveSpotifyCanonicalForYouTubeTrack(
+  track: ResolvedTrack,
+  accessToken: string,
+  fetchFn: typeof fetch,
+): Promise<SpotifyResolvedTrack | null> {
+  const intent = detectTrackIntent(track.title, track.artist);
+  // Do not silently relabel karaoke, cover, live, remix or instrumental audio
+  // as the canonical studio recording.
+  if (intent.isCover || intent.isKaraoke || intent.isLive || intent.isRemix || intent.isInstrumental) {
+    return null;
+  }
+
+  const query = encodeURIComponent(`track:"${intent.coreTitle}" artist:"${track.artist}"`);
+  let response: Response;
+  try {
+    response = await fetchFn(
+      `https://api.spotify.com/v1/search?q=${query}&type=track&limit=5`,
+      {
+        headers: { Authorization: `Bearer ${accessToken}` },
+        signal: AbortSignal.timeout(8000),
+      },
+    );
+  } catch {
+    return resolveItunesCanonicalForYouTubeTrack(track, fetchFn);
+  }
+  if (!response.ok) return resolveItunesCanonicalForYouTubeTrack(track, fetchFn);
+
+  let data: any;
+  try {
+    data = await response.json();
+  } catch {
+    return resolveItunesCanonicalForYouTubeTrack(track, fetchFn);
+  }
+  const candidates: Array<{ track: SpotifyResolvedTrack; score: number }> = [];
+  const targetTitle = cleanString(intent.coreTitle);
+
+  for (const item of data.tracks?.items ?? []) {
+    const candidateTitle = cleanString(String(item?.name || ''));
+    if (!item?.id || !candidateTitle) continue;
+    const titleExact = candidateTitle === targetTitle;
+    const titleNear =
+      (candidateTitle.includes(targetTitle) || targetTitle.includes(candidateTitle)) &&
+      Math.min(candidateTitle.length, targetTitle.length) /
+        Math.max(candidateTitle.length, targetTitle.length) >= 0.85;
+    if (!titleExact && !titleNear) continue;
+
+    const rawArtists = (item.artists ?? [])
+      .map((a: any) => String(a?.name || '').trim())
+      .filter(Boolean);
+    const candidateIntent = detectTrackIntent(String(item.name || ''), rawArtists.join(', '));
+    // Validate the Spotify result itself. A studio-looking YouTube title must
+    // never accept a live, remix, karaoke, cover or instrumental Spotify result
+    // merely because its title contains the requested words.
+    if (
+      candidateIntent.isCover ||
+      candidateIntent.isKaraoke ||
+      candidateIntent.isLive ||
+      candidateIntent.isRemix ||
+      candidateIntent.isInstrumental ||
+      candidateIntent.isAcoustic !== intent.isAcoustic
+    ) continue;
+    const candidateArtists = rawArtists.map(cleanString);
+    const sourceArtists = intent.allArtists.map(cleanString).filter(Boolean);
+    const artistMatch = candidateArtists.some((artist: string) => sourceArtists.includes(artist));
+    if (!artistMatch) continue;
+
+    const candidateDuration =
+      typeof item.duration_ms === 'number' ? Math.round(item.duration_ms / 1000) : 0;
+    const durationDiff =
+      track.duration > 0 && candidateDuration > 0
+        ? Math.abs(track.duration - candidateDuration)
+        : null;
+    if (durationDiff !== null && durationDiff > 30) continue;
+
+    const album = item.album ?? {};
+    const albumArtists = (album.artists ?? [])
+      .map((a: any) => String(a?.name || '').trim())
+      .filter(Boolean);
+    const releaseDate =
+      typeof album.release_date === 'string' ? album.release_date.slice(0, 10) : undefined;
+    const yearMatch = releaseDate?.match(/^(\d{4})/);
+    const releaseYear = yearMatch ? Number(yearMatch[1]) : undefined;
+    const images = Array.isArray(album.images) ? [...album.images] : [];
+    images.sort((a: any, b: any) =>
+      (Number(b?.width) || 0) * (Number(b?.height) || 0) -
+      (Number(a?.width) || 0) * (Number(a?.height) || 0),
+    );
+    const artworkUrl = images.find((image: any) =>
+      typeof image?.url === 'string' && isValidArtworkUrl(image.url),
+    )?.url;
+    const canonical: SpotifyResolvedTrack = {
+      title: String(item.name),
+      artist: rawArtists.join(', ') || intent.mainArtist,
+      artists: rawArtists,
+      albumArtist: albumArtists[0] || rawArtists[0] || intent.mainArtist,
+      album: String(album.name || 'Single'),
+      trackNumber: typeof item.track_number === 'number' ? item.track_number : undefined,
+      totalTracks: typeof album.total_tracks === 'number' ? album.total_tracks : undefined,
+      discNumber: typeof item.disc_number === 'number' ? item.disc_number : undefined,
+      releaseYear:
+        releaseYear && releaseYear > 1900 && releaseYear < 2100 ? releaseYear : undefined,
+      releaseDate,
+      isrc: typeof item.external_ids?.isrc === 'string' ? item.external_ids.isrc : undefined,
+      duration: candidateDuration || track.duration,
+      artworkUrl,
+      spotifyId: String(item.id),
+      sourceUrl: typeof item.external_urls?.spotify === 'string'
+        ? item.external_urls.spotify
+        : undefined,
+      provenance: 'spotify',
+    };
+    const score =
+      (titleExact ? 100 : 80) +
+      50 +
+      (durationDiff === null ? 0 : durationDiff <= 5 ? 20 : durationDiff <= 15 ? 10 : 0);
+    candidates.push({ track: canonical, score });
+  }
+
+  candidates.sort((a, b) => b.score - a.score);
+  return candidates[0]?.track ?? resolveItunesCanonicalForYouTubeTrack(track, fetchFn);
+}
+
+async function enrichYouTubeTracksWithCanonicalMetadata(
+  tracks: ResolvedTrack[],
+  fetchFn: typeof fetch,
+): Promise<ResolvedTrack[]> {
+  let accessToken: string;
+  try {
+    accessToken = await getSpotifyWebPlayerToken(false, fetchFn);
+  } catch {
+    // Spotify is preferred; use a strict iTunes title/artist/duration match
+    // when Spotify credentials or its token endpoint are unavailable.
+    const fallback: ResolvedTrack[] = [...tracks];
+    const concurrency = 3;
+    for (let start = 0; start < tracks.length; start += concurrency) {
+      const batch = tracks.slice(start, start + concurrency);
+      const results = await Promise.all(
+        batch.map((track) => resolveItunesCanonicalForYouTubeTrack(track, fetchFn)),
+      );
+      results.forEach((canonical, index) => {
+        if (!canonical) return;
+        fallback[start + index] = {
+          ...batch[index],
+          title: canonical.title,
+          artist: canonical.artist,
+          artists: canonical.artists ?? [canonical.artist],
+          albumArtist: canonical.albumArtist ?? canonical.artist,
+          album: canonical.album || batch[index].album,
+          duration: canonical.duration || batch[index].duration,
+          trackNumber: canonical.trackNumber ?? null,
+          totalTracks: canonical.totalTracks ?? null,
+          discNumber: canonical.discNumber ?? null,
+          releaseYear: canonical.releaseYear ?? null,
+          releaseDate: canonical.releaseDate ?? null,
+          genre: canonical.genre ?? null,
+          provenance: 'itunes',
+          source: 'youtube',
+          youtubeUrl: batch[index].youtubeUrl,
+          artworkUrl: canonical.artworkUrl ?? batch[index].artworkUrl,
+        };
+      });
+    }
+    return fallback;
+  }
+
+  const enriched = [...tracks];
+  const concurrency = 3;
+  for (let start = 0; start < tracks.length; start += concurrency) {
+    const batch = tracks.slice(start, start + concurrency);
+    const results = await Promise.all(
+      batch.map(async (track) => {
+        try {
+          return await resolveSpotifyCanonicalForYouTubeTrack(track, accessToken, fetchFn);
+        } catch {
+          return null;
+        }
+      }),
+    );
+
+    results.forEach((canonical, index) => {
+      if (!canonical) return;
+      const original = batch[index];
+      enriched[start + index] = {
+        ...original,
+        title: canonical.title,
+        artist: canonical.artist,
+        artists: canonical.artists?.length ? canonical.artists : [canonical.artist],
+        albumArtist: canonical.albumArtist ?? canonical.artists?.[0] ?? canonical.artist,
+        album: canonical.album || original.album,
+        duration: canonical.duration || original.duration,
+        trackNumber: canonical.trackNumber ?? null,
+        totalTracks: canonical.totalTracks ?? null,
+        discNumber: canonical.discNumber ?? null,
+        releaseYear: canonical.releaseYear ?? null,
+        releaseDate: canonical.releaseDate ?? null,
+        genre: canonical.genre ?? null,
+        isrc: canonical.isrc ?? null,
+        spotifyId: canonical.spotifyId ?? null,
+        provenance: canonical.provenance || 'spotify',
+        source: 'youtube',
+        spotifyUrl: canonical.spotifyId
+          ? `https://open.spotify.com/track/${canonical.spotifyId}`
+          : undefined,
+        // Keep the original YouTube video as the audio source and keep
+        // Spotify's per-track artwork, never the playlist thumbnail.
+        youtubeUrl: original.youtubeUrl,
+        artworkUrl: canonical.artworkUrl ?? original.artworkUrl,
+      };
+    });
+  }
+  return enriched;
+}
+
 async function resolveYouTubePlaylistItems(
   playlistId: string,
   fetchFn: typeof fetch = fetch,
@@ -1792,9 +2203,19 @@ async function resolveYouTubePlaylistItems(
       const videoId = String(v.videoId);
       // playlistSetVideoId identifies an occurrence, so repeated videos in a
       // playlist remain distinct while overlapping continuation pages dedupe.
-      const occurrenceId = String(v.playlistSetVideoId || videoId);
-      if (!seen.has(occurrenceId)) {
-        seen.add(occurrenceId);
+      const sourceIndex =
+        typeof v.index === 'string' || typeof v.index === 'number'
+          ? String(v.index)
+          : String(v.index?.simpleText || v.index?.runs?.[0]?.text || '').trim();
+      const occurrenceId = v.playlistSetVideoId
+        ? String(v.playlistSetVideoId)
+        : sourceIndex
+          ? `${videoId}:${sourceIndex}`
+          : null;
+      // Without a provider occurrence/index ID, do not dedupe by video ID:
+      // the same video may legitimately appear more than once in a playlist.
+      if (!occurrenceId || !seen.has(occurrenceId)) {
+        if (occurrenceId) seen.add(occurrenceId);
         const rawTitle = v.title?.runs?.[0]?.text || `YouTube Video (${videoId})`;
         const rawUploader = v.shortBylineText?.runs?.[0]?.text || 'YouTube';
         const normalized = normalizeTopicTrackMetadata(rawTitle, rawUploader);
@@ -1924,6 +2345,7 @@ async function resolveYouTubeSingleVideo(
 
 type CachedResolvedCollection = {
   type: 'track' | 'album' | 'playlist' | 'search';
+  sourceType?: 'spotify' | 'youtube';
   id?: string;
   title?: string;
   artworkUrl?: string | null;
@@ -1957,14 +2379,21 @@ export class DefaultExternalResolver implements ExternalResolverPort {
     return cached;
   }
 
-  private pageCollection(
+  private async pageCollection(
     collection: CachedResolvedCollection,
     limit: number,
     offset: number,
-  ): ResolvedCollectionPage {
-    const tracks = collection.tracks.slice(offset, offset + limit);
+  ): Promise<ResolvedCollectionPage> {
+    const rawTracks = collection.tracks.slice(offset, offset + limit);
+    // Resolve the complete provider collection first, but enrich only the page
+    // being returned. Large playlists must not wait for thousands of metadata
+    // lookups before the first page can be shown.
+    const tracks = collection.sourceType === 'youtube'
+      ? await enrichYouTubeTracksWithCanonicalMetadata(rawTracks, this.fetchFn)
+      : rawTracks;
     return {
       type: collection.type,
+      sourceType: collection.sourceType,
       id: collection.id,
       title: collection.title,
       artworkUrl: collection.artworkUrl,
@@ -2036,6 +2465,7 @@ export class DefaultExternalResolver implements ExternalResolverPort {
         });
           collection = this.setCachedCollection(cacheKey, {
             type: entity.type,
+            sourceType: 'spotify',
             id: entity.id,
             title: entity.title,
             artworkUrl: entity.artworkUrl ?? null,
@@ -2054,6 +2484,7 @@ export class DefaultExternalResolver implements ExternalResolverPort {
           const playlist = await resolveYouTubePlaylistItems(youtube.playlistId, this.fetchFn);
           collection = this.setCachedCollection(cacheKey, {
             type: 'playlist',
+            sourceType: 'youtube',
             id: youtube.playlistId,
             title: playlist.title,
             artworkUrl: playlist.artworkUrl,
@@ -2069,13 +2500,18 @@ export class DefaultExternalResolver implements ExternalResolverPort {
           `https://www.youtube.com/watch?v=${youtube.videoId}`,
           this.fetchFn,
         );
+        const [canonicalTrack] = await enrichYouTubeTracksWithCanonicalMetadata(
+          [track],
+          this.fetchFn,
+        );
         return {
           type: 'track',
+          sourceType: 'youtube',
           id: youtube.videoId,
-          title: track.title,
-          artworkUrl: track.artworkUrl,
+          title: canonicalTrack.title,
+          artworkUrl: canonicalTrack.artworkUrl,
           totalTracks: 1,
-          tracks: offset === 0 ? [track].slice(0, limit) : [],
+          tracks: offset === 0 ? [canonicalTrack].slice(0, limit) : [],
           hasMore: false,
           nextOffset: 1,
         };
@@ -2164,7 +2600,10 @@ export class DefaultExternalResolver implements ExternalResolverPort {
               tracks: playlist.tracks,
             });
           }
-          return collection.tracks.slice(offset, offset + limit);
+          return enrichYouTubeTracksWithCanonicalMetadata(
+            collection.tracks.slice(offset, offset + limit),
+            this.fetchFn,
+          );
         }
         if (yt.videoId && yt.canonicalUrl) {
           const single = await resolveYouTubeSingleVideo(
@@ -2172,15 +2611,101 @@ export class DefaultExternalResolver implements ExternalResolverPort {
             `https://www.youtube.com/watch?v=${yt.videoId}`,
             this.fetchFn,
           );
-          return offset === 0 ? [single] : [];
+          const [canonicalSingle] = await enrichYouTubeTracksWithCanonicalMetadata(
+            [single],
+            this.fetchFn,
+          );
+          return offset === 0 ? [canonicalSingle] : [];
         }
       }
       return [];
     }
 
-    // 2. Text search: combine iTunes catalog metadata + YouTube Music search candidates
+    // 2. Text search: Spotify is the canonical metadata source; iTunes and
+    // YouTube Music remain ordered fallbacks when Spotify cannot fill the page.
     const results: ResolvedTrack[] = [];
     const seenKeys = new Set<string>();
+
+    try {
+      const accessToken = await getSpotifyWebPlayerToken(false, this.fetchFn);
+      const spotifyResponse = await this.fetchFn(
+        `https://api.spotify.com/v1/search?q=${encodeURIComponent(trimmed)}&type=track&limit=${Math.min(25, Math.max(10, limit + offset))}`,
+        {
+          headers: { Authorization: `Bearer ${accessToken}` },
+          signal: AbortSignal.timeout(8000),
+        },
+      );
+      if (spotifyResponse.ok) {
+        const spotifyData = (await spotifyResponse.json()) as any;
+        for (const item of spotifyData.tracks?.items ?? []) {
+          const artistNames = (item.artists ?? [])
+            .map((artist: any) => String(artist?.name || '').trim())
+            .filter(Boolean);
+          const album = item.album ?? {};
+          const albumArtists = (album.artists ?? [])
+            .map((artist: any) => String(artist?.name || '').trim())
+            .filter(Boolean);
+          const releaseDate =
+            typeof album.release_date === 'string' ? album.release_date.slice(0, 10) : undefined;
+          const yearMatch = releaseDate?.match(/^(\d{4})/);
+          const releaseYear = yearMatch ? Number(yearMatch[1]) : undefined;
+          const images = Array.isArray(album.images) ? [...album.images] : [];
+          images.sort((a: any, b: any) =>
+            (Number(b?.width) || 0) * (Number(b?.height) || 0) -
+            (Number(a?.width) || 0) * (Number(a?.height) || 0),
+          );
+          const artworkUrl = images.find((image: any) =>
+            typeof image?.url === 'string' && isValidArtworkUrl(image.url),
+          )?.url;
+          const canon = normalizeCanonicalMetadata({
+            title: item.name,
+            artist: artistNames.join(', '),
+            artists: artistNames,
+            album: album.name,
+            albumArtist: albumArtists[0] || artistNames[0],
+            duration: item.duration_ms,
+            trackNumber: item.track_number,
+            totalTracks: album.total_tracks,
+            discNumber: item.disc_number,
+            releaseYear:
+              releaseYear && releaseYear > 1900 && releaseYear < 2100 ? releaseYear : undefined,
+            releaseDate,
+            isrc: item.external_ids?.isrc,
+            spotifyId: item.id,
+            artworkUrl,
+            provenance: 'spotify',
+            sourceType: 'spotify',
+          });
+          const dedupKey = `${cleanString(canon.artist)}::${cleanString(canon.title)}`;
+          if (seenKeys.has(dedupKey)) continue;
+          seenKeys.add(dedupKey);
+          results.push({
+            id: `sp_${item.id}`,
+            title: canon.title,
+            artist: canon.artist,
+            artists: canon.artists ?? [canon.artist],
+            albumArtist: canon.albumArtist ?? null,
+            album: canon.album ?? null,
+            trackNumber: canon.trackNumber ?? null,
+            totalTracks: canon.totalTracks ?? null,
+            discNumber: canon.discNumber ?? null,
+            releaseYear: canon.releaseYear ?? null,
+            releaseDate: canon.releaseDate ?? null,
+            isrc: canon.isrc ?? null,
+            spotifyId: canon.spotifyId ?? null,
+            provenance: 'spotify',
+            duration: canon.duration ?? 0,
+            source: 'spotify',
+            spotifyUrl: typeof item.external_urls?.spotify === 'string'
+              ? item.external_urls.spotify
+              : `https://open.spotify.com/track/${item.id}`,
+            artworkUrl: canon.artworkUrl ?? null,
+          });
+        }
+      }
+    } catch {
+      // Continue with the iTunes catalog and YouTube Music fallbacks.
+    }
 
     try {
       const itunesRes = await this.fetchFn(
