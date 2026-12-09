@@ -26,3 +26,139 @@ export function splitPlaylistTracks<T>(
   }
   return batches;
 }
+
+export interface PersistedPlaylistTrack {
+  title: string;
+  artist: string;
+  artists?: string[];
+  album?: string | null;
+  albumArtist?: string | null;
+  duration?: number;
+  trackNumber?: number;
+  totalTracks?: number;
+  discNumber?: number;
+  releaseYear?: number;
+  releaseDate?: string;
+  genre?: string;
+  isrc?: string;
+  spotifyId?: string;
+  provenance?: string;
+  spotifyUrl?: string;
+  youtubeUrl?: string;
+  artworkUrl?: string;
+  sourcePosition: number;
+}
+
+export interface PlaylistImportCheckpoint {
+  version: 1;
+  playlistId: number;
+  sourceType: 'spotify' | 'youtube';
+  sourceId: string;
+  title: string;
+  artworkUrl?: string | null;
+  query: string;
+  libraryId: number;
+  tracks: PersistedPlaylistTrack[];
+  nextBatchOffset: number;
+  activeJobId: string | null;
+  activeBatchOffset: number | null;
+  completedSongs: number;
+  lastJobCreatedAt: number;
+  failures: string[];
+}
+
+export const PLAYLIST_IMPORT_CHECKPOINT_KEY = 'yimzo.playlist-import.checkpoint.v1';
+
+type CheckpointStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+
+function getCheckpointStorage(storage?: CheckpointStorage): CheckpointStorage | null {
+  if (storage) return storage;
+  try {
+    return typeof localStorage === 'undefined' ? null : localStorage;
+  } catch {
+    return null;
+  }
+}
+
+export function savePlaylistImportCheckpoint(
+  checkpoint: PlaylistImportCheckpoint,
+  storage?: CheckpointStorage,
+): boolean {
+  const target = getCheckpointStorage(storage);
+  if (!target) return false;
+  try {
+    target.setItem(PLAYLIST_IMPORT_CHECKPOINT_KEY, JSON.stringify(checkpoint));
+    return true;
+  } catch {
+    // Storage quota/privacy restrictions must not abort an active download.
+    return false;
+  }
+}
+
+export function loadPlaylistImportCheckpoint(
+  storage?: CheckpointStorage,
+): PlaylistImportCheckpoint | null {
+  const target = getCheckpointStorage(storage);
+  if (!target) return null;
+  try {
+    const raw = target.getItem(PLAYLIST_IMPORT_CHECKPOINT_KEY);
+    if (!raw) return null;
+    const value = JSON.parse(raw) as Partial<PlaylistImportCheckpoint>;
+    if (
+      value.version !== 1 ||
+      !Number.isSafeInteger(value.playlistId) ||
+      Number(value.playlistId) <= 0 ||
+      (value.sourceType !== 'spotify' && value.sourceType !== 'youtube') ||
+      typeof value.sourceId !== 'string' ||
+      typeof value.title !== 'string' ||
+      typeof value.query !== 'string' ||
+      !Number.isSafeInteger(value.libraryId) ||
+      !Array.isArray(value.tracks) ||
+      !Number.isSafeInteger(value.nextBatchOffset) ||
+      Number(value.nextBatchOffset) < 0 ||
+      !Array.isArray(value.failures)
+    ) {
+      return null;
+    }
+    if (!value.tracks.every((track) =>
+      track &&
+      typeof track.title === 'string' &&
+      typeof track.artist === 'string' &&
+      Number.isSafeInteger(track.sourcePosition) &&
+      Number(track.sourcePosition) >= 0,
+    )) {
+      return null;
+    }
+    return {
+      version: 1,
+      playlistId: Number(value.playlistId),
+      sourceType: value.sourceType,
+      sourceId: value.sourceId,
+      title: value.title,
+      artworkUrl: value.artworkUrl,
+      query: value.query,
+      libraryId: Number(value.libraryId),
+      tracks: value.tracks as PersistedPlaylistTrack[],
+      nextBatchOffset: Number(value.nextBatchOffset),
+      activeJobId: typeof value.activeJobId === 'string' ? value.activeJobId : null,
+      activeBatchOffset: Number.isSafeInteger(value.activeBatchOffset)
+        ? Number(value.activeBatchOffset)
+        : null,
+      completedSongs: Number.isSafeInteger(value.completedSongs) ? Number(value.completedSongs) : 0,
+      lastJobCreatedAt: Number.isFinite(value.lastJobCreatedAt) ? Number(value.lastJobCreatedAt) : 0,
+      failures: value.failures.filter((failure): failure is string => typeof failure === 'string'),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function clearPlaylistImportCheckpoint(storage?: CheckpointStorage): void {
+  const target = getCheckpointStorage(storage);
+  if (!target) return;
+  try {
+    target.removeItem(PLAYLIST_IMPORT_CHECKPOINT_KEY);
+  } catch {
+    // Clearing local recovery metadata is best-effort.
+  }
+}
