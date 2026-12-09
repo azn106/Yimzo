@@ -59,6 +59,8 @@ export interface PlaylistImportCheckpoint {
   query: string;
   libraryId: number;
   tracks: PersistedPlaylistTrack[];
+  failedTracks?: PersistedPlaylistTrack[];
+  retryingFailedTracks?: boolean;
   nextBatchOffset: number;
   activeJobId: string | null;
   activeBatchOffset: number | null;
@@ -120,14 +122,16 @@ export function loadPlaylistImportCheckpoint(
     ) {
       return null;
     }
-    if (!value.tracks.every((track) =>
-      track &&
-      typeof track.title === 'string' &&
-      typeof track.artist === 'string' &&
-      typeof track.album === 'string' &&
-      Number.isSafeInteger(track.sourcePosition) &&
-      Number(track.sourcePosition) >= 0,
-    )) {
+    const validTracks = (tracks: unknown): tracks is PersistedPlaylistTrack[] =>
+      Array.isArray(tracks) && tracks.every((track) =>
+        track &&
+        typeof track.title === 'string' &&
+        typeof track.artist === 'string' &&
+        typeof track.album === 'string' &&
+        Number.isSafeInteger(track.sourcePosition) &&
+        Number(track.sourcePosition) >= 0,
+      );
+    if (!validTracks(value.tracks) || (value.failedTracks !== undefined && !validTracks(value.failedTracks))) {
       return null;
     }
     return {
@@ -139,7 +143,9 @@ export function loadPlaylistImportCheckpoint(
       artworkUrl: value.artworkUrl,
       query: value.query,
       libraryId: Number(value.libraryId),
-      tracks: value.tracks as PersistedPlaylistTrack[],
+      tracks: value.tracks,
+      failedTracks: value.failedTracks ?? [],
+      retryingFailedTracks: value.retryingFailedTracks === true,
       nextBatchOffset: Number(value.nextBatchOffset),
       activeJobId: typeof value.activeJobId === 'string' ? value.activeJobId : null,
       activeBatchOffset: Number.isSafeInteger(value.activeBatchOffset)
