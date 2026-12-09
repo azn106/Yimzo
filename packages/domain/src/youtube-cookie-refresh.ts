@@ -94,7 +94,7 @@ function applySetCookies(jar: Map<string, CookieRow>, lines: string[], host: str
 
 function hasAccountCookie(jar: Map<string, CookieRow>, domain: string): boolean {
   return Array.from(jar.values()).some((cookie) => {
-    const cookieDomain = cookie.domain.replace(/^\\./, '').toLowerCase();
+    const cookieDomain = (cookie.domain.startsWith('.') ? cookie.domain.slice(1) : cookie.domain).toLowerCase();
     return ACCOUNT_COOKIES.has(cookie.name) && (cookieDomain === domain || cookieDomain.endsWith(`.${domain}`));
   });
 }
