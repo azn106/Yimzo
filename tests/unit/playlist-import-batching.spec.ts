@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   clearPlaylistImportCheckpoint,
+  getUnresolvedPlaylistTrackPositions,
   loadPlaylistImportCheckpoint,
   savePlaylistImportCheckpoint,
   splitPlaylistTracks,
@@ -26,6 +27,12 @@ describe('playlist import batching', () => {
       .toHaveLength(2);
   });
 
+
+  it('detects missing and duplicated worker results so playlist positions are retried', () => {
+    expect(getUnresolvedPlaylistTrackPositions(4, [0, 1, 1, 3])).toEqual([1, 2]);
+    expect(getUnresolvedPlaylistTrackPositions(3, [0, 1, 2])).toEqual([]);
+    expect(getUnresolvedPlaylistTrackPositions(2, [0, 1, 9])).toEqual([]);
+  });
 
   it('persists and restores an interrupted playlist import checkpoint', () => {
     const values = new Map<string, string>();
