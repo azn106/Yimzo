@@ -1,0 +1,97 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import {
+  YouTubeCookieStore,
+  validateNetscapeCookieFile,
+} from '../../packages/domain/src/youtube-cookie-store.js';
+
+const HEADER = '# Netscape HTTP Cookie File\n';
+const COOKIE_A = '.youtube.com\tTRUE\t/\tTRUE\t1893456000\tSID\tfirst\n';
+const COOKIE_B = '.youtube.com\tTRUE\t/\tTRUE\t1893456000\tHSID\tsecond\n';
+
+class MemoryRedis {
+  private value: string | null = null;
+  async set(_key: string, value: string, _mode: 'PX', _ttl: number, _condition: 'NX') {
+    if (this.value) return null;
+    this.value = value;
+    return 'OK';
+  }
+  async eval(_script: string, _keys: number, _key: string, token: string) {
+    if (this.value === token) this.value = null;
+    return 1;
+  }
+}
+
+const roots: string[] = [];
+async function createStore() {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'yimzo-cookie-test-'));
+  roots.push(root);
+  return {
+    root,
+    file: path.join(root, 'secrets', 'youtube', 'cookies.txt'),
+    store: new YouTubeCookieStore(path.join(root, 'secrets', 'youtube', 'cookies.txt'), new MemoryRedis()),
+  };
+}
+
+afterEach(async () => {
+  await Promise.all(roots.splice(0).map((root) => fs.rm(root, { recursive: true, force: true })));
+});
+
+describe('YouTubeCookieStore', () => {
+  it('rejects non-Netscape input without touching an existing jar', async () => {
+    const { store, file } = await createStore();
+    await store.upload(Buffer.from(HEADER + COOKIE_A));
+    await expect(store.upload(Buffer.from('not a cookie file'))).rejects.toThrow('COOKIE_FILE_NOT_NETSCAPE');
+    expect(await fs.readFile(file, 'utf8')).toBe(HEADER + COOKIE_A);
+  });
+
+  it('validates Netscape records and rejects malformed rows', () => {
+    expect(() => validateNetscapeCookieFile(Buffer.from(HEADER + COOKIE_A))).not.toThrow();
+    expect(() => validateNetscapeCookieFile(Buffer.from(HEADER + 'broken\trow\n'))).toThrow(
+      'COOKIE_FILE_INVALID_RECORD',
+    );
+  });
+
+  it('stores uploaded jars with restrictive permissions and reports status', async () => {
+    const { store, file } = await createStore();
+    const status = await store.upload(Buffer.from(HEADER + COOKIE_A));
+    expect(status.configured).toBe(true);
+    expect(status.bytes).toBeGreaterThan(0);
+    if (process.platform !== 'win32') {
+      expect((await fs.stat(file)).mode & 0o777).toBe(0o600);
+    }
+  });
+
+  it('creates and removes an isolated private cookie copy', async () => {
+    const { store, file } = await createStore();
+    await store.upload(Buffer.from(HEADER + COOKIE_A));
+    const privateCopy = await store.createPrivateCopy();
+    expect(privateCopy).not.toBeNull();
+    expect(privateCopy).not.toBe(file);
+    expect(await fs.readFile(privateCopy!, 'utf8')).toBe(HEADER + COOKIE_A);
+    await store.disposePrivateCopy(privateCopy!);
+    await expect(fs.access(path.dirname(privateCopy!))).rejects.toThrow();
+  });
+
+  it('merges changed cookies into the latest jar without dropping unrelated cookies', async () => {
+    const { store, file } = await createStore();
+    await store.upload(Buffer.from(HEADER + COOKIE_A + COOKIE_B));
+    const privateCopy = await store.createPrivateCopy();
+    const changed = COOKIE_A.replace('first', 'rotated');
+    await fs.writeFile(privateCopy!, HEADER + changed);
+    await store.mergePrivateCopy(privateCopy!);
+    const merged = await fs.readFile(file, 'utf8');
+    expect(merged).toContain(changed.trim());
+    expect(merged).toContain(COOKIE_B.trim());
+    await store.disposePrivateCopy(privateCopy!);
+  });
+
+  it('removes the shared jar and reports an unconfigured state', async () => {
+    const { store } = await createStore();
+    await store.upload(Buffer.from(HEADER + COOKIE_A));
+    await store.remove();
+    expect(await store.status()).toEqual({ configured: false, bytes: 0, updatedAt: null });
+  });
+});
