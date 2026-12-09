@@ -249,6 +249,58 @@ describe('SongArtworkResolver', () => {
     expect(mbHit?.buffer.equals(validPng)).toBe(true);
   });
 
+  it('does not let cached YouTube thumbnails override canonical art or cross album boundaries', async () => {
+    const dir = await makeTempDir();
+    const cacheDir = path.join(dir, 'cache');
+    const videoThumbnail = await generateCover(dir, 'jpg', '0xF97316');
+    const canonicalCover = await generateCover(dir, 'png', '0x2563EB');
+    const otherAlbumCover = await generateCover(dir, 'webp', '0x16A34A');
+    const youtubeUrl = 'https://i.ytimg.com/vi/video000001/hqdefault.jpg';
+    const canonicalUrl = 'https://i.scdn.co/image/canonical-album-a.jpg';
+    const otherAlbumUrl = 'https://i.scdn.co/image/canonical-album-b.webp';
+
+    const resolver = new SongArtworkResolver({
+      cacheDir,
+      retryDelayMs: 1,
+      fetchFn: async () => new Response('{}', { status: 404 }),
+      fetchArtworkFn: async (url) => {
+        if (url === youtubeUrl) return { buffer: videoThumbnail, mime: 'image/jpeg' };
+        if (url === canonicalUrl) return { buffer: canonicalCover, mime: 'image/png' };
+        if (url === otherAlbumUrl) return { buffer: otherAlbumCover, mime: 'image/webp' };
+        return null;
+      },
+    });
+
+    const first = await resolver.resolve({
+      title: 'Same Song',
+      artist: 'Same Artist',
+      album: 'Album A',
+      artworkUrl: youtubeUrl,
+    });
+    expect(first?.source).toBe('youtube-supplied-url');
+    expect(first?.buffer.equals(videoThumbnail)).toBe(true);
+
+    // The cached video thumbnail is only a fallback; canonical album artwork wins.
+    const second = await resolver.resolve({
+      title: 'Same Song',
+      artist: 'Same Artist',
+      album: 'Album A',
+      artworkUrl: canonicalUrl,
+    });
+    expect(second?.fromCache).toBeUndefined();
+    expect(second?.buffer.equals(canonicalCover)).toBe(true);
+
+    // The same song/artist on another album gets its own cache entry.
+    const third = await resolver.resolve({
+      title: 'Same Song',
+      artist: 'Same Artist',
+      album: 'Album B',
+      artworkUrl: otherAlbumUrl,
+    });
+    expect(third?.fromCache).toBeUndefined();
+    expect(third?.buffer.equals(otherAlbumCover)).toBe(true);
+  });
+
   it('caches resolved artwork for 30 days and refreshes after TTL expiration', async () => {
     const dir = await makeTempDir();
     const cacheDir = path.join(dir, 'cache');
