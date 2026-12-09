@@ -911,7 +911,7 @@ export async function resolveSpotifyAlbum(
       if (itunesRes.ok) {
         const itunesData = (await itunesRes.json()) as any;
         const normalizeAlbum = (value: unknown) => cleanString(
-          String(value || '').replace(/\\b(?:deluxe|expanded|special|anniversary|remaster(?:ed)?|edition|explicit|clean)\\b/gi, ' '),
+          String(value || '').replace(/\b(?:deluxe|expanded|special|anniversary|remaster(?:ed)?|edition|explicit|clean)\b/gi, ' '),
         );
         const expectedAlbum = normalizeAlbum(albumTitle);
         const targetArtists = albumArtist && cleanString(albumArtist) !== 'unknown artist'
@@ -945,7 +945,7 @@ export async function resolveSpotifyAlbum(
         if (selected.length > 0) {
           albumArtist = selected[0].collectionArtistName || albumArtist;
           if (!artworkUrl && isValidArtworkUrl(selected[0].artworkUrl100)) {
-            artworkUrl = selected[0].artworkUrl100.replace(/\\d+x\\d+bb(?=\\.)/i, '600x600bb');
+            artworkUrl = selected[0].artworkUrl100.replace(/\d+x\d+bb(?=\.)/i, '600x600bb');
           }
 
           const ordered = selected
@@ -969,7 +969,7 @@ export async function resolveSpotifyAlbum(
             const itemReleaseDate = item.releaseDate ? String(item.releaseDate).slice(0, 10) : releaseDate;
             const parsedReleaseYear = item.releaseDate ? new Date(item.releaseDate).getFullYear() : undefined;
             const itemArtwork = item.artworkUrl100 && isValidArtworkUrl(item.artworkUrl100)
-              ? item.artworkUrl100.replace(/\\d+x\\d+bb(?=\\.)/i, '600x600bb')
+              ? item.artworkUrl100.replace(/\d+x\d+bb(?=\.)/i, '600x600bb')
               : artworkUrl || undefined;
             tracks.push({
               title: trackTitle,
