@@ -2197,11 +2197,15 @@ async function resolveYouTubePlaylistItems(
         typeof v.index === 'string' || typeof v.index === 'number'
           ? String(v.index)
           : String(v.index?.simpleText || v.index?.runs?.[0]?.text || '').trim();
-      const occurrenceId = String(
-        v.playlistSetVideoId || (sourceIndex ? `${videoId}:${sourceIndex}` : videoId),
-      );
-      if (!seen.has(occurrenceId)) {
-        seen.add(occurrenceId);
+      const occurrenceId = v.playlistSetVideoId
+        ? String(v.playlistSetVideoId)
+        : sourceIndex
+          ? `${videoId}:${sourceIndex}`
+          : null;
+      // Without a provider occurrence/index ID, do not dedupe by video ID:
+      // the same video may legitimately appear more than once in a playlist.
+      if (!occurrenceId || !seen.has(occurrenceId)) {
+        if (occurrenceId) seen.add(occurrenceId);
         const rawTitle = v.title?.runs?.[0]?.text || `YouTube Video (${videoId})`;
         const rawUploader = v.shortBylineText?.runs?.[0]?.text || 'YouTube';
         const normalized = normalizeTopicTrackMetadata(rawTitle, rawUploader);
