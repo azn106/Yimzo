@@ -110,6 +110,7 @@ describe('YouTube playlist canonical metadata enrichment', () => {
 
     expect(page.tracks).toHaveLength(1);
     expect(page.title).toBe('My YouTube Playlist');
+    expect(page.sourceType).toBe('youtube');
     expect(page.tracks[0]).toMatchObject({
       title: 'Snooze',
       artist: 'SZA',
