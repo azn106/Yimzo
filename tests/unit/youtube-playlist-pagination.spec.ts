@@ -144,6 +144,28 @@ describe('YouTube playlist pagination', () => {
     expect(result.tracks).toHaveLength(3);
   });
 
+  it('does not collapse repeated video entries when YouTube omits occurrence IDs and indexes', async () => {
+    const fetchFn = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const requestUrl = String(input);
+      if (!requestUrl.includes('youtubei/v1/browse')) return new Response('Provider enrichment disabled', { status: 503 });
+      const body = JSON.parse(String(init?.body || '{}'));
+      if (!body.continuation) {
+        return new Response(JSON.stringify({
+          header: { playlistHeaderRenderer: { title: { simpleText: 'Repeated Without IDs' } } },
+          contents: { twoColumnBrowseResultsRenderer: { tabs: [{ tabRenderer: { content: { sectionListRenderer: { contents: [{ itemSectionRenderer: { contents: [
+            video('video000001', 'First Occurrence'),
+            video('video000001', 'Second Occurrence'),
+          ] } }] } } }] } },
+        }), { status: 200 });
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    };
+    const resolver = new DefaultExternalResolver(fetchFn as typeof fetch);
+    const result = await resolver.resolveCollection('https://www.youtube.com/playlist?list=PL1234567890', 50, 0);
+    expect(result.tracks).toHaveLength(2);
+    expect(result.tracks.map((track) => track.title)).toEqual(['First Occurrence', 'Second Occurrence']);
+  });
+
   it('returns the correct page and next offset for a playlist with more than one UI page', async () => {
     const fetchFn = async (_input: RequestInfo | URL, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body || '{}'));
