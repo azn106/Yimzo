@@ -594,6 +594,9 @@ export default function DownloadMusic() {
           .filter((track: any) =>
             track.status === 'completed' &&
             Number(track.songId) > 0 &&
+            Number.isSafeInteger(Number(track.position)) &&
+            Number(track.position) >= 0 &&
+            Number(track.position) < batch.length &&
             !unresolvedPositions.has(Number(track.position)),
           )
           .sort((a: any, b: any) => Number(a.position ?? 0) - Number(b.position ?? 0));
