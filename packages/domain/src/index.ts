@@ -15,3 +15,5 @@ export * from './in-memory-repositories.js';
 export * from './pg-repositories.js';
 
 export * from './youtube-cookie-store.js';
+
+export * from './youtube-cookie-refresh.js';
