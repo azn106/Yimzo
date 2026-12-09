@@ -18,6 +18,7 @@ import {
   getFairDownloadTrackPriorities,
   QQMusicProviderAdapter,
   verifyValidMp3File,
+  YouTubeCookieStore,
 } from '@yimsta/domain';
 import { ArtistArtworkProviders } from './artist-artwork-providers.js';
 import { processArtistArtworkJob, shouldEnqueueArtistArtwork } from './artist-artwork-worker.js';
@@ -551,7 +552,18 @@ async function bootstrap(): Promise<void> {
       mediaStorage,
       lyricsService,
       audioEngine,
-      executor: new YtDlpTrackExecutor(config.storage.ytdlpBinPath, config.previewMode),
+      executor: new YtDlpTrackExecutor(
+        config.storage.ytdlpBinPath,
+        config.previewMode,
+        3,
+        1200,
+        [],
+        1500,
+        new YouTubeCookieStore(
+          process.env.YOUTUBE_COOKIES_FILE ?? '/run/yimzo-secrets/youtube/cookies.txt',
+          redis,
+        ),
+      ),
       downloadsDir: config.storage.downloadsDir,
       defaultLibraryId,
       logger,
