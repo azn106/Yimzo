@@ -798,6 +798,25 @@ export class TrackPipelineProcessor {
     existingArtworkPaths?: Array<string | null | undefined>;
     signal?: AbortSignal;
   }): Promise<{ buffer: Buffer; mime: 'image/jpeg' | 'image/png' | 'image/webp' } | null> {
+    if (params.artworkUrl) {
+      const supplied = await this.artworkResolver.resolve(
+        {
+          title: params.title,
+          artist: params.artist,
+          artists: params.artists,
+          album: params.album,
+          spotifyUrl: params.spotifyUrl,
+          spotifyId: params.spotifyId,
+          youtubeUrl: params.youtubeUrl,
+          artworkUrl: params.artworkUrl,
+        },
+        { signal: params.signal, bypassCache: true },
+      );
+      if (supplied && supplied.source === 'supplied-url') {
+        return { buffer: supplied.buffer, mime: supplied.mime };
+      }
+    }
+
     const embedded = await readEmbeddedSongArtwork(params.audioPath);
     const skipUnmockedRemoteInTest =
       process.env.NODE_ENV === 'test' &&

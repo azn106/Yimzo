@@ -1,3 +1,4 @@
+process.env.NODE_ENV = 'test';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -522,6 +523,44 @@ describe('download pipeline embedded song artwork', () => {
     const blockedState = await h.pipelineRepo.findDownloadJob(blockedCreated.job.id);
     expect(blockedState?.tracks[0].status).toBe('failed');
     expect(blockedState?.tracks[0].error).toContain('SONG_ARTWORK_UNAVAILABLE');
+  });
+
+  it('embeds user-selected alternate artwork passed in Resolve Songs directly into original and instrumental MP3s without search', async () => {
+    const dir = await createTempDir();
+    const selectedAlternateCover = await createCover(dir, 'jpg');
+    const selectedArtworkUrl = 'https://example.com/alternate-cover.jpg';
+
+    const h = await createPipelineHarness(dir, {
+      requireEmbeddedArtwork: true,
+      fetchArtworkFn: async (url) => {
+        if (url === selectedArtworkUrl) {
+          return { buffer: selectedAlternateCover, mime: 'image/jpeg' };
+        }
+        return null;
+      },
+    });
+
+    const created = await h.pipelineService.createDownloadJob({
+      userId: 1,
+      defaultLibraryId: h.library.id,
+      request: {
+        tracks: [{
+          title: 'Selected Art Song',
+          artist: 'Test Artist',
+          artworkUrl: selectedArtworkUrl,
+          duration: 120,
+        }],
+      },
+    });
+
+    await h.processor.processTrackJob(created.tracks[0].id);
+    const state = await h.pipelineRepo.findDownloadJob(created.job.id);
+    expect(state?.tracks[0].error).toBeNull();
+    expect(state?.tracks[0].status).toBe('ready');
+
+    const song = (await h.catalogRepo.listSongs())[0]!;
+    await verifyEmbeddedSongArtwork(song.mainAudioPath!, { buffer: selectedAlternateCover, mime: 'image/jpeg' });
+    await verifyEmbeddedSongArtwork(song.instrumentalAudioPath!, { buffer: selectedAlternateCover, mime: 'image/jpeg' });
   });
 });
 
