@@ -12,7 +12,7 @@ const LOGGED_IN = /"LOGGED_IN"\s*:\s*(true|false)/;
 const BOT_CHECK = ["confirm you're not a bot", 'confirm you’re not a bot'];
 const SIGNED_OUT = ['cookies are no longer valid', 'have likely been rotated in the browser'];
 
-type CookieRow = { domain: string; includeSubdomains: string; path: string; secure: string; expires: string; name: string; value: string };
+type CookieRow = { domain: string; includeSubdomains: string; path: string; secure: string; expires: string; name: string; value: string; httpOnly: boolean };
 type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
 function key(cookie: CookieRow): string { return [cookie.domain.toLowerCase(), cookie.path, cookie.name].join('\t'); }
@@ -21,10 +21,10 @@ function parseJar(text: string): { comments: string[]; cookies: Map<string, Cook
   const comments: string[] = [];
   const cookies = new Map<string, CookieRow>();
   for (const line of text.replace(/^\uFEFF/, '').split(/\r?\n/)) {
-    if (!line || line.startsWith('#')) { if (line) comments.push(line); continue; }
+    if (!line || (line.startsWith('#') && !line.startsWith('#HttpOnly_'))) { if (line) comments.push(line); continue; }
     const fields = line.split('\t');
     if (fields.length !== 7) continue;
-    const cookie: CookieRow = { domain: fields[0], includeSubdomains: fields[1], path: fields[2], secure: fields[3], expires: fields[4], name: fields[5], value: fields[6] };
+    const cookie: CookieRow = { domain: fields[0].replace(/^#HttpOnly_/, ''), includeSubdomains: fields[1], path: fields[2], secure: fields[3], expires: fields[4], name: fields[5], value: fields[6], httpOnly: line.startsWith('#HttpOnly_') };
     cookies.set(key(cookie), cookie);
   }
   return { comments, cookies };
@@ -32,7 +32,7 @@ function parseJar(text: string): { comments: string[]; cookies: Map<string, Cook
 
 function serializeJar(jar: { comments: string[]; cookies: Map<string, CookieRow> }): string {
   const header = jar.comments.length ? jar.comments : ['# Netscape HTTP Cookie File'];
-  return [...header, ...Array.from(jar.cookies.values(), (c) => [c.domain, c.includeSubdomains, c.path, c.secure, c.expires, c.name, c.value].join('\t'))].join('\n') + '\n';
+  return [...header, ...Array.from(jar.cookies.values(), (c) => [(c.httpOnly ? '#HttpOnly_' : '') + c.domain, c.includeSubdomains, c.path, c.secure, c.expires, c.name, c.value].join('\t'))].join('\n') + '\n';
 }
 
 function domainMatches(cookieDomain: string, host: string): boolean {
@@ -64,14 +64,19 @@ function applySetCookies(jar: Map<string, CookieRow>, lines: string[], host: str
     let domain = host;
     let cookiePath = '/';
     let secure = false;
+    let httpOnly = false;
     let expires = '0';
     for (const attr of parts.slice(1)) {
       const index = attr.indexOf('=');
       const attrName = (index < 0 ? attr : attr.slice(0, index)).toLowerCase();
       const attrValue = index < 0 ? '' : attr.slice(index + 1);
-      if (attrName === 'domain' && attrValue) domain = attrValue.toLowerCase();
+      if (attrName === 'domain' && attrValue) {
+        const normalizedDomain = attrValue.toLowerCase();
+        domain = normalizedDomain.startsWith('.') ? normalizedDomain : `.${normalizedDomain}`;
+      }
       else if (attrName === 'path' && attrValue.startsWith('/')) cookiePath = attrValue;
       else if (attrName === 'secure') secure = true;
+      else if (attrName === 'httponly') httpOnly = true;
       else if (attrName === 'max-age') {
         const seconds = Number(attrValue);
         if (Number.isFinite(seconds)) expires = seconds <= 0 ? '1' : String(Math.floor(Date.now() / 1000) + seconds);
@@ -80,7 +85,7 @@ function applySetCookies(jar: Map<string, CookieRow>, lines: string[], host: str
         if (Number.isFinite(timestamp)) expires = String(Math.floor(timestamp / 1000));
       }
     }
-    const cookie: CookieRow = { domain, includeSubdomains: domain.startsWith('.') ? 'TRUE' : 'FALSE', path: cookiePath, secure: secure ? 'TRUE' : 'FALSE', expires, name, value };
+    const cookie: CookieRow = { domain, includeSubdomains: domain.startsWith('.') ? 'TRUE' : 'FALSE', path: cookiePath, secure: secure ? 'TRUE' : 'FALSE', expires, name, value, httpOnly };
     jar.set(key(cookie), cookie);
   }
 }
