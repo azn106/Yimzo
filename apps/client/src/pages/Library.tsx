@@ -1373,7 +1373,7 @@ export default function Library() {
   const handleRemoveSong = async (playlistSongId: number) => {
     if (!selectedPlaylist) return;
     try {
-      const res = await fetch(`/api/playlists/${selectedPlaylist.id}/songs/${playlistSongId}`, {
+      const res = await fetch(`/api/playlists/${selectedPlaylist.id}/occurrences/${playlistSongId}`, {
         method: 'DELETE',
       });
       if (!res.ok) {
@@ -1381,7 +1381,7 @@ export default function Library() {
       }
       setSelectedPlaylist(prev => {
         if (!prev) return null;
-        const newSongs = (prev.songs || []).filter(s => s.id !== playlistSongId);
+        const newSongs = (prev.songs || []).filter(s => s.playlistSongId !== playlistSongId);
         return { ...prev, songs: newSongs, songCount: newSongs.length };
       });
       setPlaylists(prev => prev.map(p => {
