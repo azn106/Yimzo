@@ -1,0 +1,194 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+
+export const YOUTUBE_COOKIE_MAX_BYTES = 2 * 1024 * 1024;
+const NETSCAPE_HEADER = '# Netscape HTTP Cookie File';
+const LOCK_KEY = 'yimzo:youtube:cookies:write-lock';
+const RELEASE_LOCK_SCRIPT =
+  "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end";
+
+export interface CookieRedisLock {
+  set(key: string, value: string, mode: 'PX', ttlMs: number, condition: 'NX'): Promise<unknown>;
+  eval(script: string, numberOfKeys: number, ...args: Array<string | number>): Promise<unknown>;
+}
+
+export interface CookieStoreStatus {
+  configured: boolean;
+  bytes: number;
+  updatedAt: string | null;
+}
+
+function cookieKey(line: string): string | null {
+  if (!line || line.startsWith('#')) return null;
+  const fields = line.split('\t');
+  if (fields.length !== 7) return null;
+  return [fields[0], fields[2], fields[5]].join('\t').toLowerCase();
+}
+
+export function validateNetscapeCookieFile(input: Buffer): void {
+  if (!input.length) throw new Error('COOKIE_FILE_EMPTY');
+  if (input.length > YOUTUBE_COOKIE_MAX_BYTES) throw new Error('COOKIE_FILE_TOO_LARGE');
+  const text = input.toString('utf8');
+  if (text.includes('\u0000') || text.includes('\ufffd')) throw new Error('COOKIE_FILE_INVALID_ENCODING');
+  const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/);
+  if (!lines.some((line) => line.trim() === NETSCAPE_HEADER || line.trim() === '# HTTP Cookie File')) {
+    throw new Error('COOKIE_FILE_NOT_NETSCAPE');
+  }
+  let records = 0;
+  for (const line of lines) {
+    if (!line || line.startsWith('#')) continue;
+    const fields = line.split('\t');
+    if (fields.length !== 7 || !fields[0] || !fields[2] || !fields[5]) {
+      throw new Error('COOKIE_FILE_INVALID_RECORD');
+    }
+    if (!/^-?\d+$/.test(fields[4])) throw new Error('COOKIE_FILE_INVALID_EXPIRY');
+    records++;
+  }
+  if (!records) throw new Error('COOKIE_FILE_NO_COOKIES');
+}
+
+/** A Redis-coordinated cookie jar. Only short file mutations hold the distributed lock. */
+export class YouTubeCookieStore {
+  constructor(
+    private readonly filePath: string,
+    private readonly redis: CookieRedisLock,
+    private readonly lockTtlMs = 15_000,
+  ) {}
+
+  private async withWriteLock<T>(operation: () => Promise<T>): Promise<T> {
+    const token = crypto.randomUUID();
+    const deadline = Date.now() + this.lockTtlMs;
+    while (Date.now() < deadline) {
+      const acquired = await this.redis.set(LOCK_KEY, token, 'PX', this.lockTtlMs, 'NX');
+      if (acquired === 'OK') {
+        try {
+          return await operation();
+        } finally {
+          await this.redis.eval(RELEASE_LOCK_SCRIPT, 1, LOCK_KEY, token).catch(() => undefined);
+        }
+      }
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    throw new Error('COOKIE_STORE_BUSY');
+  }
+
+  async status(): Promise<CookieStoreStatus> {
+    try {
+      const stat = await fs.stat(this.filePath);
+      return { configured: stat.isFile() && stat.size > 0, bytes: stat.size, updatedAt: stat.mtime.toISOString() };
+    } catch {
+      return { configured: false, bytes: 0, updatedAt: null };
+    }
+  }
+
+  async upload(input: Buffer): Promise<CookieStoreStatus> {
+    validateNetscapeCookieFile(input);
+    return this.withWriteLock(async () => {
+      await fs.mkdir(path.dirname(this.filePath), { recursive: true, mode: 0o700 });
+      const tempPath = path.join(path.dirname(this.filePath), `.cookies-${crypto.randomUUID()}.tmp`);
+      try {
+        await fs.writeFile(tempPath, input, { mode: 0o600, flag: 'wx' });
+        await fs.chmod(tempPath, 0o600);
+        await fs.rename(tempPath, this.filePath);
+        await fs.chmod(this.filePath, 0o600);
+      } finally {
+        await fs.rm(tempPath, { force: true }).catch(() => undefined);
+      }
+      return this.status();
+    });
+  }
+
+  async remove(): Promise<void> {
+    await this.withWriteLock(async () => {
+      await fs.rm(this.filePath, { force: true });
+    });
+  }
+
+  /** Creates an isolated 0600 copy for one yt-dlp process. Caller must dispose it. */
+  async createPrivateCopy(): Promise<string | null> {
+    try {
+      await fs.access(this.filePath);
+    } catch {
+      return null;
+    }
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'yimzo-youtube-cookies-'));
+    await fs.chmod(dir, 0o700);
+    const copyPath = path.join(dir, 'cookies.txt');
+    try {
+      await fs.copyFile(this.filePath, copyPath);
+      await fs.chmod(copyPath, 0o600);
+      return copyPath;
+    } catch (error) {
+      await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);
+      throw error;
+    }
+  }
+
+  /** Merge a yt-dlp-mutated private jar into the newest shared jar without clobbering unrelated rows. */
+  async mergePrivateCopy(privatePath: string): Promise<void> {
+    let incoming: Buffer;
+    try {
+      incoming = await fs.readFile(privatePath);
+    } catch {
+      return;
+    }
+    if (!incoming.length || incoming.length > YOUTUBE_COOKIE_MAX_BYTES) return;
+    const incomingText = incoming.toString('utf8');
+    const incomingLines = incomingText.replace(/^\uFEFF/, '').split(/\r?\n/);
+    const incomingCookies = new Map<string, string>();
+    for (const line of incomingLines) {
+      const key = cookieKey(line);
+      if (key) incomingCookies.set(key, line);
+    }
+    if (!incomingCookies.size) return;
+
+    await this.withWriteLock(async () => {
+      let currentText = NETSCAPE_HEADER + '\n';
+      try {
+        currentText = await fs.readFile(this.filePath, 'utf8');
+      } catch {
+        // The shared jar may have been removed while the job was running.
+      }
+      const currentLines = currentText.replace(/^\uFEFF/, '').split(/\r?\n/);
+      const merged: string[] = [];
+      const seen = new Set<string>();
+      for (const line of currentLines) {
+        const key = cookieKey(line);
+        if (!key) {
+          if (line && !merged.includes(line)) merged.push(line);
+          continue;
+        }
+        if (incomingCookies.has(key)) {
+          merged.push(incomingCookies.get(key)!);
+          seen.add(key);
+        } else {
+          merged.push(line);
+        }
+      }
+      for (const [key, line] of incomingCookies) {
+        if (!seen.has(key)) merged.push(line);
+      }
+      const output = Buffer.from(merged.join('\n').replace(/\n*$/, '\n'), 'utf8');
+      validateNetscapeCookieFile(output);
+      await fs.mkdir(path.dirname(this.filePath), { recursive: true, mode: 0o700 });
+      const tempPath = path.join(path.dirname(this.filePath), `.cookies-${crypto.randomUUID()}.tmp`);
+      try {
+        await fs.writeFile(tempPath, output, { mode: 0o600, flag: 'wx' });
+        await fs.rename(tempPath, this.filePath);
+        await fs.chmod(this.filePath, 0o600);
+      } finally {
+        await fs.rm(tempPath, { force: true }).catch(() => undefined);
+      }
+    });
+  }
+
+  async disposePrivateCopy(privatePath: string): Promise<void> {
+    const dir = path.dirname(privatePath);
+    if (path.basename(privatePath) !== 'cookies.txt' || !path.basename(dir).startsWith('yimzo-youtube-cookies-')) {
+      throw new Error('COOKIE_TEMP_PATH_INVALID');
+    }
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+}
