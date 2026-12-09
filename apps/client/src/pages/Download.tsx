@@ -610,11 +610,14 @@ export default function DownloadMusic() {
         }
 
         for (const track of finished.tracks) {
+          const hasLinkedSong = track.status === 'completed' && Number((track as any).songId) > 0;
           const failure = track.status === 'failed'
             ? `${track.title} — ${track.artist}: ${track.error || 'Download failed'}`
             : track.status !== 'completed'
               ? `${track.title} — ${track.artist}: Batch ended before this track completed (${track.status})`
-              : null;
+              : !hasLinkedSong
+                ? `${track.title} — ${track.artist}: Download completed but no song record was linked`
+                : null;
           if (failure) {
             if (!failures.includes(failure)) failures.push(failure);
             const failedTrack = batch[Number((track as any).position)];
