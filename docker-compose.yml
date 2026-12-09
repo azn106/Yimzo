@@ -97,6 +97,7 @@ services:
       DOWNLOAD_JOB_CREATIONS_PER_MINUTE: ${DOWNLOAD_JOB_CREATIONS_PER_MINUTE:-10}
       DATA_DIR: /data
       YOUTUBE_COOKIES_FILE: /run/yimzo-secrets/youtube/cookies.txt
+      YOUTUBE_COOKIES_REFRESH_MINUTES: ${YOUTUBE_COOKIES_REFRESH_MINUTES:-15}
       # Versioned internal assets stay under /data; /media is the user library mount.
       MEDIA_ROOT: /data/media
       PREVIEW_MODE: "false"
