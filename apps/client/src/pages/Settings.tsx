@@ -68,6 +68,9 @@ const LYRIC_FONT_WEIGHTS: Record<string, Array<{ value: string; label: string }>
 function YouTubeCookiesCard() {
   const [configured, setConfigured] = useState(false);
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
+  const [healthState, setHealthState] = useState('unknown');
+  const [healthMessage, setHealthMessage] = useState<string | null>(null);
+  const [checkedAt, setCheckedAt] = useState<string | null>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -78,10 +81,31 @@ function YouTubeCookiesCard() {
     const status = await response.json();
     setConfigured(Boolean(status.configured));
     setUpdatedAt(status.updatedAt ?? null);
+    setHealthState(status.health?.state ?? 'unknown');
+    setHealthMessage(status.health?.message ?? null);
+    setCheckedAt(status.health?.checkedAt ?? null);
   };
 
   useEffect(() => { void refresh().catch(() => setMessage('Cookie status is unavailable.')); }, []);
 
+  const checkNow = async () => {
+    setBusy(true);
+    setMessage('Checking the YouTube session…');
+    try {
+      const response = await fetch('/api/youtube/cookies/check', { method: 'POST', credentials: 'include' });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.error || payload.message || 'Cookie check failed');
+      setHealthState(payload.health?.state ?? 'unknown');
+      setHealthMessage(payload.health?.message ?? null);
+      setCheckedAt(payload.health?.checkedAt ?? null);
+      setMessage('YouTube cookie check completed.');
+      await refresh();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Cookie check failed.');
+    } finally {
+      setBusy(false);
+    }
+  };
   const upload = async () => {
     if (!selectedFile) return;
     setBusy(true);
@@ -127,13 +151,17 @@ function YouTubeCookiesCard() {
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <span className={configured ? 'rounded-full bg-emerald-400/10 px-3 py-1 text-emerald-300' : 'rounded-full bg-amber-400/10 px-3 py-1 text-amber-300'}>{configured ? 'Cookie file configured' : 'No cookie file uploaded'}</span>
         {updatedAt && <span className="text-xs text-zinc-500">Updated {new Date(updatedAt).toLocaleString()}</span>}
+        <span className="text-xs text-zinc-400">Session: {healthState.replace('_', ' ')}</span>
+        {checkedAt && <span className="text-xs text-zinc-500">Checked {new Date(checkedAt).toLocaleString()}</span>}
       </div>
       <p className="text-xs leading-relaxed text-zinc-400">Export cookies from a browser where you are signed in to YouTube, using Netscape cookies.txt format. The cookie contents are stored privately and are never displayed here.</p>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
         <input type="file" accept=".txt,text/plain" onChange={(event) => setSelectedFile(event.target.files?.[0] ?? null)} className="min-w-0 flex-1 text-xs text-zinc-300 file:mr-3 file:rounded-lg file:border-0 file:bg-white/10 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-white" />
         <button type="button" disabled={!selectedFile || busy} onClick={() => void upload()} className="rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-black disabled:opacity-40">{busy ? 'Working…' : configured ? 'Replace cookies' : 'Upload cookies'}</button>
+        {configured && <button type="button" disabled={busy} onClick={() => void checkNow()} className="rounded-xl border border-white/10 px-4 py-2 text-xs font-bold text-zinc-200 disabled:opacity-40">Check now</button>}
         {configured && <button type="button" disabled={busy} onClick={() => void remove()} className="rounded-xl border border-rose-400/20 px-4 py-2 text-xs font-bold text-rose-300 disabled:opacity-40">Remove</button>}
       </div>
+      {healthMessage && <p className="text-xs text-amber-300">{healthMessage}</p>}
       {message && <p role="status" className="text-xs text-zinc-300">{message}</p>}
     </section>
   );
