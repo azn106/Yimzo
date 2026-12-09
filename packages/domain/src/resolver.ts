@@ -920,7 +920,7 @@ export async function resolveSpotifyAlbum(
         const matched = (Array.isArray(itunesData.results) ? itunesData.results : []).filter((item: any) => {
           const candidateAlbum = normalizeAlbum(item.collectionName);
           if (!expectedAlbum || !candidateAlbum || candidateAlbum !== expectedAlbum) return false;
-          if (targetArtists.length === 0) return true;
+          if (targetArtists.length === 0) return false;
           const candidateArtists = [
             item.collectionArtistName,
             item.artistName,
