@@ -171,6 +171,60 @@ describe('download pipeline embedded song artwork', () => {
     await verifyEmbeddedSongArtwork(audioPath, { buffer: expected, mime: 'image/png' });
   });
 
+  it('prefers canonical song artwork over a different valid cover embedded by yt-dlp', async () => {
+    const dir = await createTempDir();
+    const embeddedVideoThumbnail = await createCover(dir, 'png');
+    const canonicalSongArtwork = await createCover(dir, 'jpg');
+    const canonicalArtworkUrl = 'https://i.scdn.co/image/canonical-song-cover';
+
+    const h = await createPipelineHarness(dir, {
+      requireEmbeddedArtwork: true,
+      downloadAudioImpl: async (targetPath) => {
+        await createAudioFile(path.dirname(targetPath), path.basename(targetPath));
+        await writeMp3Tags(targetPath, {
+          title: 'Canonical Artwork Priority',
+          artist: 'Test Artist',
+          artworkBuffer: embeddedVideoThumbnail,
+          artworkMime: 'image/png',
+          variant: 'original',
+        });
+      },
+      fetchArtworkFn: async (url) => url === canonicalArtworkUrl
+        ? { buffer: canonicalSongArtwork, mime: 'image/jpeg' }
+        : null,
+    });
+
+    const created = await h.pipelineService.createDownloadJob({
+      userId: 1,
+      defaultLibraryId: h.library.id,
+      request: {
+        urlOrQuery: 'Test Artist Canonical Artwork Priority',
+        tracks: [{
+          title: 'Canonical Artwork Priority',
+          artist: 'Test Artist',
+          artists: ['Test Artist'],
+          artworkUrl: canonicalArtworkUrl,
+          duration: 180,
+        }],
+      },
+    });
+    await h.processor.processTrackJob(created.tracks[0].id);
+
+    const state = await h.pipelineRepo.findDownloadJob(created.job.id);
+    expect(state?.tracks[0].status).toBe('ready');
+    const song = (await h.catalogRepo.listSongs())[0]!;
+    await verifyEmbeddedSongArtwork(song.mainAudioPath!, {
+      buffer: canonicalSongArtwork,
+      mime: 'image/jpeg',
+    });
+    await verifyEmbeddedSongArtwork(song.instrumentalAudioPath!, {
+      buffer: canonicalSongArtwork,
+      mime: 'image/jpeg',
+    });
+    const original = await readMp3Metadata(song.mainAudioPath!);
+    expect(original.frontCover?.data.equals(embeddedVideoThumbnail)).toBe(false);
+  });
+
   it('returns null when the downloaded MP3 has no embedded cover or rejects corrupt APIC buffers', async () => {
     const dir = await createTempDir();
     const audioPath = await createAudioFile(dir, 'no-cover.mp3');
