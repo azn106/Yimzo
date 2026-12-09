@@ -2207,8 +2207,7 @@ async function resolveYouTubePlaylistItems(
   if (tracks.length === 0) {
     throw new Error('YouTube playlist returned no playable tracks');
   }
-  const canonicalTracks = await enrichYouTubeTracksWithCanonicalMetadata(tracks, fetchFn);
-  return { title, artworkUrl, tracks: canonicalTracks };
+  return { title, artworkUrl, tracks };
 }
 async function resolveYouTubeSingleVideo(
   videoId: string,
@@ -2289,12 +2288,18 @@ export class DefaultExternalResolver implements ExternalResolverPort {
     return cached;
   }
 
-  private pageCollection(
+  private async pageCollection(
     collection: CachedResolvedCollection,
     limit: number,
     offset: number,
-  ): ResolvedCollectionPage {
-    const tracks = collection.tracks.slice(offset, offset + limit);
+  ): Promise<ResolvedCollectionPage> {
+    const rawTracks = collection.tracks.slice(offset, offset + limit);
+    // Resolve the complete provider collection first, but enrich only the page
+    // being returned. Large playlists must not wait for thousands of metadata
+    // lookups before the first page can be shown.
+    const tracks = collection.sourceType === 'youtube'
+      ? await enrichYouTubeTracksWithCanonicalMetadata(rawTracks, this.fetchFn)
+      : rawTracks;
     return {
       type: collection.type,
       sourceType: collection.sourceType,
@@ -2504,7 +2509,10 @@ export class DefaultExternalResolver implements ExternalResolverPort {
               tracks: playlist.tracks,
             });
           }
-          return collection.tracks.slice(offset, offset + limit);
+          return enrichYouTubeTracksWithCanonicalMetadata(
+            collection.tracks.slice(offset, offset + limit),
+            this.fetchFn,
+          );
         }
         if (yt.videoId && yt.canonicalUrl) {
           const single = await resolveYouTubeSingleVideo(
