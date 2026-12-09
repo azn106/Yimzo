@@ -588,15 +588,16 @@ export default function DownloadMusic() {
 
         const unresolvedPositions = new Set(getUnresolvedPlaylistTrackPositions(
           batch.length,
-          finished.tracks.map((track: any) => Number(track.position)),
+          finished.tracks.map((track: any) => track.position),
         ));
         const successful = finished.tracks
           .filter((track: any) =>
             track.status === 'completed' &&
             Number(track.songId) > 0 &&
-            Number.isSafeInteger(Number(track.position)) &&
-            Number(track.position) >= 0 &&
-            Number(track.position) < batch.length &&
+            typeof track.position === 'number' &&
+            Number.isSafeInteger(track.position) &&
+            track.position >= 0 &&
+            track.position < batch.length &&
             !unresolvedPositions.has(Number(track.position)),
           )
           .sort((a: any, b: any) => Number(a.position ?? 0) - Number(b.position ?? 0));
@@ -639,7 +640,10 @@ export default function DownloadMusic() {
                 : null;
           if (failure) {
             if (!failures.includes(failure)) failures.push(failure);
-            const failedTrack = batch[Number((track as any).position)];
+            const failedPosition = (track as any).position;
+            const failedTrack = typeof failedPosition === 'number' && Number.isSafeInteger(failedPosition)
+              ? batch[failedPosition]
+              : undefined;
             if (failedTrack) {
               failedTrackEntries.set(
                 failedTrack.sourcePosition,
