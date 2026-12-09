@@ -2139,7 +2139,13 @@ async function resolveYouTubePlaylistItems(
       const videoId = String(v.videoId);
       // playlistSetVideoId identifies an occurrence, so repeated videos in a
       // playlist remain distinct while overlapping continuation pages dedupe.
-      const occurrenceId = String(v.playlistSetVideoId || videoId);
+      const sourceIndex =
+        typeof v.index === 'string' || typeof v.index === 'number'
+          ? String(v.index)
+          : String(v.index?.simpleText || v.index?.runs?.[0]?.text || '').trim();
+      const occurrenceId = String(
+        v.playlistSetVideoId || (sourceIndex ? `${videoId}:${sourceIndex}` : videoId),
+      );
       if (!seen.has(occurrenceId)) {
         seen.add(occurrenceId);
         const rawTitle = v.title?.runs?.[0]?.text || `YouTube Video (${videoId})`;
