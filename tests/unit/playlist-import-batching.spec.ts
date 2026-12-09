@@ -50,6 +50,13 @@ describe('playlist import batching', () => {
         youtubeUrl: 'https://www.youtube.com/watch?v=video000021',
         sourcePosition: 20,
       }],
+      failedTracks: [{
+        title: 'Song 8',
+        artist: 'Artist',
+        album: 'Album',
+        sourcePosition: 7,
+      }],
+      retryingFailedTracks: true,
       nextBatchOffset: 20,
       activeJobId: 'job-20',
       activeBatchOffset: 20,
