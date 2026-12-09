@@ -35,15 +35,17 @@ function serializeJar(jar: { comments: string[]; cookies: Map<string, CookieRow>
   return [...header, ...Array.from(jar.cookies.values(), (c) => [(c.httpOnly ? '#HttpOnly_' : '') + c.domain, c.includeSubdomains, c.path, c.secure, c.expires, c.name, c.value].join('\t'))].join('\n') + '\n';
 }
 
-function domainMatches(cookieDomain: string, host: string): boolean {
-  const domain = cookieDomain.toLowerCase();
-  return domain.startsWith('.') ? host === domain.slice(1) || host.endsWith(domain) : host === domain;
+function domainMatches(cookie: CookieRow, host: string): boolean {
+  const domain = cookie.domain.replace(/^\\./, '').toLowerCase();
+  return cookie.includeSubdomains === 'TRUE'
+    ? host === domain || host.endsWith(`.${domain}`)
+    : host === domain;
 }
 
 function cookieHeader(jar: Map<string, CookieRow>, host: string, requestPath: string): string {
   const now = Math.floor(Date.now() / 1000);
   return Array.from(jar.values())
-    .filter((c) => domainMatches(c.domain, host) && requestPath.startsWith(c.path) && (c.path.endsWith('/') || requestPath[c.path.length] === '/' || requestPath.length === c.path.length) && (c.expires === '0' || Number(c.expires) > now))
+    .filter((c) => domainMatches(c, host) && requestPath.startsWith(c.path) && (c.path.endsWith('/') || requestPath[c.path.length] === '/' || requestPath.length === c.path.length) && (c.expires === '0' || Number(c.expires) > now))
     .map((c) => `${c.name}=${c.value}`).join('; ');
 }
 
@@ -92,8 +94,7 @@ function applySetCookies(jar: Map<string, CookieRow>, lines: string[], host: str
 
 function hasAccountCookie(jar: Map<string, CookieRow>, domain: string): boolean {
   return Array.from(jar.values()).some((cookie) => {
-    const cookieDomain = cookie.domain.replace(/^\./, '').toLowerCase();
-    return ACCOUNT_COOKIES.has(cookie.name) && (cookieDomain === domain || cookieDomain.endsWith(`.${domain}`));
+    return ACCOUNT_COOKIES.has(cookie.name) && domainMatches(cookie, domain);
   });
 }
 
