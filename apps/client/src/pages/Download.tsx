@@ -475,14 +475,10 @@ export default function DownloadMusic() {
         } else {
           missingPolls += 1;
           if (missingPolls >= 20) {
-            if (checkpoint?.activeJobId === jobId) {
-              persistCheckpoint({
-                ...checkpoint,
-                activeJobId: null,
-                activeBatchOffset: null,
-              });
-            }
-            throw new Error('The saved batch job could not be found. Its batch checkpoint was kept so you can resume it again.');
+            // Keep the original job ID in the checkpoint. Clearing it here
+            // would make Resume create a second job for a batch that may still
+            // exist or be processing but is temporarily absent from the list.
+            throw new Error('The saved batch job could not be found. Its job ID and batch checkpoint were kept; resume will check the same job again rather than create a duplicate.');
           }
         }
         setPlaylistImportStatus(
