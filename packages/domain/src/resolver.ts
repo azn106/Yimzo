@@ -1914,10 +1914,21 @@ async function resolveSpotifyCanonicalForYouTubeTrack(
     const rawArtists = (item.artists ?? [])
       .map((a: any) => String(a?.name || '').trim())
       .filter(Boolean);
+    const candidateIntent = detectTrackIntent(String(item.name || ''), rawArtists.join(', '));
+    // Validate the Spotify result itself. A studio-looking YouTube title must
+    // never accept a live, remix, karaoke, cover or instrumental Spotify result
+    // merely because its title contains the requested words.
+    if (
+      candidateIntent.isCover ||
+      candidateIntent.isKaraoke ||
+      candidateIntent.isLive ||
+      candidateIntent.isRemix ||
+      candidateIntent.isInstrumental ||
+      candidateIntent.isAcoustic !== intent.isAcoustic
+    ) continue;
     const candidateArtists = rawArtists.map(cleanString);
-    const artistMatch = candidateArtists.some((a: string) =>
-      a === targetArtist || a.includes(targetArtist) || targetArtist.includes(a),
-    );
+    const sourceArtists = intent.allArtists.map(cleanString).filter(Boolean);
+    const artistMatch = candidateArtists.some((artist: string) => sourceArtists.includes(artist));
     if (!artistMatch) continue;
 
     const candidateDuration =
