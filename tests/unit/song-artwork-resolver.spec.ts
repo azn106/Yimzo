@@ -255,7 +255,7 @@ describe('SongArtworkResolver', () => {
     const videoThumbnail = await generateCover(dir, 'jpg', '0xF97316');
     const canonicalCover = await generateCover(dir, 'png', '0x2563EB');
     const otherAlbumCover = await generateCover(dir, 'webp', '0x16A34A');
-    const youtubeUrl = 'https://i.ytimg.com/vi/video000001/hqdefault.jpg';
+    const youtubeUrl = 'https://img.youtube.com/vi/video000001/hqdefault.jpg';
     const canonicalUrl = 'https://i.scdn.co/image/canonical-album-a.jpg';
     const otherAlbumUrl = 'https://i.scdn.co/image/canonical-album-b.webp';
 
