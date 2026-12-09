@@ -1,5 +1,6 @@
 import { useState, useEffect, FormEvent } from 'react';
 import { Link, useOutletContext } from 'react-router-dom';
+import { splitPlaylistTracks } from '../lib/playlist-import.js';
 import { 
   Download, Search, Sparkles, Music, Disc, RefreshCw, CheckCircle2, 
   XCircle, AlertCircle, Settings as SettingsIcon, Play, HardDrive, 
@@ -406,9 +407,8 @@ export default function DownloadMusic() {
         );
       }
 
-      for (let offset = 0; offset < chosenTracks.length; offset += batchSize) {
-        const batch = chosenTracks.slice(offset, offset + batchSize);
-        const batchNumber = Math.floor(offset / batchSize) + 1;
+      const batches = splitPlaylistTracks(chosenTracks, batchSize);
+      for (const { offset, batchNumber, tracks: batch } of batches) {
         if (lastJobCreatedAt > 0) {
           const waitMs = Math.max(0, 6100 - (Date.now() - lastJobCreatedAt));
           if (waitMs > 0) await new Promise((resolve) => setTimeout(resolve, waitMs));
