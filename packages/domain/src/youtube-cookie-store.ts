@@ -194,6 +194,10 @@ export class YouTubeCookieStore {
 
   /** Merge a yt-dlp-mutated private jar into the newest shared jar without clobbering unrelated rows. */
   async mergePrivateCopy(privatePath: string): Promise<void> {
+    const privateDir = path.dirname(privatePath);
+    if (path.basename(privatePath) !== 'cookies.txt' || !path.basename(privateDir).startsWith('yimzo-youtube-cookies-')) {
+      throw new Error('COOKIE_TEMP_PATH_INVALID');
+    }
     let incoming: Buffer;
     try {
       incoming = await fs.readFile(privatePath);
