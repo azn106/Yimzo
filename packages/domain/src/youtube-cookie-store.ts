@@ -138,6 +138,8 @@ export class YouTubeCookieStore {
       try {
         await fs.copyFile(this.filePath, copyPath);
         await fs.chmod(copyPath, 0o600);
+        await fs.copyFile(this.filePath, path.join(dir, 'baseline.txt'));
+        await fs.chmod(path.join(dir, 'baseline.txt'), 0o600);
         await fs.writeFile(path.join(dir, '.generation'), await this.readGeneration(), { mode: 0o600, flag: 'wx' });
         return copyPath;
       } catch (error) {
@@ -163,7 +165,18 @@ export class YouTubeCookieStore {
       const key = cookieKey(line);
       if (key) incomingCookies.set(key, line);
     }
-    if (!incomingCookies.size) return;
+    let baselineText = '';
+    try { baselineText = await fs.readFile(path.join(path.dirname(privatePath), 'baseline.txt'), 'utf8'); } catch { return; }
+    const baselineCookies = new Map<string, string>();
+    for (const line of baselineText.replace(/^\uFEFF/, '').split(/\r?\n/)) {
+      const key = cookieKey(line);
+      if (key) baselineCookies.set(key, line);
+    }
+    const changedCookies = new Map<string, string>();
+    for (const [key, line] of incomingCookies) {
+      if (baselineCookies.get(key) !== line) changedCookies.set(key, line);
+    }
+    if (!changedCookies.size) return;
 
     await this.withWriteLock(async () => {
       const privateGeneration = await fs.readFile(path.join(path.dirname(privatePath), '.generation'), 'utf8').catch(() => '');
@@ -183,14 +196,14 @@ export class YouTubeCookieStore {
           if (line && !merged.includes(line)) merged.push(line);
           continue;
         }
-        if (incomingCookies.has(key)) {
-          merged.push(incomingCookies.get(key)!);
+        if (changedCookies.has(key)) {
+          merged.push(changedCookies.get(key)!);
           seen.add(key);
         } else {
           merged.push(line);
         }
       }
-      for (const [key, line] of incomingCookies) {
+      for (const [key, line] of changedCookies) {
         if (!seen.has(key)) merged.push(line);
       }
       const output = Buffer.from(merged.join('\n').replace(/\n*$/, '\n'), 'utf8');
