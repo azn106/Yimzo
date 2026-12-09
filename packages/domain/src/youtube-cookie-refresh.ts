@@ -8,21 +8,21 @@ const USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const ROTATE_BODY = '[000,"-0000000000000000000"]';
 const ACCOUNT_COOKIES = new Set(['SID', '__Secure-1PSID', '__Secure-3PSID', 'SAPISID', 'LOGIN_INFO']);
-const LOGGED_IN = /"LOGGED_IN"\\s*:\\s*(true|false)/;
+const LOGGED_IN = /"LOGGED_IN"\s*:\s*(true|false)/;
 const BOT_CHECK = ["confirm you're not a bot", 'confirm you’re not a bot'];
 const SIGNED_OUT = ['cookies are no longer valid', 'have likely been rotated in the browser'];
 
 type CookieRow = { domain: string; includeSubdomains: string; path: string; secure: string; expires: string; name: string; value: string };
 type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
-function key(cookie: CookieRow): string { return [cookie.domain, cookie.path, cookie.name].join('\\t').toLowerCase(); }
+function key(cookie: CookieRow): string { return [cookie.domain, cookie.path, cookie.name].join('\t').toLowerCase(); }
 
 function parseJar(text: string): { comments: string[]; cookies: Map<string, CookieRow> } {
   const comments: string[] = [];
   const cookies = new Map<string, CookieRow>();
-  for (const line of text.replace(/^\\uFEFF/, '').split(/\\r?\\n/)) {
+  for (const line of text.replace(/^\uFEFF/, '').split(/\r?\n/)) {
     if (!line || line.startsWith('#')) { if (line) comments.push(line); continue; }
-    const fields = line.split('\\t');
+    const fields = line.split('\t');
     if (fields.length !== 7) continue;
     const cookie: CookieRow = { domain: fields[0], includeSubdomains: fields[1], path: fields[2], secure: fields[3], expires: fields[4], name: fields[5], value: fields[6] };
     cookies.set(key(cookie), cookie);
@@ -32,7 +32,7 @@ function parseJar(text: string): { comments: string[]; cookies: Map<string, Cook
 
 function serializeJar(jar: { comments: string[]; cookies: Map<string, CookieRow> }): string {
   const header = jar.comments.length ? jar.comments : ['# Netscape HTTP Cookie File'];
-  return [...header, ...Array.from(jar.cookies.values(), (c) => [c.domain, c.includeSubdomains, c.path, c.secure, c.expires, c.name, c.value].join('\\t'))].join('\\n') + '\\n';
+  return [...header, ...Array.from(jar.cookies.values(), (c) => [c.domain, c.includeSubdomains, c.path, c.secure, c.expires, c.name, c.value].join('\t'))].join('\n') + '\n';
 }
 
 function domainMatches(cookieDomain: string, host: string): boolean {
@@ -86,7 +86,7 @@ function applySetCookies(jar: Map<string, CookieRow>, lines: string[], host: str
 }
 
 function hasAccountCookie(jar: Map<string, CookieRow>, domain: string): boolean {
-  return Array.from(jar.values()).some((cookie) => ACCOUNT_COOKIES.has(cookie.name) && cookie.domain.replace(/^\\./, '').endsWith(domain));
+  return Array.from(jar.values()).some((cookie) => ACCOUNT_COOKIES.has(cookie.name) && cookie.domain.replace(/^\./, '').endsWith(domain));
 }
 
 function now(): string { return new Date().toISOString(); }
