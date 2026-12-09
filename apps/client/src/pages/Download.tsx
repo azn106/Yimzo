@@ -378,7 +378,19 @@ export default function DownloadMusic() {
     setPlaylistCheckpointWarning(null);
 
     const batchSize = 20;
-    const failures: string[] = resumeCheckpoint ? [...resumeCheckpoint.failures] : [];
+    const retryingFailedTracks = Boolean(resumeCheckpoint?.retryingFailedTracks);
+    const isFreshRetry = Boolean(
+      retryingFailedTracks &&
+      resumeCheckpoint?.nextBatchOffset === 0 &&
+      !resumeCheckpoint.activeJobId,
+    );
+    const failures: string[] = resumeCheckpoint
+      ? (isFreshRetry ? [] : [...resumeCheckpoint.failures])
+      : [];
+    const failedTrackEntries = new Map<number, PersistedPlaylistTrack>(
+      (isFreshRetry ? [] : (resumeCheckpoint?.failedTracks ?? []))
+        .map((track) => [track.sourcePosition, track]),
+    );
     let playlistId: number | null = resumeCheckpoint?.playlistId ?? null;
     let completedSongs = resumeCheckpoint?.completedSongs ?? 0;
     let lastJobCreatedAt = resumeCheckpoint?.lastJobCreatedAt ?? 0;
@@ -396,6 +408,10 @@ export default function DownloadMusic() {
         );
       }
     };
+
+    if (isFreshRetry && checkpoint) {
+      persistCheckpoint({ ...checkpoint, failures: [], failedTracks: [] });
+    }
 
     const createJob = async (tracks: ResolvedTrack[]) => {
       const res = await fetch('/api/downloader/jobs', {
@@ -505,27 +521,7 @@ export default function DownloadMusic() {
               : `Yimzo playlist ready: ${activeResult.title || 'Imported Playlist'}`,
           );
 
-          const checkpointTracks: PersistedPlaylistTrack[] = chosenTracks.map((track) => ({
-            title: track.title,
-            artist: track.artist,
-            artists: track.artists,
-            album: track.album || '',
-            albumArtist: track.albumArtist,
-            duration: track.duration,
-            trackNumber: track.trackNumber,
-            totalTracks: track.totalTracks,
-            discNumber: track.discNumber,
-            releaseYear: track.releaseYear,
-            releaseDate: track.releaseDate,
-            genre: track.genre,
-            isrc: track.isrc,
-            spotifyId: track.spotifyId,
-            provenance: track.provenance,
-            spotifyUrl: track.spotifyUrl,
-            youtubeUrl: track.youtubeUrl,
-            artworkUrl: track.artworkUrl,
-            sourcePosition: track.sourcePosition,
-          }));
+          const checkpointTracks = chosenTracks.map(toPersistedPlaylistTrack);
           persistCheckpoint({
             version: 1,
             playlistId,
@@ -536,6 +532,8 @@ export default function DownloadMusic() {
             query: activeResult.query || inputVal.trim(),
             libraryId,
             tracks: checkpointTracks,
+            failedTracks: [],
+            retryingFailedTracks: false,
             nextBatchOffset: 0,
             activeJobId: null,
             activeBatchOffset: null,
@@ -617,7 +615,16 @@ export default function DownloadMusic() {
             : track.status !== 'completed'
               ? `${track.title} — ${track.artist}: Batch ended before this track completed (${track.status})`
               : null;
-          if (failure && !failures.includes(failure)) failures.push(failure);
+          if (failure) {
+            if (!failures.includes(failure)) failures.push(failure);
+            const failedTrack = batch[Number((track as any).position)];
+            if (failedTrack) {
+              failedTrackEntries.set(
+                failedTrack.sourcePosition,
+                toPersistedPlaylistTrack(failedTrack),
+              );
+            }
+          }
         }
         setPlaylistImportErrors([...failures]);
 
@@ -630,18 +637,37 @@ export default function DownloadMusic() {
             completedSongs,
             lastJobCreatedAt,
             failures: [...failures],
+            failedTracks: [...failedTrackEntries.values()],
+            retryingFailedTracks,
           });
         }
       }
 
       if (activeResult.type === 'playlist') {
-        setPlaylistImportStatus(
-          failures.length === 0
-            ? `Finished: all selected tracks processed; ${completedSongs} songs linked to the Yimzo playlist.`
-            : `Finished with ${failures.length} failed track(s); ${completedSongs} successful songs linked to the Yimzo playlist.`,
-        );
-        clearPlaylistImportCheckpoint();
-        setPendingPlaylistImport(null);
+        const remainingFailedTracks = [...failedTrackEntries.values()];
+        if (checkpoint && remainingFailedTracks.length > 0) {
+          persistCheckpoint({
+            ...checkpoint,
+            tracks: remainingFailedTracks,
+            failedTracks: [],
+            retryingFailedTracks: true,
+            nextBatchOffset: 0,
+            activeJobId: null,
+            activeBatchOffset: null,
+            failures: [...failures],
+          });
+          setPlaylistImportStatus(
+            `Finished with ${remainingFailedTracks.length} failed track(s); ${completedSongs} successful songs linked. Use Retry Failed Tracks to try the remaining songs again.`,
+          );
+        } else {
+          setPlaylistImportStatus(
+            failures.length === 0
+              ? `Finished: all selected tracks processed; ${completedSongs} songs linked to the Yimzo playlist.`
+              : `Finished with ${failures.length} failed track(s); ${completedSongs} successful songs linked to the Yimzo playlist.`,
+          );
+          clearPlaylistImportCheckpoint();
+          setPendingPlaylistImport(null);
+        }
       } else if (failures.length > 0) {
         setPlaylistImportStatus(`Finished with ${failures.length} failed track(s).`);
       }
