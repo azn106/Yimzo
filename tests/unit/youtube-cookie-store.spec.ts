@@ -88,6 +88,29 @@ describe('YouTubeCookieStore', () => {
     await store.disposePrivateCopy(privateCopy!);
   });
 
+  it('does not merge an old private copy after the administrator replaces the jar', async () => {
+    const { store, file } = await createStore();
+    await store.upload(Buffer.from(HEADER + COOKIE_A));
+    const privateCopy = await store.createPrivateCopy();
+    await fs.writeFile(privateCopy!, HEADER + COOKIE_A.replace('first', 'stale-refresh'));
+    await store.upload(Buffer.from(HEADER + COOKIE_B));
+    await store.mergePrivateCopy(privateCopy!);
+    const current = await fs.readFile(file, 'utf8');
+    expect(current).toContain(COOKIE_B.trim());
+    expect(current).not.toContain('stale-refresh');
+    await store.disposePrivateCopy(privateCopy!);
+  });
+
+  it('does not recreate cookies when a download finishes after the jar was deleted', async () => {
+    const { store, file } = await createStore();
+    await store.upload(Buffer.from(HEADER + COOKIE_A));
+    const privateCopy = await store.createPrivateCopy();
+    await fs.writeFile(privateCopy!, HEADER + COOKIE_A.replace('first', 'rotated'));
+    await store.remove();
+    await store.mergePrivateCopy(privateCopy!);
+    await expect(fs.access(file)).rejects.toThrow();
+    await store.disposePrivateCopy(privateCopy!);
+  });
   it('removes the shared jar and reports an unconfigured state', async () => {
     const { store } = await createStore();
     await store.upload(Buffer.from(HEADER + COOKIE_A));
