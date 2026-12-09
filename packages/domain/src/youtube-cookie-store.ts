@@ -152,9 +152,9 @@ export class YouTubeCookieStore {
       try {
         await fs.writeFile(tempPath, input, { mode: 0o600, flag: 'wx' });
         await fs.chmod(tempPath, 0o600);
+        await this.bumpGeneration();
         await fs.rename(tempPath, this.filePath);
         await fs.chmod(this.filePath, 0o600);
-        await this.bumpGeneration();
         await this.setHealth({ state: 'unknown', checkedAt: null, refreshedAt: null, botCheckAt: null, message: null });
       } finally {
         await fs.rm(tempPath, { force: true }).catch(() => undefined);
@@ -165,8 +165,8 @@ export class YouTubeCookieStore {
 
   async remove(): Promise<void> {
     await this.withWriteLock(async () => {
-      await fs.rm(this.filePath, { force: true });
       await this.bumpGeneration();
+      await fs.rm(this.filePath, { force: true });
       await this.setHealth({ state: 'unknown', checkedAt: null, refreshedAt: null, botCheckAt: null, message: null });
     });
   }
