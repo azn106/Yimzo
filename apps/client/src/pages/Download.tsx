@@ -28,6 +28,7 @@ interface ResolvedTrack {
 
 interface ResolvedResult {
   type: 'track' | 'album' | 'playlist' | 'search';
+  sourceType?: 'spotify' | 'youtube';
   id?: string;
   spotifyId?: string;
   title?: string;
@@ -378,8 +379,7 @@ export default function DownloadMusic() {
 
     try {
       if (result.type === 'playlist') {
-        const firstTrack = result.tracks[0];
-        const sourceType = firstTrack?.spotifyUrl ? 'spotify' : firstTrack?.youtubeUrl ? 'youtube' : undefined;
+        const sourceType = result.sourceType;
         if (!sourceType || !result.id) {
           throw new Error('The resolved playlist is missing its provider identity; refusing to create a duplicate or incorrectly named playlist.');
         }
