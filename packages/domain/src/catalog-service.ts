@@ -213,6 +213,7 @@ export interface CatalogRepositoryPort {
   ): Promise<void>;
   removeSongFromPlaylist(playlistId: number, userId: number, songId: number): Promise<void>;
   removePlaylistOccurrence(playlistId: number, userId: number, occurrenceId: number): Promise<void>;
+  reorderPlaylistOccurrences(playlistId: number, userId: number, orders: Array<{ playlistSongId: number; position: number }>): Promise<void>;
   sharePlaylist(playlistId: number, userId: number, targetUserIds: number[]): Promise<void>;
 
   addFavorite(userId: number, songId: number): Promise<void>;
