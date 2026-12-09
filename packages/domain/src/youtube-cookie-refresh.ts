@@ -40,10 +40,10 @@ function domainMatches(cookieDomain: string, host: string): boolean {
   return domain.startsWith('.') ? host === domain.slice(1) || host.endsWith(domain) : host === domain;
 }
 
-function cookieHeader(jar: Map<string, CookieRow>, host: string): string {
+function cookieHeader(jar: Map<string, CookieRow>, host: string, requestPath: string): string {
   const now = Math.floor(Date.now() / 1000);
   return Array.from(jar.values())
-    .filter((c) => domainMatches(c.domain, host) && c.path.startsWith('/') && (c.expires === '0' || Number(c.expires) > now) && (c.secure !== 'TRUE' || true))
+    .filter((c) => domainMatches(c.domain, host) && requestPath.startsWith(c.path) && (c.path.endsWith('/') || requestPath[c.path.length] === '/' || requestPath.length === c.path.length) && (c.expires === '0' || Number(c.expires) > now))
     .map((c) => `${c.name}=${c.value}`).join('; ');
 }
 
@@ -114,18 +114,20 @@ export class YouTubeCookieRefreshService {
         try {
           const response = await this.fetcher(`https://${host}/RotateCookies`, {
             method: 'POST', body: ROTATE_BODY, signal: AbortSignal.timeout(20_000),
-            headers: { 'Content-Type': 'application/json', Origin: `https://${host}`, 'User-Agent': USER_AGENT, Cookie: cookieHeader(jar.cookies, host) },
+            headers: { 'Content-Type': 'application/json', Origin: `https://${host}`, 'User-Agent': USER_AGENT, Cookie: cookieHeader(jar.cookies, host, '/RotateCookies') },
           });
           applySetCookies(jar.cookies, setCookieLines(response.headers), host);
         } catch { /* Rotation is undocumented and best-effort, as in Downtify. */ }
       }
       const response = await this.fetcher('https://www.youtube.com/', {
         signal: AbortSignal.timeout(20_000),
-        headers: { 'User-Agent': USER_AGENT, 'Accept-Language': 'en-US,en;q=0.9', Cookie: cookieHeader(jar.cookies, 'www.youtube.com') },
+        headers: { 'User-Agent': USER_AGENT, 'Accept-Language': 'en-US,en;q=0.9', Cookie: cookieHeader(jar.cookies, 'www.youtube.com', '/') },
       });
       const page = await response.text();
       applySetCookies(jar.cookies, setCookieLines(response.headers), 'www.youtube.com');
-      await fs.writeFile(privatePath, serializeJar(jar), { mode: 0o600 });
+      const refreshedJar = serializeJar(jar);
+      const refreshed = refreshedJar !== original;
+      await fs.writeFile(privatePath, refreshedJar, { mode: 0o600 });
       await this.store.mergePrivateCopy(privatePath);
       const checkedAt = now();
       const previous = await this.store.getHealth();
@@ -135,7 +137,7 @@ export class YouTubeCookieRefreshService {
       } else {
         const match = LOGGED_IN.exec(page);
         if (!match) health = { ...previous, state: 'error', checkedAt, message: `YouTube answered HTTP ${response.status} without its usual page` };
-        else if (match[1] === 'true') health = { ...previous, state: 'valid', checkedAt, refreshedAt: checkedAt, message: null };
+        else if (match[1] === 'true') health = { ...previous, state: 'valid', checkedAt, refreshedAt: refreshed ? checkedAt : previous.refreshedAt, message: null };
         else health = { ...previous, state: 'signed_out', checkedAt, message: 'YouTube signed this session out' };
       }
       await this.store.setHealth(health);
