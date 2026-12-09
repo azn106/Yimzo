@@ -13,7 +13,7 @@ const COOKIE_B = '.youtube.com\tTRUE\t/\tTRUE\t1893456000\tHSID\tsecond\n';
 
 class MemoryRedis {
   private value: string | null = null;
-  async set(_key: string, value: string, _mode: 'PX', _ttl: number, _condition: 'NX') {
+  async set(_key: string, value: string, ..._args: Array<string | number>) {
     if (this.value) return null;
     this.value = value;
     return 'OK';
