@@ -31,13 +31,15 @@ export interface PersistedPlaylistTrack {
   title: string;
   artist: string;
   artists?: string[];
-  album?: string | null;
+  album: string;
   albumArtist?: string | null;
   duration?: number;
   trackNumber?: number;
   totalTracks?: number;
+  totalTracks?: number;
   discNumber?: number;
   releaseYear?: number;
+  releaseDate?: string;
   releaseDate?: string;
   genre?: string;
   isrc?: string;
@@ -124,6 +126,7 @@ export function loadPlaylistImportCheckpoint(
       track &&
       typeof track.title === 'string' &&
       typeof track.artist === 'string' &&
+      typeof track.album === 'string' &&
       Number.isSafeInteger(track.sourcePosition) &&
       Number(track.sourcePosition) >= 0,
     )) {
