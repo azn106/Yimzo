@@ -141,10 +141,25 @@ describe('YouTubeCookieStore', () => {
     const health = await service.refresh();
     expect(health.state).toBe('valid');
     expect(calls.some((call) => call.url === 'https://accounts.google.com/RotateCookies' && call.cookie.includes('SID=google-session'))).toBe(true);
+    expect(await fs.readFile(file, 'utf8')).toContain('#HttpOnly_.google.com');
     expect(await fs.readFile(file, 'utf8')).toContain('__Secure-1PSIDTS\trotated');
     expect(await fs.readFile(file, 'utf8')).toContain('VISITOR_INFO1_LIVE\tupdated');
   });
 
+  it('classifies YouTube anti-bot pages in persistent session health', async () => {
+    const { store } = await createStore();
+    const googleSession = '.google.com\\tTRUE\\t/\\tTRUE\\t1893456000\\tSID\\tgoogle-session\\n';
+    await store.upload(Buffer.from(HEADER + googleSession));
+    const service = new YouTubeCookieRefreshService(store, async (input) =>
+      String(input).includes('/RotateCookies')
+        ? new Response('', { status: 200 })
+        : new Response(\"Sign in to confirm you're not a bot\", { status: 200 }),
+    );
+    const health = await service.refresh();
+    expect(health.state).toBe('bot_check');
+    expect(health.botCheckAt).toBeTruthy();
+    expect((await store.status()).health.state).toBe('bot_check');
+  });
   it('reports no_account without making network requests', async () => {
     const { store } = await createStore();
     await store.upload(Buffer.from(HEADER + COOKIE_B));
