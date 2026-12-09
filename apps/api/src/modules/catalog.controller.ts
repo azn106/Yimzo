@@ -774,10 +774,14 @@ export class CatalogController {
     const songsById = new Map(songDtos.map((song) => [song.id, song]));
     // Rebuild by the ordered playlist occurrence list so repeated source
     // entries remain visible even though the catalogue lookup is de-duplicated.
+    const occurrences = found.songOccurrences ?? found.songIds.map((songId, position) => ({ id: position, songId, position }));
     const songs = await Promise.all(
-      found.songIds
-        .map((songId) => songsById.get(songId))
-        .filter((song): song is SongDto => Boolean(song))
+      occurrences
+        .map((occurrence) => {
+          const song = songsById.get(occurrence.songId);
+          return song ? { ...song, playlistSongId: occurrence.id, position: occurrence.position, addedAt: null } : null;
+        })
+        .filter((song): song is SongDto & { playlistSongId: number; position: number; addedAt: null } => Boolean(song))
         .map((song) => this.withInstrumentalAvailability(song)),
     );
     const sharedUsers = await Promise.all(
@@ -929,6 +933,17 @@ export class CatalogController {
   ) {
     const user = await requireUser(this.ctx, req);
     await this.ctx.catalogRepo.removeSongFromPlaylist(id, user.sub, songId);
+    return { ok: true };
+  }
+
+  @Delete('playlists/:id/occurrences/:occurrenceId')
+  async removePlaylistOccurrence(
+    @Req() req: Request,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('occurrenceId', ParseIntPipe) occurrenceId: number,
+  ) {
+    const user = await requireUser(this.ctx, req);
+    await this.ctx.catalogRepo.removePlaylistOccurrence(id, user.sub, occurrenceId);
     return { ok: true };
   }
 
