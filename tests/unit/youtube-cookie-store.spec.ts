@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   YouTubeCookieStore,
+  YouTubeCookieRefreshService,
   validateNetscapeCookieFile,
 } from '../../packages/domain/src/youtube-cookie-store.js';
 
@@ -123,10 +124,41 @@ describe('YouTubeCookieStore', () => {
     await expect(fs.access(file)).rejects.toThrow();
     await store.disposePrivateCopy(privateCopy!);
   });
+  it('refreshes Google cookies and verifies the YouTube signed-in state', async () => {
+    const { store, file } = await createStore();
+    const googleSession = '.google.com\\tTRUE\\t/\\tTRUE\\t1893456000\\tSID\\tgoogle-session\\n';
+    await store.upload(Buffer.from(HEADER + googleSession));
+    const calls: Array<{ url: string; cookie: string }> = [];
+    const fetcher = async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      calls.push({ url, cookie: headers.Cookie ?? '' });
+      if (url.includes('/RotateCookies')) {
+        return new Response('', { status: 200, headers: { 'set-cookie': '__Secure-1PSIDTS=rotated; Domain=.google.com; Path=/; Secure; HttpOnly' } });
+      }
+      return new Response('{"LOGGED_IN":true}', { status: 200, headers: { 'set-cookie': 'VISITOR_INFO1_LIVE=updated; Domain=.youtube.com; Path=/; Secure' } });
+    };
+    const service = new YouTubeCookieRefreshService(store, fetcher);
+    const health = await service.refresh();
+    expect(health.state).toBe('valid');
+    expect(calls.some((call) => call.url === 'https://accounts.google.com/RotateCookies' && call.cookie.includes('SID=google-session'))).toBe(true);
+    expect(await fs.readFile(file, 'utf8')).toContain('__Secure-1PSIDTS\\trotated');
+    expect(await fs.readFile(file, 'utf8')).toContain('VISITOR_INFO1_LIVE\\tupdated');
+  });
+
+  it('reports no_account without making network requests', async () => {
+    const { store } = await createStore();
+    await store.upload(Buffer.from(HEADER + COOKIE_B));
+    let called = false;
+    const service = new YouTubeCookieRefreshService(store, async () => { called = true; return new Response(''); });
+    const health = await service.refresh();
+    expect(health.state).toBe('no_account');
+    expect(called).toBe(false);
+  });
   it('removes the shared jar and reports an unconfigured state', async () => {
     const { store } = await createStore();
     await store.upload(Buffer.from(HEADER + COOKIE_A));
     await store.remove();
-    expect(await store.status()).toEqual({ configured: false, bytes: 0, updatedAt: null });
+    expect(await store.status()).toMatchObject({ configured: false, bytes: 0, updatedAt: null, health: { state: 'unknown' } });
   });
 });
