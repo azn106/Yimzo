@@ -88,6 +88,18 @@ describe('YouTubeCookieStore', () => {
     await store.disposePrivateCopy(privateCopy!);
   });
 
+  it('does not overwrite a newer shared cookie with an unchanged stale private copy', async () => {
+    const { store, file } = await createStore();
+    await store.upload(Buffer.from(HEADER + COOKIE_A));
+    const olderCopy = await store.createPrivateCopy();
+    const newerCopy = await store.createPrivateCopy();
+    await fs.writeFile(newerCopy!, HEADER + COOKIE_A.replace('first', 'new-value'));
+    await store.mergePrivateCopy(newerCopy!);
+    await store.mergePrivateCopy(olderCopy!);
+    expect(await fs.readFile(file, 'utf8')).toContain('new-value');
+    await store.disposePrivateCopy(olderCopy!);
+    await store.disposePrivateCopy(newerCopy!);
+  });
   it('does not merge an old private copy after the administrator replaces the jar', async () => {
     const { store, file } = await createStore();
     await store.upload(Buffer.from(HEADER + COOKIE_A));
