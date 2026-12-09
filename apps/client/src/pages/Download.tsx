@@ -77,6 +77,32 @@ interface ActiveJob {
   raw?: any;
 }
 
+function toPersistedPlaylistTrack(
+  track: ResolvedTrack & { sourcePosition: number },
+): PersistedPlaylistTrack {
+  return {
+    title: track.title,
+    artist: track.artist,
+    artists: track.artists,
+    album: track.album || '',
+    albumArtist: track.albumArtist,
+    duration: track.duration,
+    trackNumber: track.trackNumber,
+    totalTracks: track.totalTracks,
+    discNumber: track.discNumber,
+    releaseYear: track.releaseYear,
+    releaseDate: track.releaseDate,
+    genre: track.genre,
+    isrc: track.isrc,
+    spotifyId: track.spotifyId,
+    provenance: track.provenance,
+    spotifyUrl: track.spotifyUrl,
+    youtubeUrl: track.youtubeUrl,
+    artworkUrl: track.artworkUrl,
+    sourcePosition: track.sourcePosition,
+  };
+}
+
 export default function DownloadMusic() {
   const { user } = useOutletContext<{ user: any }>() || {};
   const [inputVal, setInputVal] = useState('');
