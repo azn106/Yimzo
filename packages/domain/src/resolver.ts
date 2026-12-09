@@ -1958,16 +1958,26 @@ async function resolveSpotifyCanonicalForYouTubeTrack(
   }
 
   const query = encodeURIComponent(`track:"${intent.coreTitle}" artist:"${track.artist}"`);
-  const response = await fetchFn(
-    `https://api.spotify.com/v1/search?q=${query}&type=track&limit=5`,
-    {
-      headers: { Authorization: `Bearer ${accessToken}` },
-      signal: AbortSignal.timeout(8000),
-    },
-  );
+  let response: Response;
+  try {
+    response = await fetchFn(
+      `https://api.spotify.com/v1/search?q=${query}&type=track&limit=5`,
+      {
+        headers: { Authorization: `Bearer ${accessToken}` },
+        signal: AbortSignal.timeout(8000),
+      },
+    );
+  } catch {
+    return resolveItunesCanonicalForYouTubeTrack(track, fetchFn);
+  }
   if (!response.ok) return resolveItunesCanonicalForYouTubeTrack(track, fetchFn);
 
-  const data = (await response.json()) as any;
+  let data: any;
+  try {
+    data = await response.json();
+  } catch {
+    return resolveItunesCanonicalForYouTubeTrack(track, fetchFn);
+  }
   const candidates: Array<{ track: SpotifyResolvedTrack; score: number }> = [];
   const targetTitle = cleanString(intent.coreTitle);
 
