@@ -18,8 +18,8 @@ class MemoryRedis {
     this.value = value;
     return 'OK';
   }
-  async eval(_script: string, _keys: number, _key: string, token: string) {
-    if (this.value === token) this.value = null;
+  async eval(_script: string, _keys: number, ...args: Array<string | number>) {
+    if (this.value === String(args[1])) this.value = null;
     return 1;
   }
 }
