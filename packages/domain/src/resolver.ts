@@ -1706,16 +1706,6 @@ export function scoreCandidate(
 
   if (candIntent.isAcoustic && !targetIntent.isAcoustic) score -= 90;
 
-  const alteredTerms = [
-    'slowed',
-    'reverb',
-    'sped up',
-    'speed up',
-    'nightcore',
-    '8d audio',
-    '8d',
-    'bass boosted',
-  ];
   for (const term of alteredTerms) {
     if (cleanCandTitle.includes(term)) score -= 200;
   }
