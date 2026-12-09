@@ -129,6 +129,79 @@ describe('YouTube playlist canonical metadata enrichment', () => {
     expect(calls.some((url) => url.includes('api.spotify.com/v1/search'))).toBe(true);
   });
 
+  it('enriches only the requested page of a large YouTube playlist', async () => {
+    const calls: string[] = [];
+    const fetchFn: typeof fetch = async (input) => {
+      const url = String(input);
+      calls.push(url);
+      if (url.includes('youtubei/v1/browse')) {
+        return responseJson({
+          header: { playlistHeaderRenderer: { title: { simpleText: 'Large Playlist' } } },
+          contents: {
+            twoColumnBrowseResultsRenderer: {
+              tabs: [{
+                tabRenderer: {
+                  content: {
+                    sectionListRenderer: {
+                      contents: [{
+                        itemSectionRenderer: {
+                          contents: [
+                            {
+                              playlistVideoRenderer: {
+                                videoId: 'video000001',
+                                title: { runs: [{ text: 'Artist One - Song One' }] },
+                                shortBylineText: { runs: [{ text: 'Artist One - Topic' }] },
+                                lengthSeconds: '180',
+                              },
+                            },
+                            {
+                              playlistVideoRenderer: {
+                                videoId: 'video000002',
+                                title: { runs: [{ text: 'Artist Two - Song Two' }] },
+                                shortBylineText: { runs: [{ text: 'Artist Two - Topic' }] },
+                                lengthSeconds: '190',
+                              },
+                            },
+                          ],
+                        },
+                      }],
+                    },
+                  },
+                },
+              }],
+            },
+          },
+        });
+      }
+      if (url.includes('open.spotify.com/api/token')) {
+        return responseJson({
+          accessToken: 'test-spotify-token',
+          accessTokenExpirationTimestampMs: Date.now() + 60 * 60 * 1000,
+        });
+      }
+      if (url.includes('api.spotify.com/v1/search')) {
+        return responseJson({ tracks: { items: [] } });
+      }
+      if (url.includes('itunes.apple.com/search')) {
+        return responseJson({ results: [] });
+      }
+      return new Response('Not found', { status: 404 });
+    };
+
+    const resolver = new DefaultExternalResolver(fetchFn);
+    const firstPage = await resolver.resolveCollection(playlistUrl, 1, 0);
+    expect(firstPage.tracks.map((track) => track.title)).toEqual(['Song One']);
+    expect(firstPage.totalTracks).toBe(2);
+    expect(firstPage.hasMore).toBe(true);
+    expect(calls.filter((url) => url.includes('api.spotify.com/v1/search'))).toHaveLength(1);
+
+    const secondPage = await resolver.resolveCollection(playlistUrl, 1, 1);
+    expect(secondPage.tracks.map((track) => track.title)).toEqual(['Song Two']);
+    expect(secondPage.hasMore).toBe(false);
+    expect(calls.filter((url) => url.includes('api.spotify.com/v1/search'))).toHaveLength(2);
+    expect(calls.filter((url) => url.includes('youtubei/v1/browse'))).toHaveLength(1);
+  });
+
   it('rejects a Spotify live-version candidate when the YouTube source is the studio track', async () => {
     const fetchFn: typeof fetch = async (input) => {
       const url = String(input);
