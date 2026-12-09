@@ -36,7 +36,7 @@ function serializeJar(jar: { comments: string[]; cookies: Map<string, CookieRow>
 }
 
 function domainMatches(cookie: CookieRow, host: string): boolean {
-  const domain = cookie.domain.replace(/^\\./, '').toLowerCase();
+  const domain = cookie.domain.replace(/^\./, '').toLowerCase();
   return cookie.includeSubdomains === 'TRUE'
     ? host === domain || host.endsWith(`.${domain}`)
     : host === domain;
