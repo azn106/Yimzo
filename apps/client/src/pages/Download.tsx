@@ -320,21 +320,56 @@ export default function DownloadMusic() {
     setSelectedIndices(next);
   };
 
-  const handleStartDownload = async () => {
-    if (!result || selectedIndices.size === 0) return;
-    setStartingDownload(true);
-    setPlaylistImportStatus(null);
-    setPlaylistImportErrors([]);
+  const handleStartDownload = async (resumeCheckpoint?: PlaylistImportCheckpoint) => {
+    const activeResult: ResolvedResult | null = resumeCheckpoint
+      ? {
+          type: 'playlist',
+          sourceType: resumeCheckpoint.sourceType,
+          id: resumeCheckpoint.sourceId,
+          title: resumeCheckpoint.title,
+          artworkUrl: resumeCheckpoint.artworkUrl || undefined,
+          query: resumeCheckpoint.query,
+          tracks: resumeCheckpoint.tracks as ResolvedTrack[],
+        }
+      : result;
+    if (!activeResult || (!resumeCheckpoint && selectedIndices.size === 0)) return;
+    if (!resumeCheckpoint && pendingPlaylistImport) {
+      setPlaylistImportStatus('Resume or discard the interrupted playlist import before starting another one.');
+      return;
+    }
 
-    const chosenTracks = Array.from(selectedIndices)
-      .sort((a, b) => a - b)
-      .map((idx) => ({ ...result.tracks[idx], sourcePosition: idx }))
-      .filter((track) => Boolean(track.title));
+    const chosenTracks = resumeCheckpoint
+      ? resumeCheckpoint.tracks as (ResolvedTrack & { sourcePosition: number })[]
+      : Array.from(selectedIndices)
+          .sort((a, b) => a - b)
+          .map((idx) => ({ ...activeResult.tracks[idx], sourcePosition: idx }))
+          .filter((track) => Boolean(track.title));
+    if (chosenTracks.length === 0) return;
+
+    setStartingDownload(true);
+    setPlaylistImportStatus(resumeCheckpoint ? `Resuming "${resumeCheckpoint.title}"...` : null);
+    setPlaylistImportErrors(resumeCheckpoint ? [...resumeCheckpoint.failures] : []);
+    setPlaylistCheckpointWarning(null);
+
     const batchSize = 20;
-    const failures: string[] = [];
-    let playlistId: number | null = null;
-    let completedSongs = 0;
-    let lastJobCreatedAt = 0;
+    const failures: string[] = resumeCheckpoint ? [...resumeCheckpoint.failures] : [];
+    let playlistId: number | null = resumeCheckpoint?.playlistId ?? null;
+    let completedSongs = resumeCheckpoint?.completedSongs ?? 0;
+    let lastJobCreatedAt = resumeCheckpoint?.lastJobCreatedAt ?? 0;
+    let checkpoint: PlaylistImportCheckpoint | null = resumeCheckpoint ? { ...resumeCheckpoint } : null;
+    const libraryId = resumeCheckpoint?.libraryId ?? (Number(selectedLibraryId) || libraries[0]?.id || 1);
+
+    const persistCheckpoint = (next: PlaylistImportCheckpoint) => {
+      checkpoint = next;
+      if (savePlaylistImportCheckpoint(next)) {
+        setPendingPlaylistImport(next);
+      } else {
+        setPendingPlaylistImport(null);
+        setPlaylistCheckpointWarning(
+          'Browser storage could not save the import checkpoint. Keep this page open until the playlist finishes.',
+        );
+      }
+    };
 
     const createJob = async (tracks: ResolvedTrack[]) => {
       const res = await fetch('/api/downloader/jobs', {
@@ -342,8 +377,8 @@ export default function DownloadMusic() {
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          urlOrQuery: result.query || inputVal.trim(),
-          libraryId: Number(selectedLibraryId) || undefined,
+          urlOrQuery: activeResult.query || inputVal.trim(),
+          libraryId,
           tracks: tracks.map((track) => ({
             title: track.title,
             artist: track.artist,
@@ -352,10 +387,10 @@ export default function DownloadMusic() {
             albumArtist: track.albumArtist ?? undefined,
             duration: Number.isFinite(Number(track.duration)) ? Math.max(0, Math.round(Number(track.duration))) : undefined,
             trackNumber: track.trackNumber ?? undefined,
-            totalTracks: (track as any).totalTracks ?? undefined,
+            totalTracks: track.totalTracks ?? undefined,
             discNumber: track.discNumber ?? undefined,
             releaseYear: track.releaseYear ?? undefined,
-            releaseDate: (track as any).releaseDate ?? undefined,
+            releaseDate: track.releaseDate ?? undefined,
             genre: track.genre ?? undefined,
             isrc: track.isrc ?? undefined,
             spotifyId: track.spotifyId ?? undefined,
@@ -379,9 +414,11 @@ export default function DownloadMusic() {
 
     const waitForJob = async (jobId: string, batchNumber: number): Promise<ActiveJob> => {
       const startedAt = Date.now();
+      let missingPolls = 0;
       while (Date.now() - startedAt < 3 * 60 * 60 * 1000) {
         const latest = await fetchDownloadJob(jobId);
         if (latest) {
+          missingPolls = 0;
           setActiveJobId(jobId);
           setActiveJob(latest);
           const terminal = ['completed', 'failed', 'cancelled'].includes(latest.status)
@@ -389,9 +426,21 @@ export default function DownloadMusic() {
               ['completed', 'failed', 'cancelled'].includes(track.status),
             ));
           if (terminal) return latest;
+        } else {
+          missingPolls += 1;
+          if (missingPolls >= 20) {
+            if (checkpoint?.activeJobId === jobId) {
+              persistCheckpoint({
+                ...checkpoint,
+                activeJobId: null,
+                activeBatchOffset: null,
+              });
+            }
+            throw new Error('The saved batch job could not be found. Its batch checkpoint was kept so you can resume it again.');
+          }
         }
         setPlaylistImportStatus(
-          result.type === 'playlist'
+          activeResult.type === 'playlist'
             ? `Downloading batch ${batchNumber} of ${Math.ceil(chosenTracks.length / batchSize)} — ${completedSongs} songs added to Yimzo playlist`
             : `Downloading batch ${batchNumber} of ${Math.ceil(chosenTracks.length / batchSize)}`,
         );
@@ -401,46 +450,115 @@ export default function DownloadMusic() {
     };
 
     try {
-      if (result.type === 'playlist') {
-        const sourceType = result.sourceType;
-        if (!sourceType || !result.id) {
-          throw new Error('The resolved playlist is missing its provider identity; refusing to create a duplicate or incorrectly named playlist.');
-        }
-        const importRes = await fetch('/api/playlists/import', {
-          method: 'POST',
-          credentials: 'include',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
+      if (activeResult.type === 'playlist') {
+        if (playlistId === null) {
+          const sourceType = activeResult.sourceType;
+          const sourceId = activeResult.id;
+          if (!sourceType || !sourceId) {
+            throw new Error('The resolved playlist is missing its provider identity; refusing to create a duplicate or incorrectly named playlist.');
+          }
+          const importRes = await fetch('/api/playlists/import', {
+            method: 'POST',
+            credentials: 'include',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              sourceType,
+              sourceId,
+              name: activeResult.title || 'Imported Playlist',
+              artworkUrl: activeResult.artworkUrl || null,
+            }),
+          });
+          const importPayload: any = await importRes.json().catch(() => ({}));
+          if (!importRes.ok || !importPayload.playlist?.id) {
+            throw new Error(importPayload.error || 'Could not create or reuse the Yimzo playlist');
+          }
+          playlistId = Number(importPayload.playlist.id);
+          setPlaylistImportStatus(
+            importPayload.artworkWarning
+              ? `Yimzo playlist created, but its cover could not be saved: ${importPayload.artworkWarning}`
+              : `Yimzo playlist ready: ${activeResult.title || 'Imported Playlist'}`,
+          );
+
+          const checkpointTracks: PersistedPlaylistTrack[] = chosenTracks.map((track) => ({
+            title: track.title,
+            artist: track.artist,
+            artists: track.artists,
+            album: track.album || '',
+            albumArtist: track.albumArtist,
+            duration: track.duration,
+            trackNumber: track.trackNumber,
+            totalTracks: track.totalTracks,
+            discNumber: track.discNumber,
+            releaseYear: track.releaseYear,
+            releaseDate: track.releaseDate,
+            genre: track.genre,
+            isrc: track.isrc,
+            spotifyId: track.spotifyId,
+            provenance: track.provenance,
+            spotifyUrl: track.spotifyUrl,
+            youtubeUrl: track.youtubeUrl,
+            artworkUrl: track.artworkUrl,
+            sourcePosition: track.sourcePosition,
+          }));
+          persistCheckpoint({
+            version: 1,
+            playlistId,
             sourceType,
-            sourceId: result.id,
-            name: result.title || 'Imported Playlist',
-            artworkUrl: result.artworkUrl || null,
-          }),
-        });
-        const importPayload: any = await importRes.json().catch(() => ({}));
-        if (!importRes.ok || !importPayload.playlist?.id) {
-          throw new Error(importPayload.error || 'Could not create or reuse the Yimzo playlist');
+            sourceId,
+            title: activeResult.title || 'Imported Playlist',
+            artworkUrl: activeResult.artworkUrl || null,
+            query: activeResult.query || inputVal.trim(),
+            libraryId,
+            tracks: checkpointTracks,
+            nextBatchOffset: 0,
+            activeJobId: null,
+            activeBatchOffset: null,
+            completedSongs: 0,
+            lastJobCreatedAt: 0,
+            failures: [],
+          });
+        } else {
+          setPlaylistImportStatus(`Resuming playlist "${activeResult.title}" from its saved batch checkpoint.`);
         }
-        playlistId = Number(importPayload.playlist.id);
-        setPlaylistImportStatus(
-          importPayload.artworkWarning
-            ? `Yimzo playlist created, but its cover could not be saved: ${importPayload.artworkWarning}`
-            : `Yimzo playlist ready: ${result.title || 'Imported Playlist'}`,
-        );
       }
 
       const batches = splitPlaylistTracks(chosenTracks, batchSize);
-      for (const { offset, batchNumber, tracks: batch } of batches) {
-        if (lastJobCreatedAt > 0) {
-          const waitMs = Math.max(0, 6100 - (Date.now() - lastJobCreatedAt));
-          if (waitMs > 0) await new Promise((resolve) => setTimeout(resolve, waitMs));
+      const startOffset = checkpoint?.nextBatchOffset ?? 0;
+      for (const { offset, batchNumber, tracks: batch } of batches.filter((item) => item.offset >= startOffset)) {
+        let jobId: string | null = null;
+        if (checkpoint?.activeJobId) {
+          if (checkpoint.activeBatchOffset !== offset) {
+            throw new Error('The saved playlist batch checkpoint does not match the next batch. No duplicate job was started.');
+          }
+          jobId = checkpoint.activeJobId;
+        } else {
+          if (lastJobCreatedAt > 0) {
+            const waitMs = Math.max(0, 6100 - (Date.now() - lastJobCreatedAt));
+            if (waitMs > 0) await new Promise((resolve) => setTimeout(resolve, waitMs));
+          }
+          jobId = await createJob(batch);
+          lastJobCreatedAt = Date.now();
+          if (checkpoint) {
+            persistCheckpoint({
+              ...checkpoint,
+              activeJobId: jobId,
+              activeBatchOffset: offset,
+              lastJobCreatedAt,
+            });
+          }
         }
-        const jobId = await createJob(batch);
-        lastJobCreatedAt = Date.now();
+
         setActiveJobId(jobId);
         const finished = await waitForJob(jobId, batchNumber);
         if (finished.status === 'cancelled') {
-          throw new Error(`Batch ${batchNumber} was cancelled; remaining batches were not started.`);
+          if (checkpoint) {
+            persistCheckpoint({
+              ...checkpoint,
+              activeJobId: null,
+              activeBatchOffset: null,
+            });
+          }
+          throw new Error(`Batch ${batchNumber} was cancelled; remaining batches were not started. Resume will retry this batch.`);
         }
 
         const successful = finished.tracks
@@ -468,21 +586,36 @@ export default function DownloadMusic() {
         }
 
         for (const track of finished.tracks) {
-          if (track.status === 'failed') {
-            failures.push(`${track.title} — ${track.artist}: ${track.error || 'Download failed'}`);
-          } else if (track.status !== 'completed') {
-            failures.push(`${track.title} — ${track.artist}: Batch ended before this track completed (${track.status})`);
-          }
+          const failure = track.status === 'failed'
+            ? `${track.title} — ${track.artist}: ${track.error || 'Download failed'}`
+            : track.status !== 'completed'
+              ? `${track.title} — ${track.artist}: Batch ended before this track completed (${track.status})`
+              : null;
+          if (failure && !failures.includes(failure)) failures.push(failure);
         }
         setPlaylistImportErrors([...failures]);
+
+        if (checkpoint) {
+          persistCheckpoint({
+            ...checkpoint,
+            nextBatchOffset: offset + batch.length,
+            activeJobId: null,
+            activeBatchOffset: null,
+            completedSongs,
+            lastJobCreatedAt,
+            failures: [...failures],
+          });
+        }
       }
 
-      if (result.type === 'playlist') {
+      if (activeResult.type === 'playlist') {
         setPlaylistImportStatus(
           failures.length === 0
             ? `Finished: all selected tracks processed; ${completedSongs} songs linked to the Yimzo playlist.`
             : `Finished with ${failures.length} failed track(s); ${completedSongs} successful songs linked to the Yimzo playlist.`,
         );
+        clearPlaylistImportCheckpoint();
+        setPendingPlaylistImport(null);
       } else if (failures.length > 0) {
         setPlaylistImportStatus(`Finished with ${failures.length} failed track(s).`);
       }
