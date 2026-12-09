@@ -17,7 +17,11 @@ function video(id: string, title: string, occurrenceId?: string) {
 describe('YouTube playlist pagination', () => {
   it('follows continuation tokens and returns playlist metadata with every page in source order', async () => {
     const requests: any[] = [];
-    const fetchFn = async (_input: RequestInfo | URL, init?: RequestInit) => {
+    const fetchFn = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const requestUrl = String(input);
+      if (!requestUrl.includes('youtubei/v1/browse')) {
+        return new Response('Provider enrichment disabled in pagination test', { status: 503 });
+      }
       const body = JSON.parse(String(init?.body || '{}'));
       requests.push(body);
       if (requests.length === 1) {
@@ -69,6 +73,7 @@ describe('YouTube playlist pagination', () => {
     expect(requests).toHaveLength(2);
     expect(requests[1].continuation).toBe('next-page-token');
     expect(result.type).toBe('playlist');
+    expect(result.sourceType).toBe('youtube');
     expect(result.title).toBe('My YouTube Mix');
     expect(result.artworkUrl).toContain('i.ytimg.com');
     expect(result.totalTracks).toBe(3);
@@ -117,6 +122,7 @@ describe('YouTube playlist pagination', () => {
       0,
     );
     expect(first.tracks).toHaveLength(1);
+    expect(first.sourceType).toBe('youtube');
     expect(first.hasMore).toBe(true);
     expect(first.nextOffset).toBe(1);
     const second = await resolver.resolveCollection(
