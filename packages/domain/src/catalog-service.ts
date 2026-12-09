@@ -195,7 +195,7 @@ export interface CatalogRepositoryPort {
   listPlaylistsForUser(userId: number): Promise<Array<PlaylistRecord & { songCount: number; shared: boolean }>>;
   findPlaylistById(id: number): Promise<PlaylistRecord | null>;
   findImportedPlaylist(userId: number, sourceType: string, sourceId: string): Promise<PlaylistRecord | null>;
-  getPlaylistWithSongs(playlistId: number, userId: number): Promise<{ playlist: PlaylistRecord; songIds: number[]; sharedUserIds: number[] } | null>;
+  getPlaylistWithSongs(playlistId: number, userId: number): Promise<{ playlist: PlaylistRecord; songIds: number[]; songOccurrences?: Array<{ id: number; songId: number; position: number }>; sharedUserIds: number[] } | null>;
   createPlaylist(
     userId: number,
     name: string,
@@ -212,6 +212,7 @@ export interface CatalogRepositoryPort {
     items: Array<{ songId: number; sourcePosition: number }>,
   ): Promise<void>;
   removeSongFromPlaylist(playlistId: number, userId: number, songId: number): Promise<void>;
+  removePlaylistOccurrence(playlistId: number, userId: number, occurrenceId: number): Promise<void>;
   sharePlaylist(playlistId: number, userId: number, targetUserIds: number[]): Promise<void>;
 
   addFavorite(userId: number, songId: number): Promise<void>;
