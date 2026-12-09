@@ -15,7 +15,7 @@ const SIGNED_OUT = ['cookies are no longer valid', 'have likely been rotated in 
 type CookieRow = { domain: string; includeSubdomains: string; path: string; secure: string; expires: string; name: string; value: string };
 type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
-function key(cookie: CookieRow): string { return [cookie.domain, cookie.path, cookie.name].join('\t').toLowerCase(); }
+function key(cookie: CookieRow): string { return [cookie.domain.toLowerCase(), cookie.path, cookie.name].join('\t'); }
 
 function parseJar(text: string): { comments: string[]; cookies: Map<string, CookieRow> } {
   const comments: string[] = [];
