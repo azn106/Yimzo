@@ -1899,7 +1899,6 @@ async function resolveSpotifyCanonicalForYouTubeTrack(
   const data = (await response.json()) as any;
   const candidates: Array<{ track: SpotifyResolvedTrack; score: number }> = [];
   const targetTitle = cleanString(intent.coreTitle);
-  const targetArtist = cleanString(track.artist);
 
   for (const item of data.tracks?.items ?? []) {
     const candidateTitle = cleanString(String(item?.name || ''));
