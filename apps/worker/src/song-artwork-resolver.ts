@@ -271,7 +271,8 @@ export class SongArtworkResolver {
     const normTitle = normalizeSongArtworkTitle(input.title);
     const variants = extractSignificantVariants(input.title).join(',');
     const primaryArtist = buildArtistList(input.artist, input.artists)[0] || normalizeArtistName(input.artist);
-    const canonical = `${primaryArtist}::${normTitle}::${variants}`;
+    const normAlbum = normalizeSongArtworkTitle(input.album ?? '');
+    const canonical = `${primaryArtist}::${normTitle}::${variants}::${normAlbum}`;
     return crypto.createHash('sha256').update(canonical).digest('hex');
   }
 
@@ -294,6 +295,9 @@ export class SongArtworkResolver {
       if (!isMatchingTrackCandidate(input, { title: meta.title, artist: meta.artist })) {
         return null;
       }
+      const expectedAlbum = normalizeSongArtworkTitle(input.album ?? '');
+      const cachedAlbum = normalizeSongArtworkTitle(meta.album ?? '');
+      if (expectedAlbum && expectedAlbum !== cachedAlbum) return null;
 
       const imagePath = path.join(baseDir, path.basename(meta.imageFilename));
       if (!fsSync.existsSync(imagePath)) return null;
@@ -304,7 +308,9 @@ export class SongArtworkResolver {
       return {
         buffer: validated.buffer,
         mime: validated.mime,
-        source: meta.source || 'cache',
+        source: isYouTubeThumbnailArtworkUrl(meta.sourceUrl)
+          ? `youtube-cached-${meta.source || 'artwork'}`
+          : meta.source || 'cache',
         sourceUrl: meta.sourceUrl,
         fromCache: true,
       };
@@ -731,26 +737,29 @@ export class SongArtworkResolver {
       bypassCache?: boolean;
     },
   ): Promise<ResolvedSongArtwork | null> {
+    let cachedYouTubeFallback: ResolvedSongArtwork | null = null;
     if (!options?.bypassCache) {
       const cached = await this.readCachedArtwork(input);
-      if (cached) return cached;
+      if (cached && !cached.source.startsWith('youtube')) return cached;
+      cachedYouTubeFallback = cached;
     }
 
     const suppliedArtworkIsYouTube = isYouTubeThumbnailArtworkUrl(input.artworkUrl);
-    const providers: Array<() => Promise<ResolvedSongArtwork | null>> = [
-      // Prefer canonical song/album artwork sources before video thumbnails.
+    const canonicalProviders: Array<() => Promise<ResolvedSongArtwork | null>> = [
       () => this.tryUrl(suppliedArtworkIsYouTube ? null : input.artworkUrl, 'supplied-url', options?.signal),
       () => this.trySpotifyLookup(input, options?.signal),
       () => this.tryDeezer(input, options?.signal),
       () => this.tryItunes(input, options?.signal),
       () => this.tryMusicBrainzAndCoverArt(input, options?.signal),
       () => this.tryAudioDb(input, options?.signal),
+    ];
+    const videoProviders: Array<() => Promise<ResolvedSongArtwork | null>> = [
       () => this.tryUrl(suppliedArtworkIsYouTube ? input.artworkUrl : null, 'youtube-supplied-url', options?.signal),
       () => this.tryYouTubeThumbnails(input.youtubeUrl, options?.signal),
     ];
 
-    for (const provider of providers) {
-      if (options?.signal?.aborted) return null;
+    for (const provider of canonicalProviders) {
+      if (options?.signal?.aborted) throw new Error('Artwork resolution aborted');
       try {
         const result = await provider();
         if (options?.signal?.aborted) throw new Error('Artwork resolution aborted');
@@ -760,10 +769,26 @@ export class SongArtworkResolver {
         }
       } catch {
         if (options?.signal?.aborted) throw new Error('Artwork resolution aborted');
-        // Advance cleanly to next artwork provider.
+        // Continue through canonical metadata providers.
       }
     }
 
+    if (cachedYouTubeFallback) return cachedYouTubeFallback;
+
+    for (const provider of videoProviders) {
+      if (options?.signal?.aborted) throw new Error('Artwork resolution aborted');
+      try {
+        const result = await provider();
+        if (options?.signal?.aborted) throw new Error('Artwork resolution aborted');
+        if (result) {
+          await this.writeCachedArtwork(input, result);
+          return result;
+        }
+      } catch {
+        if (options?.signal?.aborted) throw new Error('Artwork resolution aborted');
+        // Video thumbnails are the final artwork fallback.
+      }
+    }
     return null;
   }
 }
