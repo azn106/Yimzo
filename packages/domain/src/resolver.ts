@@ -2245,6 +2245,7 @@ async function resolveYouTubeSingleVideo(
 
 type CachedResolvedCollection = {
   type: 'track' | 'album' | 'playlist' | 'search';
+  sourceType?: 'spotify' | 'youtube';
   id?: string;
   title?: string;
   artworkUrl?: string | null;
@@ -2286,6 +2287,7 @@ export class DefaultExternalResolver implements ExternalResolverPort {
     const tracks = collection.tracks.slice(offset, offset + limit);
     return {
       type: collection.type,
+      sourceType: collection.sourceType,
       id: collection.id,
       title: collection.title,
       artworkUrl: collection.artworkUrl,
@@ -2357,6 +2359,7 @@ export class DefaultExternalResolver implements ExternalResolverPort {
         });
           collection = this.setCachedCollection(cacheKey, {
             type: entity.type,
+            sourceType: 'spotify',
             id: entity.id,
             title: entity.title,
             artworkUrl: entity.artworkUrl ?? null,
@@ -2375,6 +2378,7 @@ export class DefaultExternalResolver implements ExternalResolverPort {
           const playlist = await resolveYouTubePlaylistItems(youtube.playlistId, this.fetchFn);
           collection = this.setCachedCollection(cacheKey, {
             type: 'playlist',
+            sourceType: 'youtube',
             id: youtube.playlistId,
             title: playlist.title,
             artworkUrl: playlist.artworkUrl,
@@ -2396,6 +2400,7 @@ export class DefaultExternalResolver implements ExternalResolverPort {
         );
         return {
           type: 'track',
+          sourceType: 'youtube',
           id: youtube.videoId,
           title: canonicalTrack.title,
           artworkUrl: canonicalTrack.artworkUrl,
