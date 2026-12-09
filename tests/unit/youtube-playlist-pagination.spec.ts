@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { DefaultExternalResolver } from '../../packages/domain/src/resolver.js';
 
-function video(id: string, title: string, occurrenceId?: string) {
+function video(id: string, title: string, occurrenceId?: string, sourceIndex?: string) {
   return {
     playlistVideoRenderer: {
       videoId: id,
       playlistSetVideoId: occurrenceId,
+      index: sourceIndex ? { simpleText: sourceIndex } : undefined,
       title: { runs: [{ text: title }] },
       shortBylineText: { runs: [{ text: 'Test Artist' }] },
       lengthSeconds: '180',
@@ -79,6 +80,64 @@ describe('YouTube playlist pagination', () => {
     expect(result.totalTracks).toBe(3);
     expect(result.tracks.map((track) => track.title)).toEqual(['First Song', 'First Song Repeated', 'Second Song']);
     expect(result.hasMore).toBe(false);
+  });
+
+  it('preserves repeated videos by source index when YouTube omits occurrence IDs', async () => {
+    const requests: any[] = [];
+    const fetchFn = async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body || '{}'));
+      requests.push(body);
+      if (!body.continuation) {
+        return new Response(JSON.stringify({
+          header: { playlistHeaderRenderer: { title: { simpleText: 'Repeated Tracks' } } },
+          contents: {
+            twoColumnBrowseResultsRenderer: {
+              tabs: [{
+                tabRenderer: {
+                  content: {
+                    richGridRenderer: {
+                      contents: [
+                        video('video000001', 'First Occurrence', undefined, '1'),
+                        video('video000001', 'Second Occurrence', undefined, '2'),
+                        { continuationItemRenderer: {
+                          continuationEndpoint: {
+                            continuationCommand: { token: 'next-page' },
+                          },
+                        } },
+                      ],
+                    },
+                  },
+                },
+              }],
+            },
+          },
+        }), { status: 200 });
+      }
+      return new Response(JSON.stringify({
+        onResponseReceivedActions: [{
+          appendContinuationItemsAction: {
+            continuationItems: [
+              video('video000001', 'Second Occurrence', undefined, '2'),
+              video('video000002', 'Third Song', undefined, '3'),
+            ],
+          },
+        }],
+      }), { status: 200 });
+    };
+
+    const resolver = new DefaultExternalResolver(fetchFn as typeof fetch);
+    const result = await resolver.resolveCollection(
+      'https://www.youtube.com/playlist?list=PL1234567890',
+      50,
+      0,
+    );
+    expect(requests).toHaveLength(2);
+    expect(result.tracks.map((track) => track.title)).toEqual([
+      'First Occurrence',
+      'Second Occurrence',
+      'Third Song',
+    ]);
+    expect(result.tracks).toHaveLength(3);
   });
 
   it('returns the correct page and next offset for a playlist with more than one UI page', async () => {
