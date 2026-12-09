@@ -6,7 +6,6 @@ import {
   YouTubeCookieRefreshService,
 } from '../../packages/domain/src/youtube-cookie-refresh.js';
 import { validateNetscapeCookieFile, YouTubeCookieStore } from '../../packages/domain/src/youtube-cookie-store.js';
-import { validateNetscapeCookieFile, YouTubeCookieStore } from '../../packages/domain/src/youtube-cookie-store.js';
 
 const HEADER = '# Netscape HTTP Cookie File\n';
 const COOKIE_A = '.youtube.com\tTRUE\t/\tTRUE\t1893456000\tSID\tfirst\n';
