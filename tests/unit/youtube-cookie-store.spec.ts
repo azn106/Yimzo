@@ -3,10 +3,10 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  YouTubeCookieStore,
   YouTubeCookieRefreshService,
-  validateNetscapeCookieFile,
-} from '../../packages/domain/src/youtube-cookie-store.js';
+} from '../../packages/domain/src/youtube-cookie-refresh.js';
+import { validateNetscapeCookieFile, YouTubeCookieStore } from '../../packages/domain/src/youtube-cookie-store.js';
+import { validateNetscapeCookieFile, YouTubeCookieStore } from '../../packages/domain/src/youtube-cookie-store.js';
 
 const HEADER = '# Netscape HTTP Cookie File\n';
 const COOKIE_A = '.youtube.com\tTRUE\t/\tTRUE\t1893456000\tSID\tfirst\n';
@@ -126,7 +126,7 @@ describe('YouTubeCookieStore', () => {
   });
   it('refreshes Google cookies and verifies the YouTube signed-in state', async () => {
     const { store, file } = await createStore();
-    const googleSession = '.google.com\\tTRUE\\t/\\tTRUE\\t1893456000\\tSID\\tgoogle-session\\n';
+    const googleSession = '.google.com\tTRUE\t/\tTRUE\t1893456000\tSID\tgoogle-session\n';
     await store.upload(Buffer.from(HEADER + googleSession));
     const calls: Array<{ url: string; cookie: string }> = [];
     const fetcher = async (input: string | URL | Request, init?: RequestInit) => {
@@ -142,8 +142,8 @@ describe('YouTubeCookieStore', () => {
     const health = await service.refresh();
     expect(health.state).toBe('valid');
     expect(calls.some((call) => call.url === 'https://accounts.google.com/RotateCookies' && call.cookie.includes('SID=google-session'))).toBe(true);
-    expect(await fs.readFile(file, 'utf8')).toContain('__Secure-1PSIDTS\\trotated');
-    expect(await fs.readFile(file, 'utf8')).toContain('VISITOR_INFO1_LIVE\\tupdated');
+    expect(await fs.readFile(file, 'utf8')).toContain('__Secure-1PSIDTS\trotated');
+    expect(await fs.readFile(file, 'utf8')).toContain('VISITOR_INFO1_LIVE\tupdated');
   });
 
   it('reports no_account without making network requests', async () => {
