@@ -67,6 +67,7 @@ function isYouTubeThumbnailArtworkUrl(raw?: string | null): boolean {
   try {
     const host = new URL(raw).hostname.toLowerCase();
     return host === 'i.ytimg.com' || host.endsWith('.ytimg.com') ||
+      host === 'img.youtube.com' || host.endsWith('.img.youtube.com') ||
       host === 'yt3.ggpht.com' || host.endsWith('.yt3.ggpht.com');
   } catch {
     return false;
