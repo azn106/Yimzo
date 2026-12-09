@@ -544,7 +544,7 @@ export default function PlaylistDetailView({
                           {isQueued ? <Check className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
                         </button>
                         {canEdit && (
-                          <button type="button" onClick={() => onRemoveSong(song.id)} className="rounded-lg p-1.5 text-zinc-500 transition-colors hover:bg-red-500/10 hover:text-red-400" title="Remove song from playlist">
+                          <button type="button" onClick={() => onRemoveSong(song.playlistSongId)} className="rounded-lg p-1.5 text-zinc-500 transition-colors hover:bg-red-500/10 hover:text-red-400" title="Remove song from playlist">
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
                         )}
