@@ -152,10 +152,22 @@ describe('YouTube playlist pagination', () => {
       if (!body.continuation) {
         return new Response(JSON.stringify({
           header: { playlistHeaderRenderer: { title: { simpleText: 'Repeated Without IDs' } } },
-          contents: { twoColumnBrowseResultsRenderer: { tabs: [{ tabRenderer: { content: { sectionListRenderer: { contents: [{ itemSectionRenderer: { contents: [
-            video('video000001', 'First Occurrence'),
-            video('video000001', 'Second Occurrence'),
-          ] } }] } } }] } },
+          contents: {
+            twoColumnBrowseResultsRenderer: {
+              tabs: [{
+                tabRenderer: {
+                  content: {
+                    richGridRenderer: {
+                      contents: [
+                        video('video000001', 'First Occurrence'),
+                        video('video000001', 'Second Occurrence'),
+                      ],
+                    },
+                  },
+                },
+              }],
+            },
+          },
         }), { status: 200 });
       }
       return new Response(JSON.stringify({}), { status: 200 });
