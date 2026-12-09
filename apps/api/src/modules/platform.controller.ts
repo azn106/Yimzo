@@ -26,7 +26,7 @@ import {
   KaraokeDefaultsSettingsPayloadSchema,
   LyricsAppearancePayloadSchema,
 } from '@yimsta/contracts';
-import { YouTubeCookieStore, YOUTUBE_COOKIE_MAX_BYTES } from '@yimsta/domain';
+import { YouTubeCookieRefreshService, YouTubeCookieStore, YOUTUBE_COOKIE_MAX_BYTES } from '@yimsta/domain';
 import { requireAdmin, requireUser } from '../runtime/auth-guards.js';
 import { YIMSTA_CONTEXT, type YimstaContext } from '../runtime/yimsta-context.js';
 
@@ -272,6 +272,12 @@ export class PlatformController {
     }
   }
 
+  @Post('youtube/cookies/check')
+  async checkYouTubeCookies(@Req() req: Request) {
+    await requireAdmin(this.ctx, req);
+    const store = this.getYouTubeCookieStore();
+    return { health: await new YouTubeCookieRefreshService(store).refresh() };
+  }
   @Delete('youtube/cookies')
   @HttpCode(200)
   async deleteYouTubeCookies(@Req() req: Request) {
