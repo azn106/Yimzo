@@ -742,7 +742,7 @@ export const mediaAssets = pgTable(
     songId: integer('song_id')
       .notNull()
       .references(() => songs.id, { onDelete: 'cascade' }),
-    variant: text('variant').notNull(), // 'original' | 'instrumental'
+    variant: text('variant').notNull(), // 'original' | 'instrumental' | 'vocal'
     version: integer('version').notNull(),
     relativePath: text('relative_path').notNull(),
     sha256: text('sha256').notNull(),
@@ -760,7 +760,7 @@ export const mediaAssets = pgTable(
       .on(table.songId, table.variant)
       .where(sql`${table.state} = 'active'`),
     index('idx_media_assets_replacement_job').on(table.replacementJobId),
-    check('chk_media_assets_variant', sql`${table.variant} IN ('original', 'instrumental')`),
+    check('chk_media_assets_variant', sql`${table.variant} IN ('original', 'instrumental', 'vocal')`),
     check(
       'chk_media_assets_state',
       sql`${table.state} IN ('staged', 'active', 'superseded', 'failed', 'activating')`,
