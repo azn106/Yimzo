@@ -66,8 +66,8 @@ describe('PostgreSQL instrumental pairing', () => {
 
     expect(query).toHaveBeenNthCalledWith(
       2,
-      expect.stringContaining("variant = CASE WHEN $2::boolean THEN variant ELSE 'original' END"),
-      expect.arrayContaining([11, false, '/media/SZA/Snooze.flac']),
+      expect.stringContaining("variant = CASE WHEN $2::text = 'original' THEN 'original' ELSE variant END"),
+      expect.arrayContaining([11, 'original', '/media/SZA/Snooze.flac']),
     );
     expect(song.variant).toBe('original');
     expect(song.mainAudioPath).toBe('/media/SZA/Snooze.flac');

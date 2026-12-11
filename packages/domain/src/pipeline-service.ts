@@ -9,6 +9,7 @@ import {
   type ReplaceInstrumentalRequest,
   type ReplacementJobType,
   type ResolvedTrack,
+  type SongSeparationUpdatedPayload,
 } from '@yimsta/contracts';
 import {
   isUrlOrUri,
@@ -129,6 +130,10 @@ export interface PipelineRepositoryPort {
     sourceArtist?: string | null;
   }): Promise<SongVerifiedSourceRecord>;
   getSongVerifiedSource(songId: number): Promise<SongVerifiedSourceRecord | null>;
+  appendSongSeparationOutboxEvent?(
+    payload: SongSeparationUpdatedPayload,
+    traceId?: string,
+  ): Promise<OutboxEventEnvelope<SongSeparationUpdatedPayload>>;
   getRuntimePipelineSettings(): Promise<RuntimePipelineSettings>;
 }
 

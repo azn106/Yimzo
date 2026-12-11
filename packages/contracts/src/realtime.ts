@@ -46,6 +46,13 @@ export interface ServerToClientEvents {
     progress?: number;
     songId?: number;
   }) => void;
+  'song:separation-updated': (payload: {
+    songId: number;
+    status: 'none' | 'pending' | 'queued' | 'processing' | 'ready' | 'failed' | 'skipped';
+    hasInstrumental: boolean;
+    hasVocal: boolean;
+    error?: string | null;
+  }) => void;
 }
 
 export interface ClientToServerEvents {

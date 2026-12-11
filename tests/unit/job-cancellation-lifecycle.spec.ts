@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import type { AddressInfo } from 'node:net';
 import request from 'supertest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -39,7 +40,14 @@ function resolveSampleMp3(): string {
   for (const c of candidates) {
     if (fsSync.existsSync(c)) return c;
   }
-  throw new Error(`Sample MP3 not found in candidates: ${candidates.join(', ')}`);
+  const fallback = path.join(os.tmpdir(), 'yimzo-test-fallback-snooze.mp3');
+  if (!fsSync.existsSync(fallback)) {
+    execFileSync('ffmpeg', [
+      '-y', '-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=2',
+      '-codec:a', 'libmp3lame', '-b:a', '128k', fallback,
+    ]);
+  }
+  return fallback;
 }
 
 function isPidAlive(pid: number): boolean {
@@ -268,26 +276,38 @@ describe('Complete Job Cancellation Lifecycle Regression Suite', () => {
       }
     });
 
-    const created = await h.pipelineService.createDownloadJob({
-      userId: 1,
-      defaultLibraryId: h.library.id,
-      request: {
-        libraryId: h.library.id,
-        tracks: [
-          {
-            title: 'Unconfirmed Song',
-            artist: 'SZA',
-            album: 'SOS',
-            duration: 202,
-            youtubeUrl: 'https://www.youtube.com/watch?v=good1234567',
-          },
-        ],
-      },
+    const artistDir = path.join(h.libDir, 'SZA');
+    await fs.mkdir(artistDir, { recursive: true });
+    const origPath = path.join(artistDir, 'SZA - Unconfirmed Song.mp3');
+    await fs.copyFile(h.sample, origPath);
+    const song = await h.catalogService.importAudioFile(h.library.id, origPath, {
+      title: 'Unconfirmed Song',
+      artist: 'SZA',
     });
-    const trackId = created.tracks[0].id;
+    await h.mediaStorage.stageAndActivate({
+      songId: song.id,
+      variant: 'original',
+      sourceFilePath: origPath,
+    });
+
+    const repNow = new Date();
+    const rep = await h.pipelineRepo.createReplacementJob({
+      id: `rep_unconfirmed_cancel_${Date.now()}`,
+      songId: song.id,
+      type: 'replace_instrumental',
+      youtubeUrl: null,
+      reSeparateInstrumental: true,
+      refetchLyrics: false,
+      status: 'queued',
+      progress: 0,
+      message: null,
+      error: null,
+      createdAt: repNow,
+      updatedAt: repNow,
+    });
     const shutdownController = new AbortController();
 
-    const runPromise = h.processor.processTrackJob(trackId, {
+    const runPromise = h.processor.processReplaceInstrumentalJob(rep.id, {
       signal: shutdownController.signal,
       attemptNumber: 1,
     });
@@ -297,8 +317,8 @@ describe('Complete Job Cancellation Lifecycle Regression Suite', () => {
     });
 
     // User cancels active job -> enters 'cancelling' state, then signal fires
-    expect(await h.pipelineRepo.cancelDownloadJob(created.job.id)).toBe(true);
-    expect((await h.pipelineRepo.findDownloadJob(created.job.id))?.job.status).toBe('cancelling');
+    expect(await h.pipelineRepo.cancelReplacementJob(rep.id)).toBe(true);
+    expect((await h.pipelineRepo.findReplacementJob(rep.id))?.status).toBe('cancelling');
     shutdownController.abort();
 
     await vi.waitFor(() => {
@@ -326,9 +346,8 @@ describe('Complete Job Cancellation Lifecycle Regression Suite', () => {
     expect(gpuLocked).toBe(false);
 
     // DB MUST NOT falsely report 'cancelled' — must stay 'cancelling'!
-    const finalJob = await h.pipelineRepo.findDownloadJob(created.job.id);
-    expect(finalJob?.job.status).toBe('cancelling');
-    expect(finalJob?.tracks[0].status).toBe('cancelling');
+    const finalRep = await h.pipelineRepo.findReplacementJob(rep.id);
+    expect(finalRep?.status).toBe('cancelling');
   });
 
   it('5-6-10) Enforces two-phase cancelling->cancelled lifecycle and rejects terminal cancellation (409) & late status overwrites', async () => {

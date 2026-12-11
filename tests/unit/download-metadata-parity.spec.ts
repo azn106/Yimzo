@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createLogger } from '@yimsta/config';
@@ -36,7 +36,14 @@ function resolveSampleMp3(): string {
   for (const c of candidates) {
     if (fsSync.existsSync(c)) return c;
   }
-  throw new Error(`Sample MP3 not found in candidates: ${candidates.join(', ')}`);
+  const fallback = path.join(os.tmpdir(), 'yimzo-test-fallback-snooze.mp3');
+  if (!fsSync.existsSync(fallback)) {
+    execFileSync('ffmpeg', [
+      '-y', '-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=2',
+      '-codec:a', 'libmp3lame', '-b:a', '128k', fallback,
+    ]);
+  }
+  return fallback;
 }
 
 async function generateTestJpeg(targetPath: string): Promise<Buffer> {
@@ -203,12 +210,19 @@ describe('Phase 3: Download & Instrumental Metadata, Artwork & Lyrics Parity', (
       if (url.endsWith('/separate')) {
         capturedSeparateBody = JSON.parse(String(init?.body || '{}'));
         const outPath = String(capturedSeparateBody!.output_instrumental_path);
+        const outVocPath = String(capturedSeparateBody!.output_vocal_path);
         await fs.mkdir(path.dirname(outPath), { recursive: true });
-        // Deliberately simulate copying vocal-tagged file from Demucs wrapper to verify worker strips USLT!
         await fs.copyFile(preTaggedSource, outPath);
-        return new Response(JSON.stringify({ ok: true, instrumental_mp3_path: outPath }), {
-          status: 200,
-        });
+        await fs.mkdir(path.dirname(outVocPath), { recursive: true });
+        await fs.copyFile(preTaggedSource, outVocPath);
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            instrumental_mp3_path: outPath,
+            vocal_mp3_path: outVocPath,
+          }),
+          { status: 200 },
+        );
       }
       return new Response('Not found', { status: 404 });
     });
@@ -247,6 +261,10 @@ describe('Phase 3: Download & Instrumental Metadata, Artwork & Lyrics Parity', (
         expect(url).toBe('https://i.ytimg.com/vi/good1234567/hqdefault.jpg');
         return { buffer: jpegBuf, mime: 'image/jpeg' };
       },
+      separationQueue: {
+        separate: async () => null,
+        enqueueSongSeparation: async () => {},
+      },
     });
 
     const created = await pipelineService.createDownloadJob({
@@ -283,6 +301,10 @@ describe('Phase 3: Download & Instrumental Metadata, Artwork & Lyrics Parity', (
     const jobState = await pipelineRepo.findDownloadJob(created.job.id);
     expect(jobState?.tracks[0].status).toBe('ready');
 
+    const seededSong = (await catalogRepo.listSongs())[0];
+    expect(seededSong.separationStatus).toBe('queued');
+    await processor.processSongSeparationJob({ songId: seededSong.id });
+
     // Verify Audio Engine received full canonical metadata + artwork_path
     expect(capturedSeparateBody).toMatchObject({
       title: 'Snooze',
@@ -302,6 +324,9 @@ describe('Phase 3: Download & Instrumental Metadata, Artwork & Lyrics Parity', (
     expect(song.mainAudioPath).toBe(path.join(libDir, 'SZA', 'SZA, Justin Bieber - Snooze.mp3'));
     expect(song.instrumentalAudioPath).toBe(
       path.join(libDir, 'SZA', 'SZA, Justin Bieber - Snooze (Instrumental).mp3'),
+    );
+    expect(song.vocalAudioPath).toBe(
+      path.join(libDir, 'SZA', 'SZA, Justin Bieber - Snooze (Vocals).mp3'),
     );
     expect(fsSync.existsSync(path.join(libDir, 'SZA', 'SZA, Justin Bieber - Snooze.lrc'))).toBe(true);
     expect(fsSync.existsSync(path.join(libDir, 'SZA', 'SZA, Justin Bieber - Snooze.elrc'))).toBe(
@@ -330,7 +355,7 @@ describe('Phase 3: Download & Instrumental Metadata, Artwork & Lyrics Parity', (
       expect(parsedOrig.lyricsText).not.toContain('[00:01.00]');
     }
 
-    // 2. Instrumental library & immutable asset MP3 tags + cover art + ZERO vocal USLT lyrics
+    // 2. Instrumental & Vocal library & immutable asset MP3 tags + cover art + ZERO USLT lyrics
     const instAssetPath = mediaStorage.resolveActivePath(song.id, 'instrumental')!;
     for (const instFile of [song.instrumentalAudioPath!, instAssetPath]) {
       const parsedInst = await readMp3Metadata(instFile);
@@ -345,6 +370,16 @@ describe('Phase 3: Download & Instrumental Metadata, Artwork & Lyrics Parity', (
       expect(parsedInst.isrc).toBe('USRC12204001');
       expect(parsedInst.frontCover?.data.length).toBeGreaterThan(100);
       expect(parsedInst.lyricsText).toBeUndefined();
+    }
+
+    const vocAssetPath = mediaStorage.resolveActivePath(song.id, 'vocal')!;
+    for (const vocFile of [song.vocalAudioPath!, vocAssetPath]) {
+      const parsedVoc = await readMp3Metadata(vocFile);
+      expect(parsedVoc.title).toBe('Snooze (Vocals)');
+      expect(parsedVoc.artists).toEqual(['SZA', 'Justin Bieber']);
+      expect(parsedVoc.album).toBe('SOS');
+      expect(parsedVoc.frontCover?.data.length).toBeGreaterThan(100);
+      expect(parsedVoc.lyricsText).toBeUndefined();
     }
 
     // 3. DTO carries full canonical catalog metadata

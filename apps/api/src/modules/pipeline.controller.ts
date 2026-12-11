@@ -1,4 +1,6 @@
+import fsSync from 'node:fs';
 import {
+  BadRequestException,
   Body,
   ConflictException,
   Controller,
@@ -17,6 +19,7 @@ import {
 import type { Request } from 'express';
 import {
   CreateDownloadJobSchema,
+  OUTBOX_REDIS_CHANNEL,
   ReplaceAudioRequestSchema,
   ReplaceInstrumentalRequestSchema,
   ResolveQuerySchema,
@@ -262,6 +265,113 @@ export class PipelineController {
       status,
       cancellationRequested: true,
       cancelled: status === 'cancelled',
+    };
+  }
+
+  @Get('pipelines/separations')
+  async listSeparations(@Req() req: Request) {
+    await requireUser(this.ctx, req);
+    const rows = this.ctx.catalogRepo.listRecentSeparationSongs
+      ? await this.ctx.catalogRepo.listRecentSeparationSongs(100)
+      : this.ctx.catalogRepo.listSongsForSeparation
+        ? await this.ctx.catalogRepo.listSongsForSeparation()
+        : await this.ctx.catalogRepo.listSongs();
+    const songs = await this.ctx.catalogService.toSongDtos(rows);
+    return { songs };
+  }
+
+  @Post('songs/:id/separate')
+  async triggerSeparation(
+    @Req() req: Request,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: unknown,
+  ) {
+    await requireAdmin(this.ctx, req);
+    const song = await this.ctx.catalogRepo.findSongById(id);
+    if (!song || song.isHidden) {
+      throw new NotFoundException(`Song ${id} not found`);
+    }
+
+    const activeOrig = this.ctx.mediaStorage.resolveActivePath(id, 'original');
+    const origPath =
+      activeOrig && fsSync.existsSync(activeOrig)
+        ? activeOrig
+        : song.mainAudioPath && fsSync.existsSync(song.mainAudioPath)
+          ? song.mainAudioPath
+          : null;
+    if (!origPath) {
+      throw new BadRequestException('Original audio file is missing on disk; cannot queue separation');
+    }
+
+    const forceRegenerate = Boolean(
+      body && typeof body === 'object' && (body as { forceRegenerate?: unknown }).forceRegenerate === true,
+    );
+    const jobId = `sep-song-${id}`;
+
+    if (this.ctx.separationQueue) {
+      const existing = await this.ctx.separationQueue.getJob(jobId);
+      if (existing) {
+        const state = await existing.getState().catch(() => null);
+        if (state && ['waiting', 'active', 'delayed', 'prioritized'].includes(state)) {
+          const songDto = await this.ctx.catalogService.toSongDto(song);
+          return { song: songDto, jobId, queued: true };
+        }
+        await existing.remove().catch(() => {});
+      }
+    }
+
+    const updated = await this.ctx.catalogRepo.updateSongPathsAndVersion(id, {
+      separationStatus: 'queued',
+      separationJobId: jobId,
+      separationError: null,
+      separationRequestedAt: new Date(),
+    });
+    const finalSong = updated ?? song;
+
+    if (this.ctx.pipelineRepo.appendSongSeparationOutboxEvent) {
+      const envelope = await this.ctx.pipelineRepo
+        .appendSongSeparationOutboxEvent({
+          songId: id,
+          status: 'queued',
+          hasInstrumental: Boolean(
+            (finalSong.instrumentalAudioPath && fsSync.existsSync(finalSong.instrumentalAudioPath)) ||
+              this.ctx.mediaStorage.resolveActivePath(id, 'instrumental'),
+          ),
+          hasVocal: Boolean(
+            (finalSong.vocalAudioPath && fsSync.existsSync(finalSong.vocalAudioPath)) ||
+              this.ctx.mediaStorage.resolveActivePath(id, 'vocal'),
+          ),
+          error: null,
+        })
+        .catch(() => null);
+      if (envelope && this.ctx.redis) {
+        await this.ctx.redis.publish(OUTBOX_REDIS_CHANNEL, envelope.eventId).catch(() => {});
+      }
+    }
+
+    if (this.ctx.separationQueue) {
+      await this.ctx.separationQueue.add(
+        'separate-song-stems',
+        {
+          songId: id,
+          forceRegenerate,
+          requestId: jobId,
+        },
+        {
+          jobId,
+          attempts: 3,
+          backoff: { type: 'exponential', delay: 5000 },
+          removeOnComplete: 1000,
+          removeOnFail: 1000,
+        },
+      );
+    }
+
+    const songDto = await this.ctx.catalogService.toSongDto(finalSong);
+    return {
+      song: songDto,
+      jobId,
+      queued: true,
     };
   }
 }

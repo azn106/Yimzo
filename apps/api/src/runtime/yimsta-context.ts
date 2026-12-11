@@ -118,6 +118,7 @@ export interface YimstaContext {
   /** True only when distributed auth revocation is safe for realtime clients. */
   authRevocationReady: boolean;
   downloadQueue: Queue | null;
+  separationQueue: Queue | null;
   coordination: ResilientRoomCoordinator;
   outboxStore: OutboxStorePort;
   outboxDispatcher: OutboxDispatcher;
@@ -338,6 +339,7 @@ export async function createYimstaContext(
   let redis: Redis | null = null;
   let redisSub: Redis | null = null;
   let downloadQueue: Queue | null = null;
+  let separationQueue: Queue | null = null;
   let scanQueue: Queue | null = null;
 
   const explicitStorageMode = process.env.YIMSTA_STORAGE_MODE as 'memory' | 'postgres' | undefined;
@@ -404,6 +406,10 @@ export async function createYimstaContext(
       downloadQueue = new Queue('yimsta-download', { connection: redis });
       downloadQueue.on('error', (err) => {
         logger.warn({ err }, 'API download queue error');
+      });
+      separationQueue = new Queue('yimsta-separation', { connection: redis });
+      separationQueue.on('error', (err) => {
+        logger.warn({ err }, 'API separation queue error');
       });
       scanQueue = new Queue('yimsta-library-scan', { connection: redis });
       scanQueue.on('error', (err) => {
@@ -579,6 +585,7 @@ export async function createYimstaContext(
     redisSub,
     authRevocationReady: activeMode === 'memory',
     downloadQueue,
+    separationQueue,
     coordination,
     outboxStore,
     outboxDispatcher: new OutboxDispatcher(
@@ -607,6 +614,7 @@ export async function createYimstaContext(
     scanQueue,
     async close() {
       await downloadQueue?.close().catch(() => {});
+      await separationQueue?.close().catch(() => {});
       await scanQueue?.close().catch(() => {});
       await redisSub?.quit().catch(() => {});
       await redis?.quit().catch(() => {});

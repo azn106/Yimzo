@@ -62,7 +62,7 @@ export const SongFilterQuerySchema = z.object({
   artistId: z.coerce.number().int().positive().optional(),
   albumId: z.coerce.number().int().positive().optional(),
   favoritesOnly: z.coerce.boolean().optional(),
-  audioMode: z.enum(['original', 'instrumental']).optional(),
+  audioMode: z.enum(['original', 'instrumental', 'vocal']).optional(),
 });
 export type SongFilterQuery = z.infer<typeof SongFilterQuerySchema>;
 
@@ -102,6 +102,12 @@ export const SongDtoSchema = z.object({
   variant: z.enum(['original', 'instrumental', 'vocal']),
   hasOriginal: z.boolean(),
   hasInstrumental: z.boolean(),
+  hasVocal: z.boolean(),
+  separationStatus: z.enum(['none', 'pending', 'queued', 'processing', 'ready', 'failed', 'skipped']).optional(),
+  separationError: z.string().nullable().optional(),
+  separationAttempts: z.number().int().nonnegative().optional(),
+  separationRequestedAt: z.string().nullable().optional(),
+  separationCompletedAt: z.string().nullable().optional(),
   hasLrc: z.boolean(),
   hasElrc: z.boolean(),
   lrcOffsetMs: z.number().int(),

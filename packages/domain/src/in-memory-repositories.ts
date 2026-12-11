@@ -1,11 +1,14 @@
+import crypto from 'node:crypto';
 import {
   DownloaderSettingsSchema,
   type LyricProviderId,
   type OutboxEventEnvelope,
+  type SongSeparationUpdatedPayload,
   type UserRole,
 } from '@yimsta/contracts';
-import type {
-  AlbumRecord,
+import {
+  createOutboxEnvelope,
+  type AlbumRecord,
   ArtistRecord,
   DownloadJobRecord,
   DownloadTrackJobRecord,
@@ -15,11 +18,13 @@ import type {
   LyricRecord,
   MediaActivationJournalRecord,
   MediaAssetRecord,
+  MediaVariant,
   PlaylistRecord,
   QueueItemRecord,
   ReplacementJobRecord,
   RoomControllerRecord,
   RoomStateRecord,
+  SeparationStatus,
   SessionRecord,
   SongRecord,
   SongVerifiedSourceRecord,
@@ -156,7 +161,7 @@ export class InMemoryUserRepository implements UserRepositoryPort {
 export class InMemoryMediaAssetRepository implements MediaAssetRepositoryPort {
   constructor(private readonly store: InMemoryYimstaStore) {}
 
-  async getNextAssetVersion(songId: number, variant: 'original' | 'instrumental'): Promise<number> {
+  async getNextAssetVersion(songId: number, variant: MediaVariant): Promise<number> {
     const versions = this.store.data.mediaAssets
       .filter((a) => a.songId === songId && a.variant === variant)
       .map((a) => a.version);
@@ -170,7 +175,7 @@ export class InMemoryMediaAssetRepository implements MediaAssetRepositoryPort {
   async recordActivationIntent(params: {
     assetId: string;
     songId: number;
-    variant: 'original' | 'instrumental';
+    variant: MediaVariant;
     version: number;
     replacementJobId?: string;
     journal?: MediaActivationJournalRecord;
@@ -209,7 +214,7 @@ export class InMemoryMediaAssetRepository implements MediaAssetRepositoryPort {
   async markAssetActivated(
     assetId: string,
     songId: number,
-    variant: 'original' | 'instrumental',
+    variant: MediaVariant,
     version: number,
     options?: { journalId?: string | null; expectedPreviousVersion?: number | null },
   ): Promise<void> {
@@ -275,7 +280,7 @@ export class InMemoryMediaAssetRepository implements MediaAssetRepositoryPort {
     songId: number;
     activations: Array<{
       assetId: string;
-      variant: 'original' | 'instrumental';
+      variant: MediaVariant;
       version: number;
       journalId?: string | null;
     }>;
@@ -283,11 +288,12 @@ export class InMemoryMediaAssetRepository implements MediaAssetRepositoryPort {
     songUpdate?: {
       mainAudioPath?: string | null;
       instrumentalAudioPath?: string | null;
+      vocalAudioPath?: string | null;
       artworkPath?: string | null;
       duration?: number;
       fileSize?: number;
       format?: string;
-      variant?: 'original' | 'instrumental';
+      variant?: MediaVariant;
       activeAssetVersion: number;
     };
   }): Promise<void> {
@@ -357,6 +363,9 @@ export class InMemoryMediaAssetRepository implements MediaAssetRepositoryPort {
           if (params.songUpdate.instrumentalAudioPath !== undefined) {
             song.instrumentalAudioPath = params.songUpdate.instrumentalAudioPath;
           }
+          if (params.songUpdate.vocalAudioPath !== undefined) {
+            song.vocalAudioPath = params.songUpdate.vocalAudioPath;
+          }
           if (params.songUpdate.artworkPath !== undefined) {
             song.artworkPath = params.songUpdate.artworkPath;
           }
@@ -387,7 +396,7 @@ export class InMemoryMediaAssetRepository implements MediaAssetRepositoryPort {
   async deactivateAndRestoreAsset(params: {
     failedAssetId: string;
     songId: number;
-    variant: 'original' | 'instrumental';
+    variant: MediaVariant;
     restoreAssetId?: string | null;
     restoreSongActiveVersion?: number | null;
     journalId?: string | null;
@@ -486,6 +495,7 @@ export class InMemoryMediaAssetRepository implements MediaAssetRepositoryPort {
   async getSongPathsAndVersion(songId: number): Promise<{
     mainAudioPath: string | null;
     instrumentalAudioPath: string | null;
+    vocalAudioPath: string | null;
     activeAssetVersion: number;
   } | null> {
     const song = this.store.data.songs.find((s) => s.id === songId);
@@ -493,6 +503,7 @@ export class InMemoryMediaAssetRepository implements MediaAssetRepositoryPort {
     return {
       mainAudioPath: song.mainAudioPath,
       instrumentalAudioPath: song.instrumentalAudioPath,
+      vocalAudioPath: song.vocalAudioPath ?? null,
       activeAssetVersion: song.activeAssetVersion,
     };
   }
@@ -502,6 +513,7 @@ export class InMemoryMediaAssetRepository implements MediaAssetRepositoryPort {
     patch: {
       mainAudioPath?: string | null;
       instrumentalAudioPath?: string | null;
+      vocalAudioPath?: string | null;
       activeAssetVersion?: number;
     },
   ): Promise<void> {
@@ -510,6 +522,9 @@ export class InMemoryMediaAssetRepository implements MediaAssetRepositoryPort {
     if (patch.mainAudioPath !== undefined) song.mainAudioPath = patch.mainAudioPath;
     if (patch.instrumentalAudioPath !== undefined) {
       song.instrumentalAudioPath = patch.instrumentalAudioPath;
+    }
+    if (patch.vocalAudioPath !== undefined) {
+      song.vocalAudioPath = patch.vocalAudioPath;
     }
     if (patch.activeAssetVersion !== undefined) {
       song.activeAssetVersion = patch.activeAssetVersion;
@@ -1104,6 +1119,28 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
     return this.store.data.songs.filter((s) => s.libraryId === libraryId);
   }
 
+  async listSongsForSeparation(statuses?: SeparationStatus[]): Promise<SongRecord[]> {
+    const allowed = statuses && statuses.length > 0 ? new Set(statuses) : null;
+    return this.store.data.songs
+      .filter((s) => !s.isHidden && (!allowed || allowed.has(s.separationStatus ?? 'none')))
+      .sort((a, b) => {
+        const at = a.separationRequestedAt?.getTime() ?? 0;
+        const bt = b.separationRequestedAt?.getTime() ?? 0;
+        return at - bt || a.id - b.id;
+      });
+  }
+
+  async listRecentSeparationSongs(limit = 50): Promise<SongRecord[]> {
+    return this.store.data.songs
+      .filter((s) => !s.isHidden && (s.separationStatus ?? 'none') !== 'none')
+      .sort((a, b) => {
+        const at = a.separationRequestedAt?.getTime() ?? a.updatedAt.getTime();
+        const bt = b.separationRequestedAt?.getTime() ?? b.updatedAt.getTime();
+        return bt - at || b.id - a.id;
+      })
+      .slice(0, limit);
+  }
+
   async upsertSongFromScan(params: {
     libraryId: number;
     primaryArtistId: number;
@@ -1112,7 +1149,8 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
     title: string;
     normalizedTitle: string;
     audioPath: string;
-    isInstrumental: boolean;
+    isInstrumental?: boolean;
+    variant?: MediaVariant;
     duration: number;
     fileSize: number;
     format: string;
@@ -1126,11 +1164,13 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
     metadataProvenance?: string | null;
     artworkPath?: string | null;
   }): Promise<SongRecord> {
+    const resolvedVariant: MediaVariant = params.variant ?? (params.isInstrumental ? 'instrumental' : 'original');
     const existing = this.store.data.songs.find(
       (s) =>
         s.libraryId === params.libraryId &&
         (s.mainAudioPath === params.audioPath ||
           s.instrumentalAudioPath === params.audioPath ||
+          s.vocalAudioPath === params.audioPath ||
           (s.normalizedTitle === params.normalizedTitle && s.artistId === params.primaryArtistId)),
     );
 
@@ -1144,8 +1184,9 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
         albumId: params.albumId,
         title: params.title,
         normalizedTitle: params.normalizedTitle,
-        mainAudioPath: params.isInstrumental ? null : params.audioPath,
-        instrumentalAudioPath: params.isInstrumental ? params.audioPath : null,
+        mainAudioPath: resolvedVariant === 'original' ? params.audioPath : null,
+        instrumentalAudioPath: resolvedVariant === 'instrumental' ? params.audioPath : null,
+        vocalAudioPath: resolvedVariant === 'vocal' ? params.audioPath : null,
         duration: params.duration,
         trackNumber: params.trackNumber ?? null,
         discNumber: params.discNumber ?? null,
@@ -1155,7 +1196,7 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
         releaseDate: params.releaseDate ?? null,
         isrc: params.isrc ?? null,
         metadataProvenance: params.metadataProvenance ?? null,
-        variant: params.isInstrumental ? 'instrumental' : 'original',
+        variant: resolvedVariant,
         fileSize: params.fileSize,
         format: params.format,
         artworkPath: params.artworkPath ?? null,
@@ -1163,6 +1204,12 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
         lrcOffsetMs: 0,
         elrcOffsetMs: 0,
         activeAssetVersion: 1,
+        separationStatus: 'none',
+        separationJobId: null,
+        separationError: null,
+        separationAttempts: 0,
+        separationRequestedAt: null,
+        separationCompletedAt: null,
         isHidden: false,
         createdAt: now,
         updatedAt: now,
@@ -1170,8 +1217,11 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
       this.store.data.songs.push(song);
     } else {
       song = existing;
-      if (params.isInstrumental) song.instrumentalAudioPath = params.audioPath;
-      else {
+      if (resolvedVariant === 'instrumental') {
+        song.instrumentalAudioPath = params.audioPath;
+      } else if (resolvedVariant === 'vocal') {
+        song.vocalAudioPath = params.audioPath;
+      } else {
         song.mainAudioPath = params.audioPath;
         song.variant = 'original';
       }
@@ -2009,6 +2059,32 @@ export class InMemoryPipelineRepository implements PipelineRepositoryPort {
   async getSongVerifiedSource(songId: number): Promise<SongVerifiedSourceRecord | null> {
     const found = this.store.data.songVerifiedSources.get(songId);
     return found ? structuredClone(found) : null;
+  }
+
+  async appendSongSeparationOutboxEvent(
+    payload: SongSeparationUpdatedPayload,
+    traceId?: string,
+  ): Promise<OutboxEventEnvelope<SongSeparationUpdatedPayload>> {
+    return this.store.withLock(`song-outbox:${payload.songId}`, async () => {
+      const aggregateId = String(payload.songId);
+      let maxVer = 0;
+      for (const ev of this.store.data.outboxEvents) {
+        if (ev.aggregateType === 'song' && ev.aggregateId === aggregateId && ev.aggregateVersion > maxVer) {
+          maxVer = ev.aggregateVersion;
+        }
+      }
+      const envelope = createOutboxEnvelope({
+        eventId: crypto.randomUUID(),
+        eventType: 'song.separation.updated',
+        aggregateType: 'song',
+        aggregateId,
+        aggregateVersion: maxVer + 1,
+        traceId: traceId ?? `song-sep-${payload.songId}`,
+        payload: { ...payload },
+      });
+      await this.store.appendOutboxEvent(envelope);
+      return envelope as unknown as OutboxEventEnvelope<SongSeparationUpdatedPayload>;
+    });
   }
 
   async getRuntimePipelineSettings(): Promise<RuntimePipelineSettings> {

@@ -17,6 +17,9 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
+    env: {
+      NODE_ENV: 'test',
+    },
     include: [
       'tests/unit/**/*.spec.ts',
       'tests/integration/**/*.spec.ts',

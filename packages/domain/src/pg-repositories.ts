@@ -1,11 +1,14 @@
+import crypto from 'node:crypto';
 import {
   DownloaderSettingsSchema,
   type LyricProviderId,
   type OutboxEventEnvelope,
+  type SongSeparationUpdatedPayload,
   type UserRole,
 } from '@yimsta/contracts';
-import type {
-  AlbumRecord,
+import {
+  createOutboxEnvelope,
+  type AlbumRecord,
   ArtistRecord,
   DbHandle,
   DownloadJobRecord,
@@ -15,11 +18,13 @@ import type {
   LyricRecord,
   MediaActivationJournalRecord,
   MediaAssetRecord,
+  MediaVariant,
   PlaylistRecord,
   QueueItemRecord,
   ReplacementJobRecord,
   RoomControllerRecord,
   RoomStateRecord,
+  SeparationStatus,
   SessionRecord,
   SongRecord,
   SongVerifiedSourceRecord,
@@ -212,7 +217,7 @@ export class PgUserRepository implements UserRepositoryPort {
 export class PgMediaAssetRepository implements MediaAssetRepositoryPort {
   constructor(private readonly db: DbHandle) {}
 
-  async getNextAssetVersion(songId: number, variant: 'original' | 'instrumental'): Promise<number> {
+  async getNextAssetVersion(songId: number, variant: MediaVariant): Promise<number> {
     const res = await this.db.query(
       'SELECT COALESCE(MAX(version), 0)::int AS max_ver FROM media_assets WHERE song_id = $1 AND variant = $2',
       [songId, variant],
@@ -241,7 +246,7 @@ export class PgMediaAssetRepository implements MediaAssetRepositoryPort {
   async recordActivationIntent(params: {
     assetId: string;
     songId: number;
-    variant: 'original' | 'instrumental';
+    variant: MediaVariant;
     version: number;
     replacementJobId?: string;
     journal?: MediaActivationJournalRecord;
@@ -304,7 +309,7 @@ export class PgMediaAssetRepository implements MediaAssetRepositoryPort {
   async markAssetActivated(
     assetId: string,
     songId: number,
-    variant: 'original' | 'instrumental',
+    variant: MediaVariant,
     version: number,
     options?: { journalId?: string | null; expectedPreviousVersion?: number | null },
   ): Promise<void> {
@@ -363,7 +368,7 @@ export class PgMediaAssetRepository implements MediaAssetRepositoryPort {
     songId: number;
     activations: Array<{
       assetId: string;
-      variant: 'original' | 'instrumental';
+      variant: MediaVariant;
       version: number;
       journalId?: string | null;
     }>;
@@ -371,11 +376,12 @@ export class PgMediaAssetRepository implements MediaAssetRepositoryPort {
     songUpdate?: {
       mainAudioPath?: string | null;
       instrumentalAudioPath?: string | null;
+      vocalAudioPath?: string | null;
       artworkPath?: string | null;
       duration?: number;
       fileSize?: number;
       format?: string;
-      variant?: 'original' | 'instrumental';
+      variant?: MediaVariant;
       activeAssetVersion: number;
     };
   }): Promise<void> {
@@ -433,12 +439,13 @@ export class PgMediaAssetRepository implements MediaAssetRepositoryPort {
           `UPDATE songs SET
             main_audio_path = CASE WHEN $2::boolean THEN $3 ELSE main_audio_path END,
             instrumental_audio_path = CASE WHEN $4::boolean THEN $5 ELSE instrumental_audio_path END,
-            artwork_path = CASE WHEN $6::boolean THEN $7 ELSE artwork_path END,
-            duration = COALESCE($8, duration),
-            file_size = COALESCE($9, file_size),
-            format = COALESCE($10, format),
-            variant = COALESCE($11, variant),
-            active_asset_version = $12,
+            vocal_audio_path = CASE WHEN $6::boolean THEN $7 ELSE vocal_audio_path END,
+            artwork_path = CASE WHEN $8::boolean THEN $9 ELSE artwork_path END,
+            duration = COALESCE($10, duration),
+            file_size = COALESCE($11, file_size),
+            format = COALESCE($12, format),
+            variant = COALESCE($13, variant),
+            active_asset_version = $14,
             updated_at = NOW()
            WHERE id = $1`,
           [
@@ -447,6 +454,8 @@ export class PgMediaAssetRepository implements MediaAssetRepositoryPort {
             params.songUpdate.mainAudioPath ?? null,
             params.songUpdate.instrumentalAudioPath !== undefined,
             params.songUpdate.instrumentalAudioPath ?? null,
+            params.songUpdate.vocalAudioPath !== undefined,
+            params.songUpdate.vocalAudioPath ?? null,
             params.songUpdate.artworkPath !== undefined,
             params.songUpdate.artworkPath ?? null,
             params.songUpdate.duration ?? null,
@@ -472,7 +481,7 @@ export class PgMediaAssetRepository implements MediaAssetRepositoryPort {
   async deactivateAndRestoreAsset(params: {
     failedAssetId: string;
     songId: number;
-    variant: 'original' | 'instrumental';
+    variant: MediaVariant;
     restoreAssetId?: string | null;
     restoreSongActiveVersion?: number | null;
     journalId?: string | null;
@@ -612,10 +621,11 @@ export class PgMediaAssetRepository implements MediaAssetRepositoryPort {
   async getSongPathsAndVersion(songId: number): Promise<{
     mainAudioPath: string | null;
     instrumentalAudioPath: string | null;
+    vocalAudioPath: string | null;
     activeAssetVersion: number;
   } | null> {
     const res = await this.db.query(
-      'SELECT main_audio_path, instrumental_audio_path, active_asset_version FROM songs WHERE id = $1 LIMIT 1',
+      'SELECT main_audio_path, instrumental_audio_path, vocal_audio_path, active_asset_version FROM songs WHERE id = $1 LIMIT 1',
       [songId],
     );
     const r = res.rows[0];
@@ -623,6 +633,7 @@ export class PgMediaAssetRepository implements MediaAssetRepositoryPort {
     return {
       mainAudioPath: r.main_audio_path ?? null,
       instrumentalAudioPath: r.instrumental_audio_path ?? null,
+      vocalAudioPath: r.vocal_audio_path ?? null,
       activeAssetVersion: Number(r.active_asset_version),
     };
   }
@@ -632,6 +643,7 @@ export class PgMediaAssetRepository implements MediaAssetRepositoryPort {
     patch: {
       mainAudioPath?: string | null;
       instrumentalAudioPath?: string | null;
+      vocalAudioPath?: string | null;
       activeAssetVersion?: number;
     },
   ): Promise<void> {
@@ -644,6 +656,10 @@ export class PgMediaAssetRepository implements MediaAssetRepositoryPort {
     if (patch.instrumentalAudioPath !== undefined) {
       params.push(patch.instrumentalAudioPath);
       sets.push(`instrumental_audio_path = $${params.length}`);
+    }
+    if (patch.vocalAudioPath !== undefined) {
+      params.push(patch.vocalAudioPath);
+      sets.push(`vocal_audio_path = $${params.length}`);
     }
     if (patch.activeAssetVersion !== undefined) {
       params.push(patch.activeAssetVersion);
@@ -1244,6 +1260,7 @@ export class PgSessionRepository implements SessionRepositoryPort {
         normalizedTitle: r.normalized_title,
         mainAudioPath: r.main_audio_path,
         instrumentalAudioPath: r.instrumental_audio_path,
+        vocalAudioPath: r.vocal_audio_path ?? null,
         duration: r.duration,
         trackNumber: r.track_number,
         discNumber: r.disc_number,
@@ -1257,6 +1274,13 @@ export class PgSessionRepository implements SessionRepositoryPort {
         lrcOffsetMs: r.lrc_offset_ms,
         elrcOffsetMs: r.elrc_offset_ms,
         activeAssetVersion: r.active_asset_version,
+        separationStatus: r.separation_status ?? 'none',
+        separationJobId: r.separation_job_id ?? null,
+        separationError: r.separation_error ?? null,
+        separationAttempts: Number(r.separation_attempts ?? 0),
+        separationRequestedAt: r.separation_requested_at ? new Date(r.separation_requested_at) : null,
+        separationCompletedAt: r.separation_completed_at ? new Date(r.separation_completed_at) : null,
+        isHidden: Boolean(r.is_hidden),
         createdAt: new Date(r.created_at),
         updatedAt: new Date(r.updated_at),
       },
@@ -1674,11 +1698,11 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
 
   async listSongsPage(filter: {
     playlistId?: number; artistId?: number; albumId?: number; favoritesForUserId?: number;
-    query?: string; startsWith?: string; audioMode?: 'original' | 'instrumental';
+    query?: string; startsWith?: string; audioMode?: MediaVariant;
     sort: 'title' | 'artist' | 'album' | 'recent' | 'duration'; order: 'asc' | 'desc'; limit: number;
     offset?: number; cursorValue?: string | number; cursorId?: number;
   }): Promise<{ rows: SongRecord[]; total: number }> {
-    const conditions: string[] = ['s.is_hidden = FALSE', '(s.main_audio_path IS NOT NULL OR s.instrumental_audio_path IS NOT NULL)'];
+    const conditions: string[] = ['s.is_hidden = FALSE', '(s.main_audio_path IS NOT NULL OR s.instrumental_audio_path IS NOT NULL OR s.vocal_audio_path IS NOT NULL)'];
     const params: unknown[] = [];
     const joins = 'LEFT JOIN artists a ON a.id = s.artist_id LEFT JOIN albums alb ON alb.id = s.album_id';
     const add = (value: unknown): string => { params.push(value); return '$' + params.length; };
@@ -1691,6 +1715,7 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
     }
     if (filter.audioMode === 'original') conditions.push('s.main_audio_path IS NOT NULL');
     if (filter.audioMode === 'instrumental') conditions.push('s.instrumental_audio_path IS NOT NULL');
+    if (filter.audioMode === 'vocal') conditions.push('s.vocal_audio_path IS NOT NULL');
     if (filter.query?.trim()) {
       const q = add('%' + filter.query.trim() + '%');
       conditions.push('(s.title ILIKE ' + q + ' OR a.name ILIKE ' + q + ' OR alb.title ILIKE ' + q + ' OR EXISTS (SELECT 1 FROM song_artists search_sa INNER JOIN artists search_a ON search_a.id = search_sa.artist_id WHERE search_sa.song_id = s.id AND search_a.name ILIKE ' + q + '))');
@@ -1740,7 +1765,7 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
       " CASE WHEN s.artwork_path IS NOT NULL OR alb.artwork_path IS NOT NULL OR a.artwork_path IS NOT NULL THEN '/api/songs/' || s.id::text || '/artwork' ELSE NULL END AS artwork_url,",
       ' 0 AS category_order, LOWER(s.title) AS sort_value',
       ' FROM songs s LEFT JOIN artists a ON a.id = s.artist_id LEFT JOIN albums alb ON alb.id = s.album_id',
-      ' WHERE s.is_hidden = FALSE AND (s.main_audio_path IS NOT NULL OR s.instrumental_audio_path IS NOT NULL)',
+      ' WHERE s.is_hidden = FALSE AND (s.main_audio_path IS NOT NULL OR s.instrumental_audio_path IS NOT NULL OR s.vocal_audio_path IS NOT NULL)',
       " AND (LOWER(s.title) LIKE LOWER($1) || '%' OR EXISTS (SELECT 1 FROM song_artists sa INNER JOIN artists search_artist ON search_artist.id = sa.artist_id WHERE sa.song_id = s.id AND LOWER(search_artist.name) LIKE LOWER($1) || '%'))",
       ' ORDER BY LOWER(s.title), s.id LIMIT GREATEST(1, $2 / 2)',
       '), artist_matches AS (',
@@ -1805,6 +1830,33 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
     return res.rows.map((r) => this.mapSong(r));
   }
 
+  async listSongsForSeparation(statuses?: SeparationStatus[]): Promise<SongRecord[]> {
+    if (statuses && statuses.length > 0) {
+      const res = await this.db.query(
+        `SELECT * FROM songs WHERE is_hidden = FALSE AND separation_status = ANY($1::text[])
+         ORDER BY separation_requested_at ASC NULLS LAST, id ASC`,
+        [statuses],
+      );
+      return res.rows.map((r) => this.mapSong(r));
+    }
+    const res = await this.db.query(
+      `SELECT * FROM songs WHERE is_hidden = FALSE
+       ORDER BY separation_requested_at ASC NULLS LAST, id ASC`,
+    );
+    return res.rows.map((r) => this.mapSong(r));
+  }
+
+  async listRecentSeparationSongs(limit = 50): Promise<SongRecord[]> {
+    const res = await this.db.query(
+      `SELECT * FROM songs
+       WHERE is_hidden = FALSE AND separation_status <> 'none'
+       ORDER BY COALESCE(separation_requested_at, updated_at) DESC, id DESC
+       LIMIT $1`,
+      [Math.max(1, Math.min(limit, 200))],
+    );
+    return res.rows.map((r) => this.mapSong(r));
+  }
+
   async upsertSongFromScan(params: {
     libraryId: number;
     primaryArtistId: number;
@@ -1813,7 +1865,8 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
     title: string;
     normalizedTitle: string;
     audioPath: string;
-    isInstrumental: boolean;
+    isInstrumental?: boolean;
+    variant?: MediaVariant;
     duration: number;
     fileSize: number;
     format: string;
@@ -1827,10 +1880,11 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
     metadataProvenance?: string | null;
     artworkPath?: string | null;
   }): Promise<SongRecord> {
+    const resolvedVariant: MediaVariant = params.variant ?? (params.isInstrumental ? 'instrumental' : 'original');
     return this.db.withTransaction(async (_tx, client) => {
       const existing = await client.query(
         `SELECT * FROM songs
-         WHERE library_id = $1 AND (main_audio_path = $2 OR instrumental_audio_path = $2 OR (normalized_title = $3 AND artist_id = $4))
+         WHERE library_id = $1 AND (main_audio_path = $2 OR instrumental_audio_path = $2 OR vocal_audio_path = $2 OR (normalized_title = $3 AND artist_id = $4))
          LIMIT 1`,
         [params.libraryId, params.audioPath, params.normalizedTitle, params.primaryArtistId],
       );
@@ -1839,16 +1893,17 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
       if (!existing.rows[0]) {
         const ins = await client.query(
           `INSERT INTO songs
-            (library_id, artist_id, album_id, title, normalized_title, main_audio_path, instrumental_audio_path, duration, track_number, disc_number, genre, year, album_artist, release_date, isrc, metadata_provenance, variant, file_size, format, artwork_path)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20) RETURNING *`,
+            (library_id, artist_id, album_id, title, normalized_title, main_audio_path, instrumental_audio_path, vocal_audio_path, duration, track_number, disc_number, genre, year, album_artist, release_date, isrc, metadata_provenance, variant, file_size, format, artwork_path)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21) RETURNING *`,
           [
             params.libraryId,
             params.primaryArtistId,
             params.albumId,
             params.title,
             params.normalizedTitle,
-            params.isInstrumental ? null : params.audioPath,
-            params.isInstrumental ? params.audioPath : null,
+            resolvedVariant === 'original' ? params.audioPath : null,
+            resolvedVariant === 'instrumental' ? params.audioPath : null,
+            resolvedVariant === 'vocal' ? params.audioPath : null,
             params.duration,
             params.trackNumber ?? null,
             params.discNumber ?? null,
@@ -1858,7 +1913,7 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
             params.releaseDate ?? null,
             params.isrc ?? null,
             params.metadataProvenance ?? null,
-            params.isInstrumental ? 'instrumental' : 'original',
+            resolvedVariant,
             params.fileSize,
             params.format,
             params.artworkPath ?? null,
@@ -1868,9 +1923,10 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
       } else {
         const upd = await client.query(
           `UPDATE songs SET
-            main_audio_path = CASE WHEN $2::boolean THEN main_audio_path ELSE $3 END,
-            instrumental_audio_path = CASE WHEN $2::boolean THEN $3 ELSE instrumental_audio_path END,
-            variant = CASE WHEN $2::boolean THEN variant ELSE 'original' END,
+            main_audio_path = CASE WHEN $2::text = 'original' THEN $3 ELSE main_audio_path END,
+            instrumental_audio_path = CASE WHEN $2::text = 'instrumental' THEN $3 ELSE instrumental_audio_path END,
+            vocal_audio_path = CASE WHEN $2::text = 'vocal' THEN $3 ELSE vocal_audio_path END,
+            variant = CASE WHEN $2::text = 'original' THEN 'original' ELSE variant END,
             duration = CASE WHEN duration = 0 THEN $4 ELSE duration END,
             track_number = COALESCE(track_number, $5),
             disc_number = COALESCE(disc_number, $6),
@@ -1885,7 +1941,7 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
            WHERE id = $1 RETURNING *`,
           [
             existing.rows[0].id,
-            params.isInstrumental,
+            resolvedVariant,
             params.audioPath,
             params.duration,
             params.trackNumber ?? null,
@@ -1921,13 +1977,31 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
     if (!cur) return null;
     const next = { ...cur, ...patch };
     const res = await this.db.query(
-      `UPDATE songs SET main_audio_path = $2, instrumental_audio_path = $3, active_asset_version = $4,
-       lrc_offset_ms = $5, elrc_offset_ms = $6, artwork_path = $7, duration = $8, file_size = $9,
-       format = $10, variant = $11, updated_at = NOW() WHERE id = $1 RETURNING *`,
+      `UPDATE songs SET
+        main_audio_path = $2,
+        instrumental_audio_path = $3,
+        vocal_audio_path = $4,
+        active_asset_version = $5,
+        lrc_offset_ms = $6,
+        elrc_offset_ms = $7,
+        artwork_path = $8,
+        duration = $9,
+        file_size = $10,
+        format = $11,
+        variant = $12,
+        separation_status = $13,
+        separation_job_id = $14,
+        separation_error = $15,
+        separation_attempts = $16,
+        separation_requested_at = $17,
+        separation_completed_at = $18,
+        updated_at = NOW()
+       WHERE id = $1 RETURNING *`,
       [
         songId,
         next.mainAudioPath,
         next.instrumentalAudioPath,
+        next.vocalAudioPath ?? null,
         next.activeAssetVersion,
         next.lrcOffsetMs,
         next.elrcOffsetMs,
@@ -1936,6 +2010,12 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
         next.fileSize,
         next.format,
         next.variant,
+        next.separationStatus ?? 'none',
+        next.separationJobId ?? null,
+        next.separationError ?? null,
+        next.separationAttempts ?? 0,
+        next.separationRequestedAt ?? null,
+        next.separationCompletedAt ?? null,
       ],
     );
     return res.rows[0] ? this.mapSong(res.rows[0]) : null;
@@ -2481,6 +2561,7 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
       normalizedTitle: r.normalized_title,
       mainAudioPath: r.main_audio_path,
       instrumentalAudioPath: r.instrumental_audio_path,
+      vocalAudioPath: r.vocal_audio_path ?? null,
       duration: r.duration,
       trackNumber: r.track_number ?? null,
       discNumber: r.disc_number ?? null,
@@ -2498,6 +2579,12 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
       lrcOffsetMs: r.lrc_offset_ms,
       elrcOffsetMs: r.elrc_offset_ms,
       activeAssetVersion: r.active_asset_version,
+      separationStatus: r.separation_status ?? 'none',
+      separationJobId: r.separation_job_id ?? null,
+      separationError: r.separation_error ?? null,
+      separationAttempts: Number(r.separation_attempts ?? 0),
+      separationRequestedAt: r.separation_requested_at ? new Date(r.separation_requested_at) : null,
+      separationCompletedAt: r.separation_completed_at ? new Date(r.separation_completed_at) : null,
       isHidden: Boolean(r.is_hidden),
       createdAt: new Date(r.created_at),
       updatedAt: new Date(r.updated_at),
@@ -3208,6 +3295,34 @@ export class PgPipelineRepository implements PipelineRepositoryPort {
       sourceArtist: r.source_artist ?? null,
       verifiedAt: new Date(r.verified_at),
     };
+  }
+
+  async appendSongSeparationOutboxEvent(
+    payload: SongSeparationUpdatedPayload,
+    traceId?: string,
+  ): Promise<OutboxEventEnvelope<SongSeparationUpdatedPayload>> {
+    return this.db.withTransaction(async (_tx, client) => {
+      const aggregateId = String(payload.songId);
+      await acquirePgAdvisoryXactLock(client, `song-outbox:${aggregateId}`);
+      const maxRes = await client.query<{ max_ver: number }>(
+        `SELECT COALESCE(MAX(aggregate_version), 0)::int AS max_ver
+         FROM outbox_events
+         WHERE aggregate_type = 'song' AND aggregate_id = $1`,
+        [aggregateId],
+      );
+      const nextVer = Number(maxRes.rows[0]?.max_ver ?? 0) + 1;
+      const envelope = createOutboxEnvelope({
+        eventId: crypto.randomUUID(),
+        eventType: 'song.separation.updated',
+        aggregateType: 'song',
+        aggregateId,
+        aggregateVersion: nextVer,
+        traceId: traceId ?? `song-sep-${payload.songId}`,
+        payload: { ...payload },
+      });
+      await this.outboxStore.appendOutboxEvent(envelope, client);
+      return envelope as unknown as OutboxEventEnvelope<SongSeparationUpdatedPayload>;
+    });
   }
 
   async getRuntimePipelineSettings(): Promise<RuntimePipelineSettings> {

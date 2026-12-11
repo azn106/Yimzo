@@ -21,7 +21,9 @@ import type {
   LibraryRecord,
   LyricAssetRecord,
   LyricRecord,
+  MediaVariant,
   PlaylistRecord,
+  SeparationStatus,
   SongRecord,
 } from '@yimsta/db';
 
@@ -130,7 +132,7 @@ export interface CatalogRepositoryPort {
     favoritesForUserId?: number;
     query?: string;
     startsWith?: string;
-    audioMode?: 'original' | 'instrumental';
+    audioMode?: MediaVariant;
     sort: 'title' | 'artist' | 'album' | 'recent' | 'duration';
     order: 'asc' | 'desc';
     limit: number;
@@ -142,6 +144,8 @@ export interface CatalogRepositoryPort {
   findSongsByIds(ids: number[]): Promise<SongRecord[]>;
   deleteSong(id: number): Promise<boolean>;
   findSongsByLibrary(libraryId: number): Promise<SongRecord[]>;
+  listSongsForSeparation?(statuses?: SeparationStatus[]): Promise<SongRecord[]>;
+  listRecentSeparationSongs?(limit?: number): Promise<SongRecord[]>;
   upsertSongFromScan(params: {
     libraryId: number;
     primaryArtistId: number;
@@ -150,7 +154,8 @@ export interface CatalogRepositoryPort {
     title: string;
     normalizedTitle: string;
     audioPath: string;
-    isInstrumental: boolean;
+    isInstrumental?: boolean;
+    variant?: MediaVariant;
     duration: number;
     fileSize: number;
     format: string;
@@ -337,6 +342,12 @@ export class CatalogService {
       variant: song.variant,
       hasOriginal: Boolean(song.mainAudioPath && fsSync.existsSync(song.mainAudioPath)),
       hasInstrumental: Boolean(song.instrumentalAudioPath && fsSync.existsSync(song.instrumentalAudioPath)),
+      hasVocal: Boolean(song.vocalAudioPath && fsSync.existsSync(song.vocalAudioPath)),
+      separationStatus: song.separationStatus ?? 'none',
+      separationError: song.separationError ?? null,
+      separationAttempts: song.separationAttempts ?? 0,
+      separationRequestedAt: song.separationRequestedAt?.toISOString() ?? null,
+      separationCompletedAt: song.separationCompletedAt?.toISOString() ?? null,
       hasLrc,
       hasElrc,
       lrcOffsetMs: song.lrcOffsetMs,
@@ -453,10 +464,11 @@ export class CatalogService {
       favoritesForUserId: filter.favoritesOnly ? userId : undefined,
     });
     const availableRows = rows.filter((song) =>
-      Boolean(song.mainAudioPath || song.instrumentalAudioPath),
+      Boolean(song.mainAudioPath || song.instrumentalAudioPath || song.vocalAudioPath),
     );
     let dtos = await this.toSongDtos(availableRows);
     if (filter.audioMode === 'instrumental') dtos = dtos.filter((dto) => dto.hasInstrumental);
+    else if (filter.audioMode === 'vocal') dtos = dtos.filter((dto) => dto.hasVocal);
     else if (filter.audioMode === 'original') dtos = dtos.filter((dto) => dto.hasOriginal);
     if (filter.query?.trim()) dtos = dtos.filter((dto) => matchSong(dto, filter.query!));
     if (filter.startsWith?.trim()) dtos = dtos.filter((dto) => dto.title.toLowerCase().startsWith(filter.startsWith!.toLowerCase()));
@@ -540,7 +552,7 @@ export class CatalogService {
     const knownSongs = await this.repo.findSongsByLibrary(libraryId);
     const processedArtistIds = new Set<number>();
     for (const song of knownSongs) {
-      const audioPath = song.mainAudioPath || song.instrumentalAudioPath;
+      const audioPath = song.mainAudioPath || song.instrumentalAudioPath || song.vocalAudioPath;
       if (!audioPath) continue;
       const artistDirectory = path.dirname(audioPath);
       const relativeDirectory = path.relative(lib.path, artistDirectory);
@@ -595,9 +607,11 @@ export class CatalogService {
     for (const song of knownSongs) {
       const hasOriginal = Boolean(song.mainAudioPath && fsSync.existsSync(song.mainAudioPath));
       const hasInstrumental = Boolean(song.instrumentalAudioPath && fsSync.existsSync(song.instrumentalAudioPath));
+      const hasVocal = Boolean(song.vocalAudioPath && fsSync.existsSync(song.vocalAudioPath));
       const patch: Partial<SongRecord> = {};
       if (song.mainAudioPath && !hasOriginal) patch.mainAudioPath = null;
       if (song.instrumentalAudioPath && !hasInstrumental) patch.instrumentalAudioPath = null;
+      if (song.vocalAudioPath && !hasVocal) patch.vocalAudioPath = null;
       if (Object.keys(patch).length > 0) {
         await this.repo.updateSongPathsAndVersion(song.id, patch);
         reconciledSongs++;
@@ -618,7 +632,7 @@ export class CatalogService {
           source: activeLrc?.source ?? activeElrc?.source ?? undefined,
         });
       }
-      if (!hasOriginal && !hasInstrumental) unavailableSongs++;
+      if (!hasOriginal && !hasInstrumental && !hasVocal) unavailableSongs++;
     }
 
     await this.repo.updateLibraryScanTimestamp(libraryId, new Date());
@@ -791,6 +805,7 @@ export class CatalogService {
       normalizedTitle,
       audioPath: audioFullPath,
       isInstrumental: variant === 'instrumental',
+      variant,
       duration,
       fileSize: stat.size,
       format: path.extname(audioFullPath).replace(/^\./, '') || 'mp3',

@@ -553,9 +553,28 @@ class DemucsRunner:
             if output_vocal_path is not None:
                 out_voc = Path(output_vocal_path)
                 out_voc.parent.mkdir(parents=True, exist_ok=True)
+                vocal_title: Optional[str] = None
+                if title:
+                    cleaned_vocal_title = title.strip()
+                    vocal_title = (
+                        cleaned_vocal_title
+                        if cleaned_vocal_title.lower().endswith("(vocals)")
+                        else f"{cleaned_vocal_title} (Vocals)"
+                    )
                 transcode_to_320k_mp3(
                     vocals_wav,
                     out_voc,
+                    title=vocal_title,
+                    artist=artist,
+                    album=album,
+                    album_artist=album_artist,
+                    track=track,
+                    disc=disc,
+                    date=date,
+                    genre=genre,
+                    isrc=isrc,
+                    artwork_path=artwork_path,
+                    bitrate=bitrate or "320k",
                     cancel_event=rec.cancel_event,
                     on_process_start=lambda p, pgid: self._set_active_proc(rec, p, pgid),
                     on_process_exit=lambda p: self._clear_active_proc(rec, p),

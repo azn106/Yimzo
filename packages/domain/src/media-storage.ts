@@ -2,11 +2,11 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import path from 'node:path';
-import type { MediaActivationJournalRecord, MediaAssetRecord } from '@yimsta/db';
+import type { MediaActivationJournalRecord, MediaAssetRecord, MediaVariant } from '@yimsta/db';
 
 export interface StageMediaInput {
   songId: number;
-  variant: 'original' | 'instrumental';
+  variant: MediaVariant;
   sourceFilePath: string;
   extension?: string;
   expectedSha256?: string;
@@ -95,12 +95,12 @@ export async function computeFileDigestAndSize(
 }
 
 export interface MediaAssetRepositoryPort {
-  getNextAssetVersion(songId: number, variant: 'original' | 'instrumental'): Promise<number>;
+  getNextAssetVersion(songId: number, variant: MediaVariant): Promise<number>;
   insertAsset(record: MediaAssetRecord): Promise<void>;
   recordActivationIntent?(params: {
     assetId: string;
     songId: number;
-    variant: 'original' | 'instrumental';
+    variant: MediaVariant;
     version: number;
     replacementJobId?: string;
     journal?: MediaActivationJournalRecord;
@@ -109,7 +109,7 @@ export interface MediaAssetRepositoryPort {
   markAssetActivated(
     assetId: string,
     songId: number,
-    variant: 'original' | 'instrumental',
+    variant: MediaVariant,
     version: number,
     options?: { journalId?: string | null; expectedPreviousVersion?: number | null },
   ): Promise<void>;
@@ -117,7 +117,7 @@ export interface MediaAssetRepositoryPort {
     songId: number;
     activations: Array<{
       assetId: string;
-      variant: 'original' | 'instrumental';
+      variant: MediaVariant;
       version: number;
       journalId?: string | null;
     }>;
@@ -125,18 +125,19 @@ export interface MediaAssetRepositoryPort {
     songUpdate?: {
       mainAudioPath?: string | null;
       instrumentalAudioPath?: string | null;
+      vocalAudioPath?: string | null;
       artworkPath?: string | null;
       duration?: number;
       fileSize?: number;
       format?: string;
-      variant?: 'original' | 'instrumental';
+      variant?: MediaVariant;
       activeAssetVersion: number;
     };
   }): Promise<void>;
   deactivateAndRestoreAsset(params: {
     failedAssetId: string;
     songId: number;
-    variant: 'original' | 'instrumental';
+    variant: MediaVariant;
     restoreAssetId?: string | null;
     restoreSongActiveVersion?: number | null;
     journalId?: string | null;
@@ -158,6 +159,7 @@ export interface MediaAssetRepositoryPort {
   getSongPathsAndVersion?(songId: number): Promise<{
     mainAudioPath: string | null;
     instrumentalAudioPath: string | null;
+    vocalAudioPath: string | null;
     activeAssetVersion: number;
   } | null>;
   restoreSongPathsAndVersion?(
@@ -165,6 +167,7 @@ export interface MediaAssetRepositoryPort {
     patch: {
       mainAudioPath?: string | null;
       instrumentalAudioPath?: string | null;
+      vocalAudioPath?: string | null;
       activeAssetVersion?: number;
     },
   ): Promise<void>;
@@ -187,11 +190,11 @@ export class MediaAssetStorage {
     private readonly repo: MediaAssetRepositoryPort,
   ) {}
 
-  private getVariantRoot(songId: number, variant: 'original' | 'instrumental'): string {
+  private getVariantRoot(songId: number, variant: MediaVariant): string {
     return path.join(this.mediaRoot, 'songs', String(songId), variant);
   }
 
-  private getPointerPath(songId: number, variant: 'original' | 'instrumental'): string {
+  private getPointerPath(songId: number, variant: MediaVariant): string {
     return path.join(this.getVariantRoot(songId, variant), 'active.json');
   }
 
@@ -465,11 +468,12 @@ export class MediaAssetStorage {
     songUpdate?: {
       mainAudioPath?: string | null;
       instrumentalAudioPath?: string | null;
+      vocalAudioPath?: string | null;
       artworkPath?: string | null;
       duration?: number;
       fileSize?: number;
       format?: string;
-      variant?: 'original' | 'instrumental';
+      variant?: MediaVariant;
       activeAssetVersion: number;
     };
   }): Promise<void> {
@@ -692,7 +696,7 @@ export class MediaAssetStorage {
   /**
    * Resolves the currently active audio file path for a song/variant.
    */
-  resolveActivePath(songId: number, variant: 'original' | 'instrumental'): string | null {
+  resolveActivePath(songId: number, variant: MediaVariant): string | null {
     const pointerPath = this.getPointerPath(songId, variant);
     if (!fsSync.existsSync(pointerPath)) return null;
     try {
@@ -821,7 +825,7 @@ export class MediaAssetStorage {
     const cleanedDirs = new Set<string>();
     const quarantineRoot = path.join(this.mediaRoot, 'quarantine');
 
-    const cleanVariantTempFiles = async (songId: number, variant: 'original' | 'instrumental') => {
+    const cleanVariantTempFiles = async (songId: number, variant: MediaVariant) => {
       const variantRoot = this.getVariantRoot(songId, variant);
       if (!cleanedDirs.has(variantRoot) && fsSync.existsSync(variantRoot)) {
         cleanedDirs.add(variantRoot);
@@ -868,7 +872,7 @@ export class MediaAssetStorage {
     for (const key of keys) {
       const [songIdStr, variantRaw] = key.split(':');
       const songId = Number(songIdStr);
-      const variant = variantRaw as 'original' | 'instrumental';
+      const variant = variantRaw as MediaVariant;
 
       await cleanVariantTempFiles(songId, variant);
 
@@ -1004,6 +1008,7 @@ export class MediaAssetStorage {
                 const patch: {
                   mainAudioPath?: string | null;
                   instrumentalAudioPath?: string | null;
+                  vocalAudioPath?: string | null;
                   activeAssetVersion?: number;
                 } = {};
                 if (
@@ -1019,6 +1024,13 @@ export class MediaAssetStorage {
                   songRow.instrumentalAudioPath !== journal.previousAudioPath
                 ) {
                   patch.instrumentalAudioPath = journal.previousAudioPath;
+                }
+                if (
+                  variant === 'vocal' &&
+                  journal.previousAudioPath &&
+                  songRow.vocalAudioPath !== journal.previousAudioPath
+                ) {
+                  patch.vocalAudioPath = journal.previousAudioPath;
                 }
                 if (
                   journal.previousVersion !== null &&

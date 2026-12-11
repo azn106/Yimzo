@@ -268,6 +268,7 @@ export interface ResolvedTrackLibraryPaths {
   trackStem: string;
   originalPath: string;
   instrumentalPath: string;
+  vocalPath: string;
   reusedLegacyFlat: boolean;
 }
 
@@ -300,6 +301,7 @@ export async function resolveTrackLibraryPaths(params: {
     const existingCandidates = [
       params.existingSong.mainAudioPath,
       params.existingSong.instrumentalAudioPath,
+      params.existingSong.vocalAudioPath,
     ];
     for (const candidate of existingCandidates) {
       if (!candidate || !fsSync.existsSync(candidate)) continue;
@@ -309,6 +311,7 @@ export async function resolveTrackLibraryPaths(params: {
       const existingBase = stripAudioVariantSuffix(
         path.basename(candidate, path.extname(candidate)),
       );
+      const resolvedStem = existingBase || trackStem;
       const origExt =
         candidate === params.existingSong.mainAudioPath
           ? path.extname(candidate).replace(/^\./, '') || ext
@@ -316,17 +319,22 @@ export async function resolveTrackLibraryPaths(params: {
       return {
         artistDir: existingDir,
         primaryArtist,
-        trackStem: existingBase || trackStem,
+        trackStem: resolvedStem,
         originalPath:
           params.existingSong.mainAudioPath &&
           (await isPathWithinRoot(params.existingSong.mainAudioPath, absRoot))
             ? params.existingSong.mainAudioPath
-            : path.join(existingDir, `${existingBase || trackStem}.${origExt}`),
+            : path.join(existingDir, `${resolvedStem}.${origExt}`),
         instrumentalPath:
           params.existingSong.instrumentalAudioPath &&
           (await isPathWithinRoot(params.existingSong.instrumentalAudioPath, absRoot))
             ? params.existingSong.instrumentalAudioPath
-            : path.join(existingDir, `${existingBase || trackStem} (Instrumental).mp3`),
+            : path.join(existingDir, `${resolvedStem} (Instrumental).mp3`),
+        vocalPath:
+          params.existingSong.vocalAudioPath &&
+          (await isPathWithinRoot(params.existingSong.vocalAudioPath, absRoot))
+            ? params.existingSong.vocalAudioPath
+            : path.join(existingDir, `${resolvedStem} (Vocals).mp3`),
         reusedLegacyFlat: isFlat,
       };
     }
@@ -338,7 +346,12 @@ export async function resolveTrackLibraryPaths(params: {
   });
   const nestedOriginal = path.join(artistDirCandidate, `${trackStem}.${ext}`);
   const nestedInstrumental = path.join(artistDirCandidate, `${trackStem} (Instrumental).mp3`);
-  if (fsSync.existsSync(nestedOriginal) || fsSync.existsSync(nestedInstrumental)) {
+  const nestedVocal = path.join(artistDirCandidate, `${trackStem} (Vocals).mp3`);
+  if (
+    fsSync.existsSync(nestedOriginal) ||
+    fsSync.existsSync(nestedInstrumental) ||
+    fsSync.existsSync(nestedVocal)
+  ) {
     const ensuredDir = await resolveArtistDirectory(absRoot, primaryArtist, {
       createIfMissing: true,
     });
@@ -348,6 +361,7 @@ export async function resolveTrackLibraryPaths(params: {
       trackStem,
       originalPath: path.join(ensuredDir, `${trackStem}.${ext}`),
       instrumentalPath: path.join(ensuredDir, `${trackStem} (Instrumental).mp3`),
+      vocalPath: path.join(ensuredDir, `${trackStem} (Vocals).mp3`),
       reusedLegacyFlat: false,
     };
   }
@@ -355,9 +369,11 @@ export async function resolveTrackLibraryPaths(params: {
   // 3. Check legacy flat files in library root (preserve in place without moving!)
   const flatOriginal = path.join(absRoot, `${trackStem}.${ext}`);
   const flatInstrumental = path.join(absRoot, `${trackStem} (Instrumental).mp3`);
+  const flatVocal = path.join(absRoot, `${trackStem} (Vocals).mp3`);
   if (
     (fsSync.existsSync(flatOriginal) && (await isPathWithinRoot(flatOriginal, absRoot))) ||
-    (fsSync.existsSync(flatInstrumental) && (await isPathWithinRoot(flatInstrumental, absRoot)))
+    (fsSync.existsSync(flatInstrumental) && (await isPathWithinRoot(flatInstrumental, absRoot))) ||
+    (fsSync.existsSync(flatVocal) && (await isPathWithinRoot(flatVocal, absRoot)))
   ) {
     return {
       artistDir: absRoot,
@@ -365,6 +381,7 @@ export async function resolveTrackLibraryPaths(params: {
       trackStem,
       originalPath: flatOriginal,
       instrumentalPath: flatInstrumental,
+      vocalPath: flatVocal,
       reusedLegacyFlat: true,
     };
   }
@@ -379,6 +396,7 @@ export async function resolveTrackLibraryPaths(params: {
     trackStem,
     originalPath: path.join(ensuredDir, `${trackStem}.${ext}`),
     instrumentalPath: path.join(ensuredDir, `${trackStem} (Instrumental).mp3`),
+    vocalPath: path.join(ensuredDir, `${trackStem} (Vocals).mp3`),
     reusedLegacyFlat: false,
   };
 }
@@ -392,6 +410,7 @@ export async function resolveReplacementTargetDir(params: {
   primaryArtist: string;
   existingMainPath?: string | null;
   existingInstrumentalPath?: string | null;
+  existingVocalPath?: string | null;
 }): Promise<string> {
   const absRoot = path.resolve(params.libraryRoot);
 
@@ -409,6 +428,14 @@ export async function resolveReplacementTargetDir(params: {
     (await isPathWithinRoot(params.existingInstrumentalPath, absRoot))
   ) {
     return path.dirname(params.existingInstrumentalPath);
+  }
+
+  if (
+    params.existingVocalPath &&
+    fsSync.existsSync(params.existingVocalPath) &&
+    (await isPathWithinRoot(params.existingVocalPath, absRoot))
+  ) {
+    return path.dirname(params.existingVocalPath);
   }
 
   return resolveArtistDirectory(absRoot, params.primaryArtist, {

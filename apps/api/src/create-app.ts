@@ -4,7 +4,7 @@ import type { INestApplication } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { IoAdapter } from '@nestjs/platform-socket.io';
 import { createAdapter } from '@socket.io/redis-adapter';
-import { OUTBOX_REDIS_CHANNEL } from '@yimsta/contracts';
+import { OUTBOX_REDIS_CHANNEL, type SongSeparationUpdatedPayload } from '@yimsta/contracts';
 
 const AUTH_REVOCATION_REDIS_CHANNEL = 'yimsta:auth-revocations';
 
@@ -106,6 +106,18 @@ async function verifyOutboxDeadLetterConsistency(
         verified: true,
         notes: `Verified dead-letter: song ${event.aggregateId} no longer exists`,
       };
+    }
+    if (event.eventType === 'song.separation.updated') {
+      const payloadStatus =
+        event.payload && typeof event.payload === 'object'
+          ? (event.payload as { status?: unknown }).status
+          : undefined;
+      if (typeof payloadStatus === 'string' && song.separationStatus !== payloadStatus) {
+        return {
+          verified: true,
+          notes: `Verified dead-letter: song ${event.aggregateId} separation status superseded (${payloadStatus} -> ${song.separationStatus})`,
+        };
+      }
     }
     return {
       verified: false,
@@ -456,6 +468,7 @@ export async function createYimstaNestApp(
     const run = dispatchQueue.catch(() => {}).then(async () => {
       const affectedSessions = new Set<string>();
       const dlUpdates: Array<{ jobId: string; status: string; songId?: number }> = [];
+      const separationUpdates: SongSeparationUpdatedPayload[] = [];
 
       const summary = await ctx.outboxDispatcher.dispatchBatch(
         async (event) => {
@@ -518,7 +531,15 @@ export async function createYimstaNestApp(
 
           if (event.payload && typeof event.payload === 'object') {
             const p = event.payload as Record<string, unknown>;
-            if (typeof p.downloadJobId === 'string') {
+            if (event.eventType === 'song.separation.updated' && typeof p.songId === 'number') {
+              separationUpdates.push({
+                songId: p.songId,
+                status: String(p.status ?? 'none') as SongSeparationUpdatedPayload['status'],
+                hasInstrumental: Boolean(p.hasInstrumental),
+                hasVocal: Boolean(p.hasVocal),
+                error: typeof p.error === 'string' ? p.error : null,
+              });
+            } else if (typeof p.downloadJobId === 'string') {
               dlUpdates.push({
                 jobId: p.downloadJobId,
                 status: String(p.status ?? event.eventType),
@@ -535,6 +556,9 @@ export async function createYimstaNestApp(
       }
       for (const upd of dlUpdates) {
         gateway.broadcastPipelineUpdate(upd);
+      }
+      for (const sepUpd of separationUpdates) {
+        gateway.broadcastSongSeparationUpdate(sepUpd);
       }
       return summary;
     });

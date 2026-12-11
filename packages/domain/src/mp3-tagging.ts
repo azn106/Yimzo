@@ -6,6 +6,7 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import * as mm from 'music-metadata';
+import type { MediaVariant } from '@yimsta/db';
 import { parseArtists } from '@yimsta/shared';
 import { validateOriginalRecordingFile, verifyValidMp3File } from './audio-validation.js';
 
@@ -31,7 +32,7 @@ export interface CanonicalTrackMetadata {
 }
 
 export interface Mp3TagPayload extends CanonicalTrackMetadata {
-  variant?: 'original' | 'instrumental';
+  variant?: MediaVariant;
   artworkBuffer?: Buffer | null;
   artworkMime?: string | null;
   artworkPath?: string | null;
@@ -111,11 +112,17 @@ export function formatArtistsForTag(
   return normalizeArtistList(rawArtist, rawArtists, featuredArtists).join(', ');
 }
 
-export function formatTaggedTitle(title: string, variant: 'original' | 'instrumental'): string {
+export function formatTaggedTitle(title: string, variant: MediaVariant): string {
   const trimmed = (title || 'Untitled').trim();
-  if (variant !== 'instrumental') return trimmed;
-  if (/\(instrumental\)\s*$/i.test(trimmed)) return trimmed;
-  return `${trimmed} (Instrumental)`;
+  if (variant === 'instrumental') {
+    if (/\(instrumental\)\s*$/i.test(trimmed)) return trimmed;
+    return `${trimmed} (Instrumental)`;
+  }
+  if (variant === 'vocal') {
+    if (/\(vocals?\)\s*$/i.test(trimmed)) return trimmed;
+    return `${trimmed} (Vocals)`;
+  }
+  return trimmed;
 }
 
 /**
@@ -283,7 +290,7 @@ function parseReleaseYear(year?: number | null, releaseDate?: string | null): nu
 
 function buildFfmpegMetadataArgs(
   payload: Mp3TagPayload,
-  variant: 'original' | 'instrumental',
+  variant: MediaVariant,
   artistsList: string[],
 ): string[] {
   const args: string[] = [];
@@ -411,7 +418,7 @@ export async function writeMp3Tags(
     throw new Error(`Target MP3 file does not exist for tagging: ${targetMp3Path}`);
   }
 
-  const variant: 'original' | 'instrumental' = payload.variant ?? 'original';
+  const variant: MediaVariant = payload.variant ?? 'original';
   const artistsList = normalizeArtistList(
     payload.artist,
     payload.artists,
@@ -486,7 +493,7 @@ export async function writeMp3Tags(
       }
     }
 
-    if (variant === 'instrumental') {
+    if (variant === 'instrumental' || variant === 'vocal') {
       await verifyValidMp3File(tmpOutputPath);
     } else {
       await validateOriginalRecordingFile(tmpOutputPath);

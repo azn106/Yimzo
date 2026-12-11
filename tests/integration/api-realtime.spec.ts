@@ -50,7 +50,9 @@ describe('Yimsta API & Socket.IO V1.0 Integration Suite', () => {
       envOverride: {
         ...process.env,
         NODE_ENV: 'test',
-        YIMSTA_DATA_DIR: path.join(tmpRoot, 'data'),
+        DATA_DIR: path.join(tmpRoot, 'prod-data'),
+        PREVIEW_DATA_DIR: path.join(tmpRoot, 'preview-data'),
+        YIMSTA_DATA_DIR: path.join(tmpRoot, 'preview-data'),
         JWT_SECRET: 'integration-user-secret',
         GUEST_JWT_SECRET: 'integration-guest-secret',
         PREVIEW_MODE: 'true',
@@ -604,5 +606,93 @@ describe('Yimsta API & Socket.IO V1.0 Integration Suite', () => {
 
     memberSocket.disconnect();
     hostSocket.disconnect();
+  });
+
+  it('supports vocal stem streaming, manual separation triggering with RBAC, and song:separation-updated realtime events', async () => {
+    // 1. Vocal audio fails closed with 404 VOCAL_AUDIO_MISSING when absent (never substitutes original/instrumental)
+    const missingVoc = await request(httpServer)
+      .get(`/api/songs/${sampleSongId}/audio?variant=vocal`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(404);
+    expect(missingVoc.body.code).toBe('VOCAL_AUDIO_MISSING');
+
+    // 2. Activate a vocal stem via mediaStorage and verify GET /api/songs/:id + streaming ?variant=vocal
+    const vocalFile = path.join(libDir, 'SZA - Kill Bill (Vocals).mp3');
+    await fs.writeFile(
+      vocalFile,
+      Buffer.from('ID3_DUMMY_VOCAL_MP3_PAYLOAD_0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ'),
+    );
+    await handle.ctx.mediaStorage.stageAndActivate({
+      songId: sampleSongId,
+      variant: 'vocal',
+      sourceFilePath: vocalFile,
+    });
+    await handle.ctx.catalogRepo.updateSongPathsAndVersion(sampleSongId, {
+      vocalAudioPath: vocalFile,
+      separationStatus: 'ready',
+    });
+
+    const songGet = await request(httpServer)
+      .get(`/api/songs/${sampleSongId}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(songGet.body.song.hasVocal).toBe(true);
+    expect(songGet.body.song.hasInstrumental).toBe(true);
+    expect(songGet.body.song.hasOriginal).toBe(true);
+
+    const streamVoc = await request(httpServer)
+      .get(`/api/songs/${sampleSongId}/audio?variant=vocal`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .set('Range', 'bytes=0-14')
+      .expect(206);
+    expect(Buffer.from(streamVoc.body).toString('utf8')).toBe('ID3_DUMMY_VOCAL');
+
+    // 3. Pipelines separation list & RBAC on POST /api/songs/:id/separate
+    const memberLogin = await request(httpServer)
+      .post('/api/auth/login')
+      .send({ username: 'member1', password: 'memberpassword123' })
+      .expect(200);
+    const memberToken = extractAuthCookieToken(memberLogin.headers['set-cookie']);
+
+    await request(httpServer)
+      .get('/api/pipelines/separations')
+      .set('Authorization', `Bearer ${memberToken}`)
+      .expect(200);
+
+    await request(httpServer)
+      .post(`/api/songs/${sampleSongId}/separate`)
+      .set('Authorization', `Bearer ${memberToken}`)
+      .send({ forceRegenerate: true })
+      .expect(403);
+
+    const socket = ioClient(`${baseUrl}/karaoke`, {
+      auth: { token: adminToken },
+      transports: ['websocket'],
+    });
+    await new Promise<void>((res) => socket.on('connect', res));
+
+    const sepEventPromise = new Promise<any>((resolve) => {
+      socket.once('song:separation-updated', resolve);
+    });
+
+    const triggerRes = await request(httpServer)
+      .post(`/api/songs/${sampleSongId}/separate`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ forceRegenerate: true })
+      .expect(201);
+    expect(triggerRes.body.queued).toBe(true);
+    expect(triggerRes.body.jobId).toBe(`sep-song-${sampleSongId}`);
+    expect(triggerRes.body.song.separationStatus).toBe('queued');
+
+    await handle.dispatchOutboxOnce();
+    const sepEvent = await sepEventPromise;
+    expect(sepEvent).toMatchObject({
+      songId: sampleSongId,
+      status: 'queued',
+      hasInstrumental: true,
+      hasVocal: true,
+    });
+
+    socket.disconnect();
   });
 });

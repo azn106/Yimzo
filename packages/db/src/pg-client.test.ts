@@ -77,7 +77,7 @@ describe('lyrics asset schema', () => {
 describe('runMigrations', () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it('applies all numbered migrations 0000-0020 in order and records checksums', async () => {
+  it('applies all numbered migrations 0000-0021 in order and records checksums', async () => {
     const fake = createFakePool();
     await runMigrations(fake.pool);
 
@@ -103,6 +103,7 @@ describe('runMigrations', () => {
       '0018_catalogue_trigram_search_indexes.sql',
       '0019_imported_playlist_identity.sql',
       '0020_preserve_imported_playlist_occurrences.sql',
+      '0021_vocal_assets_and_async_separation.sql',
     ]);
 
     const migrationSql = fake.statements.filter(
@@ -346,6 +347,8 @@ describe('runMigrations', () => {
       'chk_replacement_jobs_status',
       'chk_replacement_jobs_type',
       'chk_replacement_jobs_progress',
+      'chk_songs_separation_status',
+      'chk_songs_separation_attempts',
       'chk_media_assets_variant',
       'chk_media_assets_state',
       'chk_media_assets_version',
@@ -394,6 +397,7 @@ describe('runMigrations', () => {
       'idx_download_track_jobs_session',
       'idx_download_track_jobs_queue_item',
       'idx_media_assets_replacement_job',
+      'idx_songs_separation_status',
       'queue_items_one_playing_per_session_uidx',
       'media_assets_one_active_per_variant_uidx',
       'replacement_jobs_one_active_per_song_uidx',

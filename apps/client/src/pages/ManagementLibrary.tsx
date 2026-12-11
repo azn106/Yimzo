@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { io, type Socket } from 'socket.io-client';
 import { Album, Disc3, ListMusic, Music2, Search, Edit3, RefreshCw, Replace, Plus, X, Loader2, Trash2 } from 'lucide-react';
 
 type Song = {
@@ -9,7 +10,11 @@ type Song = {
   duration?: number | null;
   artworkUrl?: string | null;
   hasElrc?: boolean;
+  hasOriginal?: boolean;
   hasInstrumental?: boolean;
+  hasVocal?: boolean;
+  separationStatus?: string;
+  separationError?: string | null;
 };
 type Artist = { id: number; name: string; artworkUrl?: string | null; songCount?: number };
 type AlbumItem = { id: number; title: string; artist?: string | null; artworkUrl?: string | null; songCount?: number };
@@ -62,6 +67,42 @@ export default function ManagementLibrary() {
   };
 
   useEffect(() => { void load(); }, []);
+
+  useEffect(() => {
+    const socket: Socket = io(`${window.location.origin}/karaoke`, {
+      withCredentials: true,
+      transports: ['websocket', 'polling'],
+      reconnection: true,
+      reconnectionDelay: 1000,
+    });
+    socket.on(
+      'song:separation-updated',
+      (payload: {
+        songId: number;
+        status: string;
+        hasInstrumental: boolean;
+        hasVocal: boolean;
+        error?: string | null;
+      }) => {
+        setSongs((prev) =>
+          prev.map((song) =>
+            song.id === payload.songId
+              ? {
+                  ...song,
+                  separationStatus: payload.status,
+                  hasInstrumental: payload.hasInstrumental,
+                  hasVocal: payload.hasVocal,
+                  separationError: payload.error ?? null,
+                }
+              : song,
+          ),
+        );
+      },
+    );
+    return () => {
+      socket.disconnect();
+    };
+  }, []);
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -140,19 +181,27 @@ export default function ManagementLibrary() {
   const regenerateInstrumental = async (song: Song) => {
     setBusy(true);
     try {
-      const response = await fetch(`/api/songs/${song.id}/replace-instrumental`, {
+      const response = await fetch(`/api/songs/${song.id}/separate`, {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ refetchLyrics: false }),
+        body: JSON.stringify({
+          forceRegenerate: Boolean(song.hasInstrumental && song.hasVocal),
+        }),
       });
       if (!response.ok) {
         const payload = await response.json().catch(() => ({}));
-        throw new Error(payload.error || 'Unable to queue instrumental regeneration');
+        throw new Error(payload.error || 'Unable to queue dual-stem separation');
       }
-      setNotice(`Instrumental regeneration queued for ${song.title}`);
+      const data = await response.json();
+      if (data.song) {
+        setSongs((prev) =>
+          prev.map((item) => (item.id === song.id ? { ...item, ...data.song } : item)),
+        );
+      }
+      setNotice(`Demucs stem separation queued for ${song.title}`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to queue instrumental regeneration');
+      setError(err instanceof Error ? err.message : 'Unable to queue dual-stem separation');
     } finally {
       setBusy(false);
     }
@@ -240,7 +289,22 @@ export default function ManagementLibrary() {
                   <div className="min-w-0">
                     <p className="truncate text-sm font-bold text-white">{song.title}</p>
                     <p className="truncate text-xs text-zinc-400">{song.artist}</p>
-                    <p className="mt-1 text-[10px] text-zinc-500">{song.hasElrc ? 'LRC + eLRC' : 'LRC'} · {song.hasInstrumental ? 'Instrumental ready' : 'No instrumental'}</p>
+                    <p className="mt-1 text-[10px] text-zinc-500">
+                      {song.hasElrc ? 'LRC + eLRC' : 'LRC'} ·{' '}
+                      <span className={song.hasOriginal !== false ? 'text-emerald-400' : 'text-zinc-500'}>Original</span> ·{' '}
+                      <span className={song.hasInstrumental ? 'text-emerald-400' : 'text-zinc-500'}>Instrumental</span> ·{' '}
+                      <span className={song.hasVocal ? 'text-emerald-400' : 'text-zinc-500'}>Vocals</span>
+                      {song.separationStatus === 'queued' || song.separationStatus === 'processing'
+                        ? ` (${song.separationStatus})`
+                        : song.separationStatus === 'failed'
+                          ? ' (Demucs failed)'
+                          : ''}
+                    </p>
+                    {song.separationStatus === 'failed' && song.separationError && (
+                      <p className="mt-0.5 truncate text-[10px] text-red-400" title={song.separationError}>
+                        {song.separationError}
+                      </p>
+                    )}
                   </div>
                 </div>
                 <span className="truncate text-xs text-zinc-400">{song.album || '—'}</span>
@@ -248,7 +312,14 @@ export default function ManagementLibrary() {
                 <div className="flex flex-wrap gap-2">
                   <button onClick={() => void openLyrics(song)} className="rounded-lg border border-white/10 px-2.5 py-2 text-[11px] font-semibold text-zinc-300 hover:border-[#F472B6]/40 hover:text-white"><Edit3 className="mr-1 inline h-3.5 w-3.5" />Lyrics</button>
                   <button onClick={() => { setSelectedSong(song); setModal('replace'); }} className="rounded-lg border border-white/10 px-2.5 py-2 text-[11px] font-semibold text-zinc-300 hover:border-[#F472B6]/40 hover:text-white"><Replace className="mr-1 inline h-3.5 w-3.5" />Replace audio</button>
-                  <button onClick={() => void regenerateInstrumental(song)} disabled={busy} className="rounded-lg border border-white/10 px-2.5 py-2 text-[11px] font-semibold text-zinc-300 hover:border-[#F472B6]/40 hover:text-white disabled:opacity-40"><RefreshCw className="mr-1 inline h-3.5 w-3.5" />Instrumental</button>
+                  <button
+                    onClick={() => void regenerateInstrumental(song)}
+                    disabled={busy || song.separationStatus === 'queued' || song.separationStatus === 'processing'}
+                    className="rounded-lg border border-white/10 px-2.5 py-2 text-[11px] font-semibold text-zinc-300 hover:border-[#F472B6]/40 hover:text-white disabled:opacity-40"
+                  >
+                    <RefreshCw className={`mr-1 inline h-3.5 w-3.5 ${song.separationStatus === 'processing' ? 'animate-spin' : ''}`} />
+                    {song.separationStatus === 'failed' ? 'Retry Stems' : 'Stems'}
+                  </button>
                   <button onClick={() => { setSelectedSong(song); setPlaylistId(''); setModal('playlist'); }} disabled={playlists.length === 0} className="rounded-lg border border-white/10 px-2.5 py-2 text-[11px] font-semibold text-zinc-300 hover:border-[#F472B6]/40 hover:text-white disabled:opacity-40"><Plus className="mr-1 inline h-3.5 w-3.5" />Playlist</button>
                   <button disabled title="Safe song and media-file deletion is not yet implemented in Core" className="rounded-lg border border-white/5 px-2.5 py-2 text-[11px] font-semibold text-zinc-600"><Trash2 className="mr-1 inline h-3.5 w-3.5" />Delete</button>
                 </div>

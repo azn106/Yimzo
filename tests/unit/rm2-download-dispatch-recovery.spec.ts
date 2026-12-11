@@ -1144,7 +1144,7 @@ describe('RM2 Download Enqueue Lifecycle & Live Dispatch Recovery', () => {
         'download.track.downloading',
         'download.track.processing',
       ]);
-      expect(c.notifiedEventIds).toHaveLength(2);
+      expect(c.notifiedEventIds).toHaveLength(3);
       expect(await fs.readdir(c.downloadsDir)).toHaveLength(0);
     }
 
@@ -1374,7 +1374,7 @@ describe('RM2 Download Enqueue Lifecycle & Live Dispatch Recovery', () => {
         rejectionReason: 'missing',
         postMediaActivation: true,
       });
-      expect(c.notifiedEventIds).toHaveLength(2);
+      expect(c.notifiedEventIds).toHaveLength(3);
       expect(await fs.readdir(c.downloadsDir)).toHaveLength(0);
     }
   });

@@ -17,6 +17,7 @@ export const OutboxEventTypeSchema = z.enum([
   'media.track.ready',
   'download.track.failed',
   'song.indexed',
+  'song.separation.updated',
   'song.lyrics.updated',
   'replacement.job.updated',
   'session.queue.updated',
@@ -62,6 +63,14 @@ export interface DownloadTrackFailedPayload {
   reason: string;
   sessionId?: string | null;
   queueItemId?: number | null;
+}
+
+export interface SongSeparationUpdatedPayload {
+  songId: number;
+  status: 'none' | 'pending' | 'queued' | 'processing' | 'ready' | 'failed' | 'skipped';
+  hasInstrumental: boolean;
+  hasVocal: boolean;
+  error?: string | null;
 }
 
 export const OUTBOX_REDIS_CHANNEL = 'yimsta:outbox:notify';

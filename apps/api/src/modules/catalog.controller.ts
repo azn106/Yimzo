@@ -240,7 +240,7 @@ export class CatalogController {
     }
     const parsed = SongFilterQuerySchema.parse(query);
     const page = await this.ctx.catalogService.querySongs(parsed, user?.sub);
-    const library = await Promise.all(page.items.map((song) => this.withInstrumentalAvailability(song)));
+    const library = await Promise.all(page.items.map((song) => this.withStemAvailability(song)));
 
     // Room Add Song searches both the registered Yimzo catalogue and supported
     // external providers. Keep the normal catalogue response intact for all
@@ -282,7 +282,7 @@ export class CatalogController {
     }
     const song = await this.ctx.catalogRepo.findSongById(id);
     if (!song || song.isHidden) throw new NotFoundException(`Song ${id} not found`);
-    return { song: await this.withInstrumentalAvailability(await this.ctx.catalogService.toSongDto(song)) };
+    return { song: await this.withStemAvailability(await this.ctx.catalogService.toSongDto(song)) };
   }
 
   @Delete('songs/:id')
@@ -295,16 +295,26 @@ export class CatalogController {
     return { ok: true, songId: id, mediaDeleted: false };
   }
 
-  private async withInstrumentalAvailability(song: SongDto): Promise<SongDto> {
-    if (song.hasInstrumental) return song;
+  private async withStemAvailability<T extends SongDto>(song: T): Promise<T> {
+    let hasInstrumental = song.hasInstrumental;
+    let hasVocal = Boolean(song.hasVocal);
 
-    const activeAssetPath = this.ctx.mediaStorage.resolveActivePath(song.id, 'instrumental');
-    if (activeAssetPath && fsSync.existsSync(activeAssetPath)) {
-      return { ...song, hasInstrumental: true };
+    if (!hasInstrumental) {
+      const activeInst = this.ctx.mediaStorage.resolveActivePath(song.id, 'instrumental');
+      if (activeInst && fsSync.existsSync(activeInst)) {
+        hasInstrumental = true;
+      }
+    }
+    if (!hasVocal) {
+      const activeVoc = this.ctx.mediaStorage.resolveActivePath(song.id, 'vocal');
+      if (activeVoc && fsSync.existsSync(activeVoc)) {
+        hasVocal = true;
+      }
     }
 
-    // The DTO already checks the legacy songs.instrumental_audio_path.
-    // Only the active-asset pointer is additional information here.
+    if (hasInstrumental !== song.hasInstrumental || hasVocal !== Boolean(song.hasVocal)) {
+      return { ...song, hasInstrumental, hasVocal };
+    }
     return song;
   }
 
@@ -444,20 +454,41 @@ export class CatalogController {
       return;
     }
 
-    const requestedVariant: 'original' | 'instrumental' =
-      variantQuery === 'instrumental' ? 'instrumental' : 'original';
+    const requestedVariant: 'original' | 'instrumental' | 'vocal' =
+      variantQuery === 'instrumental'
+        ? 'instrumental'
+        : variantQuery === 'vocal'
+          ? 'vocal'
+          : 'original';
 
     // Never substitute vocals for an instrumental request (or vice versa).
     // A successful response must always contain the exact requested variant.
     const filePath =
       this.ctx.mediaStorage.resolveActivePath(song.id, requestedVariant) ??
-      (requestedVariant === 'instrumental' ? song.instrumentalAudioPath : song.mainAudioPath);
+      (requestedVariant === 'instrumental'
+        ? song.instrumentalAudioPath
+        : requestedVariant === 'vocal'
+          ? song.vocalAudioPath
+          : song.mainAudioPath);
 
     if (!filePath || !fsSync.existsSync(filePath)) {
-      const instrumentalRequested = requestedVariant === 'instrumental';
+      const errorMeta =
+        requestedVariant === 'instrumental'
+          ? {
+              error: 'Instrumental audio is not available for this song',
+              code: 'INSTRUMENTAL_AUDIO_MISSING',
+            }
+          : requestedVariant === 'vocal'
+            ? {
+                error: 'Vocal audio is not available for this song',
+                code: 'VOCAL_AUDIO_MISSING',
+              }
+            : {
+                error: 'Original audio is not available for this song',
+                code: 'ORIGINAL_AUDIO_MISSING',
+              };
       res.status(404).json({
-        error: instrumentalRequested ? 'Instrumental audio is not available for this song' : 'Original audio is not available for this song',
-        code: instrumentalRequested ? 'INSTRUMENTAL_AUDIO_MISSING' : 'ORIGINAL_AUDIO_MISSING',
+        ...errorMeta,
         songId,
         variant: requestedVariant,
       });
@@ -783,7 +814,7 @@ export class CatalogController {
           return song ? { ...song, playlistSongId: occurrence.id, position: occurrence.position, addedAt: null } : null;
         })
         .filter((song): song is SongDto & { playlistSongId: number; position: number; addedAt: null } => Boolean(song))
-        .map((song) => this.withInstrumentalAvailability(song)),
+        .map((song) => this.withStemAvailability(song)),
     );
     const sharedUsers = await Promise.all(
       found.sharedUserIds.map(async (userId) => {

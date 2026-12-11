@@ -65,6 +65,9 @@ export interface AlbumRecord {
   artworkPath: string | null;
 }
 
+export type MediaVariant = 'original' | 'instrumental' | 'vocal';
+export type SeparationStatus = 'none' | 'pending' | 'queued' | 'processing' | 'ready' | 'failed' | 'skipped';
+
 export interface SongRecord {
   id: number;
   libraryId: number;
@@ -74,6 +77,13 @@ export interface SongRecord {
   normalizedTitle: string;
   mainAudioPath: string | null;
   instrumentalAudioPath: string | null;
+  vocalAudioPath?: string | null;
+  separationStatus?: SeparationStatus;
+  separationJobId?: string | null;
+  separationError?: string | null;
+  separationAttempts?: number;
+  separationRequestedAt?: Date | null;
+  separationCompletedAt?: Date | null;
   duration: number;
   trackNumber: number | null;
   discNumber: number | null;
@@ -283,7 +293,7 @@ export interface SongVerifiedSourceRecord {
 export interface MediaAssetRecord {
   id: string;
   songId: number;
-  variant: 'original' | 'instrumental';
+  variant: MediaVariant;
   version: number;
   relativePath: string;
   sha256: string;
@@ -308,7 +318,7 @@ export interface MediaActivationJournalRecord {
   id: string;
   songId: number;
   replacementJobId: string | null;
-  variant: 'original' | 'instrumental';
+  variant: MediaVariant;
   previousAssetId: string | null;
   previousVersion: number | null;
   previousAudioPath: string | null;

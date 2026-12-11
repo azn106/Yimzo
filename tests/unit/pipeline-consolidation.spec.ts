@@ -465,8 +465,11 @@ fs.copyFileSync(${JSON.stringify(realSamplePath)}, target);
     const songsAfterNormal = await catalogRepo.listSongs();
     expect(songsAfterNormal).toHaveLength(1);
     const song = songsAfterNormal[0];
-    expect(song.mainAudioPath && fsSync.existsSync(song.mainAudioPath)).toBe(true);
-    expect(song.instrumentalAudioPath && fsSync.existsSync(song.instrumentalAudioPath)).toBe(true);
+    await processor.processSongSeparationJob({ songId: song.id });
+    const refreshedSongs = await catalogRepo.listSongs();
+    const updatedSong = refreshedSongs[0];
+    expect(updatedSong.mainAudioPath && fsSync.existsSync(updatedSong.mainAudioPath)).toBe(true);
+    expect(updatedSong.instrumentalAudioPath && fsSync.existsSync(updatedSong.instrumentalAudioPath)).toBe(true);
 
     const verified = await pipelineRepo.getSongVerifiedSource(song.id);
     expect(verified?.videoId).toBe('good1234567');

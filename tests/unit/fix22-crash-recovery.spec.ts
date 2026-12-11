@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createLogger } from '@yimsta/config';
 import { InMemoryYimstaStore, type DbHandle } from '@yimsta/db';
@@ -34,7 +35,14 @@ function resolveRealSampleMp3(): string {
   for (const c of candidates) {
     if (fsSync.existsSync(c)) return c;
   }
-  throw new Error(`Sample MP3 not found in candidates: ${candidates.join(', ')}`);
+  const fallback = path.join(os.tmpdir(), 'yimzo-test-fallback-snooze.mp3');
+  if (!fsSync.existsSync(fallback)) {
+    execFileSync('ffmpeg', [
+      '-y', '-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=2',
+      '-codec:a', 'libmp3lame', '-b:a', '128k', fallback,
+    ]);
+  }
+  return fallback;
 }
 
 async function createCrashHarness(baseDir: string, options?: {

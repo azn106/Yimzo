@@ -100,11 +100,26 @@ async function createPipelineHarness(dir: string, options?: {
       return new Response(JSON.stringify({ ok: true, cuda_available: true }), { status: 200 });
     }
     if (url.endsWith('/separate')) {
-      const body = JSON.parse(String(init?.body || '{}')) as { output_instrumental_path: string; artwork_path?: string };
+      const body = JSON.parse(String(init?.body || '{}')) as {
+        output_instrumental_path: string;
+        output_vocal_path?: string;
+        artwork_path?: string;
+      };
       const outPath = body.output_instrumental_path;
       await fs.mkdir(path.dirname(outPath), { recursive: true });
       await createAudioFile(path.dirname(outPath), path.basename(outPath));
-      return new Response(JSON.stringify({ ok: true, instrumental_mp3_path: outPath }), { status: 200 });
+      if (body.output_vocal_path) {
+        await fs.mkdir(path.dirname(body.output_vocal_path), { recursive: true });
+        await createAudioFile(path.dirname(body.output_vocal_path), path.basename(body.output_vocal_path));
+      }
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          instrumental_mp3_path: outPath,
+          ...(body.output_vocal_path ? { vocal_mp3_path: body.output_vocal_path } : {}),
+        }),
+        { status: 200 },
+      );
     }
     return new Response('{}', { status: 404 });
   });
@@ -133,6 +148,30 @@ async function createPipelineHarness(dir: string, options?: {
     requireEmbeddedArtwork: options?.requireEmbeddedArtwork ?? true,
     fetchFn: options?.fetchFn ?? (async () => new Response('{}', { status: 404 })),
     fetchArtworkFn: options?.fetchArtworkFn ?? (async () => null),
+    separationQueue: {
+      async separate(params) {
+        const res = await audioEngine.separateInstrumental({
+          inputPath: params.inputPath,
+          outputInstrumentalPath: params.outputInstrumentalPath,
+          outputVocalPath: params.outputVocalPath,
+          requestId: params.requestId,
+          title: params.title,
+          artist: params.artist,
+          album: params.album,
+          albumArtist: params.albumArtist,
+          track: params.track,
+          disc: params.disc,
+          date: params.date,
+          genre: params.genre,
+          isrc: params.isrc,
+          artworkPath: params.artworkPath,
+          bitrate: params.bitrate,
+          signal: params.signal,
+        });
+        return res.ok ? (res.instrumental_mp3_path ?? null) : null;
+      },
+      enqueueSongSeparation: async () => {},
+    },
   });
 
   return {
@@ -213,12 +252,18 @@ describe('download pipeline embedded song artwork', () => {
 
     const state = await h.pipelineRepo.findDownloadJob(created.job.id);
     expect(state?.tracks[0].status).toBe('ready');
-    const song = (await h.catalogRepo.listSongs())[0]!;
+    const seededSong = (await h.catalogRepo.listSongs())[0]!;
+    await h.processor.processSongSeparationJob({ songId: seededSong.id });
+    const song = (await h.catalogRepo.findSongById(seededSong.id))!;
     await verifyEmbeddedSongArtwork(song.mainAudioPath!, {
       buffer: canonicalSongArtwork,
       mime: 'image/jpeg',
     });
     await verifyEmbeddedSongArtwork(song.instrumentalAudioPath!, {
+      buffer: canonicalSongArtwork,
+      mime: 'image/jpeg',
+    });
+    await verifyEmbeddedSongArtwork(song.vocalAudioPath!, {
       buffer: canonicalSongArtwork,
       mime: 'image/jpeg',
     });
@@ -505,9 +550,12 @@ describe('download pipeline embedded song artwork', () => {
     const okState = await h.pipelineRepo.findDownloadJob(okCreated.job.id);
     expect(okState?.tracks[0].status).toBe('ready');
 
-    const okSong = (await h.catalogRepo.listSongs())[0]!;
+    const seededOkSong = (await h.catalogRepo.listSongs())[0]!;
+    await h.processor.processSongSeparationJob({ songId: seededOkSong.id });
+    const okSong = (await h.catalogRepo.findSongById(seededOkSong.id))!;
     await verifyEmbeddedSongArtwork(okSong.mainAudioPath!, { buffer: validCover, mime: 'image/jpeg' });
     await verifyEmbeddedSongArtwork(okSong.instrumentalAudioPath!, { buffer: validCover, mime: 'image/jpeg' });
+    await verifyEmbeddedSongArtwork(okSong.vocalAudioPath!, { buffer: validCover, mime: 'image/jpeg' });
 
     // Without fallback artwork, corrupt APIC cannot pass as valid embedded artwork
     provideFallback = false;
@@ -558,9 +606,12 @@ describe('download pipeline embedded song artwork', () => {
     expect(state?.tracks[0].error).toBeNull();
     expect(state?.tracks[0].status).toBe('ready');
 
-    const song = (await h.catalogRepo.listSongs())[0]!;
+    const seededSong = (await h.catalogRepo.listSongs())[0]!;
+    await h.processor.processSongSeparationJob({ songId: seededSong.id });
+    const song = (await h.catalogRepo.findSongById(seededSong.id))!;
     await verifyEmbeddedSongArtwork(song.mainAudioPath!, { buffer: selectedAlternateCover, mime: 'image/jpeg' });
     await verifyEmbeddedSongArtwork(song.instrumentalAudioPath!, { buffer: selectedAlternateCover, mime: 'image/jpeg' });
+    await verifyEmbeddedSongArtwork(song.vocalAudioPath!, { buffer: selectedAlternateCover, mime: 'image/jpeg' });
   });
 });
 

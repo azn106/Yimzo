@@ -1,7 +1,9 @@
 import crypto from 'node:crypto';
+import fsSync from 'node:fs';
 import { Queue, QueueEvents, Worker } from 'bullmq';
 import { Redis } from 'ioredis';
 import { assertPreviewModeSafety, createLogger, loadConfig } from '@yimsta/config';
+import { OUTBOX_REDIS_CHANNEL } from '@yimsta/contracts';
 import { createPgDbHandle, runInitialSqlMigration } from '@yimsta/db';
 import {
   CatalogService,
@@ -24,7 +26,7 @@ import { ArtistArtworkProviders } from './artist-artwork-providers.js';
 import { processArtistArtworkJob, shouldEnqueueArtistArtwork } from './artist-artwork-worker.js';
 import { AudioEngineClient, CancellationNotConfirmedError } from './audio-engine-client.js';
 import { TrackPipelineProcessor, YtDlpTrackExecutor } from './download-processor.js';
-import { withGlobalGpuLock } from './gpu-lock.js';
+import { GPU_SEPARATION_LOCK_KEY, withGlobalGpuLock } from './gpu-lock.js';
 import { LibraryWatcher } from './library-watcher.js';
 import { BullMqSeparationQueue } from './separation-queue.js';
 import {
@@ -64,17 +66,50 @@ export async function dispatchDownloadWorkerJob(
 }
 
 export async function processSeparationWorkerJob(params: {
-  job: { id?: string; name: string; data: Record<string, unknown>; attemptsMade?: number };
+  job: { id?: string; name: string; data: Record<string, unknown>; attemptsMade?: number; opts?: { attempts?: number } };
   audioEngine: AudioEngineClient;
   withGpuLock: <T>(fn: (signal: AbortSignal) => Promise<T>, options?: { signal?: AbortSignal }) => Promise<T>;
   pipelineRepo?: Pick<
     PipelineRepositoryPort,
     'findDownloadTrackJob' | 'findReplacementJob' | 'finalizeCancelledDownloadTrack' | 'updateReplacementJob'
   >;
+  songSeparationHandler?: (p: {
+    songId: number;
+    forceRegenerate?: boolean;
+    requestId?: string;
+    signal?: AbortSignal;
+    attemptNumber?: number;
+    maxAttempts?: number;
+  }) => Promise<unknown>;
   signal?: AbortSignal;
   pollIntervalMs?: number;
+  maxAttempts?: number;
 }): Promise<string | null> {
   const data = params.job.data ?? {};
+  if (params.job.name === 'separate-song-stems') {
+    if (!params.songSeparationHandler) {
+      throw new Error('Song separation handler is not configured for separate-song-stems job');
+    }
+    const songId = Number(data.songId);
+    if (!Number.isSafeInteger(songId) || songId <= 0) {
+      throw new Error('Separation queue job separate-song-stems is missing a valid songId');
+    }
+    const attemptNumber = (params.job.attemptsMade ?? 0) + 1;
+    const requestId =
+      typeof data.requestId === 'string' && data.requestId.trim()
+        ? data.requestId.trim()
+        : `sep-song-${songId}`;
+    await params.songSeparationHandler({
+      songId,
+      forceRegenerate: Boolean(data.forceRegenerate),
+      requestId,
+      signal: params.signal,
+      attemptNumber,
+      maxAttempts: params.maxAttempts ?? params.job.opts?.attempts ?? 3,
+    });
+    return null;
+  }
+
   const trackJobId = typeof data.trackJobId === 'string' && data.trackJobId ? data.trackJobId : null;
   const replacementJobId =
     typeof data.replacementJobId === 'string' && data.replacementJobId ? data.replacementJobId : null;
@@ -319,6 +354,132 @@ export async function reEnqueueQueuedJobs(params: {
     'Startup queued job recovery complete',
   );
   return { reEnqueuedTracks, reEnqueuedReplacements };
+}
+
+export async function reEnqueuePendingSeparations(params: {
+  catalogRepo: Pick<PgCatalogRepository, 'listSongsForSeparation' | 'updateSongPathsAndVersion'>;
+  mediaStorage?: Pick<MediaAssetStorage, 'resolveActivePath'>;
+  pipelineRepo?: Pick<PipelineRepositoryPort, 'appendSongSeparationOutboxEvent'>;
+  separationQueue: Pick<Queue, 'getJob' | 'add'>;
+  redis?: Pick<Redis, 'get' | 'publish'> | null;
+  logger?: { info: (obj: unknown, msg: string) => void; warn?: (obj: unknown, msg: string) => void };
+}): Promise<{ reEnqueuedSeparations: number; failedMissingOriginal: number }> {
+  let reEnqueuedSeparations = 0;
+  let failedMissingOriginal = 0;
+
+  const songs = await params.catalogRepo.listSongsForSeparation(['pending', 'queued', 'processing']);
+  const gpuLockHeld = params.redis
+    ? Boolean(await params.redis.get(GPU_SEPARATION_LOCK_KEY).catch(() => null))
+    : false;
+
+  for (const song of songs) {
+    try {
+      const activeOrig = params.mediaStorage?.resolveActivePath(song.id, 'original') ?? null;
+      const originalPath =
+        activeOrig && fsSync.existsSync(activeOrig)
+          ? activeOrig
+          : song.mainAudioPath && fsSync.existsSync(song.mainAudioPath)
+            ? song.mainAudioPath
+            : null;
+
+      if (!originalPath) {
+        const errMsg = 'Original audio file missing on separation recovery';
+        await params.catalogRepo.updateSongPathsAndVersion(song.id, {
+          separationStatus: 'failed',
+          separationError: errMsg,
+        });
+        if (params.pipelineRepo?.appendSongSeparationOutboxEvent) {
+          const env = await params.pipelineRepo
+            .appendSongSeparationOutboxEvent({
+              songId: song.id,
+              status: 'failed',
+              hasInstrumental: Boolean(
+                (song.instrumentalAudioPath && fsSync.existsSync(song.instrumentalAudioPath)) ||
+                  params.mediaStorage?.resolveActivePath(song.id, 'instrumental'),
+              ),
+              hasVocal: Boolean(
+                (song.vocalAudioPath && fsSync.existsSync(song.vocalAudioPath)) ||
+                  params.mediaStorage?.resolveActivePath(song.id, 'vocal'),
+              ),
+              error: errMsg,
+            })
+            .catch(() => null);
+          if (env && params.redis && typeof params.redis.publish === 'function') {
+            await params.redis.publish(OUTBOX_REDIS_CHANNEL, env.eventId).catch(() => {});
+          }
+        }
+        failedMissingOriginal++;
+        continue;
+      }
+
+      const jobId = `sep-song-${song.id}`;
+      const existing = await params.separationQueue.getJob(jobId);
+      let existingState: string | null = null;
+      if (existing) {
+        existingState =
+          typeof (existing as { getState?: () => Promise<string> }).getState === 'function'
+            ? await (existing as { getState: () => Promise<string> }).getState().catch(() => null)
+            : 'waiting';
+      }
+
+      if (song.separationStatus === 'processing') {
+        if (existingState === 'active' || gpuLockHeld) {
+          continue;
+        }
+        await params.catalogRepo.updateSongPathsAndVersion(song.id, {
+          separationStatus: 'queued',
+          separationJobId: jobId,
+          separationError: null,
+        });
+      } else if (song.separationStatus === 'pending') {
+        await params.catalogRepo.updateSongPathsAndVersion(song.id, {
+          separationStatus: 'queued',
+          separationJobId: jobId,
+          separationError: null,
+        });
+      }
+
+      if (existing) {
+        if (
+          existingState === null ||
+          ['waiting', 'active', 'delayed', 'prioritized', 'waiting-children'].includes(existingState)
+        ) {
+          continue;
+        }
+        await (existing as { remove?: () => Promise<void> }).remove?.().catch(() => {});
+      }
+
+      await params.separationQueue.add(
+        'separate-song-stems',
+        {
+          songId: song.id,
+          requestId: jobId,
+          forceRegenerate: false,
+        },
+        {
+          jobId,
+          attempts: 3,
+          backoff: { type: 'exponential', delay: 5000 },
+          removeOnComplete: 1000,
+          removeOnFail: 1000,
+        },
+      );
+      reEnqueuedSeparations++;
+    } catch (err) {
+      params.logger?.warn?.(
+        { songId: song.id, err },
+        'Failed to recover pending Demucs separation job',
+      );
+    }
+  }
+
+  if (reEnqueuedSeparations > 0 || failedMissingOriginal > 0) {
+    params.logger?.info(
+      { reEnqueuedSeparations, failedMissingOriginal },
+      'Demucs separation recovery scan complete',
+    );
+  }
+  return { reEnqueuedSeparations, failedMissingOriginal };
 }
 
 async function bootstrap(): Promise<void> {
@@ -596,6 +757,14 @@ async function bootstrap(): Promise<void> {
       'Download queue initialization',
     );
     await reEnqueueQueuedJobs({ pipelineRepo, downloadQueue, logger });
+    await reEnqueuePendingSeparations({
+      catalogRepo,
+      mediaStorage,
+      pipelineRepo,
+      separationQueue,
+      redis,
+      logger,
+    });
 
     let recoveryRunning = false;
     recoveryInterval = setInterval(async () => {
@@ -603,6 +772,14 @@ async function bootstrap(): Promise<void> {
       recoveryRunning = true;
       try {
         await reEnqueueQueuedJobs({ pipelineRepo, downloadQueue: downloadQueue!, logger });
+        await reEnqueuePendingSeparations({
+          catalogRepo,
+          mediaStorage,
+          pipelineRepo,
+          separationQueue: separationQueue!,
+          redis: activeRedis,
+          logger,
+        });
       } catch (err) {
         logger.error({ err }, 'Periodic queued job live recovery error');
       } finally {
@@ -639,11 +816,14 @@ async function bootstrap(): Promise<void> {
             name: job.name,
             data: (job.data ?? {}) as Record<string, unknown>,
             attemptsMade: job.attemptsMade,
+            opts: job.opts,
           },
           audioEngine,
           withGpuLock: (fn, options) => withGlobalGpuLock(activeRedis, config.audioEngineTimeoutMs, fn, options),
           pipelineRepo,
+          songSeparationHandler: (p) => trackProcessor.processSongSeparationJob(p),
           signal: workerShutdownController.signal,
+          maxAttempts: typeof job.opts?.attempts === 'number' ? job.opts.attempts : 3,
         });
       },
       { connection: redis, concurrency: config.separationWorkerConcurrency },

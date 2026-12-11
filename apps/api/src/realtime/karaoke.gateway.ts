@@ -20,6 +20,7 @@ import {
   type PlaybackSyncPulse,
   type SessionStateDto,
   type SocketJoinRoomAck,
+  type SongSeparationUpdatedPayload,
 } from '@yimsta/contracts';
 import { DomainAuthError, SlidingWindowRateLimiter } from '@yimsta/domain';
 import { YIMSTA_CONTEXT, type YimstaContext } from '../runtime/yimsta-context.js';
@@ -737,5 +738,10 @@ export class KaraokeGateway implements OnGatewayInit, OnGatewayConnection, OnGat
   }): void {
     if (!this.server) return;
     this.server.emit('pipeline:job-updated', payload);
+  }
+
+  broadcastSongSeparationUpdate(payload: SongSeparationUpdatedPayload): void {
+    if (!this.server) return;
+    this.server.emit('song:separation-updated', payload);
   }
 }

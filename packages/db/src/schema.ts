@@ -131,6 +131,13 @@ export const songs = pgTable(
     normalizedTitle: text('normalized_title').notNull(),
     mainAudioPath: text('main_audio_path'),
     instrumentalAudioPath: text('instrumental_audio_path'),
+    vocalAudioPath: text('vocal_audio_path'),
+    separationStatus: text('separation_status').notNull().default('none'),
+    separationJobId: text('separation_job_id'),
+    separationError: text('separation_error'),
+    separationAttempts: integer('separation_attempts').notNull().default(0),
+    separationRequestedAt: timestamp('separation_requested_at', { withTimezone: true }),
+    separationCompletedAt: timestamp('separation_completed_at', { withTimezone: true }),
     duration: integer('duration').notNull().default(0),
     trackNumber: integer('track_number'),
     discNumber: integer('disc_number'),
@@ -163,7 +170,12 @@ export const songs = pgTable(
     index('songs_musicbrainz_recording_idx')
       .on(table.musicbrainzRecordingId)
       .where(sql`${table.musicbrainzRecordingId} IS NOT NULL AND BTRIM(${table.musicbrainzRecordingId}) <> ''`),
+    index('idx_songs_separation_status')
+      .on(table.separationStatus)
+      .where(sql`${table.isHidden} = FALSE AND ${table.separationStatus} IN ('pending', 'queued', 'processing', 'failed')`),
     check('chk_songs_variant', sql`${table.variant} IN ('original', 'instrumental', 'vocal')`),
+    check('chk_songs_separation_status', sql`${table.separationStatus} IN ('none', 'pending', 'queued', 'processing', 'ready', 'failed', 'skipped')`),
+    check('chk_songs_separation_attempts', sql`${table.separationAttempts} >= 0`),
     check('chk_songs_duration', sql`${table.duration} >= 0`),
     check('chk_songs_file_size', sql`${table.fileSize} >= 0`),
     check('chk_songs_track_number', sql`${table.trackNumber} IS NULL OR ${table.trackNumber} > 0`),
@@ -802,7 +814,7 @@ export const mediaActivationJournals = pgTable(
     index('media_activation_journals_job_idx').on(table.replacementJobId),
     check(
       'chk_media_activation_journals_variant',
-      sql`${table.variant} IN ('original', 'instrumental')`,
+      sql`${table.variant} IN ('original', 'instrumental', 'vocal')`,
     ),
     check(
       'chk_media_activation_journals_status',
