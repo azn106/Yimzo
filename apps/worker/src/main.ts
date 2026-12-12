@@ -523,7 +523,22 @@ async function bootstrap(): Promise<void> {
         3_000,
         'Worker readiness dependency check',
       );
-      return pgOk && redisPong === 'PONG';
+      if (!pgOk || redisPong !== 'PONG') return false;
+
+      const potProviderUrl = process.env.YTDLP_POT_PROVIDER_URL?.trim();
+      if (potProviderUrl) {
+        try {
+          const providerHealthUrl = new URL('/ping', potProviderUrl);
+          const providerResponse = await fetch(providerHealthUrl, {
+            signal: AbortSignal.timeout(1_500),
+          });
+          if (!providerResponse.ok) return false;
+        } catch {
+          return false;
+        }
+      }
+
+      return true;
     },
     onUnhealthy: (reason) => {
       logger.warn({ reason }, 'Worker readiness transitioned to unhealthy');
