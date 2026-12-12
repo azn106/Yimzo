@@ -1077,7 +1077,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL schema migrations', () => {
         '0018_catalogue_trigram_search_indexes.sql',
         '0019_imported_playlist_identity.sql',
         '0020_preserve_imported_playlist_occurrences.sql',
-        '0021_media_asset_integrity_corrections.sql',
+        '0021_vocal_assets_and_async_separation.sql',
       ]);
       const checksumByVersion = new Map(appliedRows.rows.map((r) => [r.version, r.checksum]));
       for (const file of priorFiles) {
