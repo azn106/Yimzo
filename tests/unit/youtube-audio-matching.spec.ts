@@ -154,6 +154,7 @@ describe('YouTube Music-first source resolution', () => {
 
     expect(matched?.candidate.id).toBe('dQw4w9WgXcQ');
     expect(matched?.candidate.source).toBe('youtube_music');
+    expect(matched?.candidate.url).toBe('https://music.youtube.com/watch?v=dQw4w9WgXcQ');
     expect(matched?.isLowConfidence).not.toBe(true);
     expect(requests).toHaveLength(1);
     expect(requests[0]).toContain('music.youtube.com');
