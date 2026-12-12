@@ -1521,7 +1521,7 @@ export async function searchYouTubeCandidates(
               candidates.push({
                 id: videoId,
                 source: 'youtube_music',
-                url: `https://www.youtube.com/watch?v=${videoId}`,
+                url: `https://music.youtube.com/watch?v=${videoId}`,
                 title,
                 artist,
                 album,
