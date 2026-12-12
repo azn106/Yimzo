@@ -684,7 +684,7 @@ export class TrackPipelineProcessor {
       fetchFn?: typeof fetch;
       /** Explicit artwork transport override for isolated tests; production defaults to the SSRF-safe transport. */
       fetchArtworkFn?: (url: string) => Promise<{ buffer: Buffer; mime?: string } | null>;
-      /** Production workers set this true; isolated pipeline tests may omit artwork intentionally. */
+      /** Legacy compatibility flag; artwork is now best-effort and never blocks a valid audio asset. */
       requireEmbeddedArtwork?: boolean;
       sampleAudioPath?: string;
     },
@@ -1540,11 +1540,7 @@ export class TrackPipelineProcessor {
         existingArtworkPaths: [existingSong?.artworkPath, existingAlbum?.artworkPath],
         signal: abortController.signal,
       });
-      if (this.deps.requireEmbeddedArtwork && !artworkData?.buffer?.length) {
-        throw new Error(
-          `SONG_ARTWORK_UNAVAILABLE: no verified cover artwork found for "${track.title}" by "${track.artist}"; refusing to complete an MP3 without embedded artwork`,
-        );
-      }
+      // Artwork is best-effort: keep the audio pipeline moving when no verified cover is available.
       if (artworkData?.buffer) {
         tempArtworkFile = await this.writeTempArtworkFile(
           this.deps.downloadsDir,
@@ -1596,7 +1592,7 @@ export class TrackPipelineProcessor {
           artworkMime: artworkData?.mime,
           lyricsText: plainLyrics,
         });
-        if (this.deps.requireEmbeddedArtwork || artworkData?.buffer?.length) {
+        if (artworkData?.buffer?.length) {
           await verifyEmbeddedSongArtwork(originalTagTarget, artworkData ?? undefined);
         }
       }
@@ -1705,7 +1701,7 @@ export class TrackPipelineProcessor {
                 artworkMime: artworkData?.mime,
                 lyricsText: null,
               });
-              if (this.deps.requireEmbeddedArtwork || artworkData?.buffer?.length) {
+              if (artworkData?.buffer?.length) {
                 await verifyEmbeddedSongArtwork(instOut, artworkData ?? undefined);
               }
             }
@@ -1717,7 +1713,7 @@ export class TrackPipelineProcessor {
                 artworkMime: artworkData?.mime,
                 lyricsText: null,
               });
-              if (this.deps.requireEmbeddedArtwork || artworkData?.buffer?.length) {
+              if (artworkData?.buffer?.length) {
                 await verifyEmbeddedSongArtwork(vocOut, artworkData ?? undefined);
               }
             }
@@ -2089,11 +2085,7 @@ export class TrackPipelineProcessor {
         (await this.readCatalogArtworkBuffer(album?.artworkPath)) ??
         (await readEmbeddedSongArtwork(sourceOriginalPath));
 
-      if (this.deps.requireEmbeddedArtwork && !artworkData?.buffer?.length) {
-        throw new Error(
-          `SONG_ARTWORK_UNAVAILABLE: no verified cover artwork found for "${song.title}" by "${primaryArtist}"; refusing to complete stem MP3s without embedded artwork`,
-        );
-      }
+      // Artwork is best-effort: keep the audio pipeline moving when no verified cover is available.
 
       const tempArtworkFile = artworkData
         ? await this.writeTempArtworkFile(stagingDir, 'cover', artworkData)
@@ -2204,7 +2196,7 @@ export class TrackPipelineProcessor {
 
       await writeMp3Tags(stagedInstPath, { ...tagBase, variant: 'instrumental' });
       await writeMp3Tags(stagedVocPath, { ...tagBase, variant: 'vocal' });
-      if (this.deps.requireEmbeddedArtwork || artworkData?.buffer?.length) {
+      if (artworkData?.buffer?.length) {
         await verifyEmbeddedSongArtwork(stagedInstPath, artworkData ?? undefined);
         await verifyEmbeddedSongArtwork(stagedVocPath, artworkData ?? undefined);
       }
@@ -2541,11 +2533,7 @@ export class TrackPipelineProcessor {
           albumArtworkPath: album?.artworkPath,
           signal: abortController.signal,
         });
-      if (this.deps.requireEmbeddedArtwork && !artworkData?.buffer?.length) {
-        throw new Error(
-          `SONG_ARTWORK_UNAVAILABLE: no verified cover artwork found for "${song.title}" by "${primaryArtist}"; refusing to complete replacement MP3 without embedded artwork`,
-        );
-      }
+      // Artwork is best-effort: keep the audio pipeline moving when no verified cover is available.
 
       const persistedArtworkPath =
         artworkData && !songArtworkValidOnDisk
@@ -2575,7 +2563,7 @@ export class TrackPipelineProcessor {
       });
       if (
         path.extname(stagedMainPath).toLowerCase() === '.mp3' &&
-        (this.deps.requireEmbeddedArtwork || artworkData?.buffer?.length)
+        (artworkData?.buffer?.length)
       ) {
         await verifyEmbeddedSongArtwork(stagedMainPath, artworkData ?? undefined);
       }
@@ -2643,7 +2631,7 @@ export class TrackPipelineProcessor {
           artworkMime: artworkData?.mime,
           variant: 'instrumental',
         });
-        if (this.deps.requireEmbeddedArtwork || artworkData?.buffer?.length) {
+        if (artworkData?.buffer?.length) {
           await verifyEmbeddedSongArtwork(stagedInstrumentalPath, artworkData ?? undefined);
         }
         await verifyValidMp3File(stagedInstrumentalPath);
@@ -2668,7 +2656,7 @@ export class TrackPipelineProcessor {
             artworkMime: artworkData?.mime,
             variant: 'vocal',
           });
-          if (this.deps.requireEmbeddedArtwork || artworkData?.buffer?.length) {
+          if (artworkData?.buffer?.length) {
             await verifyEmbeddedSongArtwork(stagedVocalPath, artworkData ?? undefined);
           }
           await verifyValidMp3File(stagedVocalPath);
@@ -3217,11 +3205,7 @@ export class TrackPipelineProcessor {
           albumArtworkPath: album?.artworkPath,
           signal: abortController.signal,
         });
-      if (this.deps.requireEmbeddedArtwork && !artworkData?.buffer?.length) {
-        throw new Error(
-          `SONG_ARTWORK_UNAVAILABLE: no verified cover artwork found for "${song.title}" by "${primaryArtist}"; refusing to complete instrumental MP3 without embedded artwork`,
-        );
-      }
+      // Artwork is best-effort: keep the audio pipeline moving when no verified cover is available.
 
       const persistedArtworkPath =
         artworkData && !songArtworkValidOnDisk
@@ -3278,7 +3262,7 @@ export class TrackPipelineProcessor {
         artworkMime: artworkData?.mime,
         variant: 'instrumental',
       });
-      if (this.deps.requireEmbeddedArtwork || artworkData?.buffer?.length) {
+      if (artworkData?.buffer?.length) {
         await verifyEmbeddedSongArtwork(stagedInstrumentalPath, artworkData ?? undefined);
       }
       await verifyValidMp3File(stagedInstrumentalPath);
@@ -3303,7 +3287,7 @@ export class TrackPipelineProcessor {
           artworkMime: artworkData?.mime,
           variant: 'vocal',
         });
-        if (this.deps.requireEmbeddedArtwork || artworkData?.buffer?.length) {
+        if (artworkData?.buffer?.length) {
           await verifyEmbeddedSongArtwork(stagedVocalPath, artworkData ?? undefined);
         }
         await verifyValidMp3File(stagedVocalPath);
