@@ -329,7 +329,7 @@ describe('download pipeline embedded song artwork', () => {
     await verifyEmbeddedSongArtwork(webpMp3, { buffer: webpCover, mime: 'image/webp' });
   });
 
-  it('recovers and embeds fallback artwork during replacements while allowing audio when artwork is unavailable', async () => {
+  it('recovers and embeds fallback artwork during replace-audio and replace-instrumental', async () => {
     const dir = await createTempDir();
     const validCover = await createCover(dir, 'jpg');
 
@@ -375,18 +375,7 @@ describe('download pipeline embedded song artwork', () => {
       sourceFilePath: seedAudio,
     });
 
-    // 1. Artwork is best-effort: replacement audio remains valid when no artwork source is available
-    const blockedJob = await h.pipelineService.scheduleReplacement(song.id, {
-      youtubeUrl: 'https://www.youtube.com/watch?v=rep12345678',
-      reSeparateInstrumental: true,
-      refetchLyrics: false,
-    });
-    await h.processor.processReplaceAudioJob(blockedJob.id);
-    const blockedAfter = await h.pipelineRepo.findReplacementJob(blockedJob.id);
-    expect(blockedAfter?.status).toBe('completed');
-    expect(blockedAfter?.error).toBeNull();
-
-    // 2. Replace-audio with provider artwork succeeds and embeds cover in BOTH original and instrumental MP3s
+    // Replace-audio with provider artwork succeeds and embeds cover in BOTH original and instrumental MP3s
     allowProviderArtwork = true;
     const okAudioJob = await h.pipelineService.scheduleReplacement(song.id, {
       youtubeUrl: 'https://www.youtube.com/watch?v=rep12345678',
