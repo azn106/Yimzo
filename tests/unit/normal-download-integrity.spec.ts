@@ -247,7 +247,7 @@ describe('Targeted Pipeline Fix 1: Normal Download Integrity', () => {
     await fs.rm(tmpRoot, { recursive: true, force: true });
   });
 
-  it('requires embedded artwork in production mode and fails cleanly when no matching cover can be found', async () => {
+  it('keeps a valid original download playable when no matching cover can be found', async () => {
     const dir = path.join(tmpRoot, 'case-artwork-required');
     const uncoveredSample = path.join(dir, 'sample-without-cover.mp3');
     await fs.mkdir(dir, { recursive: true });
@@ -273,9 +273,12 @@ describe('Targeted Pipeline Fix 1: Normal Download Integrity', () => {
     const created = await enqueueSingleTrack(h);
     await h.processor.processTrackJob(created.tracks[0].id);
     const state = await h.pipelineRepo.findDownloadJob(created.job.id);
-    expect(state?.tracks[0].status).toBe('failed');
-    expect(state?.tracks[0].error).toContain('SONG_ARTWORK_UNAVAILABLE');
-    expect(await h.catalogRepo.listSongs()).toHaveLength(0);
+    expect(state?.tracks[0].status).toBe('ready');
+    expect(state?.tracks[0].error).toBeNull();
+    const songs = await h.catalogRepo.listSongs();
+    expect(songs).toHaveLength(1);
+    expect(songs[0]?.mainAudioPath).toBeTruthy();
+    expect(songs[0]?.artworkPath).toBeNull();
   });
 
   it('1. Original download finishes immediately as playable, then background Demucs activates both instrumental and vocal stems', async () => {

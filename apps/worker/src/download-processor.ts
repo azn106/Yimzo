@@ -32,6 +32,7 @@ import {
   extractPlainLyricsText,
   formatArtistsForTag,
   matchSpotifyTrackToYouTube,
+  type YouTubeCandidate,
   normalizeArtistList,
   normalizeSongTitle,
   resolvePrimaryArtistName,
@@ -233,6 +234,11 @@ export interface SeparationQueuePort {
 }
 
 export interface TrackDownloadExecutor {
+  searchCandidates?(
+    query: string,
+    source: 'youtube_music' | 'youtube',
+    signal?: AbortSignal,
+  ): Promise<YouTubeCandidate[]>;
   downloadAudio(params: {
     track: DownloadTrackJobRecord;
     targetAudioPath: string;
@@ -371,6 +377,22 @@ function sleepAbortable(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
+async function removeYtDlpArtifacts(targetAudioPath: string): Promise<void> {
+  const directory = path.dirname(targetAudioPath);
+  const prefix = `${path.parse(targetAudioPath).name}.`;
+  let entries: string[];
+  try {
+    entries = await fs.readdir(directory);
+  } catch {
+    return;
+  }
+  await Promise.all(
+    entries
+      .filter((entry) => entry.startsWith(prefix))
+      .map((entry) => fs.rm(path.join(directory, entry), { recursive: true, force: true })),
+  );
+}
+
 export class YtDlpTrackExecutor implements TrackDownloadExecutor {
   constructor(
     private readonly ytdlpBinPath: string,
@@ -381,6 +403,98 @@ export class YtDlpTrackExecutor implements TrackDownloadExecutor {
     private readonly sigtermGraceMs = 1500,
     private readonly cookieStore?: YouTubeCookieStore,
   ) {}
+
+  async searchCandidates(
+    query: string,
+    source: 'youtube_music' | 'youtube',
+    signal?: AbortSignal,
+  ): Promise<YouTubeCandidate[]> {
+    const bin = fsSync.existsSync(this.ytdlpBinPath) ? this.ytdlpBinPath : 'yt-dlp';
+    const sourceArg = source === 'youtube_music'
+      ? `https://music.youtube.com/search?q=${encodeURIComponent(query)}#songs`
+      : `ytsearch5:${query} audio`;
+    let privateCookiePath: string | null = null;
+    try {
+      privateCookiePath = (await this.cookieStore?.createPrivateCopy().catch(() => null)) ?? null;
+      const { stdout } = await execProcessGroupCommand(
+        bin,
+        [
+          ...this.executablePrefixArgs,
+          ...(privateCookiePath ? ['--cookies', privateCookiePath] : []),
+          '--js-runtimes',
+          'node',
+          '--remote-components',
+          'ejs:github',
+          '--dump-single-json',
+          '--skip-download',
+          '--ignore-errors',
+          '--no-warnings',
+          '--no-progress',
+          '--playlist-end',
+          '5',
+          sourceArg,
+        ],
+        { timeoutMs: 45_000, signal, sigtermGraceMs: this.sigtermGraceMs },
+      );
+      const info = JSON.parse(stdout.trim()) as {
+        entries?: Array<Record<string, unknown> | null>;
+        id?: unknown;
+      } & Record<string, unknown>;
+      const entries = Array.isArray(info.entries) ? info.entries : [info];
+      const candidates: YouTubeCandidate[] = [];
+      for (const entry of entries) {
+        if (!entry || typeof entry !== 'object') continue;
+        const id = typeof entry.id === 'string' ? entry.id.trim() : '';
+        const title = typeof entry.title === 'string' ? entry.title.trim() : '';
+        if (!id || !title) continue;
+        const channel = [
+          typeof entry.channel === 'string' ? entry.channel : '',
+          typeof entry.uploader === 'string' ? entry.uploader : '',
+        ].find(Boolean) ?? '';
+        const artist = typeof entry.artist === 'string'
+          ? entry.artist
+          : Array.isArray(entry.artists)
+            ? entry.artists.filter((value): value is string => typeof value === 'string').join(', ')
+            : channel;
+        const thumbnails = Array.isArray(entry.thumbnails) ? entry.thumbnails : [];
+        const lastThumbnail = thumbnails[thumbnails.length - 1] as { url?: unknown } | undefined;
+        const thumbnailUrl = typeof entry.thumbnail === 'string'
+          ? entry.thumbnail
+          : typeof lastThumbnail?.url === 'string'
+            ? lastThumbnail.url
+            : undefined;
+        const isTopic = /\btopic\b/i.test(channel);
+        candidates.push({
+          id,
+          url: `${source === 'youtube_music' ? 'https://music.youtube.com' : 'https://www.youtube.com'}/watch?v=${id}`,
+          title,
+          artist,
+          album: typeof entry.album === 'string' ? entry.album : undefined,
+          duration: typeof entry.duration === 'number' ? entry.duration : 0,
+          durationText: typeof entry.duration_string === 'string' ? entry.duration_string : undefined,
+          isTopic,
+          isOfficial: isTopic || entry.channel_is_verified === true || /\b(official|vevo)\b/i.test(channel),
+          hasOfficialAudioBadge: /official (audio|video)/i.test(title),
+          thumbnailUrl,
+          source,
+        });
+      }
+      return candidates;
+    } catch (error) {
+      if (privateCookiePath && this.cookieStore) {
+        await noteYouTubeYtDlpMessage(
+          this.cookieStore,
+          error instanceof Error ? error.message : String(error),
+        ).catch(() => undefined);
+      }
+      throw error;
+    } finally {
+      if (privateCookiePath && this.cookieStore) {
+        await this.cookieStore.mergePrivateCopy(privateCookiePath).catch(() => undefined);
+        await this.cookieStore.disposePrivateCopy(privateCookiePath).catch(() => undefined);
+      }
+    }
+  }
 
   async downloadAudio(params: {
     track: DownloadTrackJobRecord;
@@ -403,15 +517,18 @@ export class YtDlpTrackExecutor implements TrackDownloadExecutor {
 
     const effectiveUrl = params.youtubeUrl || params.track.youtubeUrl;
     let sourceArg: string;
-    if (effectiveUrl) {
-      const check = validateAndCanonicalizeYouTubeUrl(effectiveUrl, { allowPlaylist: false });
-      if (!check.valid || !check.canonicalUrl) {
-        throw new Error(check.error ?? 'Blocked YouTube URL');
-      }
-      sourceArg = check.canonicalUrl;
-    } else {
-      sourceArg = `ytsearch1:${params.track.artist} ${params.track.title} audio`;
+    if (!effectiveUrl) {
+      throw new Error('No validated YouTube Music or YouTube match is available for this track');
     }
+    const check = validateAndCanonicalizeYouTubeUrl(effectiveUrl, { allowPlaylist: false });
+    if (!check.valid || !check.canonicalUrl) {
+      throw new Error(check.error ?? 'Blocked YouTube URL');
+    }
+    const sourceHost = new URL(effectiveUrl).hostname.toLowerCase();
+    sourceArg =
+      sourceHost === 'music.youtube.com' && check.videoId
+        ? `https://music.youtube.com/watch?v=${check.videoId}`
+        : check.canonicalUrl;
 
     const bin = fsSync.existsSync(this.ytdlpBinPath) ? this.ytdlpBinPath : 'yt-dlp';
     const format = (params.format || 'mp3').replace(/^\./, '').toLowerCase() || 'mp3';
@@ -440,8 +557,6 @@ export class YtDlpTrackExecutor implements TrackDownloadExecutor {
             'node',
             '--remote-components',
             'ejs:github',
-            '--extractor-args',
-            'youtube:player_client=tv_samsung,visionos,ios,android,web_embedded,mweb,web,tv',
             '--extract-audio',
             '--audio-format',
             format,
@@ -1437,6 +1552,7 @@ export class TrackPipelineProcessor {
 
       // Resolve YouTube URL via scored matcher when only Spotify/search metadata exists
       let effectiveYoutubeUrl = track.youtubeUrl ?? null;
+      let matchedSource: 'youtube_music' | 'youtube' | null = null;
       if (!effectiveYoutubeUrl) {
         try {
           const matched = await matchSpotifyTrackToYouTube(
@@ -1446,18 +1562,33 @@ export class TrackPipelineProcessor {
               album: track.album ?? undefined,
               duration: track.duration || undefined,
             },
-            { fetchFn: this.deps.fetchFn },
+            {
+              fetchFn: this.deps.fetchFn,
+              searchCandidatesFn: this.deps.executor.searchCandidates
+                ? (query, source) =>
+                    this.deps.executor.searchCandidates!(query, source, abortController.signal)
+                : undefined,
+              signal: abortController.signal,
+            },
           );
-          if (matched?.candidate?.url) {
+          if (matched?.candidate?.url && !matched.isLowConfidence) {
             effectiveYoutubeUrl = matched.candidate.url;
+            matchedSource = matched.candidate.source ?? null;
+          } else if (matched?.isLowConfidence) {
+            this.deps.logger.warn(
+              { trackJobId, score: matched.score, source: matched.candidate.source },
+              'Rejected low-confidence YouTube match; refusing an unverified download',
+            );
           }
         } catch (matchErr) {
+          if (abortController.signal.aborted) throw new JobCancelledError(track.id);
           this.deps.logger.warn(
             { trackJobId, err: matchErr },
-            'YouTube scorer fallback; delegating search to executor',
+            'YouTube candidate matching failed; executor requires a validated URL',
           );
         }
       }
+      await this.assertNotCancelled(track.id, abortController.signal);
 
       // Duplicate download guard: reuse already validated library file if intact
       let reuseExistingOriginal = false;
@@ -1475,16 +1606,77 @@ export class TrackPipelineProcessor {
           ...track,
           youtubeUrl: effectiveYoutubeUrl,
         };
-        await this.deps.executor.downloadAudio({
-          track: trackForExec,
-          targetAudioPath: rawDownloadPath,
-          signal: abortController.signal,
-          format: 'mp3',
-          bitrateKbps: runtimeSettings.downloader.audioBitrateKbps,
-          youtubeUrl: effectiveYoutubeUrl ?? undefined,
-        });
-        await this.assertNotCancelled(track.id, abortController.signal);
-        await validateOriginalRecordingFile(rawDownloadPath);
+        try {
+          await this.deps.executor.downloadAudio({
+            track: trackForExec,
+            targetAudioPath: rawDownloadPath,
+            signal: abortController.signal,
+            format: 'mp3',
+            bitrateKbps: runtimeSettings.downloader.audioBitrateKbps,
+            youtubeUrl: effectiveYoutubeUrl ?? undefined,
+          });
+          await this.assertNotCancelled(track.id, abortController.signal);
+          await validateOriginalRecordingFile(rawDownloadPath);
+        } catch (primaryDownloadErr) {
+          if (abortController.signal.aborted) throw new JobCancelledError(track.id);
+          if (matchedSource !== 'youtube_music') throw primaryDownloadErr;
+
+          this.deps.logger.warn(
+            { trackJobId, youtubeUrl: effectiveYoutubeUrl, err: primaryDownloadErr },
+            'YouTube Music download failed; trying validated regular YouTube fallback',
+          );
+          await removeYtDlpArtifacts(rawDownloadPath);
+
+          let fallbackMatch: Awaited<ReturnType<typeof matchSpotifyTrackToYouTube>> = null;
+          try {
+            fallbackMatch = await matchSpotifyTrackToYouTube(
+              {
+                title: track.title,
+                artist: track.artist,
+                album: track.album ?? undefined,
+                duration: track.duration || undefined,
+              },
+              {
+                source: 'youtube',
+                fetchFn: this.deps.fetchFn,
+                searchCandidatesFn: this.deps.executor.searchCandidates
+                  ? (query, source) =>
+                      this.deps.executor.searchCandidates!(query, source, abortController.signal)
+                  : undefined,
+                signal: abortController.signal,
+              },
+            );
+          } catch (fallbackSearchErr) {
+            if (abortController.signal.aborted) throw new JobCancelledError(track.id);
+            this.deps.logger.warn(
+              { trackJobId, err: fallbackSearchErr },
+              'Regular YouTube fallback search failed',
+            );
+            throw primaryDownloadErr;
+          }
+
+          if (!fallbackMatch?.candidate?.url || fallbackMatch.isLowConfidence) {
+            throw primaryDownloadErr;
+          }
+
+          effectiveYoutubeUrl = fallbackMatch.candidate.url;
+          try {
+            await this.deps.executor.downloadAudio({
+              track: { ...track, youtubeUrl: effectiveYoutubeUrl },
+              targetAudioPath: rawDownloadPath,
+              signal: abortController.signal,
+              format: 'mp3',
+              bitrateKbps: runtimeSettings.downloader.audioBitrateKbps,
+              youtubeUrl: effectiveYoutubeUrl,
+            });
+            await this.assertNotCancelled(track.id, abortController.signal);
+            await validateOriginalRecordingFile(rawDownloadPath);
+          } catch (fallbackDownloadErr) {
+            await removeYtDlpArtifacts(rawDownloadPath);
+            if (abortController.signal.aborted) throw new JobCancelledError(track.id);
+            throw fallbackDownloadErr;
+          }
+        }
       } else {
         await this.assertNotCancelled(track.id, abortController.signal);
       }
