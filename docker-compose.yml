@@ -29,6 +29,21 @@ services:
       retries: 10
       start_period: 5s
 
+  bgutil-pot-provider:
+    image: brainicism/bgutil-ytdlp-pot-provider:2.0.2
+    restart: unless-stopped
+    init: true
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - fetch('http://127.0.0.1:4416/ping').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+
   audio-engine:
     build:
       context: .
@@ -143,6 +158,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      bgutil-pot-provider:
+        condition: service_healthy
     environment:
       NODE_ENV: production
       LOG_LEVEL: ${LOG_LEVEL:-info}
@@ -157,6 +174,8 @@ services:
       FANART_TV_CLIENT_KEY: ${FANART_TV_CLIENT_KEY:-}
       AUDIODB_API_KEY: ${AUDIODB_API_KEY:-}
       DATA_DIR: /data
+      YTDLP_BIN_PATH: ${YTDLP_BIN_PATH:-/usr/local/bin/yt-dlp}
+      YTDLP_POT_PROVIDER_URL: http://bgutil-pot-provider:4416
       YOUTUBE_COOKIES_FILE: /run/yimzo-secrets/youtube/cookies.txt
       # Versioned internal assets stay under /data; /media is the user library mount.
       MEDIA_ROOT: /data/media
