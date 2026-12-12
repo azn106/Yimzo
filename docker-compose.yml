@@ -30,7 +30,7 @@ services:
       start_period: 5s
 
   bgutil-pot-provider:
-    image: brainicism/bgutil-ytdlp-pot-provider:2.0.2
+    image: brainicism/bgutil-ytdlp-pot-provider:${BGUTIL_POT_PROVIDER_VERSION:-2.0.2}
     restart: unless-stopped
     init: true
     healthcheck:
@@ -152,6 +152,8 @@ services:
     build:
       context: .
       dockerfile: infrastructure/docker/worker.Dockerfile
+      args:
+        BGUTIL_POT_PROVIDER_VERSION: ${BGUTIL_POT_PROVIDER_VERSION:-2.0.2}
     restart: unless-stopped
     depends_on:
       postgres:
