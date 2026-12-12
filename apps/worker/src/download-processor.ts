@@ -396,9 +396,13 @@ async function removeYtDlpArtifacts(targetAudioPath: string): Promise<void> {
 export function getYtDlpPoTokenArgs(): string[] {
   const pluginDir = process.env.YTDLP_PLUGIN_DIR?.trim() || '/opt/yt-dlp-plugins';
   const providerUrl = process.env.YTDLP_POT_PROVIDER_URL?.trim();
-  const pluginPackageDir = path.join(pluginDir, 'yt_dlp_plugins');
-  const hasBgutilPlugin =
-    fsSync.existsSync(pluginPackageDir) && fsSync.statSync(pluginPackageDir).isDirectory();
+  const pluginFile = path.join(
+    pluginDir,
+    'yt_dlp_plugins',
+    'extractor',
+    'getpot_bgutil.py',
+  );
+  const hasBgutilPlugin = fsSync.existsSync(pluginFile) && fsSync.statSync(pluginFile).isFile();
 
   if (providerUrl && !hasBgutilPlugin) {
     throw new Error(
