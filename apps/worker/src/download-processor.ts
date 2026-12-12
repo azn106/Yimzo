@@ -452,7 +452,6 @@ export class YtDlpTrackExecutor implements TrackDownloadExecutor {
         [
           ...this.executablePrefixArgs,
           ...getYtDlpPoTokenArgs(),
-...this.executablePrefixArgs,
           ...(privateCookiePath ? ['--cookies', privateCookiePath] : []),
           '--js-runtimes',
           'node',
@@ -583,7 +582,6 @@ export class YtDlpTrackExecutor implements TrackDownloadExecutor {
           [
             ...this.executablePrefixArgs,
             ...getYtDlpPoTokenArgs(),
-...this.executablePrefixArgs,
             ...(privateCookiePath ? ['--cookies', privateCookiePath] : []),
             '--no-playlist',
             '--max-filesize',
