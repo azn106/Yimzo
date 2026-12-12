@@ -393,6 +393,46 @@ async function removeYtDlpArtifacts(targetAudioPath: string): Promise<void> {
   );
 }
 
+export function getYtDlpPoTokenArgs(): string[] {
+  const pluginDir = process.env.YTDLP_PLUGIN_DIR?.trim() || '/opt/yt-dlp-plugins';
+  const providerUrl = process.env.YTDLP_POT_PROVIDER_URL?.trim();
+  const pluginPackageDir = path.join(pluginDir, 'yt_dlp_plugins');
+  const hasBgutilPlugin =
+    fsSync.existsSync(pluginPackageDir) && fsSync.statSync(pluginPackageDir).isDirectory();
+
+  if (providerUrl && !hasBgutilPlugin) {
+    throw new Error(
+      `yt-dlp PO Token provider is configured but the plugin package is missing from ${pluginDir}`,
+    );
+  }
+
+  const args = hasBgutilPlugin ? ['--plugin-dirs', pluginDir] : [];
+  if (!providerUrl) return args;
+
+  let parsedProviderUrl: URL;
+  try {
+    parsedProviderUrl = new URL(providerUrl);
+  } catch {
+    throw new Error('YTDLP_POT_PROVIDER_URL must be a valid HTTP(S) URL');
+  }
+  if (
+    (parsedProviderUrl.protocol !== 'http:' && parsedProviderUrl.protocol !== 'https:') ||
+    parsedProviderUrl.username ||
+    parsedProviderUrl.password ||
+    parsedProviderUrl.pathname !== '/' ||
+    parsedProviderUrl.search ||
+    parsedProviderUrl.hash
+  ) {
+    throw new Error('YTDLP_POT_PROVIDER_URL must be an HTTP(S) origin without credentials, path, query or fragment');
+  }
+
+  args.push(
+    '--extractor-args',
+    `youtubepot-bgutilhttp:base_url=${parsedProviderUrl.origin}`,
+  );
+  return args;
+}
+
 export class YtDlpTrackExecutor implements TrackDownloadExecutor {
   constructor(
     private readonly ytdlpBinPath: string,
@@ -420,6 +460,7 @@ export class YtDlpTrackExecutor implements TrackDownloadExecutor {
         bin,
         [
           ...this.executablePrefixArgs,
+          ...getYtDlpPoTokenArgs(),
           ...(privateCookiePath ? ['--cookies', privateCookiePath] : []),
           '--js-runtimes',
           'node',
@@ -549,6 +590,7 @@ export class YtDlpTrackExecutor implements TrackDownloadExecutor {
           bin,
           [
             ...this.executablePrefixArgs,
+            ...getYtDlpPoTokenArgs(),
             ...(privateCookiePath ? ['--cookies', privateCookiePath] : []),
             '--no-playlist',
             '--max-filesize',
