@@ -247,26 +247,100 @@ export class LrcLibProviderAdapter implements LyricProviderAdapter {
     durationSec?: number;
     leadInMs?: number;
   }) {
-    const params = new URLSearchParams({
-      track_name: query.title,
-      artist_name: query.artist,
-    });
-    if (query.album) params.set('album_name', query.album);
-    if (query.durationSec && query.durationSec > 0) {
-      params.set('duration', String(query.durationSec));
-    }
-    const res = await this.fetchFn(`https://lrclib.net/api/get?${params.toString()}`, {
-      signal: AbortSignal.timeout(8000),
-    });
-    if (!res.ok) return null;
-    const data = (await res.json()) as any;
-    if (!data?.syncedLyrics) return null;
-    return {
-      lrcContent: String(data.syncedLyrics),
-      candTitle: data.trackName ?? query.title,
-      candArtist: data.artistName ?? query.artist,
-      candDurationSec: typeof data.duration === 'number' ? data.duration : undefined,
+    const cleanTitle =
+      query.title
+        .replace(/\s*\((?:official\s*(?:video|audio|music video)|audio|lyrics|lyric video|hd|4k|remastered)\)\s*/gi, '')
+        .trim() || query.title;
+    const headers = { 'User-Agent': 'Yimzo (https://github.com/azn106/Yimzo)' };
+
+    const parseCandidate = (data: any) => {
+      if (!data || typeof data !== 'object') return null;
+      const lrcContent =
+        typeof data.syncedLyrics === 'string' && data.syncedLyrics.trim()
+          ? data.syncedLyrics.trim()
+          : undefined;
+      if (!lrcContent) return null;
+      return {
+        lrcContent,
+        candTitle: typeof data.trackName === 'string' ? data.trackName : query.title,
+        candArtist: typeof data.artistName === 'string' ? data.artistName : query.artist,
+        candDurationSec: typeof data.duration === 'number' ? data.duration : undefined,
+      };
     };
+
+    const fetchJson = async (url: string) => {
+      const response = await this.fetchFn(url, {
+        headers,
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!response.ok) return null;
+      return response.json();
+    };
+
+    // 1. Exact match, including album and duration when available.
+    try {
+      const params = new URLSearchParams({
+        track_name: cleanTitle,
+        artist_name: query.artist,
+      });
+      if (query.album?.trim()) params.set('album_name', query.album.trim());
+      if (query.durationSec && query.durationSec > 0) {
+        params.set('duration', String(Math.round(query.durationSec)));
+      }
+      const exact = parseCandidate(
+        await fetchJson(`https://lrclib.net/api/get?${params.toString()}`),
+      );
+      if (exact) return exact;
+    } catch {
+      // Continue with relaxed lookup.
+    }
+
+    // 2. Relaxed exact match avoids false misses caused by album/duration metadata.
+    try {
+      const params = new URLSearchParams({
+        track_name: cleanTitle,
+        artist_name: query.artist,
+      });
+      const relaxed = parseCandidate(
+        await fetchJson(`https://lrclib.net/api/get?${params.toString()}`),
+      );
+      if (relaxed) return relaxed;
+    } catch {
+      // Continue with search fallback.
+    }
+
+    // 3. Search fallback; choose the closest valid title/artist/duration candidate.
+    try {
+      const params = new URLSearchParams({
+        track_name: cleanTitle,
+        artist_name: query.artist,
+      });
+      const results = await fetchJson(`https://lrclib.net/api/search?${params.toString()}`);
+      if (!Array.isArray(results)) return null;
+
+      const candidates = results
+        .map((item) => {
+          const parsed = parseCandidate(item);
+          if (!parsed) return null;
+          const score = calculateLyricMatchScore(
+            query.title,
+            query.artist,
+            parsed.candTitle ?? query.title,
+            parsed.candArtist ?? query.artist,
+            query.durationSec,
+            parsed.candDurationSec,
+          );
+          return score.isValid ? { parsed, score: score.score } : null;
+        })
+        .filter((item): item is { parsed: NonNullable<ReturnType<typeof parseCandidate>>; score: number } =>
+          Boolean(item),
+        )
+        .sort((a, b) => b.score - a.score);
+
+      return candidates[0]?.parsed ?? null;
+    } catch {
+      return null;
+    }
   }
 }
 
