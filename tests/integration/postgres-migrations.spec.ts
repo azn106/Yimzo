@@ -989,7 +989,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL schema migrations', () => {
     });
   });
 
-  it('upgrades a database with original 0000-0005 applied via runMigrations(), skips 0005 without checksum error, reconciles legacy rows, and enforces 0006-0020 idempotently', async () => {
+  it('upgrades a database with original 0000-0005 applied via runMigrations(), skips 0005 without checksum error, reconciles legacy rows, and enforces 0006-0021 idempotently', async () => {
     await withIsolatedSchema(async (scoped) => {
       await scoped.query(`
         CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -1077,6 +1077,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL schema migrations', () => {
         '0018_catalogue_trigram_search_indexes.sql',
         '0019_imported_playlist_identity.sql',
         '0020_preserve_imported_playlist_occurrences.sql',
+        '0021_media_asset_integrity_corrections.sql',
       ]);
       const checksumByVersion = new Map(appliedRows.rows.map((r) => [r.version, r.checksum]));
       for (const file of priorFiles) {
