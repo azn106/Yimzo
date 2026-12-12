@@ -393,11 +393,20 @@ async function removeYtDlpArtifacts(targetAudioPath: string): Promise<void> {
   );
 }
 
-function getYtDlpPoTokenArgs(): string[] {
+export function getYtDlpPoTokenArgs(): string[] {
   const pluginDir = process.env.YTDLP_PLUGIN_DIR?.trim() || '/opt/yt-dlp-plugins';
   const providerUrl = process.env.YTDLP_POT_PROVIDER_URL?.trim();
-  const args = fsSync.existsSync(pluginDir) ? ['--plugin-dirs', pluginDir] : [];
+  const pluginPackageDir = path.join(pluginDir, 'yt_dlp_plugins');
+  const hasBgutilPlugin =
+    fsSync.existsSync(pluginPackageDir) && fsSync.statSync(pluginPackageDir).isDirectory();
 
+  if (providerUrl && !hasBgutilPlugin) {
+    throw new Error(
+      `yt-dlp PO Token provider is configured but the plugin package is missing from ${pluginDir}`,
+    );
+  }
+
+  const args = hasBgutilPlugin ? ['--plugin-dirs', pluginDir] : [];
   if (!providerUrl) return args;
 
   let parsedProviderUrl: URL;
