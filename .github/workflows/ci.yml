@@ -87,6 +87,7 @@ jobs:
             pwsh -NoProfile -Command '$files = @("infrastructure/database/backup.ps1", "infrastructure/database/restore.ps1", "setup-yimzo.ps1", "deploy-yimzo.ps1"); foreach ($file in $files) { $tokens = $null; $errors = $null; [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $file), [ref]$tokens, [ref]$errors) | Out-Null; if ($errors.Count -gt 0) { $errors | ForEach-Object { Write-Error $_ }; exit 1 } }'
           fi
           docker run --rm -v "$PWD/infrastructure/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile
+          docker build -f infrastructure/docker/worker.Dockerfile -t yimzo-worker-ci .
           docker build -f infrastructure/docker/web.Dockerfile -t yimzo-web-ci .
           docker run -d --name yimzo-web-ci -p 127.0.0.1:8088:80 yimzo-web-ci
           for attempt in $(seq 1 20); do
