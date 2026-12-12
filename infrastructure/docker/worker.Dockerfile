@@ -31,7 +31,7 @@ RUN pnpm --filter @yimsta/config build \
 FROM node:22-bookworm-slim AS runner
 ARG BGUTIL_POT_PROVIDER_VERSION=2.0.2
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    ffmpeg python3 ca-certificates curl \
+    ffmpeg python3 python3-pip ca-certificates curl \
  && curl -fsSL https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp \
  && chmod a+rx /usr/local/bin/yt-dlp \
  && python3 -m pip install --no-cache-dir --target /opt/yt-dlp-plugins \
