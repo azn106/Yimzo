@@ -353,4 +353,105 @@ describe('SongArtworkResolver', () => {
     expect(third?.buffer.equals(coverV2)).toBe(true);
     expect(providerCalls).toBe(2);
   });
+
+  it('correctly resolves artwork and sanitizes artist-prefixed titles and holiday editions for Mariah Carey — All I Want for Christmas Is You', async () => {
+    const dir = await makeTempDir();
+    const validJpg = await generateCover(dir, 'jpg', '0xDC2626');
+
+    const resolver = new SongArtworkResolver({
+      retryDelayMs: 1,
+      fetchFn: async (input) => {
+        const url = String(input);
+        if (url.startsWith('https://api.deezer.com/search')) {
+          return new Response(
+            JSON.stringify({
+              data: [
+                {
+                  title: 'All I Want for Christmas Is You (Extra Festive Edition)',
+                  artist: { name: 'Mariah Carey' },
+                  album: { cover_xl: 'https://e-cdns-images.dzcdn.net/images/cover/mariah-christmas.jpg' },
+                },
+              ],
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        return new Response('{}', { status: 404 });
+      },
+      fetchArtworkFn: async (url) => {
+        if (url === 'https://e-cdns-images.dzcdn.net/images/cover/mariah-christmas.jpg') {
+          return { buffer: validJpg, mime: 'image/jpeg' };
+        }
+        return null;
+      },
+    });
+
+    const hit = await resolver.resolve({
+      title: 'Mariah Carey — All I Want for Christmas Is You',
+      artist: 'Mariah Carey',
+    });
+    expect(hit?.source).toBe('deezer');
+    expect(hit?.buffer.equals(validJpg)).toBe(true);
+  });
+
+  it('retains valid YouTube-supplied artwork URLs and falls back when supplied artwork is invalid', async () => {
+    const dir = await makeTempDir();
+    const validJpg = await generateCover(dir, 'jpg', '0x123456');
+    const ytUrl = 'https://i.ytimg.com/vi/testvid123/hqdefault.jpg';
+
+    const resolver = new SongArtworkResolver({
+      retryDelayMs: 1,
+      fetchArtworkFn: async (url) => {
+        if (url === ytUrl) {
+          return { buffer: validJpg, mime: 'image/jpeg' };
+        }
+        return null;
+      },
+    });
+
+    const hit = await resolver.resolve({
+      title: 'All I Want for Christmas Is You',
+      artist: 'Mariah Carey',
+      artworkUrl: ytUrl,
+    });
+    expect(hit?.source).toBe('youtube-supplied-url');
+    expect(hit?.buffer.equals(validJpg)).toBe(true);
+
+    // Invalid supplied artwork falls back to canonical provider (e.g. iTunes)
+    const fallbackResolver = new SongArtworkResolver({
+      retryDelayMs: 1,
+      fetchFn: async (input) => {
+        const url = String(input);
+        if (url.startsWith('https://itunes.apple.com/search')) {
+          return new Response(
+            JSON.stringify({
+              results: [
+                {
+                  trackName: 'All I Want for Christmas Is You',
+                  artistName: 'Mariah Carey',
+                  artworkUrl100: 'https://is1-ssl.mzstatic.com/image/thumb/art/100x100bb.jpg',
+                },
+              ],
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        return new Response('{}', { status: 404 });
+      },
+      fetchArtworkFn: async (url) => {
+        if (url === 'https://is1-ssl.mzstatic.com/image/thumb/art/600x600bb.jpg') {
+          return { buffer: validJpg, mime: 'image/jpeg' };
+        }
+        return null;
+      },
+    });
+
+    const fallbackHit = await fallbackResolver.resolve({
+      title: 'All I Want for Christmas Is You',
+      artist: 'Mariah Carey',
+      artworkUrl: 'https://invalid-domain.example/bad.jpg',
+    });
+    expect(fallbackHit?.source).toBe('itunes');
+    expect(fallbackHit?.buffer.equals(validJpg)).toBe(true);
+  });
 });

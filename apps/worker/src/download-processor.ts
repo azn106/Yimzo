@@ -846,7 +846,7 @@ export class TrackPipelineProcessor {
         },
         { signal: params.signal, bypassCache: true },
       );
-      if (supplied && supplied.source === 'supplied-url') {
+      if (supplied) {
         return { buffer: supplied.buffer, mime: supplied.mime };
       }
     }

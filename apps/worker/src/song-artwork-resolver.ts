@@ -117,11 +117,11 @@ function stripBenignTitleEditions(raw: string): string {
     title = title
       .replace(/\s*[\(\[]\s*(?:feat(?:uring)?\.?|ft\.?|with)\s+[^\)\]]+[\)\]]/gi, ' ')
       .replace(
-        /\s*[\(\[]\s*(?:(?:\d{4}\s+)?remaster(?:ed)?(?:\s+\d{4})?|deluxe(?:\s+edition)?|expanded(?:\s+edition)?|anniversary(?:\s+edition)?|explicit|clean|album\s+version|single\s+version|radio\s+edit|original\s+mix|mono|stereo)\s*[\)\]]/gi,
+        /\s*[\(\[]\s*(?:(?:\d{4}\s+)?remaster(?:ed)?(?:\s+\d{4})?|deluxe(?:\s+edition)?|expanded(?:\s+edition)?|anniversary(?:\s+edition)?|extra\s+festive(?:\s+edition)?|festive(?:\s+edition)?|holiday\s+version|christmas\s+version|holiday(?:\s+edition)?|explicit|clean|album\s+version|single\s+version|radio\s+edit|original\s+mix|mono|stereo)\s*[\)\]]/gi,
         ' ',
       )
       .replace(
-        /\s*[-–—]\s*(?:(?:\d{4}\s+)?remaster(?:ed)?(?:\s+\d{4})?|deluxe(?:\s+edition)?|expanded(?:\s+edition)?|single\s+version|album\s+version|radio\s+edit|explicit|clean)\s*$/gi,
+        /\s*[-–—]\s*(?:(?:\d{4}\s+)?remaster(?:ed)?(?:\s+\d{4})?|deluxe(?:\s+edition)?|expanded(?:\s+edition)?|extra\s+festive(?:\s+edition)?|festive(?:\s+edition)?|holiday\s+version|christmas\s+version|single\s+version|album\s+version|radio\s+edit|explicit|clean)\s*$/gi,
         '',
       )
       .replace(/\s+(?:feat(?:uring)?\.?|ft\.?)\s+[^()\[\]\-–—]+$/gi, '')
@@ -129,6 +129,27 @@ function stripBenignTitleEditions(raw: string): string {
       .trim();
   }
   return title;
+}
+
+function sanitizeCandidateTitle(title: string, artist?: string | null): string {
+  let clean = stripBenignTitleEditions(title);
+  if (artist) {
+    const normArtist = artist.trim();
+    if (normArtist) {
+      const escaped = normArtist.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const prefixRegex = new RegExp(`^${escaped}\\s*[-–—:]\\s*`, 'i');
+      clean = clean.replace(prefixRegex, '');
+    }
+  }
+  return clean.trim();
+}
+
+function prepareInput(input: SongArtworkCandidateInput): SongArtworkCandidateInput {
+  const sanitized = sanitizeCandidateTitle(input.title, input.artist);
+  return {
+    ...input,
+    title: sanitized || input.title,
+  };
 }
 
 function extractSignificantVariants(raw: string): string[] {
@@ -283,7 +304,8 @@ export class SongArtworkResolver {
     return this.deps.cacheDir ? path.join(this.deps.cacheDir, 'song-artwork') : null;
   }
 
-  private computeCacheKey(input: SongArtworkCandidateInput): string {
+  private computeCacheKey(rawInput: SongArtworkCandidateInput): string {
+    const input = prepareInput(rawInput);
     const normTitle = normalizeSongArtworkTitle(input.title);
     const variants = extractSignificantVariants(input.title).join(',');
     const primaryArtist = buildArtistList(input.artist, input.artists)[0] || normalizeArtistName(input.artist);
@@ -293,11 +315,12 @@ export class SongArtworkResolver {
   }
 
   private async readCachedArtwork(
-    input: SongArtworkCandidateInput,
+    rawInput: SongArtworkCandidateInput,
   ): Promise<ResolvedSongArtwork | null> {
     const baseDir = this.cacheBaseDir;
     if (!baseDir) return null;
 
+    const input = prepareInput(rawInput);
     const key = this.computeCacheKey(input);
     const metaPath = path.join(baseDir, `${key}.json`);
     try {
@@ -336,12 +359,13 @@ export class SongArtworkResolver {
   }
 
   private async writeCachedArtwork(
-    input: SongArtworkCandidateInput,
+    rawInput: SongArtworkCandidateInput,
     resolved: ResolvedSongArtwork,
   ): Promise<void> {
     const baseDir = this.cacheBaseDir;
     if (!baseDir) return;
 
+    const input = prepareInput(rawInput);
     const key = this.computeCacheKey(input);
     const ext = resolved.mime === 'image/png' ? 'png' : resolved.mime === 'image/webp' ? 'webp' : 'jpg';
     const imageFilename = `${key}.${ext}`;
@@ -747,12 +771,13 @@ export class SongArtworkResolver {
   }
 
   async resolve(
-    input: SongArtworkCandidateInput,
+    rawInput: SongArtworkCandidateInput,
     options?: {
       signal?: AbortSignal;
       bypassCache?: boolean;
     },
   ): Promise<ResolvedSongArtwork | null> {
+    const input = prepareInput(rawInput);
     let cachedYouTubeFallback: ResolvedSongArtwork | null = null;
     if (!options?.bypassCache) {
       const cached = await this.readCachedArtwork(input);
