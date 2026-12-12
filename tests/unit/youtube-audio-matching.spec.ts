@@ -144,7 +144,7 @@ describe('YouTube Music-first source resolution', () => {
     const requests: string[] = [];
     const fetchFn: typeof fetch = async (input) => {
       requests.push(String(input));
-      return new Response(JSON.stringify(youtubeMusicSearchResponse('music123')), {
+      return new Response(JSON.stringify(youtubeMusicSearchResponse('dQw4w9WgXcQ')), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
       });
@@ -152,7 +152,7 @@ describe('YouTube Music-first source resolution', () => {
 
     const matched = await matchSpotifyTrackToYouTube(spotifyTrack, { fetchFn });
 
-    expect(matched?.candidate.id).toBe('music123');
+    expect(matched?.candidate.id).toBe('dQw4w9WgXcQ');
     expect(matched?.candidate.source).toBe('youtube_music');
     expect(matched?.isLowConfidence).not.toBe(true);
     expect(requests).toHaveLength(1);
@@ -238,7 +238,7 @@ describe('YtDlpTrackExecutor candidate extraction', () => {
       const scriptPath = path.join(directory, 'fake-ytdlp.js');
       const payload = {
         entries: [{
-          id: 'music123',
+          id: 'dQw4w9WgXcQ',
           title: 'Snooze',
           artist: 'SZA',
           album: 'SOS',
@@ -261,9 +261,9 @@ describe('YtDlpTrackExecutor candidate extraction', () => {
 
       expect(args).toContain('https://music.youtube.com/search?q=SZA%20-%20Snooze#songs');
       expect(args).not.toContain('--flat-playlist');
-      expect(candidates[0]?.url).toBe('https://music.youtube.com/watch?v=music123');
+      expect(candidates[0]?.url).toBe('https://music.youtube.com/watch?v=dQw4w9WgXcQ');
       expect(candidates[0]).toMatchObject({
-        id: 'music123',
+        id: 'dQw4w9WgXcQ',
         title: 'Snooze',
         artist: 'SZA',
         album: 'SOS',
@@ -295,14 +295,14 @@ describe('YtDlpTrackExecutor candidate extraction', () => {
       const executor = new YtDlpTrackExecutor(process.execPath, false, 1, 0, [scriptPath, argsPath]);
       const targetAudioPath = path.join(directory, 'track.mp3');
       await executor.downloadAudio({
-        track: { youtubeUrl: 'https://music.youtube.com/watch?v=music123' } as never,
+        track: { youtubeUrl: 'https://music.youtube.com/watch?v=dQw4w9WgXcQ' } as never,
         targetAudioPath,
         format: 'mp3',
       });
       const args = await readFile(argsPath, 'utf8');
 
-      expect(args).toContain('https://music.youtube.com/watch?v=music123');
-      expect(args).not.toContain('https://www.youtube.com/watch?v=music123');
+      expect(args).toContain('https://music.youtube.com/watch?v=dQw4w9WgXcQ');
+      expect(args).not.toContain('https://www.youtube.com/watch?v=dQw4w9WgXcQ');
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
