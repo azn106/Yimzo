@@ -1,0 +1,64 @@
+import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { getYtDlpPoTokenArgs } from '../../apps/worker/src/download-processor.js';
+
+const originalPluginDir = process.env.YTDLP_PLUGIN_DIR;
+const originalProviderUrl = process.env.YTDLP_POT_PROVIDER_URL;
+const tempDirs: string[] = [];
+
+function createPluginDir(): string {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'yimzo-ytdlp-plugin-'));
+  tempDirs.push(root);
+  mkdirSync(path.join(root, 'yt_dlp_plugins'), { recursive: true });
+  return root;
+}
+
+afterEach(() => {
+  if (originalPluginDir === undefined) delete process.env.YTDLP_PLUGIN_DIR;
+  else process.env.YTDLP_PLUGIN_DIR = originalPluginDir;
+  if (originalProviderUrl === undefined) delete process.env.YTDLP_POT_PROVIDER_URL;
+  else process.env.YTDLP_POT_PROVIDER_URL = originalProviderUrl;
+  for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+describe('yt-dlp PO Token provider arguments', () => {
+  it('does not add provider arguments when no provider is configured', () => {
+    delete process.env.YTDLP_POT_PROVIDER_URL;
+    process.env.YTDLP_PLUGIN_DIR = path.join(os.tmpdir(), 'missing-yimzo-plugin-dir');
+    expect(getYtDlpPoTokenArgs()).toEqual([]);
+  });
+
+  it('loads the plugin directory and configures the provider origin', () => {
+    const pluginDir = createPluginDir();
+    process.env.YTDLP_PLUGIN_DIR = pluginDir;
+    process.env.YTDLP_POT_PROVIDER_URL = 'http://bgutil-pot-provider:4416';
+
+    expect(getYtDlpPoTokenArgs()).toEqual([
+      '--plugin-dirs',
+      pluginDir,
+      '--extractor-args',
+      'youtubepot-bgutilhttp:base_url=http://bgutil-pot-provider:4416',
+    ]);
+  });
+
+  it('fails fast when the provider is configured but its plugin package is missing', () => {
+    process.env.YTDLP_PLUGIN_DIR = path.join(os.tmpdir(), 'missing-yimzo-plugin-dir');
+    process.env.YTDLP_POT_PROVIDER_URL = 'http://bgutil-pot-provider:4416';
+
+    expect(() => getYtDlpPoTokenArgs()).toThrow(/plugin package is missing/i);
+  });
+
+  it.each([
+    'ftp://bgutil-pot-provider:4416',
+    'http://user:password@bgutil-pot-provider:4416',
+    'http://bgutil-pot-provider:4416/api',
+    'http://bgutil-pot-provider:4416?debug=1',
+  ])('rejects an unsafe provider URL: %s', (providerUrl) => {
+    process.env.YTDLP_PLUGIN_DIR = createPluginDir();
+    process.env.YTDLP_POT_PROVIDER_URL = providerUrl;
+
+    expect(() => getYtDlpPoTokenArgs()).toThrow(/YTDLP_POT_PROVIDER_URL/);
+  });
+});
