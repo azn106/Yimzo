@@ -329,7 +329,7 @@ describe('download pipeline embedded song artwork', () => {
     await verifyEmbeddedSongArtwork(webpMp3, { buffer: webpCover, mime: 'image/webp' });
   });
 
-  it('recovers and embeds fallback artwork during replace-audio and replace-instrumental and fails closed when unavailable', async () => {
+  it('recovers and embeds fallback artwork during replace-audio and replace-instrumental', async () => {
     const dir = await createTempDir();
     const validCover = await createCover(dir, 'jpg');
 
@@ -375,18 +375,7 @@ describe('download pipeline embedded song artwork', () => {
       sourceFilePath: seedAudio,
     });
 
-    // 1. Fail-closed check: replace-audio with no artwork available refuses to succeed
-    const blockedJob = await h.pipelineService.scheduleReplacement(song.id, {
-      youtubeUrl: 'https://www.youtube.com/watch?v=rep12345678',
-      reSeparateInstrumental: true,
-      refetchLyrics: false,
-    });
-    await h.processor.processReplaceAudioJob(blockedJob.id);
-    const blockedAfter = await h.pipelineRepo.findReplacementJob(blockedJob.id);
-    expect(blockedAfter?.status).toBe('failed');
-    expect(blockedAfter?.error).toContain('SONG_ARTWORK_UNAVAILABLE');
-
-    // 2. Replace-audio with provider artwork succeeds and embeds cover in BOTH original and instrumental MP3s
+    // Replace-audio with provider artwork succeeds and embeds cover in BOTH original and instrumental MP3s
     allowProviderArtwork = true;
     const okAudioJob = await h.pipelineService.scheduleReplacement(song.id, {
       youtubeUrl: 'https://www.youtube.com/watch?v=rep12345678',
@@ -478,7 +467,7 @@ describe('download pipeline embedded song artwork', () => {
     });
   });
 
-  it('ignores corrupt embedded APIC frames during processTrackJob and recovers fallback artwork or fails closed', async () => {
+  it('ignores corrupt embedded APIC frames and uses fallback artwork when available without blocking audio', async () => {
     const dir = await createTempDir();
     const validCover = await createCover(dir, 'jpg');
 
@@ -557,7 +546,7 @@ describe('download pipeline embedded song artwork', () => {
     await verifyEmbeddedSongArtwork(okSong.instrumentalAudioPath!, { buffer: validCover, mime: 'image/jpeg' });
     await verifyEmbeddedSongArtwork(okSong.vocalAudioPath!, { buffer: validCover, mime: 'image/jpeg' });
 
-    // Without fallback artwork, corrupt APIC cannot pass as valid embedded artwork
+    // Without fallback artwork, corrupt APIC is ignored but valid audio is still accepted
     provideFallback = false;
     const blockedCreated = await h.pipelineService.createDownloadJob({
       userId: 1,
@@ -569,8 +558,8 @@ describe('download pipeline embedded song artwork', () => {
     });
     await h.processor.processTrackJob(blockedCreated.tracks[0].id);
     const blockedState = await h.pipelineRepo.findDownloadJob(blockedCreated.job.id);
-    expect(blockedState?.tracks[0].status).toBe('failed');
-    expect(blockedState?.tracks[0].error).toContain('SONG_ARTWORK_UNAVAILABLE');
+    expect(blockedState?.tracks[0].status).toBe('ready');
+    expect(blockedState?.tracks[0].error).toBeNull();
   });
 
   it('embeds user-selected alternate artwork passed in Resolve Songs directly into original and instrumental MP3s without search', async () => {

@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -11,7 +11,9 @@ const tempDirs: string[] = [];
 function createPluginDir(): string {
   const root = mkdtempSync(path.join(os.tmpdir(), 'yimzo-ytdlp-plugin-'));
   tempDirs.push(root);
-  mkdirSync(path.join(root, 'yt_dlp_plugins'), { recursive: true });
+  const extractorDir = path.join(root, 'yt_dlp_plugins', 'extractor');
+  mkdirSync(extractorDir, { recursive: true });
+  writeFileSync(path.join(extractorDir, 'getpot_bgutil.py'), '__version__ = "2.0.2"\\n');
   return root;
 }
 
