@@ -38,9 +38,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
  && echo "${YTDLP_SHA256}  /usr/local/bin/yt-dlp" | sha256sum -c - \
  && chmod a+rx /usr/local/bin/yt-dlp \
  && python3 -m pip install --no-cache-dir --target /opt/yt-dlp-plugins \
+      "yt-dlp==${YTDLP_VERSION}" \
       "bgutil-ytdlp-pot-provider==${BGUTIL_POT_PROVIDER_VERSION}" \
  && test -f /opt/yt-dlp-plugins/yt_dlp_plugins/extractor/getpot_bgutil.py \
- && python3 -m py_compile /opt/yt-dlp-plugins/yt_dlp_plugins/extractor/getpot_bgutil.py \
+ && PYTHONPATH=/opt/yt-dlp-plugins python3 -c "import yt_dlp_plugins.extractor.getpot_bgutil as plugin; assert plugin.__version__ == '${BGUTIL_POT_PROVIDER_VERSION}'" \
  && test "$(/usr/local/bin/yt-dlp --version)" = "${YTDLP_VERSION}" \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
