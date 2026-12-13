@@ -1,0 +1,12 @@
+# Netscape HTTP Cookie File
+# http://curl.haxx.se/rfc/cookie_spec.html
+# This is a generated file!  Do not edit.
+
+.youtube.com	TRUE	/	TRUE	1807340275	__Secure-BUCKET	CLYG
+.youtube.com	TRUE	/	TRUE	1831589501	PREF	tz=Australia.Sydney
+.youtube.com	TRUE	/	TRUE	1829700122	__Secure-3PAPISID	8qv2MHrnG5Dwn5Ys/Alu2rqFlGFkEYgkKE
+.youtube.com	TRUE	/	TRUE	1829700122	__Secure-3PSID	g.a000EwnFHG7hfJuQgTpF0yhfbL5W83O-7P7e7OZ9Fg8bzOTfI_-qSdjKhVC7dj4zniJ7QfA9DAACgYKAbgSARESFQHGX2MiIMHtSYWX7bqo2TUj1w8ecxoVAUF8yKouiZMiWtNY3XHmz9wR2PW00076
+.youtube.com	TRUE	/	TRUE	1828433885	__Secure-1PSIDTS	sidts-CjUBnJZzaraD31qAu9exwLhDyGewhUghVAhUE1xtpM97ATf6r3uYXJs-MXHyTI7e5MOfPgHTqhAA
+.youtube.com	TRUE	/	TRUE	1828433885	__Secure-3PSIDTS	sidts-CjUBnJZzaraD31qAu9exwLhDyGewhUghVAhUE1xtpM97ATf6r3uYXJs-MXHyTI7e5MOfPgHTqhAA
+.youtube.com	TRUE	/	TRUE	1828434198	__Secure-3PSIDCC	APD_SKFWUHv8m5rTgLz3p0bhNWQhckaFwVlzyocIXcKoY6USS7LEM9p_eR0LCbAORpKGgOV79Q
+.youtube.com	TRUE	/	TRUE	1797031299	GPS	1
