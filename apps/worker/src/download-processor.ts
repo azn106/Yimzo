@@ -437,6 +437,23 @@ export function getYtDlpPoTokenArgs(): string[] {
   return args;
 }
 
+/**
+ * Pin YouTube extraction to the Samsung TV player profile. Keep this in the
+ * same extractor-args value as the optional PO Token provider: yt-dlp accepts
+ * multiple extractor namespaces separated by semicolons, while repeating the
+ * CLI option can cause one value to override the other.
+ */
+export function getYtDlpYouTubeExtractorArgs(): string[] {
+  const args = getYtDlpPoTokenArgs();
+  const extractorArgsIndex = args.indexOf('--extractor-args');
+  if (extractorArgsIndex >= 0) {
+    args[extractorArgsIndex + 1] = `youtube:player_client=tv_samsung;${args[extractorArgsIndex + 1]}`;
+  } else {
+    args.push('--extractor-args', 'youtube:player_client=tv_samsung');
+  }
+  return args;
+}
+
 export class YtDlpTrackExecutor implements TrackDownloadExecutor {
   constructor(
     private readonly ytdlpBinPath: string,
@@ -464,7 +481,7 @@ export class YtDlpTrackExecutor implements TrackDownloadExecutor {
         bin,
         [
           ...this.executablePrefixArgs,
-          ...getYtDlpPoTokenArgs(),
+          ...getYtDlpYouTubeExtractorArgs(),
           ...(privateCookiePath ? ['--cookies', privateCookiePath] : []),
           '--js-runtimes',
           'node',
@@ -594,7 +611,7 @@ export class YtDlpTrackExecutor implements TrackDownloadExecutor {
           bin,
           [
             ...this.executablePrefixArgs,
-            ...getYtDlpPoTokenArgs(),
+            ...getYtDlpYouTubeExtractorArgs(),
             ...(privateCookiePath ? ['--cookies', privateCookiePath] : []),
             '--no-playlist',
             '--max-filesize',
