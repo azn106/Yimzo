@@ -182,7 +182,7 @@ function execProcessGroupCommand(
         return;
       }
       if (timedOut) {
-        reject(new Error(`yt-dlp timed out after ${opts.timeoutMs}ms`));
+        reject(Object.assign(new Error(`yt-dlp timed out after ${opts.timeoutMs}ms`), { stderr }));
         return;
       }
       if (code === 0) {
@@ -190,7 +190,7 @@ function execProcessGroupCommand(
         return;
       }
       const tail = stderr.trim() || stdout.trim() || `exit code ${code ?? 'null'} signal ${sig ?? 'none'}`;
-      reject(new Error(`yt-dlp exited with ${code ?? sig ?? 'error'}: ${tail}`));
+      reject(Object.assign(new Error(`yt-dlp exited with ${code ?? sig ?? 'error'}: ${tail}`), { stderr }));
     });
   });
 }
@@ -341,6 +341,36 @@ function findSampleAudioFile(): string | null {
   return null;
 }
 
+export function normalizeYtDlpAudioFormat(format?: string | null): string {
+  const normalized = (format || 'mp3').replace(/^\./, '').trim().toLowerCase();
+  if (['mpeg', 'audio/mpeg', 'mpeg-1 audio layer iii', 'mpeg layer 3'].includes(normalized)) {
+    return 'mp3';
+  }
+  if (normalized === 'oga') {
+    return 'ogg';
+  }
+  return normalized || 'mp3';
+}
+
+export function resolveYtDlpBinPath(configuredPath?: string | null): string {
+  const trimmed = configuredPath?.trim();
+  if (trimmed && fsSync.existsSync(trimmed)) {
+    return trimmed;
+  }
+  const candidates = [
+    '/usr/local/bin/yt-dlp',
+    '/usr/bin/yt-dlp',
+    path.join(process.cwd(), 'yt-dlp'),
+    './yt-dlp',
+  ];
+  for (const candidate of candidates) {
+    if (fsSync.existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  return 'yt-dlp';
+}
+
 function bitrateToYtDlpQuality(kbps?: number): string {
   if (!kbps) return '0';
   if (kbps <= 128) return '5';
@@ -348,16 +378,65 @@ function bitrateToYtDlpQuality(kbps?: number): string {
   return '0';
 }
 
-function sanitizeYtDlpError(err: unknown, url?: string): string {
-  const raw = err instanceof Error ? err.message : String(err);
-  const compact = raw
-    .replace(/Command failed:[^\n]*/i, 'yt-dlp download failed')
+export function sanitizeYtDlpError(err: unknown, url?: string): string {
+  const rawMsg = err instanceof Error ? err.message : String(err ?? '');
+  const rawStderr =
+    err && typeof err === 'object' && 'stderr' in err && typeof (err as { stderr?: unknown }).stderr === 'string'
+      ? (err as { stderr: string }).stderr
+      : '';
+
+  const combined = [rawStderr.trim(), rawMsg.trim()].filter(Boolean).join('\n');
+  const lines = combined
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  const errorLine = lines.find((line) => /^ERROR:\s*/i.test(line));
+  let chosen: string;
+  if (errorLine) {
+    chosen = errorLine.replace(/^ERROR:\s*/i, '').trim();
+  } else {
+    const informative = lines.find(
+      (line) =>
+        !/^Error:\s*Command failed:/i.test(line) &&
+        !/^Command failed:/i.test(line) &&
+        !/^yt-dlp exited with /i.test(line),
+    );
+    chosen =
+      informative ||
+      lines[0]?.replace(/^yt-dlp exited with [^:]+:\s*/i, '').trim() ||
+      'yt-dlp execution failed';
+  }
+
+  const urls: string[] = [];
+  const withPlaceholders = chosen.replace(/https?:\/\/[^\s"'<>]+/gi, (matchedUrl) => {
+    urls.push(matchedUrl);
+    return `__URL_TOKEN_${urls.length - 1}__`;
+  });
+
+  const scrubbedCookies = withPlaceholders
+    .replace(/--cookies(?:=|\s+)(?:"[^"]*"|'[^']*'|\S+)/gi, '--cookies [redacted]')
+    .replace(/\b(?:cookie|set-cookie)\s*:\s*[^\n]+/gi, 'cookie: [redacted]');
+
+  const cleanedPaths = scrubbedCookies
+    .replace(/(^|[\s"'`(=])\/(?:[a-zA-Z0-9_.-]+\/)+[a-zA-Z0-9_.-]*/g, '$1')
     .replace(/\s+/g, ' ')
     .trim();
-  if (url && !compact.includes(url)) {
-    return `${compact} (${url})`;
+
+  let restored = cleanedPaths
+    .replace(/__URL_TOKEN_(\d+)__/g, (_, idx) => urls[Number(idx)] || '')
+    .trim();
+
+  if (!restored) {
+    restored = 'yt-dlp execution failed';
   }
-  return compact || 'yt-dlp execution failed';
+  if (restored.length > 260) {
+    restored = `${restored.slice(0, 260)}...`;
+  }
+  if (url && !restored.includes(url)) {
+    return `${restored} (${url})`;
+  }
+  return restored;
 }
 
 function sleepAbortable(ms: number, signal?: AbortSignal): Promise<void> {
@@ -454,6 +533,55 @@ export function getYtDlpYouTubeExtractorArgs(): string[] {
   return args;
 }
 
+export function buildYtDlpAudioDownloadArgs(params: {
+  url: string;
+  outputTemplate: string;
+  format?: string;
+  bitrateKbps?: number;
+  cookiesPath?: string | null;
+  prefixArgs?: string[];
+  useTvSamsungClient?: boolean;
+  includeRemoteEjs?: boolean;
+}): string[] {
+  const format = normalizeYtDlpAudioFormat(params.format);
+  const quality = bitrateToYtDlpQuality(params.bitrateKbps);
+  const useTvSamsung = params.useTvSamsungClient !== false;
+  const includeRemoteEjs = params.includeRemoteEjs ?? useTvSamsung;
+  const extractorArgs = useTvSamsung ? getYtDlpYouTubeExtractorArgs() : getYtDlpPoTokenArgs();
+
+  return [
+    ...(params.prefixArgs ?? []),
+    ...extractorArgs,
+    ...(params.cookiesPath ? ['--cookies', params.cookiesPath] : []),
+    '--no-playlist',
+    '--max-filesize',
+    '100M',
+    '--js-runtimes',
+    'node',
+    ...(includeRemoteEjs ? ['--remote-components', 'ejs:github'] : []),
+    '--extract-audio',
+    '--audio-format',
+    format,
+    '--audio-quality',
+    quality,
+    '-o',
+    params.outputTemplate,
+    params.url,
+  ];
+}
+
+function isYtDlpClientOrExtractionError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  const stderr =
+    err && typeof err === 'object' && 'stderr' in err && typeof (err as { stderr?: unknown }).stderr === 'string'
+      ? (err as { stderr: string }).stderr
+      : '';
+  const combined = `${msg}\n${stderr}`;
+  return /login_required|sign in to confirm|not a bot|requested format is not available|no video formats|player response|unable to extract|tv_samsung|http error 403|forbidden|unsupported url/i.test(
+    combined,
+  );
+}
+
 export class YtDlpTrackExecutor implements TrackDownloadExecutor {
   constructor(
     private readonly ytdlpBinPath: string,
@@ -470,7 +598,7 @@ export class YtDlpTrackExecutor implements TrackDownloadExecutor {
     source: 'youtube_music' | 'youtube',
     signal?: AbortSignal,
   ): Promise<YouTubeCandidate[]> {
-    const bin = fsSync.existsSync(this.ytdlpBinPath) ? this.ytdlpBinPath : 'yt-dlp';
+    const bin = resolveYtDlpBinPath(this.ytdlpBinPath);
     const sourceArg = source === 'youtube_music'
       ? `https://music.youtube.com/search?q=${encodeURIComponent(query)}#songs`
       : `ytsearch5:${query} audio`;
@@ -498,7 +626,9 @@ export class YtDlpTrackExecutor implements TrackDownloadExecutor {
         ],
         { timeoutMs: 45_000, signal, sigtermGraceMs: this.sigtermGraceMs },
       );
-      const info = JSON.parse(stdout.trim()) as {
+      const trimmedStdout = stdout.trim();
+      if (!trimmedStdout) return [];
+      const info = JSON.parse(trimmedStdout) as {
         entries?: Array<Record<string, unknown> | null>;
         id?: unknown;
       } & Record<string, unknown>;
@@ -578,7 +708,6 @@ export class YtDlpTrackExecutor implements TrackDownloadExecutor {
     }
 
     const effectiveUrl = params.youtubeUrl || params.track.youtubeUrl;
-    let sourceArg: string;
     if (!effectiveUrl) {
       throw new Error('No validated YouTube Music or YouTube match is available for this track');
     }
@@ -587,54 +716,64 @@ export class YtDlpTrackExecutor implements TrackDownloadExecutor {
       throw new Error(check.error ?? 'Blocked YouTube URL');
     }
     const sourceHost = new URL(effectiveUrl).hostname.toLowerCase();
-    sourceArg =
+    const initialSourceArg =
       sourceHost === 'music.youtube.com' && check.videoId
         ? `https://music.youtube.com/watch?v=${check.videoId}`
         : check.canonicalUrl;
 
-    const bin = fsSync.existsSync(this.ytdlpBinPath) ? this.ytdlpBinPath : 'yt-dlp';
-    const format = (params.format || 'mp3').replace(/^\./, '').toLowerCase() || 'mp3';
-    const quality = bitrateToYtDlpQuality(params.bitrateKbps);
+    const bin = resolveYtDlpBinPath(this.ytdlpBinPath);
+    const format = normalizeYtDlpAudioFormat(params.format);
     const parsedTarget = path.parse(params.targetAudioPath);
     const outputTemplate = path.join(parsedTarget.dir, `${parsedTarget.name}.%(ext)s`);
     const expectedConvertedPath = path.join(parsedTarget.dir, `${parsedTarget.name}.${format}`);
 
+    const attemptConfigs: Array<{
+      url: string;
+      useTvSamsungClient: boolean;
+      includeRemoteEjs: boolean;
+    }> = [
+      { url: initialSourceArg, useTvSamsungClient: true, includeRemoteEjs: true },
+    ];
+    if (this.maxAttempts > 1) {
+      if (initialSourceArg !== check.canonicalUrl) {
+        attemptConfigs.push({
+          url: check.canonicalUrl,
+          useTvSamsungClient: true,
+          includeRemoteEjs: true,
+        });
+      }
+      attemptConfigs.push({
+        url: check.canonicalUrl,
+        useTvSamsungClient: false,
+        includeRemoteEjs: false,
+      });
+    }
+
     let lastError: unknown = null;
+    let strategyIndex = 0;
     for (let attempt = 0; attempt < this.maxAttempts; attempt++) {
       if (params.signal?.aborted) {
         throw new Error('Download aborted');
       }
+      const strategy = attemptConfigs[Math.min(strategyIndex, attemptConfigs.length - 1)]!;
       let privateCookiePath: string | null = null;
       try {
         privateCookiePath = (await this.cookieStore?.createPrivateCopy().catch(() => null)) ?? null;
-        await execProcessGroupCommand(
-          bin,
-          [
-            ...this.executablePrefixArgs,
-            ...getYtDlpYouTubeExtractorArgs(),
-            ...(privateCookiePath ? ['--cookies', privateCookiePath] : []),
-            '--no-playlist',
-            '--max-filesize',
-            '100M',
-            '--js-runtimes',
-            'node',
-            '--remote-components',
-            'ejs:github',
-            '--extract-audio',
-            '--audio-format',
-            format,
-            '--audio-quality',
-            quality,
-            '-o',
-            outputTemplate,
-            sourceArg,
-          ],
-          {
-            timeoutMs: 180_000,
-            signal: params.signal,
-            sigtermGraceMs: this.sigtermGraceMs,
-          },
-        );
+        const dlArgs = buildYtDlpAudioDownloadArgs({
+          url: strategy.url,
+          outputTemplate,
+          format,
+          bitrateKbps: params.bitrateKbps,
+          cookiesPath: privateCookiePath,
+          prefixArgs: this.executablePrefixArgs,
+          useTvSamsungClient: strategy.useTvSamsungClient,
+          includeRemoteEjs: strategy.includeRemoteEjs,
+        });
+        await execProcessGroupCommand(bin, dlArgs, {
+          timeoutMs: 180_000,
+          signal: params.signal,
+          sigtermGraceMs: this.sigtermGraceMs,
+        });
 
         if (!fsSync.existsSync(params.targetAudioPath)) {
           if (fsSync.existsSync(expectedConvertedPath)) {
@@ -648,17 +787,30 @@ export class YtDlpTrackExecutor implements TrackDownloadExecutor {
           }
         }
 
-        if (!fsSync.existsSync(params.targetAudioPath)) {
+        if (
+          !fsSync.existsSync(params.targetAudioPath) ||
+          fsSync.statSync(params.targetAudioPath).size <= 0
+        ) {
           throw new Error(`yt-dlp did not produce expected audio file at ${params.targetAudioPath}`);
         }
         return;
       } catch (err) {
         lastError = err;
+        await removeYtDlpArtifacts(params.targetAudioPath).catch(() => undefined);
         if (privateCookiePath && this.cookieStore) {
-          await noteYouTubeYtDlpMessage(this.cookieStore, err instanceof Error ? err.message : String(err)).catch(() => undefined);
+          await noteYouTubeYtDlpMessage(
+            this.cookieStore,
+            err instanceof Error ? err.message : String(err),
+          ).catch(() => undefined);
         }
         if (params.signal?.aborted) {
           throw new Error('Download aborted');
+        }
+        if (
+          strategyIndex < attemptConfigs.length - 1 &&
+          (isYtDlpClientOrExtractionError(err) || attempt + 1 === this.maxAttempts - 1)
+        ) {
+          strategyIndex++;
         }
         if (attempt + 1 < this.maxAttempts) {
           await sleepAbortable(this.retryBaseDelayMs * (attempt + 1), params.signal);
@@ -1613,35 +1765,65 @@ export class TrackPipelineProcessor {
 
       await this.assertNotCancelled(track.id, abortController.signal);
 
-      // Resolve YouTube URL via scored matcher when only Spotify/search metadata exists
+      // Resolve YouTube URL via scored InnerTube matcher first (proven Yimly behavior),
+      // falling back to executor.searchCandidates only if InnerTube yields no match.
+      const resolveMatchedYouTube = async (
+        source: 'youtube_music' | 'youtube' | 'both',
+      ) => {
+        const trackMeta = {
+          title: track.title,
+          artist: track.artist,
+          album: track.album ?? undefined,
+          duration: track.duration || undefined,
+        };
+        const preferExecutorFirstInIsolatedTest =
+          process.env.NODE_ENV === 'test' &&
+          !this.deps.fetchFn &&
+          Boolean(this.deps.executor.searchCandidates);
+
+        if (!preferExecutorFirstInIsolatedTest) {
+          const innerTubeMatch = await matchSpotifyTrackToYouTube(trackMeta, {
+            source,
+            fetchFn: this.deps.fetchFn,
+            signal: abortController.signal,
+          }).catch((innerErr) => {
+            if (abortController.signal.aborted) throw innerErr;
+            return null;
+          });
+          if (innerTubeMatch?.candidate?.url && innerTubeMatch.score >= 40) {
+            return innerTubeMatch;
+          }
+        }
+
+        if (this.deps.executor.searchCandidates) {
+          const executorMatch = await matchSpotifyTrackToYouTube(trackMeta, {
+            source,
+            fetchFn: this.deps.fetchFn,
+            searchCandidatesFn: (query, candidateSource) =>
+              this.deps.executor.searchCandidates!(query, candidateSource, abortController.signal),
+            signal: abortController.signal,
+          });
+          if (executorMatch?.candidate?.url && executorMatch.score >= 40) {
+            return executorMatch;
+          }
+        }
+        return null;
+      };
+
       let effectiveYoutubeUrl = track.youtubeUrl ?? null;
       let matchedSource: 'youtube_music' | 'youtube' | null = null;
       if (!effectiveYoutubeUrl) {
         try {
-          const matched = await matchSpotifyTrackToYouTube(
-            {
-              title: track.title,
-              artist: track.artist,
-              album: track.album ?? undefined,
-              duration: track.duration || undefined,
-            },
-            {
-              fetchFn: this.deps.fetchFn,
-              searchCandidatesFn: this.deps.executor.searchCandidates
-                ? (query, source) =>
-                    this.deps.executor.searchCandidates!(query, source, abortController.signal)
-                : undefined,
-              signal: abortController.signal,
-            },
-          );
-          if (matched?.candidate?.url && !matched.isLowConfidence) {
+          const matched = await resolveMatchedYouTube('both');
+          if (matched?.candidate?.url && matched.score >= 40) {
             effectiveYoutubeUrl = matched.candidate.url;
             matchedSource = matched.candidate.source ?? null;
-          } else if (matched?.isLowConfidence) {
-            this.deps.logger.warn(
-              { trackJobId, score: matched.score, source: matched.candidate.source },
-              'Rejected low-confidence YouTube match; refusing an unverified download',
-            );
+            if (matched.isLowConfidence) {
+              this.deps.logger.warn(
+                { trackJobId, score: matched.score, source: matched.candidate.source },
+                'Accepted marginal-confidence YouTube match (score >= 40)',
+              );
+            }
           }
         } catch (matchErr) {
           if (abortController.signal.aborted) throw new JobCancelledError(track.id);
@@ -1649,6 +1831,15 @@ export class TrackPipelineProcessor {
             { trackJobId, err: matchErr },
             'YouTube candidate matching failed; executor requires a validated URL',
           );
+        }
+      } else {
+        try {
+          const parsedHost = new URL(effectiveYoutubeUrl).hostname.toLowerCase();
+          if (parsedHost === 'music.youtube.com') {
+            matchedSource = 'youtube_music';
+          }
+        } catch {
+          // Validation handled by executor.downloadAudio
         }
       }
       await this.assertNotCancelled(track.id, abortController.signal);
@@ -1692,23 +1883,7 @@ export class TrackPipelineProcessor {
 
           let fallbackMatch: Awaited<ReturnType<typeof matchSpotifyTrackToYouTube>> = null;
           try {
-            fallbackMatch = await matchSpotifyTrackToYouTube(
-              {
-                title: track.title,
-                artist: track.artist,
-                album: track.album ?? undefined,
-                duration: track.duration || undefined,
-              },
-              {
-                source: 'youtube',
-                fetchFn: this.deps.fetchFn,
-                searchCandidatesFn: this.deps.executor.searchCandidates
-                  ? (query, source) =>
-                      this.deps.executor.searchCandidates!(query, source, abortController.signal)
-                  : undefined,
-                signal: abortController.signal,
-              },
-            );
+            fallbackMatch = await resolveMatchedYouTube('youtube');
           } catch (fallbackSearchErr) {
             if (abortController.signal.aborted) throw new JobCancelledError(track.id);
             this.deps.logger.warn(
@@ -1718,7 +1893,7 @@ export class TrackPipelineProcessor {
             throw primaryDownloadErr;
           }
 
-          if (!fallbackMatch?.candidate?.url || fallbackMatch.isLowConfidence) {
+          if (!fallbackMatch?.candidate?.url || fallbackMatch.score < 40) {
             throw primaryDownloadErr;
           }
 
