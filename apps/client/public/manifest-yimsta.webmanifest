@@ -1,0 +1,37 @@
+{
+  "id": "/?app=yimsta",
+  "name": "Yimsta",
+  "short_name": "Yimsta",
+  "description": "Karaoke and singing rooms.",
+  "start_url": "/?app=yimsta",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#10091F",
+  "theme_color": "#A12BFF",
+  "icons": [
+    {
+      "src": "/yimsta-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/yimsta-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/yimsta-maskable-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/yimsta-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
