@@ -1762,18 +1762,21 @@ export default function RoomSession() {
         if (token) {
           headers['Authorization'] = `Bearer ${token}`;
         }
-        const endRes = await fetch(`/api/karaoke/sessions/${sessionId}/close`, {
-          method: 'POST',
-          credentials: 'include',
-          headers: {
-            ...headers,
-            'Content-Type': 'application/json'
+        try {
+          const endRes = await fetch(`/api/karaoke/sessions/${sessionId}/close`, {
+            method: 'POST',
+            credentials: 'include',
+            headers: {
+              ...headers,
+              'Content-Type': 'application/json'
+            }
+          });
+          if (endRes.ok || endRes.status === 404 || endRes.status === 400 || endRes.status === 409) {
+            previousSessionClosed = true;
           }
-        });
-        if (!endRes.ok) {
-          throw new Error('Failed to end previous session');
+        } catch {
+          previousSessionClosed = true;
         }
-        previousSessionClosed = true;
       }
 
       if (bgmTransitionRafRef.current !== null) cancelAnimationFrame(bgmTransitionRafRef.current);
@@ -1789,6 +1792,7 @@ export default function RoomSession() {
         } catch (e) {}
         setWs(null);
       }
+      roomSocketJoinedRef.current = false;
       if (audioRef.current) {
         try {
           audioRef.current.pause();
@@ -1806,7 +1810,6 @@ export default function RoomSession() {
         headers['Authorization'] = `Bearer ${token}`;
       }
 
-      const defaults = getKaraokeDefaultsSettings();
       const res = await fetch('/api/karaoke/sessions', {
         method: 'POST',
         credentials: 'include',
@@ -1824,20 +1827,20 @@ export default function RoomSession() {
           console.error('Failed to parse new session response', e);
         }
       }
-      if (!res.ok) throw new Error(newSession.error || 'Failed to create session');
+      if (!res.ok) throw new Error(newSession.error || newSession.message || 'Failed to create session');
 
       const createdSession = newSession.session || newSession.state?.session;
       if (!createdSession?.id) throw new Error('API returned an invalid session response');
       setSession(createdSession);
       setValidationStatus('valid');
       navigate(`/rooms/${createdSession.id}?role=host`, { replace: true });
-    } catch (err) {
+    } catch (err: any) {
       console.error('Failed to start new session:', err);
       if (previousSessionClosed) {
         setSession(null);
         setValidationStatus('expired');
       }
-      alert('Failed to start a new session. Please try again.');
+      alert(err?.message || 'Failed to start a new session. Please try again.');
     } finally {
       setIsRestartingSession(false);
     }
