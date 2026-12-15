@@ -2222,6 +2222,13 @@ export default function Library() {
     <div className="w-full max-w-[1600px] mx-auto p-4 sm:p-6 lg:p-8 xl:p-10 pb-24 md:pb-8 space-y-7">
       {toastBanner}
 
+      {isDiscoverRoute && (
+        <header className="space-y-1">
+          <h1 className="text-3xl font-extrabold tracking-tight text-white">Discover</h1>
+          <p className="text-sm text-zinc-400">Explore trending music, artists, albums and playlists.</p>
+        </header>
+      )}
+
       {/* Search */}
       <div className="flex justify-end">
         <div className="flex items-center gap-3 w-full md:w-auto">
@@ -2249,7 +2256,7 @@ export default function Library() {
       </div>
 
       {/* Error state alert banner */}
-      {error && (
+      {!isDiscoverRoute && error && (
         <div className="p-4 bg-red-950/40 border border-red-500/30 rounded-2xl flex items-center justify-between gap-4 text-red-300">
           <div className="flex items-center gap-3">
             <AlertCircle className="w-5 h-5 text-red-400 shrink-0" />
@@ -2268,7 +2275,7 @@ export default function Library() {
       )}
 
       {/* Loading state */}
-      {loading && !error && (
+      {!isDiscoverRoute && loading && !error && (
         <div className="py-24 text-center">
           <RefreshCw className="w-8 h-8 text-[var(--accent)] animate-spin mx-auto mb-3" />
           <p className="text-zinc-400 text-sm">Loading media catalog...</p>
@@ -2276,13 +2283,28 @@ export default function Library() {
       )}
 
       {/* Unified Discover search results */}
-      {isDiscoverRoute && search.trim() && !loading && !error && (
+      {isDiscoverRoute && search.trim() && (
         <YimlyDiscoverySection
           home={discoveryHome}
           loading={discoveryLoading}
           searchQuery={search}
           searchData={discoverySearch}
           searchLoading={discoverySearchLoading}
+          busyKeys={busyDiscoveryKeys}
+          onOpenEntity={handleOpenEntityRoute}
+          onPlayLocalSong={handlePlayLocalSongById}
+          onSaveToLibrary={handleSaveDiscoveryEntry}
+          onDownloadItem={handleDownloadDiscoveryItem}
+        />
+      )}
+
+      {isDiscoverRoute && !search.trim() && (
+        <YimlyDiscoverySection
+          home={discoveryHome}
+          loading={discoveryLoading}
+          searchQuery=""
+          searchData={null}
+          searchLoading={false}
           busyKeys={busyDiscoveryKeys}
           onOpenEntity={handleOpenEntityRoute}
           onPlayLocalSong={handlePlayLocalSongById}
@@ -2365,7 +2387,7 @@ export default function Library() {
         </div>
       )}
 
-      {!loading && !error && !(isDiscoverRoute && search.trim()) && (
+      {!isDiscoverRoute && !loading && !error && (
 
         <>
 
@@ -2379,21 +2401,6 @@ export default function Library() {
 
             return (
               <div className="space-y-10">
-                {isDiscoverRoute && (
-                  <YimlyDiscoverySection
-                    home={discoveryHome}
-                    loading={discoveryLoading}
-                    searchQuery=""
-                    searchData={null}
-                    searchLoading={false}
-                    busyKeys={busyDiscoveryKeys}
-                    onOpenEntity={handleOpenEntityRoute}
-                    onPlayLocalSong={handlePlayLocalSongById}
-                    onSaveToLibrary={handleSaveDiscoveryEntry}
-                    onDownloadItem={handleDownloadDiscoveryItem}
-                  />
-                )}
-
                 {libraryEntries.length > 0 && (
                   <section className="space-y-4">
                     <div className="flex flex-wrap items-center justify-between gap-3">
