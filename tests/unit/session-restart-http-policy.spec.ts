@@ -22,6 +22,11 @@ describe('session restart close-response policy', () => {
     expect(canContinueAfterSessionClose(400, { error: 'Bad Request' })).toBe(false);
   });
 
+  it('does not bypass authentication or authorization failures', () => {
+    expect(canContinueAfterSessionClose(401, { code: 'UNAUTHORIZED' })).toBe(false);
+    expect(canContinueAfterSessionClose(403, { code: 'FORBIDDEN_HOST_OR_ADMIN' })).toBe(false);
+  });
+
   it('does not ignore stale fencing or other conflict responses', () => {
     expect(canContinueAfterSessionClose(409, { code: 'STALE_FENCE_TOKEN' })).toBe(false);
     expect(canContinueAfterSessionClose(409, { code: 'ROOM_COORDINATION_CONFLICT' })).toBe(false);
