@@ -711,6 +711,12 @@ export default function Library() {
   }, [tab, songsSort]);
 
   useEffect(() => {
+    if (isDiscoverRoute) {
+      void loadDiscoveryHome();
+    }
+  }, [isDiscoverRoute]);
+
+  useEffect(() => {
     const hasActiveEntries = libraryEntries.some(e =>
       ['download_queued', 'downloading', 'processing'].includes(e.state),
     );
@@ -796,9 +802,6 @@ export default function Library() {
         if (entriesRes && entriesRes.ok) {
           const payload = await entriesRes.json().catch(() => ({}));
           if (Array.isArray(payload?.entries)) setLibraryEntries(payload.entries);
-        }
-        if (isDiscoverRoute) {
-          void loadDiscoveryHome();
         }
       } else {
         const endpoint =
