@@ -1,6 +1,7 @@
 import { Module, type DynamicModule } from '@nestjs/common';
 import { AuthController } from './modules/auth.controller.js';
 import { CatalogController } from './modules/catalog.controller.js';
+import { DiscoveryController } from './modules/discovery.controller.js';
 import { LyricsController } from './modules/lyrics.controller.js';
 import { PipelineController } from './modules/pipeline.controller.js';
 import { PlatformController } from './modules/platform.controller.js';
@@ -17,6 +18,7 @@ export class AppModule {
         PlatformController,
         AuthController,
         CatalogController,
+        DiscoveryController,
         LyricsController,
         PipelineController,
         RoomsController,

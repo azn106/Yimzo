@@ -17,3 +17,6 @@ export * from './pg-repositories.js';
 export * from './youtube-cookie-store.js';
 
 export * from './youtube-cookie-refresh.js';
+export * from './canonical-matcher.js';
+export * from './catalogue-discovery.js';
+

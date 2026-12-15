@@ -26,6 +26,7 @@ import {
 import {
   AuthService,
   CatalogService,
+  CatalogueDiscoveryService,
   DefaultExternalResolver,
   InMemoryCatalogRepository,
   InMemoryMediaAssetRepository,
@@ -131,6 +132,7 @@ export interface YimstaContext {
   mediaStorage: MediaAssetStorage;
   sessionCoordinator: SessionCoordinatorService;
   catalogService: CatalogService;
+  discoveryService: CatalogueDiscoveryService;
   lyricsService: LyricsService;
   pipelineService: PipelineService;
   settingsStore: YimstaSettingsStore;
@@ -565,6 +567,12 @@ export async function createYimstaContext(
     maxActiveTracksPerUser: config.downloadMaxActiveTracksPerUser,
     jobCreationsPerMinute: config.downloadJobCreationsPerMinute,
   });
+  const discoveryService = new CatalogueDiscoveryService(
+    catalogRepo,
+    catalogService,
+    pipelineRepo,
+    pipelineService,
+  );
   const mode = activeMode;
   const settingsStore = createSettingsStore(
     mode,
@@ -607,6 +615,7 @@ export async function createYimstaContext(
     mediaStorage,
     sessionCoordinator,
     catalogService,
+    discoveryService,
     lyricsService,
     pipelineService,
     settingsStore,

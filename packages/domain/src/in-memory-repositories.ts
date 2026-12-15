@@ -1018,17 +1018,85 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
     return { total: all.length, rows: remaining.slice(0, filter.limit + 1) };
   }
 
-  async listAlbumsPage(filter: { limit: number; afterTitle?: string; afterId?: number }): Promise<{ rows: Array<AlbumRecord & { artistName: string; songCount: number; artistArtworkPath?: string | null }>; total: number }> {
-    const all = (await this.listAlbums()).map((album) => ({
-      ...album,
-      artistArtworkPath: this.store.data.artists.find((artist) => artist.id === album.artistId)?.artworkPath ?? null,
-    }));
+  async listAlbumsPage(filter: { limit: number; afterTitle?: string; afterId?: number }): Promise<{ rows: Array<AlbumRecord & { artistName: string; songCount: number; artistArtworkPath?: string | null; artistArtworkVerified?: boolean }>; total: number }> {
+    const all = (await this.listAlbums()).map((album) => {
+      const artist = this.store.data.artists.find((entry) => entry.id === album.artistId);
+      return {
+        ...album,
+        artistArtworkPath: artist?.artworkPath ?? null,
+        artistArtworkVerified: Boolean(artist?.artworkVerified),
+      };
+    });
     const sorted = all.sort((a, b) => a.title.toLowerCase().localeCompare(b.title.toLowerCase()) || a.id - b.id);
     const remaining = filter.afterTitle !== undefined && filter.afterId !== undefined
       ? sorted.filter((album) => album.title.toLowerCase() > filter.afterTitle!.toLowerCase()
           || (album.title.toLowerCase() === filter.afterTitle!.toLowerCase() && album.id > filter.afterId!))
       : sorted;
     return { total: all.length, rows: remaining.slice(0, filter.limit + 1) };
+  }
+
+  async searchInstant(query: string, limit: number): Promise<Array<{
+    type: 'song' | 'artist' | 'album'; id: string; title: string; subtitle: string; artworkUrl: string | null;
+  }>> {
+    const q = query.trim().toLowerCase();
+    if (q.length < 2) return [];
+    const results: Array<{ type: 'song' | 'artist' | 'album'; id: string; title: string; subtitle: string; artworkUrl: string | null }> = [];
+    const artistLimit = Math.max(0, Math.floor(limit / 4));
+    const songLimit = Math.max(1, Math.floor(limit / 2));
+    const albumLimit = Math.max(0, limit - songLimit - artistLimit);
+
+    const matchingSongs = this.store.data.songs
+      .filter((s) => !s.isHidden && Boolean(s.mainAudioPath || s.instrumentalAudioPath || s.vocalAudioPath))
+      .filter((s) => {
+        if (s.title.toLowerCase().startsWith(q)) return true;
+        const primary = this.store.data.artists.find((a) => a.id === s.artistId);
+        return Boolean(primary?.name.toLowerCase().startsWith(q));
+      })
+      .sort((a, b) => a.title.toLowerCase().localeCompare(b.title.toLowerCase()) || a.id - b.id)
+      .slice(0, songLimit);
+    for (const s of matchingSongs) {
+      const artist = this.store.data.artists.find((a) => a.id === s.artistId);
+      const album = s.albumId ? this.store.data.albums.find((alb) => alb.id === s.albumId) : null;
+      const hasArtwork = Boolean(s.artworkPath || album?.artworkPath || (artist?.artworkPath && artist?.artworkVerified === true));
+      results.push({
+        type: 'song',
+        id: String(s.id),
+        title: s.title,
+        subtitle: artist?.name ?? 'Unknown Artist',
+        artworkUrl: hasArtwork ? `/api/songs/${s.id}/artwork` : null,
+      });
+    }
+
+    const matchingArtists = this.store.data.artists
+      .filter((a) => a.name.toLowerCase().startsWith(q))
+      .sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()) || a.id - b.id)
+      .slice(0, artistLimit);
+    for (const a of matchingArtists) {
+      results.push({
+        type: 'artist',
+        id: String(a.id),
+        title: a.name,
+        subtitle: 'Artist',
+        artworkUrl: a.artworkPath && a.artworkVerified === true ? `/api/artists/${a.id}/artwork` : null,
+      });
+    }
+
+    const matchingAlbums = this.store.data.albums
+      .filter((alb) => alb.title.toLowerCase().startsWith(q))
+      .sort((a, b) => a.title.toLowerCase().localeCompare(b.title.toLowerCase()) || a.id - b.id)
+      .slice(0, albumLimit);
+    for (const alb of matchingAlbums) {
+      const artist = this.store.data.artists.find((a) => a.id === alb.artistId);
+      results.push({
+        type: 'album',
+        id: String(alb.id),
+        title: alb.title,
+        subtitle: artist?.name ?? 'Unknown Artist',
+        artworkUrl: alb.artworkPath || (artist?.artworkPath && artist?.artworkVerified === true) ? `/api/albums/${alb.id}/artwork` : null,
+      });
+    }
+
+    return results.slice(0, limit);
   }
 
   async getArtistById(id: number): Promise<ArtistRecord | null> {
@@ -1549,6 +1617,130 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
 
   async listFavoriteSongIds(userId: number): Promise<number[]> {
     return this.store.data.favorites.filter((f) => f.userId === userId).map((f) => f.songId);
+  }
+
+  async listLibraryEntries(userId: number) {
+    return this.store.data.libraryEntries
+      .filter((entry) => entry.userId === userId)
+      .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime() || b.id - a.id)
+      .map((entry) => structuredClone(entry));
+  }
+
+  async findLibraryEntryById(id: number, userId: number) {
+    const found = this.store.data.libraryEntries.find((entry) => entry.id === id && entry.userId === userId);
+    return found ? structuredClone(found) : null;
+  }
+
+  async findLibraryEntryByExternalKey(
+    userId: number,
+    entryType: 'song' | 'album' | 'artist' | 'playlist',
+    provider: string,
+    externalId: string,
+  ) {
+    const found = this.store.data.libraryEntries.find(
+      (entry) =>
+        entry.userId === userId &&
+        entry.entryType === entryType &&
+        entry.provider === provider &&
+        entry.externalId === externalId,
+    );
+    return found ? structuredClone(found) : null;
+  }
+
+  async upsertLibraryEntry(params: {
+    userId: number;
+    entryType: 'song' | 'album' | 'artist' | 'playlist';
+    provider: string;
+    externalId: string;
+    songId?: number | null;
+    manualOverrideSongId?: number | null;
+    downloadJobId?: string | null;
+    title: string;
+    artist?: string;
+    album?: string | null;
+    artworkUrl?: string | null;
+    duration?: number;
+    isrc?: string | null;
+    versionTag?: string | null;
+    releaseYear?: number | null;
+    matchConfidence?: number | null;
+    metadataJson?: Record<string, unknown> | null;
+  }) {
+    const now = new Date();
+    const existing = this.store.data.libraryEntries.find(
+      (entry) =>
+        entry.userId === params.userId &&
+        entry.entryType === params.entryType &&
+        entry.provider === params.provider &&
+        entry.externalId === params.externalId,
+    );
+    if (existing) {
+      if (params.songId !== undefined) existing.songId = params.songId;
+      if (params.manualOverrideSongId !== undefined) existing.manualOverrideSongId = params.manualOverrideSongId;
+      if (params.downloadJobId !== undefined) existing.downloadJobId = params.downloadJobId;
+      if (params.title) existing.title = params.title;
+      if (params.artist !== undefined) existing.artist = params.artist;
+      if (params.album !== undefined) existing.album = params.album;
+      if (params.artworkUrl !== undefined) existing.artworkUrl = params.artworkUrl;
+      if (params.duration !== undefined) existing.duration = params.duration;
+      if (params.isrc !== undefined) existing.isrc = params.isrc;
+      if (params.versionTag !== undefined) existing.versionTag = params.versionTag;
+      if (params.releaseYear !== undefined) existing.releaseYear = params.releaseYear;
+      if (params.matchConfidence !== undefined) existing.matchConfidence = params.matchConfidence;
+      if (params.metadataJson !== undefined) existing.metadataJson = params.metadataJson;
+      existing.updatedAt = now;
+      return structuredClone(existing);
+    }
+    const created = {
+      id: this.store.data.counters.libraryEntry++,
+      userId: params.userId,
+      entryType: params.entryType,
+      provider: params.provider,
+      externalId: params.externalId,
+      songId: params.songId ?? null,
+      manualOverrideSongId: params.manualOverrideSongId ?? null,
+      downloadJobId: params.downloadJobId ?? null,
+      title: params.title,
+      artist: params.artist ?? '',
+      album: params.album ?? null,
+      artworkUrl: params.artworkUrl ?? null,
+      duration: params.duration ?? 0,
+      isrc: params.isrc ?? null,
+      versionTag: params.versionTag ?? null,
+      releaseYear: params.releaseYear ?? null,
+      matchConfidence: params.matchConfidence ?? null,
+      metadataJson: params.metadataJson ?? null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.store.data.libraryEntries.push(created);
+    return structuredClone(created);
+  }
+
+  async deleteLibraryEntry(userId: number, id: number): Promise<boolean> {
+    const idx = this.store.data.libraryEntries.findIndex((entry) => entry.id === id && entry.userId === userId);
+    if (idx < 0) return false;
+    this.store.data.libraryEntries.splice(idx, 1);
+    return true;
+  }
+
+  async setLibraryEntryMatchOverride(
+    userId: number,
+    entryId: number,
+    songId: number | null,
+    matchConfidence?: number | null,
+  ) {
+    const entry = this.store.data.libraryEntries.find((item) => item.id === entryId && item.userId === userId);
+    if (!entry) return null;
+    entry.manualOverrideSongId = songId;
+    if (songId !== null) {
+      entry.songId = songId;
+      entry.matchConfidence = matchConfidence ?? 100;
+    } else if (matchConfidence !== undefined) {
+      entry.matchConfidence = matchConfidence;
+    }
+    entry.updatedAt = new Date();
+    return structuredClone(entry);
   }
 }
 

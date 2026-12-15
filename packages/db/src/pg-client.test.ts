@@ -104,6 +104,7 @@ describe('runMigrations', () => {
       '0019_imported_playlist_identity.sql',
       '0020_preserve_imported_playlist_occurrences.sql',
       '0021_vocal_assets_and_async_separation.sql',
+      '0022_catalogue_library_entries.sql',
     ]);
 
     const migrationSql = fake.statements.filter(
@@ -264,6 +265,7 @@ describe('runMigrations', () => {
       schema.playlistSongs,
       schema.playlistShares,
       schema.favorites,
+      schema.libraryEntries,
       schema.sessions,
       schema.roomControllers,
       schema.roomStates,
@@ -279,7 +281,7 @@ describe('runMigrations', () => {
       schema.consumerCheckpoints,
       schema.deadLetterEvents,
     ];
-    expect(tables).toHaveLength(32);
+    expect(tables).toHaveLength(33);
 
     const drizzleCheckNames = new Set<string>();
     const drizzleIndexNames = new Set<string>();
@@ -316,6 +318,9 @@ describe('runMigrations', () => {
       'lyric_assets_revision_positive_check',
       'chk_playlist_songs_position',
       'playlist_shares_permission_check',
+      'chk_library_entries_type',
+      'chk_library_entries_duration',
+      'chk_library_entries_confidence',
       'chk_sessions_status',
       'chk_sessions_fence_token',
       'chk_room_controllers_connection_state',
@@ -388,6 +393,9 @@ describe('runMigrations', () => {
       'lyric_assets_song_format_language_revision_uidx',
       'lyric_assets_one_active_variant_uidx',
       'lyric_assets_song_active_idx',
+      'library_entries_user_type_provider_ext_uidx',
+      'library_entries_user_updated_idx',
+      'library_entries_song_idx',
       'idx_download_jobs_status',
       'idx_replacement_jobs_status',
       'idx_replacement_jobs_song_id',

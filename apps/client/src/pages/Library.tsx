@@ -1,7 +1,8 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
-import { useOutletContext, useSearchParams } from 'react-router-dom';
-import { Search, Play, Pause, Music, Disc, Mic, RefreshCw, Calendar, FileText, ChevronRight, ChevronLeft, ArrowLeft, AlertCircle, ListMusic, Trash2, Plus, Check, Loader2, X } from 'lucide-react';
-import { Playlist, PlaylistSongItem } from '../types';
+import { useState, useEffect, useRef } from 'react';
+import { useLocation, useNavigate, useOutletContext, useParams, useSearchParams } from 'react-router-dom';
+import { Search, Play, Disc, Mic, RefreshCw, ChevronRight, ChevronLeft, ArrowLeft, AlertCircle, ListMusic, Trash2, Plus, Check, Loader2, X, Eye, EyeOff, BookmarkCheck } from 'lucide-react';
+import type { DiscoveryEntityType, DiscoveryItemDto, LibraryEntryDto } from '../types/catalogue';
+import { Playlist } from '../types';
 import CreatePlaylistModal from '../components/playlist/CreatePlaylistModal';
 import EditPlaylistModal from '../components/playlist/EditPlaylistModal';
 import LyricsEditorModal from '../components/LyricsEditorModal';
@@ -9,46 +10,69 @@ import SharePlaylistModal from '../components/playlist/SharePlaylistModal';
 import AddSongsModal from '../components/playlist/AddSongsModal';
 import PlaylistsGrid from '../components/playlist/PlaylistsGrid';
 import PlaylistDetailView from '../components/playlist/PlaylistDetailView';
-import LyricBadges from '../components/LyricBadges';
-import EqualizerIndicator from '../components/EqualizerIndicator';
 import JukeboxSongCard from '../components/jukebox/JukeboxSongCard';
 import JukeboxArtistCard from '../components/jukebox/JukeboxArtistCard';
 import JukeboxAlbumCard from '../components/jukebox/JukeboxAlbumCard';
 import JukeboxPlaylistCard from '../components/jukebox/JukeboxPlaylistCard';
+import SafeArtwork from '../components/jukebox/SafeArtwork';
+import YimlyDiscoverySection, { type DiscoveryHomeData, type DiscoverySearchData } from '../components/jukebox/YimlyDiscoverySection';
+import YimlyEntityDetailView from '../components/jukebox/YimlyEntityDetailView';
 import { clearAuthToken } from '../lib/auth';
+import { formatDurationSeconds, getCatalogueStateVisual, resolveAlbumArtworkSrc, resolveArtistArtworkSrc } from '../lib/catalogue-state';
 import { usePlayback, PlaybackSong } from '../context/PlaybackContext';
 import { useReplacementQueue } from '../context/ReplacementContext';
 
 export default function Library() {
   const { refresh: refreshReplacements } = useReplacementQueue();
   const { user } = useOutletContext<{ user: any }>() || {};
+  const location = useLocation();
+  const navigate = useNavigate();
+  const routeParams = useParams<{ id?: string; provider?: string; externalId?: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
   const tabParam = searchParams.get('tab') as 'home' | 'artists' | 'albums' | 'songs' | 'playlists' | null;
   const tab = tabParam && ['home', 'artists', 'albums', 'songs', 'playlists'].includes(tabParam) ? tabParam : 'home';
+  const isDiscoverRoute = location.pathname === '/' || location.pathname.startsWith('/discover');
 
   const setTab = (newTab: 'home' | 'artists' | 'albums' | 'songs' | 'playlists') => {
     if (newTab === 'home') {
-      setSearchParams({});
+      navigate('/library');
     } else {
-      setSearchParams({ tab: newTab });
+      navigate(`/library?tab=${newTab}`);
     }
   };
 
   const [search, setSearch] = useState('');
   const [stats, setStats] = useState({ artists: 0, albums: 0, songs: 0, playlists: 0 });
+  const [toast, setToast] = useState<{ type: 'success' | 'error' | 'info'; message: string } | null>(null);
+  const showToast = (message: string, type: 'success' | 'error' | 'info' = 'info') => {
+    setToast({ message, type });
+  };
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+
+  const [discoveryHome, setDiscoveryHome] = useState<DiscoveryHomeData | null>(null);
+  const [discoveryLoading, setDiscoveryLoading] = useState(false);
+  const [discoverySearch, setDiscoverySearch] = useState<DiscoverySearchData | null>(null);
+  const [discoverySearchLoading, setDiscoverySearchLoading] = useState(false);
+  const [busyDiscoveryKeys, setBusyDiscoveryKeys] = useState<Set<string>>(new Set());
+  const [libraryEntries, setLibraryEntries] = useState<LibraryEntryDto[]>([]);
+  const [showUnavailableEntries, setShowUnavailableEntries] = useState(true);
   
   const [artists, setArtists] = useState<any[]>([]);
   const [hasMoreArtists, setHasMoreArtists] = useState(false);
   const [loadingMoreArtists, setLoadingMoreArtists] = useState(false);
   const artistsLoadMoreRef = useRef<HTMLDivElement | null>(null);
-  const artistsRequestOffsetRef = useRef(0);
+  const artistsNextCursorRef = useRef<string | null>(null);
   const loadingMoreArtistsRef = useRef(false);
   const ARTISTS_PAGE_SIZE = 40;
   const [albums, setAlbums] = useState<any[]>([]);
   const [hasMoreAlbums, setHasMoreAlbums] = useState(false);
   const [loadingMoreAlbums, setLoadingMoreAlbums] = useState(false);
   const albumsLoadMoreRef = useRef<HTMLDivElement | null>(null);
-  const albumsRequestOffsetRef = useRef(0);
+  const albumsNextCursorRef = useRef<string | null>(null);
   const loadingMoreAlbumsRef = useRef(false);
   const ALBUMS_PAGE_SIZE = 40;
   const [activeJumpLetter, setActiveJumpLetter] = useState('#');
@@ -250,7 +274,7 @@ export default function Library() {
       album: song.album,
       albumId: song.albumId,
       duration: song.duration,
-      hasArtwork: song.hasArtwork,
+      hasArtwork: song.hasArtwork ?? Boolean(song.artworkUrl),
       artworkPath: song.artworkPath,
       variant: song.variant,
     };
@@ -262,11 +286,35 @@ export default function Library() {
       album: s.album,
       albumId: s.albumId,
       duration: s.duration,
-      hasArtwork: s.hasArtwork,
+      hasArtwork: s.hasArtwork ?? Boolean(s.artworkUrl),
       artworkPath: s.artworkPath,
       variant: s.variant,
     }));
     playJukeboxSong(formatted, formattedList, index);
+  };
+
+  const handlePlayLocalSongById = async (songId: number, queueIds?: number[]) => {
+    const knownMap = new Map<number, any>(songs.map((s) => [s.id, s]));
+    const target = knownMap.get(songId);
+    if (target) {
+      const queueList = (queueIds ?? [songId])
+        .map((id) => knownMap.get(id))
+        .filter(Boolean);
+      const startIndex = Math.max(0, queueList.findIndex((s) => s.id === songId));
+      handlePlayInJukebox(target, queueList.length ? queueList : [target], startIndex);
+      return;
+    }
+    try {
+      const res = await fetch(`/api/songs/${songId}`, { credentials: 'same-origin' });
+      if (!res.ok) throw new Error('Song is unavailable for playback');
+      const data = await res.json();
+      const loadedSong = data?.song ?? data;
+      if (loadedSong?.id) {
+        handlePlayInJukebox(loadedSong, [loadedSong], 0);
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to start playback', 'error');
+    }
   };
 
   const handleQueueInJukebox = (song: any) => {
@@ -278,7 +326,7 @@ export default function Library() {
       album: song.album,
       albumId: song.albumId,
       duration: song.duration,
-      hasArtwork: song.hasArtwork,
+      hasArtwork: song.hasArtwork ?? Boolean(song.artworkUrl),
       artworkPath: song.artworkPath,
       variant: song.variant,
     });
@@ -476,7 +524,7 @@ export default function Library() {
       setQueuedSongId(prev => (prev === song.id ? null : prev));
       setDeleteConfirmModal({ isOpen: false, song: null, deleting: false });
     } catch (error: any) {
-      alert(error.message || 'Failed to delete song');
+      showToast(error.message || 'Failed to delete song', 'error');
       setDeleteConfirmModal(prev => ({ ...prev, deleting: false }));
     }
   };
@@ -492,7 +540,7 @@ export default function Library() {
       }
 
       if (!playlistSongs?.length) {
-        alert('This playlist has no songs to play yet.');
+        showToast('This playlist has no songs to play yet.', 'info');
         return;
       }
 
@@ -509,13 +557,169 @@ export default function Library() {
       })), 0);
     } catch (err: any) {
       console.error('Could not play playlist in Jukebox:', err);
-      alert(err?.message || 'Could not play this playlist.');
+      showToast(err?.message || 'Could not play this playlist.', 'error');
+    }
+  };
+
+  const loadDiscoveryHome = async () => {
+    setDiscoveryLoading(true);
+    try {
+      const res = await fetch('/api/discovery/home', { credentials: 'same-origin' });
+      if (res.ok) {
+        const payload = await res.json();
+        setDiscoveryHome(payload);
+      }
+    } catch {
+      // Discovery home failures remain non-fatal to local library playback.
+    } finally {
+      setDiscoveryLoading(false);
+    }
+  };
+
+  const loadLibraryEntries = async () => {
+    try {
+      const res = await fetch('/api/library/entries', { credentials: 'same-origin' });
+      if (res.ok) {
+        const payload = await res.json();
+        setLibraryEntries(Array.isArray(payload?.entries) ? payload.entries : []);
+      }
+    } catch {
+      // Non-fatal
+    }
+  };
+
+  const handleSaveDiscoveryEntry = async (item: DiscoveryItemDto) => {
+    const key = `${item.provider}:${item.externalId}`;
+    setBusyDiscoveryKeys(prev => new Set(prev).add(key));
+    try {
+      const res = await fetch('/api/library/entries', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          entryType: item.type,
+          provider: item.provider,
+          externalId: item.externalId,
+          title: item.title,
+          artist: item.artist ?? item.subtitle ?? '',
+          album: item.album ?? null,
+          artworkUrl: item.artworkUrl ?? null,
+          duration: item.duration ?? 0,
+          isrc: item.isrc ?? null,
+          versionTag: item.versionTag ?? null,
+          releaseYear: item.releaseYear ?? null,
+          externalUrl: item.externalUrl ?? null,
+          songId: item.localSongId ?? null,
+        }),
+      });
+      if (!res.ok) {
+        const errPayload = await res.json().catch(() => ({}));
+        throw new Error(errPayload?.message || 'Unable to save to library');
+      }
+      showToast(`Saved "${item.title}" to your library.`, 'success');
+      await Promise.all([loadDiscoveryHome(), loadLibraryEntries()]);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to save to library', 'error');
+    } finally {
+      setBusyDiscoveryKeys(prev => {
+        const next = new Set(prev);
+        next.delete(key);
+        return next;
+      });
+    }
+  };
+
+  const handleDownloadDiscoveryItem = async (item: DiscoveryItemDto) => {
+    const key = `${item.provider}:${item.externalId}`;
+    setBusyDiscoveryKeys(prev => new Set(prev).add(key));
+    try {
+      const res = await fetch('/api/library/download-collection', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          collectionType: 'song',
+          provider: item.provider,
+          externalId: item.externalId,
+          title: item.title,
+          artist: item.artist ?? item.subtitle ?? '',
+          artworkUrl: item.artworkUrl ?? null,
+          saveCollectionToLibrary: true,
+          tracks: [{
+            provider: item.provider,
+            externalId: item.externalId,
+            title: item.title,
+            artist: item.artist ?? item.subtitle ?? '',
+            artists: item.artists,
+            album: item.album ?? null,
+            artworkUrl: item.artworkUrl ?? null,
+            duration: item.duration ?? 0,
+            releaseYear: item.releaseYear ?? null,
+            isrc: item.isrc ?? null,
+            versionTag: item.versionTag ?? null,
+          }],
+        }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(payload?.message || 'Download request failed');
+      const reused = Array.isArray(payload.reusedLocalSongIds) ? payload.reusedLocalSongIds.length : 0;
+      const queued = Number(payload.queuedCount ?? 0);
+      if (queued === 0 && reused > 0) {
+        showToast(`"${item.title}" already exists locally and was linked cleanly.`, 'success');
+      } else {
+        showToast(`Queued "${item.title}" for download.`, 'success');
+      }
+      await Promise.all([loadDiscoveryHome(), loadLibraryEntries()]);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Download request failed', 'error');
+    } finally {
+      setBusyDiscoveryKeys(prev => {
+        const next = new Set(prev);
+        next.delete(key);
+        return next;
+      });
+    }
+  };
+
+  const handleRemoveLibraryEntry = async (entryId: number) => {
+    try {
+      const res = await fetch(`/api/library/entries/${entryId}`, {
+        method: 'DELETE',
+        credentials: 'same-origin',
+      });
+      if (!res.ok) throw new Error('Unable to remove saved entry');
+      setLibraryEntries(prev => prev.filter(item => item.id !== entryId));
+      showToast('Removed entry from library.', 'info');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to remove saved entry', 'error');
+    }
+  };
+
+  const handleOpenEntityRoute = (type: DiscoveryEntityType, provider: string, externalId: string) => {
+    setSelectedArtist(null);
+    setSelectedAlbum(null);
+    setSelectedPlaylist(null);
+    if (provider === 'local') {
+      navigate(`/${type}/${externalId}`);
+    } else {
+      navigate(`/${type}/${encodeURIComponent(provider)}/${encodeURIComponent(externalId)}`);
     }
   };
 
   useEffect(() => {
     loadAllData();
   }, [tab, songsSort]);
+
+  useEffect(() => {
+    const hasActiveEntries = libraryEntries.some(e =>
+      ['download_queued', 'downloading', 'processing'].includes(e.state),
+    );
+    if (!hasActiveEntries) return;
+    const interval = window.setInterval(() => {
+      void loadLibraryEntries();
+    }, 5000);
+    return () => window.clearInterval(interval);
+  }, [libraryEntries]);
 
   const loadAllData = async () => {
     setLoading(true);
@@ -525,10 +729,10 @@ export default function Library() {
     setHasMoreAlbums(false);
     setLoadingMoreAlbums(false);
     loadingMoreAlbumsRef.current = false;
-    albumsRequestOffsetRef.current = 0;
+    albumsNextCursorRef.current = null;
     setLoadingMoreArtists(false);
     loadingMoreArtistsRef.current = false;
-    artistsRequestOffsetRef.current = 0;
+    artistsNextCursorRef.current = null;
     setLoadingMoreSongs(false);
     loadingMoreSongsRef.current = false;
     songsRequestOffsetRef.current = 0;
@@ -539,7 +743,6 @@ export default function Library() {
           const res = await fetch(url, { credentials: 'same-origin' });
           if (res.ok) return res;
           if (res.status === 401) {
-            // Do not retry 401 Unauthorized continuously
             return res;
           }
           if (attempt < retries) {
@@ -559,16 +762,14 @@ export default function Library() {
     };
 
     try {
-      // Core exposes catalogue data rather than a separate statistics route.
-
-      // 2. Fetch tab data
       if (tab === 'home') {
-        const [songsRes, artistsRes, albumsRes, playlistsRes, favsRes] = await Promise.all([
+        const [songsRes, artistsRes, albumsRes, playlistsRes, favsRes, entriesRes] = await Promise.all([
           fetchWithRetry('/api/songs', 1, 300),
           fetchWithRetry('/api/artists', 1, 300),
           fetchWithRetry('/api/albums', 1, 300),
           fetchWithRetry('/api/playlists', 1, 300),
           fetchWithRetry('/api/favorites', 1, 300).catch(() => null),
+          fetchWithRetry('/api/library/entries', 1, 300).catch(() => null),
         ]);
         if (songsRes.ok) {
           const payload = await songsRes.json().catch(() => ({}));
@@ -576,11 +777,13 @@ export default function Library() {
         }
         if (artistsRes.ok) {
           const payload = await artistsRes.json().catch(() => ({}));
-          setArtists(Array.isArray(payload?.artists) ? payload.artists.map((artist: any) => ({ ...artist, hasArtwork: Boolean(artist.artworkPath) })) : []);
+          const rawArtists = Array.isArray(payload?.artists) ? payload.artists : (Array.isArray(payload?.items) ? payload.items : []);
+          setArtists(rawArtists.map((artist: any) => ({ ...artist, hasArtwork: Boolean(artist.artistArtworkUrl ?? artist.artworkUrl) })));
         }
         if (albumsRes.ok) {
           const payload = await albumsRes.json().catch(() => ({}));
-          setAlbums(Array.isArray(payload?.albums) ? payload.albums.map((album: any) => ({ ...album, artist: album.artistName, hasArtwork: Boolean(album.artworkPath) })) : []);
+          const rawAlbums = Array.isArray(payload?.albums) ? payload.albums : (Array.isArray(payload?.items) ? payload.items : []);
+          setAlbums(rawAlbums.map((album: any) => ({ ...album, artist: album.artistName, hasArtwork: Boolean(album.artworkPath || album.artworkUrl) })));
         }
         if (playlistsRes.ok) {
           const payload = await playlistsRes.json().catch(() => ({}));
@@ -590,11 +793,18 @@ export default function Library() {
           const payload = await favsRes.json().catch(() => ({}));
           if (Array.isArray(payload?.songIds)) setFavoriteIds(new Set(payload.songIds));
         }
+        if (entriesRes && entriesRes.ok) {
+          const payload = await entriesRes.json().catch(() => ({}));
+          if (Array.isArray(payload?.entries)) setLibraryEntries(payload.entries);
+        }
+        if (isDiscoverRoute) {
+          void loadDiscoveryHome();
+        }
       } else {
-        const endpoint = 
-          tab === 'artists' ? `/api/artists?limit=${ARTISTS_PAGE_SIZE}&offset=0` : 
-          tab === 'albums' ? `/api/albums?limit=${ALBUMS_PAGE_SIZE}&offset=0` : 
-          tab === 'songs' ? `/api/songs?limit=${SONGS_PAGE_SIZE}&offset=0&${songsSortQuery}` : 
+        const endpoint =
+          tab === 'artists' ? `/api/artists?limit=${ARTISTS_PAGE_SIZE}` :
+          tab === 'albums' ? `/api/albums?limit=${ALBUMS_PAGE_SIZE}` :
+          tab === 'songs' ? `/api/songs?limit=${SONGS_PAGE_SIZE}&offset=0&${songsSortQuery}` :
           '/api/playlists';
 
         const dataRes = await fetchWithRetry(endpoint, 2, 500);
@@ -620,20 +830,29 @@ export default function Library() {
         const data = await dataRes.json();
 
         if (tab === 'artists') {
-          const firstPage = (Array.isArray(data) ? data : (Array.isArray(data?.artists) ? data.artists : []))
-            .map((artist: any) => ({ ...artist, hasArtwork: Boolean(artist.artworkPath) }));
+          const rawItems = Array.isArray(data)
+            ? data
+            : (Array.isArray(data?.items) ? data.items : (Array.isArray(data?.artists) ? data.artists : []));
+          const firstPage = rawItems.map((artist: any) => ({
+            ...artist,
+            hasArtwork: Boolean(artist.artistArtworkUrl ?? artist.artworkUrl),
+          }));
           setArtists(firstPage);
-          setHasMoreArtists(Boolean(data?.hasMore));
-          artistsRequestOffsetRef.current = firstPage.length;
-        }
-        else if (tab === 'albums') {
-          const firstPage = (Array.isArray(data) ? data : (Array.isArray(data?.albums) ? data.albums : []))
-            .map((album: any) => ({ ...album, artist: album.artistName, hasArtwork: Boolean(album.artworkPath) }));
+          artistsNextCursorRef.current = typeof data?.nextCursor === 'string' ? data.nextCursor : null;
+          setHasMoreArtists(Boolean(data?.nextCursor ?? data?.hasMore));
+        } else if (tab === 'albums') {
+          const rawItems = Array.isArray(data)
+            ? data
+            : (Array.isArray(data?.items) ? data.items : (Array.isArray(data?.albums) ? data.albums : []));
+          const firstPage = rawItems.map((album: any) => ({
+            ...album,
+            artist: album.artistName,
+            hasArtwork: Boolean(album.artworkPath || album.artworkUrl),
+          }));
           setAlbums(firstPage);
-          setHasMoreAlbums(Boolean(data?.hasMore));
-          albumsRequestOffsetRef.current = firstPage.length;
-        }
-        else if (tab === 'songs') {
+          albumsNextCursorRef.current = typeof data?.nextCursor === 'string' ? data.nextCursor : null;
+          setHasMoreAlbums(Boolean(data?.nextCursor ?? data?.hasMore));
+        } else if (tab === 'songs') {
           const firstPage = Array.isArray(data?.items) ? data.items : [];
           setSongs(firstPage);
           setHasMoreSongs(Number(data?.total) > firstPage.length);
@@ -644,9 +863,10 @@ export default function Library() {
               const favs = await favsRes.json().catch(() => ({}));
               if (Array.isArray(favs?.songIds)) setFavoriteIds(new Set(favs.songIds));
             }
-          } catch (e) {}
+          } catch {}
+        } else if (tab === 'playlists') {
+          setPlaylists(Array.isArray(data?.playlists) ? data.playlists : []);
         }
-        else if (tab === 'playlists') setPlaylists(Array.isArray(data?.playlists) ? data.playlists : []);
       }
 
       setLoading(false);
@@ -699,21 +919,27 @@ export default function Library() {
 
 
   const loadMoreArtists = async () => {
-    if (tab !== 'artists' || !hasMoreArtists || loadingMoreArtistsRef.current || loading) return;
+    const cursor = artistsNextCursorRef.current;
+    if (tab !== 'artists' || !hasMoreArtists || !cursor || loadingMoreArtistsRef.current || loading) return;
     loadingMoreArtistsRef.current = true;
     setLoadingMoreArtists(true);
-    const offset = artistsRequestOffsetRef.current;
     try {
-      const response = await fetch(`/api/artists?limit=${ARTISTS_PAGE_SIZE}&offset=${offset}`, { credentials: 'same-origin' });
+      const response = await fetch(`/api/artists?limit=${ARTISTS_PAGE_SIZE}&cursor=${encodeURIComponent(cursor)}`, { credentials: 'same-origin' });
       if (!response.ok) throw new Error(`Failed to load more artists (${response.status})`);
       const payload = await response.json();
-      const nextPage = Array.isArray(payload) ? payload : (Array.isArray(payload?.artists) ? payload.artists : []);
+      const rawNext = Array.isArray(payload)
+        ? payload
+        : (Array.isArray(payload?.items) ? payload.items : (Array.isArray(payload?.artists) ? payload.artists : []));
+      const nextPage = rawNext.map((artist: any) => ({
+        ...artist,
+        hasArtwork: Boolean(artist.artistArtworkUrl ?? artist.artworkUrl),
+      }));
       setArtists(previous => {
         const knownIds = new Set(previous.map(artist => artist.id));
         return [...previous, ...nextPage.filter((artist: any) => !knownIds.has(artist.id))];
       });
-      artistsRequestOffsetRef.current = offset + nextPage.length;
-      setHasMoreArtists(Boolean(payload?.hasMore));
+      artistsNextCursorRef.current = typeof payload?.nextCursor === 'string' ? payload.nextCursor : null;
+      setHasMoreArtists(Boolean(payload?.nextCursor ?? payload?.hasMore));
     } catch (loadError) {
       console.error('Failed to load more artists:', loadError);
     } finally {
@@ -735,21 +961,28 @@ export default function Library() {
 
 
   const loadMoreAlbums = async () => {
-    if (tab !== 'albums' || !hasMoreAlbums || loadingMoreAlbumsRef.current || loading) return;
+    const cursor = albumsNextCursorRef.current;
+    if (tab !== 'albums' || !hasMoreAlbums || !cursor || loadingMoreAlbumsRef.current || loading) return;
     loadingMoreAlbumsRef.current = true;
     setLoadingMoreAlbums(true);
-    const offset = albumsRequestOffsetRef.current;
     try {
-      const response = await fetch(`/api/albums?limit=${ALBUMS_PAGE_SIZE}&offset=${offset}`, { credentials: 'same-origin' });
+      const response = await fetch(`/api/albums?limit=${ALBUMS_PAGE_SIZE}&cursor=${encodeURIComponent(cursor)}`, { credentials: 'same-origin' });
       if (!response.ok) throw new Error(`Failed to load more albums (${response.status})`);
       const payload = await response.json();
-      const nextPage = Array.isArray(payload) ? payload : (Array.isArray(payload?.albums) ? payload.albums : []);
+      const rawNext = Array.isArray(payload)
+        ? payload
+        : (Array.isArray(payload?.items) ? payload.items : (Array.isArray(payload?.albums) ? payload.albums : []));
+      const nextPage = rawNext.map((album: any) => ({
+        ...album,
+        artist: album.artistName,
+        hasArtwork: Boolean(album.artworkPath || album.artworkUrl),
+      }));
       setAlbums(previous => {
         const knownIds = new Set(previous.map(album => album.id));
         return [...previous, ...nextPage.filter((album: any) => !knownIds.has(album.id))];
       });
-      albumsRequestOffsetRef.current = offset + nextPage.length;
-      setHasMoreAlbums(Boolean(payload?.hasMore));
+      albumsNextCursorRef.current = typeof payload?.nextCursor === 'string' ? payload.nextCursor : null;
+      setHasMoreAlbums(Boolean(payload?.nextCursor ?? payload?.hasMore));
     } catch (loadError) {
       console.error('Failed to load more albums:', loadError);
     } finally {
@@ -779,36 +1012,39 @@ export default function Library() {
     setActiveJumpLetter(letter);
     const getKey = (item: any) => jumpKey(tab === 'artists' ? item.name : item.title);
     let availableItems = tab === 'artists' ? artists : albums;
-    let moreAvailable = tab === 'artists' ? hasMoreArtists : hasMoreAlbums;
-    while (moreAvailable && !availableItems.some(item => getKey(item) >= letter)) {
-      const offset = tab === 'artists' ? artistsRequestOffsetRef.current : albumsRequestOffsetRef.current;
+    let cursor = tab === 'artists' ? artistsNextCursorRef.current : albumsNextCursorRef.current;
+    while (cursor && !availableItems.some(item => getKey(item) >= letter)) {
       const endpoint = tab === 'artists'
-        ? `/api/artists?limit=${ARTISTS_PAGE_SIZE}&offset=${offset}`
-        : `/api/albums?limit=${ALBUMS_PAGE_SIZE}&offset=${offset}`;
+        ? `/api/artists?limit=${ARTISTS_PAGE_SIZE}&cursor=${encodeURIComponent(cursor)}`
+        : `/api/albums?limit=${ALBUMS_PAGE_SIZE}&cursor=${encodeURIComponent(cursor)}`;
       try {
         const response = await fetch(endpoint, { credentials: 'same-origin' });
         if (!response.ok) break;
         const payload = await response.json();
-        const page = Array.isArray(payload) ? payload : (Array.isArray(payload?.artists) ? payload.artists : Array.isArray(payload?.albums) ? payload.albums : []);
-        if (!page.length) break;
+        const rawPage = Array.isArray(payload)
+          ? payload
+          : (Array.isArray(payload?.items) ? payload.items : (Array.isArray(payload?.artists) ? payload.artists : Array.isArray(payload?.albums) ? payload.albums : []));
+        if (!rawPage.length) break;
+        cursor = typeof payload?.nextCursor === 'string' ? payload.nextCursor : null;
         if (tab === 'artists') {
+          const mapped = rawPage.map((artist: any) => ({ ...artist, hasArtwork: Boolean(artist.artistArtworkUrl ?? artist.artworkUrl) }));
           setArtists(previous => {
             const ids = new Set(previous.map(item => item.id));
-            return [...previous, ...page.filter((item: any) => !ids.has(item.id))];
+            return [...previous, ...mapped.filter((item: any) => !ids.has(item.id))];
           });
-          artistsRequestOffsetRef.current = offset + page.length;
-          moreAvailable = Boolean(payload?.hasMore);
-          setHasMoreArtists(moreAvailable);
+          artistsNextCursorRef.current = cursor;
+          setHasMoreArtists(Boolean(cursor));
+          availableItems = [...availableItems, ...mapped];
         } else {
+          const mapped = rawPage.map((album: any) => ({ ...album, artist: album.artistName, hasArtwork: Boolean(album.artworkPath || album.artworkUrl) }));
           setAlbums(previous => {
             const ids = new Set(previous.map(item => item.id));
-            return [...previous, ...page.filter((item: any) => !ids.has(item.id))];
+            return [...previous, ...mapped.filter((item: any) => !ids.has(item.id))];
           });
-          albumsRequestOffsetRef.current = offset + page.length;
-          moreAvailable = Boolean(payload?.hasMore);
-          setHasMoreAlbums(moreAvailable);
+          albumsNextCursorRef.current = cursor;
+          setHasMoreAlbums(Boolean(cursor));
+          availableItems = [...availableItems, ...mapped];
         }
-        availableItems = [...availableItems, ...page];
       } catch (error) {
         console.error('Failed to jump to catalogue letter:', error);
         break;
@@ -888,7 +1124,7 @@ export default function Library() {
 
     } catch (error: any) {
       console.error('Failed to delete song:', error);
-      alert(error.message || 'Failed to delete song');
+      showToast(error.message || 'Failed to delete song', 'error');
     }
   };
 
@@ -989,29 +1225,42 @@ export default function Library() {
     const query = search.trim();
     if (!query) {
       setSearchResults([]);
+      setDiscoverySearch(null);
+      setDiscoverySearchLoading(false);
       return;
     }
 
     let cancelled = false;
-    const loadSearchResults = async () => {
+    const timer = window.setTimeout(async () => {
       try {
-        const searchRequest = fetch(`/api/songs?query=${encodeURIComponent(query)}&limit=100`)
-          .then(async res => {
-            if (res.ok && res.headers.get('content-type')?.includes('application/json')) {
-              const payload = await res.json();
-              return Array.isArray(payload?.items)
-                ? payload.items.map((song: any) => ({ ...song, type: 'song' }))
-                : [];
-            }
-            return [];
+        if (isDiscoverRoute) {
+          setDiscoverySearchLoading(true);
+          const res = await fetch(`/api/discovery/search?q=${encodeURIComponent(query)}`, {
+            credentials: 'same-origin',
           });
+          if (!cancelled && res.ok) {
+            const payload = await res.json();
+            setDiscoverySearch(payload);
+          }
+          if (!cancelled) setDiscoverySearchLoading(false);
+        }
 
-        // Playlists are already part of the Library's accessible playlist catalogue,
-        // but are intentionally not part of the shared /api/search response.
+        const searchRequest = fetch(`/api/songs?query=${encodeURIComponent(query)}&limit=100`, {
+          credentials: 'same-origin',
+        }).then(async res => {
+          if (res.ok && res.headers.get('content-type')?.includes('application/json')) {
+            const payload = await res.json();
+            return Array.isArray(payload?.items)
+              ? payload.items.map((song: any) => ({ ...song, type: 'song' }))
+              : [];
+          }
+          return [];
+        });
+
         const playlistRequest = (tab === 'home' || tab === 'playlists')
           ? fetch('/api/playlists', { credentials: 'same-origin' })
               .then(async res => res.ok && res.headers.get('content-type')?.includes('application/json')
-                ? await res.json()
+                ? (await res.json())?.playlists ?? []
                 : [])
               .catch(() => [])
           : Promise.resolve([]);
@@ -1030,13 +1279,18 @@ export default function Library() {
           ...matchingPlaylists,
         ]);
       } catch (err) {
-        if (!cancelled) console.error('Search failed:', err);
+        if (!cancelled) {
+          setDiscoverySearchLoading(false);
+          console.error('Search failed:', err);
+        }
       }
-    };
+    }, 220);
 
-    void loadSearchResults();
-    return () => { cancelled = true; };
-  }, [search, tab]);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [search, tab, isDiscoverRoute]);
 
   const visibleSearchResults = searchResults.filter((item: any) => {
     if (tab === 'home') return ['playlist', 'artist', 'album', 'song'].includes(item.type);
@@ -1056,7 +1310,7 @@ export default function Library() {
       const librariesPayload = await libsRes.json();
       const libs = Array.isArray(librariesPayload?.libraries) ? librariesPayload.libraries : [];
       if (libs.length === 0) {
-        alert('No libraries configured. Please add a library in Settings first.');
+        showToast('No libraries configured. Please add a library in Settings first.', 'error');
         setScanning(false);
         return;
       }
@@ -1072,7 +1326,7 @@ export default function Library() {
       }, 2000);
     } catch (e: any) {
       console.error(e);
-      alert(e.message || 'Library scan failed');
+      showToast(e.message || 'Library scan failed', 'error');
       setScanning(false);
     }
   };
@@ -1080,7 +1334,7 @@ export default function Library() {
   const openArtist = async (artistId: number) => {
     try {
       const [artistResponse, albumsResponse, songsResponse] = await Promise.all([
-        fetch('/api/artists', { credentials: 'same-origin' }),
+        fetch(`/api/artists/${artistId}`, { credentials: 'same-origin' }),
         fetch('/api/albums', { credentials: 'same-origin' }),
         fetch(`/api/songs?artistId=${artistId}&limit=500&sort=title`, { credentials: 'same-origin' }),
       ]);
@@ -1090,16 +1344,17 @@ export default function Library() {
         albumsResponse.json(),
         songsResponse.json(),
       ]);
-      const artistList = Array.isArray(artistPayload?.artists) ? artistPayload.artists : [];
-      const artistRecord = artistList.find((item: any) => item.id === artistId);
-      const artist = artistRecord ? { ...artistRecord, hasArtwork: Boolean(artistRecord.artworkPath) } : null;
+      const artistRecord = artistPayload?.artist ?? artistPayload;
+      const artist = artistRecord?.id
+        ? { ...artistRecord, hasArtwork: Boolean(artistRecord.artistArtworkUrl ?? artistRecord.artworkUrl) }
+        : null;
       if (!artist) throw new Error('Artist not found');
       const artistSongs = Array.isArray(songsPayload?.items) ? songsPayload.items : [];
-      const albumList = Array.isArray(albumsPayload?.albums) ? albumsPayload.albums : [];
+      const albumList = Array.isArray(albumsPayload?.albums) ? albumsPayload.albums : (Array.isArray(albumsPayload?.items) ? albumsPayload.items : []);
       const mappedAlbums = albumList.map((album: any) => ({
         ...album,
         artist: album.artistName,
-        hasArtwork: Boolean(album.artworkPath),
+        hasArtwork: Boolean(album.artworkPath || album.artworkUrl),
       }));
       setAlbums(mappedAlbums);
       const albumIds = new Set(artistSongs.map((song: any) => song.albumId).filter((id: any) => Number.isInteger(id)));
@@ -1110,34 +1365,35 @@ export default function Library() {
       setSelectedPlaylist(null);
     } catch (e: any) {
       console.error(e);
-      alert(e.message || 'Could not load artist details');
+      showToast(e.message || 'Could not load artist details', 'error');
     }
   };
 
   const openAlbum = async (albumId: number) => {
     try {
       const [albumResponse, songsResponse] = await Promise.all([
-        fetch('/api/albums', { credentials: 'same-origin' }),
+        fetch(`/api/albums/${albumId}`, { credentials: 'same-origin' }),
         fetch(`/api/songs?albumId=${albumId}&limit=500&sort=title`, { credentials: 'same-origin' }),
       ]);
       if (!albumResponse.ok || !songsResponse.ok) throw new Error('Failed to load album catalogue');
       const [albumPayload, songsPayload] = await Promise.all([albumResponse.json(), songsResponse.json()]);
-      const albumList = Array.isArray(albumPayload?.albums) ? albumPayload.albums : [];
-      const albumRecord = albumList.find((item: any) => item.id === albumId);
-      const album = albumRecord ? { ...albumRecord, artist: albumRecord.artistName, hasArtwork: Boolean(albumRecord.artworkPath) } : null;
+      const albumRecord = albumPayload?.album ?? albumPayload;
+      const album = albumRecord?.id
+        ? { ...albumRecord, artist: albumRecord.artistName, hasArtwork: Boolean(albumRecord.artworkPath || albumRecord.artworkUrl) }
+        : null;
       if (!album) throw new Error('Album not found');
       const albumSongs = Array.isArray(songsPayload?.items) ? songsPayload.items : [];
       setSelectedAlbum({
         ...album,
         songs: albumSongs,
         artist: album.artist || albumSongs[0]?.artist || 'Unknown Artist',
-        artworkUrl: album.artworkPath ? `/api/albums/${album.id}/artwork` : (albumSongs.find((song: any) => song.artworkUrl)?.artworkUrl || null),
+        artworkUrl: album.artworkUrl || (album.artworkPath ? `/api/albums/${album.id}/artwork` : (albumSongs.find((song: any) => song.artworkUrl)?.artworkUrl || null)),
       });
       setSelectedArtist(null);
       setSelectedPlaylist(null);
     } catch (e: any) {
       console.error(e);
-      alert(e.message || 'Could not load album details');
+      showToast(e.message || 'Could not load album details', 'error');
     }
   };
 
@@ -1156,25 +1412,39 @@ export default function Library() {
       setSelectedAlbum(null);
     } catch (e: any) {
       console.error(e);
-      alert(e.message || 'Could not load playlist details');
+      showToast(e.message || 'Could not load playlist details', 'error');
     }
   };
+
+  // Synchronize direct URL deep links (/artist/:id, /album/:id, /playlist/:id)
+  useEffect(() => {
+    if (routeParams.provider) return;
+    const numericId = routeParams.id ? Number.parseInt(routeParams.id, 10) : NaN;
+    if (!Number.isInteger(numericId) || numericId <= 0) return;
+    if (location.pathname.startsWith('/artist/')) {
+      void openArtist(numericId);
+    } else if (location.pathname.startsWith('/album/')) {
+      void openAlbum(numericId);
+    } else if (location.pathname.startsWith('/playlist/')) {
+      void openPlaylist(numericId);
+    }
+  }, [location.pathname, routeParams.id, routeParams.provider]);
 
   const addToQueue = async (songId: number) => {
     try {
       const activeRoomsRes = await fetch('/api/karaoke/sessions');
       if (!activeRoomsRes.ok || !activeRoomsRes.headers.get('content-type')?.includes('application/json')) {
-        alert("No active karaoke rooms found. Please host or join a room first from Karaoke Rooms.");
+        showToast('No active karaoke rooms found. Please host or join a room first.', 'info');
         return;
       }
       const roomsPayload = await activeRoomsRes.json();
       const rooms = Array.isArray(roomsPayload?.sessions) ? roomsPayload.sessions : [];
       if (rooms.length === 0) {
-        alert("No active karaoke rooms found. Please host or join a room first from Karaoke Rooms.");
+        showToast('No active karaoke rooms found. Please host or join a room first.', 'info');
         return;
       }
       const sessionId = rooms[0].id;
-      
+
       const res = await fetch(`/api/karaoke/sessions/${sessionId}/queue`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1184,11 +1454,11 @@ export default function Library() {
         setQueuedSongId(songId);
         setTimeout(() => setQueuedSongId(null), 2000);
       } else {
-        alert('Failed to add to room queue');
+        showToast('Failed to add song to room queue', 'error');
       }
     } catch (e) {
       console.error(e);
-      alert('Failed to add song to queue');
+      showToast('Failed to add song to queue', 'error');
     }
   };
 
@@ -1197,20 +1467,19 @@ export default function Library() {
       setPlayingAll(true);
       const activeRoomsRes = await fetch('/api/karaoke/sessions');
       if (!activeRoomsRes.ok || !activeRoomsRes.headers.get('content-type')?.includes('application/json')) {
-        alert("No active karaoke rooms found. Please host or join a room first from Karaoke Rooms.");
+        showToast('No active karaoke rooms found. Please host or join a room first.', 'info');
         setPlayingAll(false);
         return;
       }
       const roomsPayload = await activeRoomsRes.json();
       const rooms = Array.isArray(roomsPayload?.sessions) ? roomsPayload.sessions : [];
       if (rooms.length === 0) {
-        alert("No active karaoke rooms found. Please host or join a room first from Karaoke Rooms.");
+        showToast('No active karaoke rooms found. Please host or join a room first.', 'info');
         setPlayingAll(false);
         return;
       }
       const sessionId = rooms[0].id;
 
-      // Ensure we have playlist songs
       let targetSongs = playlist.songs;
       if (!targetSongs) {
         const pRes = await fetch(`/api/playlists/${playlist.id}`);
@@ -1222,12 +1491,11 @@ export default function Library() {
 
       const playableSongs = (targetSongs || []).filter((s: any) => !s.isUnavailable && s.id > 0);
       if (playableSongs.length === 0) {
-        alert("This playlist has no available songs to play.");
+        showToast('This playlist has no available songs to play.', 'info');
         setPlayingAll(false);
         return;
       }
 
-      // Add each available song sequentially into room queue
       let count = 0;
       for (const s of playableSongs) {
         await fetch(`/api/karaoke/sessions/${sessionId}/queue`, {
@@ -1238,10 +1506,10 @@ export default function Library() {
         count++;
       }
 
-      alert(`Added ${count} songs from "${playlist.name}" to the active Karaoke room queue!`);
+      showToast(`Added ${count} songs from "${playlist.name}" to the active karaoke room queue.`, 'success');
     } catch (e: any) {
       console.error(e);
-      alert('Failed to play all songs in room');
+      showToast('Failed to play all songs in room', 'error');
     } finally {
       setPlayingAll(false);
     }
@@ -1279,7 +1547,7 @@ export default function Library() {
       setPlaylists(prev => [completeClone, ...prev]);
       setStats(prev => ({ ...prev, playlists: prev.playlists + 1 }));
     } catch (e: any) {
-      alert(e.message || 'Failed to duplicate playlist');
+      showToast(e.message || 'Failed to duplicate playlist', 'error');
     }
   };
 
@@ -1299,7 +1567,7 @@ export default function Library() {
       }
       setPlaylists(prev => prev.map(p => p.id === playlist.id ? { ...p, songCount: 0, songs: [] } : p));
     } catch (e: any) {
-      alert(e.message || 'Failed to clear playlist');
+      showToast(e.message || 'Failed to clear playlist', 'error');
       if (selectedPlaylist?.id === playlist.id) void openPlaylist(playlist.id);
     }
   };
@@ -1322,7 +1590,7 @@ export default function Library() {
       setPlaylists(prev => prev.filter(p => p.id !== playlist.id));
       setStats(prev => ({ ...prev, playlists: Math.max(0, prev.playlists - 1) }));
     } catch (e: any) {
-      alert(e.message || 'Failed to delete playlist');
+      showToast(e.message || 'Failed to delete playlist', 'error');
     }
   };
 
@@ -1346,7 +1614,7 @@ export default function Library() {
       }
       setPlaylists(prev => prev.map(p => p.id === playlistId ? { ...p, ...updated, coverImageUrl: newImageUrl } : p));
     } catch (e: any) {
-      alert(e.message || 'Failed to upload cover image');
+      showToast(e.message || 'Failed to upload cover image', 'error');
     }
   };
 
@@ -1366,7 +1634,7 @@ export default function Library() {
       }
       setPlaylists(prev => prev.map(p => p.id === playlistId ? { ...p, coverPath: null, coverImageUrl: null } : p));
     } catch (e: any) {
-      alert(e.message || 'Failed to remove cover');
+      showToast(e.message || 'Failed to remove cover', 'error');
     }
   };
 
@@ -1392,7 +1660,7 @@ export default function Library() {
         return p;
       }));
     } catch (e: any) {
-      alert(e.message || 'Failed to remove song');
+      showToast(e.message || 'Failed to remove song', 'error');
     }
   };
 
@@ -1405,15 +1673,12 @@ export default function Library() {
     const targetIndex = direction === 'up' ? currentIndex - 1 : currentIndex + 1;
     if (targetIndex < 0 || targetIndex >= currentSongs.length) return;
 
-    // Swap items locally
     const [moved] = currentSongs.splice(currentIndex, 1);
     currentSongs.splice(targetIndex, 0, moved);
 
-    // Recalculate positions
     const reordered = currentSongs.map((s, idx) => ({ ...s, position: idx }));
     setSelectedPlaylist({ ...selectedPlaylist, songs: reordered });
 
-    // Persist the complete occurrence order. Roll back the optimistic update if the API rejects it.
     try {
       const songOrders = reordered.map((s, idx) => ({
         playlistSongId: s.playlistSongId,
@@ -1432,7 +1697,7 @@ export default function Library() {
       setSelectedPlaylist((prev) => prev?.id === selectedPlaylist.id
         ? { ...prev, songs: currentSongs }
         : prev);
-      alert(e instanceof Error ? e.message : 'Failed to save playlist order');
+      showToast(e instanceof Error ? e.message : 'Failed to save playlist order', 'error');
     }
   };
 
@@ -1456,7 +1721,7 @@ export default function Library() {
                     e.stopPropagation();
                     openArtist(art.id);
                   }}
-                  className="text-zinc-300 hover:text-[#F472B6] hover:underline transition-colors text-left"
+                  className="text-zinc-300 hover:text-[var(--accent)] hover:underline transition-colors text-left"
                 >
                   {art.name}
                 </button>
@@ -1471,6 +1736,167 @@ export default function Library() {
     }
     return <span className="text-zinc-300">{item.artist || 'Unknown Artist'}</span>;
   };
+
+  const toastBanner = toast ? (
+    <div
+      role="status"
+      aria-live="polite"
+      className={`mb-4 flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-xs font-medium ${
+        toast.type === 'error'
+          ? 'border-red-500/30 bg-red-950/40 text-red-200'
+          : toast.type === 'success'
+            ? 'border-emerald-500/30 bg-emerald-950/40 text-emerald-200'
+            : 'border-white/10 bg-[#141622] text-zinc-200'
+      }`}
+    >
+      <span>{toast.message}</span>
+      <button
+        type="button"
+        onClick={() => setToast(null)}
+        className="rounded-lg p-1 text-zinc-400 hover:bg-white/10 hover:text-white"
+        aria-label="Dismiss message"
+      >
+        <X className="h-3.5 w-3.5" />
+      </button>
+    </div>
+  ) : null;
+
+  const replaceSourceModalElement = replaceSourceModal.isOpen ? (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+      <div
+        className="w-full max-w-lg bg-[#141622] border border-white/10 rounded-2xl shadow-2xl overflow-hidden flex flex-col"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="px-6 py-5 border-b border-white/5 flex items-center justify-between">
+          <div>
+            <h2 className="text-lg font-bold text-white tracking-tight">Replace Audio</h2>
+            <p className="text-xs text-zinc-400 mt-0.5 truncate max-w-sm">
+              {replaceSourceModal.songTitle} {replaceSourceModal.songArtist ? `• ${replaceSourceModal.songArtist}` : ''}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setReplaceSourceModal(prev => ({ ...prev, isOpen: false, error: null, successMsg: null }))}
+            className="p-1.5 text-zinc-400 hover:text-white hover:bg-white/5 rounded-lg transition-colors cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <div className="p-6 space-y-4">
+          <p className="text-xs text-zinc-300 leading-relaxed">
+            Provide the YouTube URL of the official recording. Yimly will download the replacement, regenerate the instrumental track, and update files safely while preserving all existing song metadata, playlist links, and favourites.
+          </p>
+
+          <div>
+            <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
+              YouTube Recording URL
+            </label>
+            <input
+              type="text"
+              placeholder="https://www.youtube.com/watch?v=..."
+              value={replaceSourceModal.youtubeUrl}
+              onChange={(e) => setReplaceSourceModal(prev => ({ ...prev, youtubeUrl: e.target.value, error: null }))}
+              className="w-full px-3.5 py-2.5 bg-[#0D0E15] border border-white/10 rounded-xl text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-[var(--accent)] focus:ring-1 focus:ring-[var(--accent)] transition-all"
+              disabled={replaceSourceModal.loading}
+              autoFocus
+            />
+          </div>
+
+          {replaceSourceModal.error && (
+            <div className="p-3 bg-red-500/10 border border-red-500/20 rounded-xl flex items-start gap-2 text-xs text-red-400">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{replaceSourceModal.error}</span>
+            </div>
+          )}
+
+          {replaceSourceModal.successMsg && (
+            <div className="p-3 bg-emerald-500/10 border border-emerald-500/20 rounded-xl flex items-start gap-2 text-xs text-emerald-400">
+              <Check className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{replaceSourceModal.successMsg}</span>
+            </div>
+          )}
+
+          <div className="pt-2 flex items-center justify-end gap-3">
+            <button
+              type="button"
+              onClick={() => setReplaceSourceModal(prev => ({ ...prev, isOpen: false, error: null, successMsg: null }))}
+              disabled={replaceSourceModal.loading}
+              className="px-4 py-2 text-xs font-semibold text-zinc-400 hover:text-white rounded-xl hover:bg-white/5 transition-colors cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={handleExecuteReplaceSource}
+              disabled={replaceSourceModal.loading || !replaceSourceModal.youtubeUrl.trim()}
+              className="px-4 py-2 bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 text-white text-xs font-bold rounded-xl transition-all flex items-center gap-2 shadow-lg cursor-pointer"
+            >
+              {replaceSourceModal.loading ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <span>Replacing Audio…</span>
+                </>
+              ) : (
+                <>
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Replace Audio</span>
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  ) : null;
+
+  const externalEntityDetail: { type: DiscoveryEntityType; provider: string; externalId: string } | null = (() => {
+    if (routeParams.provider && routeParams.externalId) {
+      if (location.pathname.startsWith('/artist/')) return { type: 'artist', provider: routeParams.provider, externalId: routeParams.externalId };
+      if (location.pathname.startsWith('/album/')) return { type: 'album', provider: routeParams.provider, externalId: routeParams.externalId };
+      if (location.pathname.startsWith('/playlist/')) return { type: 'playlist', provider: routeParams.provider, externalId: routeParams.externalId };
+      if (location.pathname.startsWith('/song/')) return { type: 'song', provider: routeParams.provider, externalId: routeParams.externalId };
+    }
+    if (!routeParams.provider && routeParams.id && location.pathname.startsWith('/song/')) {
+      return { type: 'song', provider: 'local', externalId: routeParams.id };
+    }
+    return null;
+  })();
+
+  if (externalEntityDetail) {
+    return (
+      <>
+        <div className="w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 pt-4">
+          {toastBanner}
+        </div>
+        <YimlyEntityDetailView
+          type={externalEntityDetail.type}
+          provider={externalEntityDetail.provider}
+          externalId={externalEntityDetail.externalId}
+          onBack={() => navigate(-1)}
+          onOpenEntity={handleOpenEntityRoute}
+          onPlayLocalSong={handlePlayLocalSongById}
+          onLibraryChanged={() => {
+            void loadDiscoveryHome();
+            void loadLibraryEntries();
+          }}
+          onReplaceAudio={(songId, songTitle, songArtist) =>
+            setReplaceSourceModal({
+              isOpen: true,
+              songId,
+              songTitle,
+              songArtist,
+              youtubeUrl: '',
+              loading: false,
+              error: null,
+              successMsg: null,
+            })
+          }
+        />
+        {replaceSourceModalElement}
+      </>
+    );
+  }
 
   // -----------------------------------------------------------------
   // VIEW: Selected Playlist Drill-down
@@ -1577,8 +2003,12 @@ export default function Library() {
   if (selectedArtist) {
     return (
       <div className="p-6 md:p-10 max-w-6xl mx-auto space-y-8">
+        {toastBanner}
         <button 
-          onClick={() => setSelectedArtist(null)}
+          onClick={() => {
+            if (routeParams.id) navigate(-1);
+            else setSelectedArtist(null);
+          }}
           className="inline-flex items-center gap-2 text-sm text-zinc-400 hover:text-white transition-colors"
         >
           <ArrowLeft className="w-4 h-4" /> Back to Library
@@ -1586,22 +2016,19 @@ export default function Library() {
 
         {/* Artist Hero */}
         <div className="flex flex-col sm:flex-row items-center sm:items-start gap-6 bg-[#141622] p-8 rounded-3xl border border-white/5 shadow-xl">
-          <div className="w-28 h-28 rounded-full bg-gradient-to-br from-[#1E2033] to-[#12131F] flex items-center justify-center shrink-0 border border-white/10 shadow-lg shadow-[#F472B6]/10 overflow-hidden relative">
-            <Mic className="w-12 h-12 text-[#F472B6] absolute" />
-            {!artistArtworkErrors[selectedArtist.id] && (
-              <img
-                key={`${selectedArtist.id}-${artistArtworkVersions[selectedArtist.id] || 0}`}
-                src={`/api/artists/${selectedArtist.id}/artwork${artistArtworkVersions[selectedArtist.id] ? `?v=${artistArtworkVersions[selectedArtist.id]}` : ''}`}
-                alt={selectedArtist.name}
-                className="relative z-10 h-full w-full object-cover yk-artwork-image"
-                onError={() => {
-                  setArtistArtworkErrors(prev => ({ ...prev, [selectedArtist.id]: true }));
-                }}
-              />
-            )}
+          <div className="w-28 h-28 rounded-full bg-gradient-to-br from-[#1E2033] to-[#12131F] flex items-center justify-center shrink-0 border border-white/10 shadow-lg overflow-hidden relative">
+            <SafeArtwork
+              src={resolveArtistArtworkSrc(selectedArtist, artistArtworkVersions[selectedArtist.id] || 0)}
+              alt={selectedArtist.name}
+              kind="artist"
+              className="h-full w-full"
+              iconClassName="w-12 h-12 text-[var(--accent)]"
+              externalError={Boolean(artistArtworkErrors[selectedArtist.id])}
+              onError={() => setArtistArtworkErrors(prev => ({ ...prev, [selectedArtist.id]: true }))}
+            />
           </div>
           <div className="text-center sm:text-left flex-1">
-            <span className="text-xs uppercase tracking-widest text-[#F472B6] font-bold">Artist</span>
+            <span className="text-xs uppercase tracking-widest text-[var(--accent)] font-bold">Artist</span>
             <h1 className="text-3xl md:text-4xl font-extrabold text-white mt-1 mb-2">{selectedArtist.name}</h1>
             <p className="text-sm text-zinc-400 font-medium mb-2">
               {selectedArtist.albums?.length || 0} Albums • {selectedArtist.songs?.length || 0} Songs
@@ -1618,7 +2045,7 @@ export default function Library() {
                     hasArtwork: s.hasArtwork,
                     variant: s.variant,
                   })), 0)}
-                  className="px-4 py-2 bg-[#F472B6] hover:bg-[#DB2777] text-white text-xs font-bold rounded-xl transition-all flex items-center gap-2 shadow-lg shadow-[#F472B6]/25 active:scale-95"
+                  className="px-4 py-2 bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-bold rounded-xl transition-all flex items-center gap-2 shadow-lg active:scale-95"
                 >
                   <Play className="w-3.5 h-3.5 fill-current" />
                   <span>Play All Songs</span>
@@ -1634,8 +2061,8 @@ export default function Library() {
             <div className="flex items-center justify-between gap-3">
               <h2 className="text-xl font-bold text-white tracking-tight">Discography & Albums</h2>
               <div className="inline-flex rounded-lg border border-white/10 bg-[#141622] p-1">
-                <button type="button" onClick={() => setEntityCardLayout('grid')} aria-pressed={entityCardLayout === 'grid'} className={`rounded-md px-3 py-1.5 text-xs ${entityCardLayout === 'grid' ? 'bg-[#F472B6] text-white' : 'text-zinc-400 hover:text-white'}`}>Grid</button>
-                <button type="button" onClick={() => setEntityCardLayout('list')} aria-pressed={entityCardLayout === 'list'} className={`rounded-md px-3 py-1.5 text-xs ${entityCardLayout === 'list' ? 'bg-[#F472B6] text-white' : 'text-zinc-400 hover:text-white'}`}>List</button>
+                <button type="button" onClick={() => setEntityCardLayout('grid')} aria-pressed={entityCardLayout === 'grid'} className={`rounded-md px-3 py-1.5 text-xs ${entityCardLayout === 'grid' ? 'bg-[var(--accent)] text-white' : 'text-zinc-400 hover:text-white'}`}>Grid</button>
+                <button type="button" onClick={() => setEntityCardLayout('list')} aria-pressed={entityCardLayout === 'list'} className={`rounded-md px-3 py-1.5 text-xs ${entityCardLayout === 'list' ? 'bg-[var(--accent)] text-white' : 'text-zinc-400 hover:text-white'}`}>List</button>
               </div>
             </div>
             <div className={entityCardLayout === 'grid' ? 'grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4' : 'flex flex-col gap-2'}>
@@ -1667,6 +2094,7 @@ export default function Library() {
                           isCurrent={isCurrent}
                           isPlaying={isThisPlaying}
                           onPlay={() => handlePlayInJukebox(song, selectedArtist.songs, idx)}
+                          onOpenDetail={() => handleOpenEntityRoute('song', 'local', String(song.id))}
                           onOpenLyrics={(format) => setEditorState({ isOpen: true, songId: song.id, title: song.title, format })}
                       />
                       </td>
@@ -1685,6 +2113,7 @@ export default function Library() {
           onClose={() => setEditorState(prev => ({ ...prev, isOpen: false }))}
           onSave={handleLyricsUpdated}
         />
+        {replaceSourceModalElement}
       </div>
     );
   }
@@ -1695,30 +2124,29 @@ export default function Library() {
   if (selectedAlbum) {
     return (
       <div className="p-6 md:p-10 max-w-6xl mx-auto space-y-8">
+        {toastBanner}
         <button 
-          onClick={() => setSelectedAlbum(null)}
+          onClick={() => {
+            if (routeParams.id) navigate(-1);
+            else setSelectedAlbum(null);
+          }}
           className="inline-flex items-center gap-2 text-sm text-zinc-400 hover:text-white transition-colors"
         >
           <ArrowLeft className="w-4 h-4" /> Back to Library
         </button>
 
         <div className="flex flex-col sm:flex-row items-center sm:items-start gap-6 bg-[#141622] p-8 rounded-3xl border border-white/5 shadow-xl">
-          <div className="w-32 h-32 rounded-2xl bg-gradient-to-br from-[#1E2033] to-[#12131F] flex items-center justify-center shrink-0 border border-white/10 shadow-lg shadow-[#F472B6]/10 overflow-hidden">
-            {selectedAlbum.hasArtwork ? (
-              <img
-                src={`/api/albums/${selectedAlbum.id}/artwork`}
-                alt={selectedAlbum.title}
-                className="w-full h-full object-cover yk-artwork-image"
-                onError={(e) => {
-                  (e.target as HTMLElement).style.display = 'none';
-                }}
-              />
-            ) : (
-              <Disc className="w-16 h-16 text-[#F472B6]" />
-            )}
+          <div className="w-32 h-32 rounded-2xl bg-gradient-to-br from-[#1E2033] to-[#12131F] flex items-center justify-center shrink-0 border border-white/10 shadow-lg overflow-hidden">
+            <SafeArtwork
+              src={resolveAlbumArtworkSrc(selectedAlbum)}
+              alt={selectedAlbum.title}
+              kind="album"
+              className="w-full h-full"
+              iconClassName="w-16 h-16 text-[var(--accent)]"
+            />
           </div>
           <div className="text-center sm:text-left flex-1">
-            <span className="text-xs uppercase tracking-widest text-[#F472B6] font-bold">Album</span>
+            <span className="text-xs uppercase tracking-widest text-[var(--accent)] font-bold">Album</span>
             <h1 className="text-3xl md:text-4xl font-extrabold text-white mt-1 mb-1">{selectedAlbum.title}</h1>
             <p className="text-zinc-300 font-medium text-base mb-1">{selectedAlbum.artist}</p>
             <p className="text-xs text-zinc-400 mb-4">
@@ -1735,7 +2163,7 @@ export default function Library() {
                   hasArtwork: s.hasArtwork,
                   variant: s.variant,
                 })), 0)}
-                className="px-4 py-2 bg-[#F472B6] hover:bg-[#DB2777] text-white text-xs font-bold rounded-xl transition-all inline-flex items-center gap-2 shadow-lg shadow-[#F472B6]/25 active:scale-95"
+                className="px-4 py-2 bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-bold rounded-xl transition-all inline-flex items-center gap-2 shadow-lg active:scale-95"
               >
                 <Play className="w-3.5 h-3.5 fill-current" />
                 <span>Play Album</span>
@@ -1762,6 +2190,7 @@ export default function Library() {
                         isCurrent={isCurrent}
                         isPlaying={isThisPlaying}
                         onPlay={() => handlePlayInJukebox(song, selectedAlbum.songs, idx)}
+                        onOpenDetail={() => handleOpenEntityRoute('song', 'local', String(song.id))}
                         onOpenLyrics={(format) => setEditorState({ isOpen: true, songId: song.id, title: song.title, format })}
                         
                         leading={<span className="w-6 shrink-0 text-center font-mono text-xs text-zinc-500">{song.trackNumber || idx + 1}</span>}
@@ -1781,6 +2210,7 @@ export default function Library() {
           onClose={() => setEditorState(prev => ({ ...prev, isOpen: false }))}
           onSave={handleLyricsUpdated}
         />
+        {replaceSourceModalElement}
       </div>
     );
   }
@@ -1790,17 +2220,19 @@ export default function Library() {
   // -----------------------------------------------------------------
   return (
     <div className="w-full max-w-[1600px] mx-auto p-4 sm:p-6 lg:p-8 xl:p-10 pb-24 md:pb-8 space-y-7">
+      {toastBanner}
+
       {/* Search */}
       <div className="flex justify-end">
         <div className="flex items-center gap-3 w-full md:w-auto">
-          <div className="relative flex-1 md:w-80">
+          <div className="relative flex-1 md:w-96">
             <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400" />
             <input 
               type="text" 
-              placeholder="Search playlists, artists, albums, or songs..."
+              placeholder={isDiscoverRoute ? 'Search songs, albums, artists, or playlists...' : 'Search playlists, artists, albums, or songs...'}
               value={search}
               onChange={e => setSearch(e.target.value)}
-              className="w-full pl-10 pr-4 py-2.5 bg-[#141622] border border-white/10 rounded-full text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-[#F472B6] focus:ring-1 focus:ring-[#F472B6] transition-all"
+              className="w-full pl-10 pr-4 py-2.5 bg-[#141622] border border-white/10 rounded-full text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-[var(--accent)] focus:ring-1 focus:ring-[var(--accent)] transition-all"
             />
           </div>
           {user?.role === 'admin' && (
@@ -1809,7 +2241,7 @@ export default function Library() {
               disabled={scanning}
               className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#1C1E2D] hover:bg-[#25283C] text-white rounded-full text-xs font-semibold border border-white/10 transition-colors disabled:opacity-50 shrink-0"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${scanning ? 'animate-spin text-[#F472B6]' : ''}`} />
+              <RefreshCw className={`w-3.5 h-3.5 ${scanning ? 'animate-spin text-[var(--accent)]' : ''}`} />
               <span>{scanning ? 'Scanning...' : 'Scan Media'}</span>
             </button>
           )}
@@ -1838,13 +2270,29 @@ export default function Library() {
       {/* Loading state */}
       {loading && !error && (
         <div className="py-24 text-center">
-          <RefreshCw className="w-8 h-8 text-[#F472B6] animate-spin mx-auto mb-3" />
+          <RefreshCw className="w-8 h-8 text-[var(--accent)] animate-spin mx-auto mb-3" />
           <p className="text-zinc-400 text-sm">Loading media catalog...</p>
         </div>
       )}
 
-      {/* Search results view if searching */}
-      {search.trim() && !loading && (
+      {/* Unified Discover search results */}
+      {isDiscoverRoute && search.trim() && !loading && !error && (
+        <YimlyDiscoverySection
+          home={discoveryHome}
+          loading={discoveryLoading}
+          searchQuery={search}
+          searchData={discoverySearch}
+          searchLoading={discoverySearchLoading}
+          busyKeys={busyDiscoveryKeys}
+          onOpenEntity={handleOpenEntityRoute}
+          onPlayLocalSong={handlePlayLocalSongById}
+          onSaveToLibrary={handleSaveDiscoveryEntry}
+          onDownloadItem={handleDownloadDiscoveryItem}
+        />
+      )}
+
+      {/* Local library search results view when searching outside Discover */}
+      {!isDiscoverRoute && search.trim() && !loading && (
         <div className="space-y-4">
           <h2 className="text-lg font-bold text-white">Search Results for "{search}"</h2>
           <div className="min-w-0 w-full overflow-hidden rounded-xl border border-white/[0.06] bg-[#141416]">
@@ -1878,6 +2326,7 @@ export default function Library() {
                           isCurrent={jukeboxCurrentSong?.id === item.id}
                           isPlaying={jukeboxCurrentSong?.id === item.id && jukeboxIsPlaying}
                           onPlay={() => handlePlayInJukebox(item)}
+                          onOpenDetail={() => handleOpenEntityRoute('song', 'local', String(item.id))}
                           onOpenLyrics={(format) => setEditorState({ isOpen: true, songId: item.id, title: item.title, format })}
                           artistContent={renderArtistLinks(item)}
                         />
@@ -1916,14 +2365,126 @@ export default function Library() {
         </div>
       )}
 
-      {!loading && !error && (
+      {!loading && !error && !(isDiscoverRoute && search.trim()) && (
 
         <>
 
           {/* Jukebox Overview Dashboard */}
           {tab === 'home' && (() => {
+            const isEntryUnavailable = (entry: LibraryEntryDto) => !getCatalogueStateVisual(entry.state).isPlayable;
+            const visibleLibraryEntries = showUnavailableEntries
+              ? libraryEntries
+              : libraryEntries.filter(entry => !isEntryUnavailable(entry));
+            const unavailableCount = libraryEntries.filter(isEntryUnavailable).length;
+
             return (
               <div className="space-y-10">
+                {isDiscoverRoute && (
+                  <YimlyDiscoverySection
+                    home={discoveryHome}
+                    loading={discoveryLoading}
+                    searchQuery=""
+                    searchData={null}
+                    searchLoading={false}
+                    busyKeys={busyDiscoveryKeys}
+                    onOpenEntity={handleOpenEntityRoute}
+                    onPlayLocalSong={handlePlayLocalSongById}
+                    onSaveToLibrary={handleSaveDiscoveryEntry}
+                    onDownloadItem={handleDownloadDiscoveryItem}
+                  />
+                )}
+
+                {libraryEntries.length > 0 && (
+                  <section className="space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-2.5">
+                        <BookmarkCheck className="h-5 w-5 text-[var(--accent)]" />
+                        <div>
+                          <h2 className="text-xl font-bold text-white">Saved Catalogue Entries</h2>
+                          <p className="mt-0.5 text-xs text-zinc-500">
+                            Tracks, albums, artists, and playlists saved from discovery — distinct from downloaded local stems.
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setShowUnavailableEntries(v => !v)}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-[#141622] px-3.5 py-1.5 text-xs font-medium text-zinc-300 transition hover:border-white/25 hover:text-white"
+                      >
+                        {showUnavailableEntries ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                        <span>
+                          {showUnavailableEntries
+                            ? `Hide Unavailable${unavailableCount > 0 ? ` (${unavailableCount})` : ''}`
+                            : `Show Unavailable${unavailableCount > 0 ? ` (${unavailableCount})` : ''}`}
+                        </span>
+                      </button>
+                    </div>
+                    {visibleLibraryEntries.length > 0 ? (
+                      <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                        {visibleLibraryEntries.map((entry) => {
+                          const vis = getCatalogueStateVisual(entry.state);
+                          return (
+                            <div
+                              key={entry.id}
+                              className="flex items-center justify-between gap-3 rounded-xl border border-white/5 bg-[#12131C] p-3 transition hover:border-white/15"
+                            >
+                              <div className="flex min-w-0 items-center gap-3">
+                                <SafeArtwork
+                                  src={entry.artworkUrl}
+                                  kind={entry.entryType}
+                                  className="h-11 w-11 shrink-0 rounded-lg border border-white/10"
+                                  iconClassName="h-4 w-4 text-zinc-500"
+                                />
+                                <div className="min-w-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenEntityRoute(entry.entryType, entry.provider, entry.externalId)}
+                                    className="block max-w-full truncate text-left text-sm font-semibold text-white hover:underline"
+                                  >
+                                    {entry.title}
+                                  </button>
+                                  <p className="truncate text-xs text-zinc-400">
+                                    {entry.artist || entry.provider}
+                                    {entry.duration ? ` • ${formatDurationSeconds(entry.duration)}` : ''}
+                                  </p>
+                                  <span className={`mt-0.5 inline-flex items-center gap-1.5 text-[11px] font-medium ${vis.textClass}`}>
+                                    <span className={`h-1.5 w-1.5 rounded-full ${vis.dotClass}`} />
+                                    <span>{vis.label}</span>
+                                  </span>
+                                </div>
+                              </div>
+                              <div className="flex shrink-0 items-center gap-1">
+                                {entry.localSong && vis.isPlayable && (
+                                  <button
+                                    type="button"
+                                    onClick={() => void handlePlayLocalSongById(entry.localSong!.id)}
+                                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)]"
+                                    title="Play local track"
+                                  >
+                                    <Play className="h-3.5 w-3.5 fill-current" />
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => void handleRemoveLibraryEntry(entry.id)}
+                                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-500 hover:bg-white/5 hover:text-red-400"
+                                  title="Remove from saved library"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="rounded-xl border border-dashed border-white/10 px-4 py-6 text-center text-xs text-zinc-500">
+                        All saved entries in this list are currently marked unavailable. Click &ldquo;Show Unavailable&rdquo; to inspect or relink them.
+                      </div>
+                    )}
+                  </section>
+                )}
+
                 {/* 1. Featured Playlists: one horizontal row, swipe/scroll to browse. */}
                 <section className="space-y-4">
                   <div className="flex items-center justify-between gap-3">
@@ -1953,7 +2514,7 @@ export default function Library() {
                       <ListMusic className="mb-3 h-12 w-12 text-zinc-600" />
                       <h3 className="text-lg font-bold text-white">No playlists yet</h3>
                       <p className="mb-4 mt-1 text-xs text-zinc-400">Create your first playlist to feature it here.</p>
-                      <button type="button" onClick={(e) => { e.stopPropagation(); setIsCreatePlaylistOpen(true); }} className="rounded-full bg-[#F472B6] px-5 py-2.5 text-xs font-bold text-white transition hover:bg-[#DB2777]">Create Playlist</button>
+                      <button type="button" onClick={(e) => { e.stopPropagation(); setIsCreatePlaylistOpen(true); }} className="rounded-full bg-[var(--accent)] px-5 py-2.5 text-xs font-bold text-white transition hover:bg-[var(--accent-hover)]">Create Playlist</button>
                     </div>
                   )}
                 </section>
@@ -1965,7 +2526,7 @@ export default function Library() {
                       <h2 className="text-xl font-bold text-white">Artists</h2>
                       <p className="mt-1 text-xs text-zinc-500">Explore music by artist.</p>
                     </div>
-                    <button type="button" onClick={() => setTab('artists')} className="shrink-0 text-xs font-semibold text-[#F472B6] hover:text-white">
+                    <button type="button" onClick={() => setTab('artists')} className="shrink-0 text-xs font-semibold text-[var(--accent)] hover:text-white">
                       View all <ChevronRight className="ml-1 inline h-4 w-4" />
                     </button>
                   </div>
@@ -1989,7 +2550,7 @@ export default function Library() {
                       <h2 className="text-xl font-bold text-white">Albums</h2>
                       <p className="mt-1 text-xs text-zinc-500">Browse albums from your collection.</p>
                     </div>
-                    <button type="button" onClick={() => setTab('albums')} className="shrink-0 text-xs font-semibold text-[#F472B6] hover:text-white">
+                    <button type="button" onClick={() => setTab('albums')} className="shrink-0 text-xs font-semibold text-[var(--accent)] hover:text-white">
                       View all <ChevronRight className="ml-1 inline h-4 w-4" />
                     </button>
                   </div>
@@ -2013,7 +2574,7 @@ export default function Library() {
                       <h2 className="text-xl font-bold text-white">Recently Added</h2>
                       <p className="mt-1 text-xs text-zinc-500">Pick up where your collection is growing.</p>
                     </div>
-                    <button type="button" onClick={() => setTab('songs')} className="shrink-0 text-xs font-semibold text-[#F472B6] hover:text-white">
+                    <button type="button" onClick={() => setTab('songs')} className="shrink-0 text-xs font-semibold text-[var(--accent)] hover:text-white">
                       View all <ChevronRight className="ml-1 inline h-4 w-4" />
                     </button>
                   </div>
@@ -2027,6 +2588,7 @@ export default function Library() {
                             isCurrent={jukeboxCurrentSong?.id === song.id}
                             isPlaying={jukeboxCurrentSong?.id === song.id && jukeboxIsPlaying}
                             onPlay={() => handlePlayInJukebox(song, songs, idx)}
+                            onOpenDetail={() => handleOpenEntityRoute('song', 'local', String(song.id))}
                             onOpenLyrics={(format) => setEditorState({ isOpen: true, songId: song.id, title: song.title, format })}
                            />
                         </div>
@@ -2044,7 +2606,7 @@ export default function Library() {
                       <h2 className="text-xl font-bold text-white">Songs</h2>
                       <p className="mt-1 text-xs text-zinc-500">Play a track, favourite it, or add it to your queue.</p>
                     </div>
-                    <button type="button" onClick={() => setTab('songs')} className="shrink-0 text-xs font-semibold text-[#F472B6] hover:text-white">
+                    <button type="button" onClick={() => setTab('songs')} className="shrink-0 text-xs font-semibold text-[var(--accent)] hover:text-white">
                       View all <ChevronRight className="ml-1 inline h-4 w-4" />
                     </button>
                   </div>
@@ -2062,6 +2624,7 @@ export default function Library() {
                             isCurrent={isCurrent}
                             isPlaying={isThisPlaying}
                             onPlay={() => handlePlayInJukebox(song, songs, index)}
+                            onOpenDetail={() => handleOpenEntityRoute('song', 'local', String(song.id))}
                             onOpenLyrics={(format) => setEditorState({ isOpen: true, songId: song.id, title: song.title, format })}
                            >
                             
@@ -2082,8 +2645,8 @@ export default function Library() {
             <section className="space-y-4">
               <div className="flex justify-end">
                 <div className="inline-flex rounded-lg border border-white/10 bg-[#141622] p-1">
-                  <button type="button" onClick={() => setEntityCardLayout('grid')} aria-pressed={entityCardLayout === 'grid'} className={`rounded-md px-3 py-1.5 text-xs ${entityCardLayout === 'grid' ? 'bg-[#F472B6] text-white' : 'text-zinc-400 hover:text-white'}`}>Grid</button>
-                  <button type="button" onClick={() => setEntityCardLayout('list')} aria-pressed={entityCardLayout === 'list'} className={`rounded-md px-3 py-1.5 text-xs ${entityCardLayout === 'list' ? 'bg-[#F472B6] text-white' : 'text-zinc-400 hover:text-white'}`}>List</button>
+                  <button type="button" onClick={() => setEntityCardLayout('grid')} aria-pressed={entityCardLayout === 'grid'} className={`rounded-md px-3 py-1.5 text-xs ${entityCardLayout === 'grid' ? 'bg-[var(--accent)] text-white' : 'text-zinc-400 hover:text-white'}`}>Grid</button>
+                  <button type="button" onClick={() => setEntityCardLayout('list')} aria-pressed={entityCardLayout === 'list'} className={`rounded-md px-3 py-1.5 text-xs ${entityCardLayout === 'list' ? 'bg-[var(--accent)] text-white' : 'text-zinc-400 hover:text-white'}`}>List</button>
                 </div>
               </div>
               {tab === 'artists' && (
@@ -2118,7 +2681,7 @@ export default function Library() {
               {['#', ...["A","B","C","D","E","F","G","H","I","J","K","L","M","N","O","P","Q","R","S","T","U","V","W","X","Y","Z"]].map(letter => (
                 <button key={letter} type="button" onClick={() => jumpToLetter(letter)}
                   disabled={!jumpGroups.has(letter) && !(tab === 'artists' ? hasMoreArtists : hasMoreAlbums)}
-                  className={`flex h-[clamp(14px,1.85vh,20px)] w-5 items-center justify-center rounded-full text-[10px] font-semibold transition-colors sm:w-6 sm:text-[11px] ${activeJumpLetter === letter ? 'bg-[#F472B6] text-[#17121b]' : jumpGroups.has(letter) ? 'text-zinc-300 hover:bg-white/10 hover:text-white' : 'cursor-default text-zinc-700'}`}
+                  className={`flex h-[clamp(14px,1.85vh,20px)] w-5 items-center justify-center rounded-full text-[10px] font-semibold transition-colors sm:w-6 sm:text-[11px] ${activeJumpLetter === letter ? 'bg-[var(--accent)] text-white' : jumpGroups.has(letter) ? 'text-zinc-300 hover:bg-white/10 hover:text-white' : 'cursor-default text-zinc-700'}`}
                   aria-label={`Jump to ${letter === '#' ? 'numbers and symbols' : letter}`}>{letter}</button>
               ))}
             </nav>
@@ -2142,7 +2705,7 @@ export default function Library() {
                       setSongsSort(nextSort);
                       document.querySelector('main')?.scrollTo({ top: 0, behavior: 'auto' });
                     }}
-                    className="rounded-xl border border-white/10 bg-[#141622] px-3 py-2 text-sm text-white outline-none transition focus:border-[#F472B6]"
+                    className="rounded-xl border border-white/10 bg-[#141622] px-3 py-2 text-sm text-white outline-none transition focus:border-[var(--accent)]"
                     aria-label="Sort songs"
                   >
                     <option value="artist">Artist A–Z</option>
@@ -2167,6 +2730,7 @@ export default function Library() {
                       isCurrent={isCurrent}
                       isPlaying={isThisPlaying}
                       onPlay={() => handlePlayInJukebox(song, songs, idx)}
+                      onOpenDetail={() => handleOpenEntityRoute('song', 'local', String(song.id))}
                       onOpenLyrics={(format) => setEditorState({ isOpen: true, songId: song.id, title: song.title, format })}
                       artistContent={renderArtistLinks(song)}
                     >
@@ -2261,94 +2825,7 @@ export default function Library() {
       />
 
       {/* Replace Audio Modal */}
-      {replaceSourceModal.isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-          <div 
-            className="w-full max-w-lg bg-[#141622] border border-white/10 rounded-2xl shadow-2xl overflow-hidden flex flex-col"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="px-6 py-5 border-b border-white/5 flex items-center justify-between">
-              <div>
-                <h2 className="text-lg font-bold text-white tracking-tight">Replace Audio</h2>
-                <p className="text-xs text-zinc-400 mt-0.5 truncate max-w-sm">
-                  {replaceSourceModal.songTitle} {replaceSourceModal.songArtist ? `• ${replaceSourceModal.songArtist}` : ''}
-                </p>
-              </div>
-              <button 
-                type="button"
-                onClick={() => setReplaceSourceModal(prev => ({ ...prev, isOpen: false, error: null, successMsg: null }))}
-                className="p-1.5 text-zinc-400 hover:text-white hover:bg-white/5 rounded-lg transition-colors cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="p-6 space-y-4">
-              <p className="text-xs text-zinc-300 leading-relaxed">
-                Provide the YouTube URL of the official recording. Yimly will download the replacement, regenerate the instrumental track, and update files safely while preserving all existing song metadata, playlist links, and favourites.
-              </p>
-
-              <div>
-                <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
-                  YouTube Recording URL
-                </label>
-                <input
-                  type="text"
-                  placeholder="https://www.youtube.com/watch?v=..."
-                  value={replaceSourceModal.youtubeUrl}
-                  onChange={(e) => setReplaceSourceModal(prev => ({ ...prev, youtubeUrl: e.target.value, error: null }))}
-                  className="w-full px-3.5 py-2.5 bg-[#0D0E15] border border-white/10 rounded-xl text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-[#F472B6] focus:ring-1 focus:ring-[#F472B6] transition-all"
-                  disabled={replaceSourceModal.loading}
-                  autoFocus
-                />
-              </div>
-
-              {replaceSourceModal.error && (
-                <div className="p-3 bg-red-500/10 border border-red-500/20 rounded-xl flex items-start gap-2 text-xs text-red-400">
-                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span>{replaceSourceModal.error}</span>
-                </div>
-              )}
-
-              {replaceSourceModal.successMsg && (
-                <div className="p-3 bg-emerald-500/10 border border-emerald-500/20 rounded-xl flex items-start gap-2 text-xs text-emerald-400">
-                  <Check className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span>{replaceSourceModal.successMsg}</span>
-                </div>
-              )}
-
-              <div className="pt-2 flex items-center justify-end gap-3">
-                <button
-                  type="button"
-                  onClick={() => setReplaceSourceModal(prev => ({ ...prev, isOpen: false, error: null, successMsg: null }))}
-                  disabled={replaceSourceModal.loading}
-                  className="px-4 py-2 text-xs font-semibold text-zinc-400 hover:text-white rounded-xl hover:bg-white/5 transition-colors cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={handleExecuteReplaceSource}
-                  disabled={replaceSourceModal.loading || !replaceSourceModal.youtubeUrl.trim()}
-                  className="px-4 py-2 bg-[#F472B6] hover:bg-[#DB2777] disabled:opacity-50 text-white text-xs font-bold rounded-xl transition-all flex items-center gap-2 shadow-lg shadow-[#F472B6]/25 cursor-pointer"
-                >
-                  {replaceSourceModal.loading ? (
-                    <>
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      <span>Replacing Audio…</span>
-                    </>
-                  ) : (
-                    <>
-                      <RefreshCw className="w-3.5 h-3.5" />
-                      <span>Replace Audio</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      {replaceSourceModalElement}
 
       {/* Replace Instrumental Modal */}
       {replaceInstrumentalModal.isOpen && (
@@ -2405,7 +2882,7 @@ export default function Library() {
                   type="button"
                   onClick={handleExecuteReplaceInstrumental}
                   disabled={replaceInstrumentalModal.loading}
-                  className="px-4 py-2 bg-[#F472B6] hover:bg-[#DB2777] disabled:opacity-50 text-white text-xs font-bold rounded-xl transition-all flex items-center gap-2 shadow-lg shadow-[#F472B6]/25 cursor-pointer"
+                  className="px-4 py-2 bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 text-white text-xs font-bold rounded-xl transition-all flex items-center gap-2 shadow-lg cursor-pointer"
                 >
                   {replaceInstrumentalModal.loading ? (
                     <>
@@ -2474,7 +2951,7 @@ export default function Library() {
                       className="w-full flex items-center justify-between p-3 rounded-xl hover:bg-white/5 transition-colors text-left cursor-pointer group"
                     >
                       <div className="min-w-0 pr-3">
-                        <p className="text-xs font-semibold text-white truncate group-hover:text-[#F472B6] transition-colors">{pl.name}</p>
+                        <p className="text-xs font-semibold text-white truncate group-hover:text-[var(--accent)] transition-colors">{pl.name}</p>
                         <p className="text-[10px] text-zinc-400">{pl.songCount || 0} songs</p>
                       </div>
                       <div className="shrink-0">
@@ -2483,7 +2960,7 @@ export default function Library() {
                             <Check className="w-3.5 h-3.5" /> Added
                           </span>
                         ) : isAdding ? (
-                          <Loader2 className="w-4 h-4 animate-spin text-[#F472B6]" />
+                          <Loader2 className="w-4 h-4 animate-spin text-[var(--accent)]" />
                         ) : (
                           <Plus className="w-4 h-4 text-zinc-400 group-hover:text-white" />
                         )}

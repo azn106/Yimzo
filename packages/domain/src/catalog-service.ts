@@ -12,12 +12,15 @@ import {
 import { isPathWithinRoot, matchesSidecarLyricStem, parseLyricSidecarFilename } from './library-paths.js';
 import { detectArtistArtworkFormat, saveArtistArtworkAtomic } from './artist-artwork.js';
 import type {
+  AlbumDto,
+  ArtistDto,
   SongDto,
   SongFilterQuery,
 } from '@yimsta/contracts';
 import type {
   AlbumRecord,
   ArtistRecord,
+  LibraryEntryRecord,
   LibraryRecord,
   LyricAssetRecord,
   LyricRecord,
@@ -26,6 +29,14 @@ import type {
   SeparationStatus,
   SongRecord,
 } from '@yimsta/db';
+
+export function resolveArtistArtworkUrl(
+  artist: Pick<ArtistRecord, 'id' | 'artworkPath' | 'artworkVerified'> | null | undefined,
+): string | null {
+  if (!artist || !artist.artworkPath || !artist.artworkPath.trim()) return null;
+  if (artist.artworkVerified !== true) return null;
+  return `/api/artists/${artist.id}/artwork`;
+}
 
 function detectArtworkMime(data: Buffer): string | null {
   if (data.length >= 3 && data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff) return 'image/jpeg';
@@ -114,7 +125,7 @@ export interface CatalogRepositoryPort {
   getArtistById(id: number): Promise<ArtistRecord | null>;
   listAlbums(): Promise<Array<AlbumRecord & { artistName: string; songCount: number }>>;
   listArtistsPage(filter: { limit: number; afterName?: string; afterId?: number }): Promise<{ rows: Array<ArtistRecord & { songCount: number }>; total: number }>;
-  listAlbumsPage(filter: { limit: number; afterTitle?: string; afterId?: number }): Promise<{ rows: Array<AlbumRecord & { artistName: string; songCount: number; artistArtworkPath?: string | null }>; total: number }>;
+  listAlbumsPage(filter: { limit: number; afterTitle?: string; afterId?: number }): Promise<{ rows: Array<AlbumRecord & { artistName: string; songCount: number; artistArtworkPath?: string | null; artistArtworkVerified?: boolean }>; total: number }>;
 
   searchInstant?(query: string, limit: number): Promise<Array<{
     type: 'song' | 'artist' | 'album'; id: string; title: string; subtitle: string; artworkUrl: string | null;
@@ -224,6 +235,41 @@ export interface CatalogRepositoryPort {
   addFavorite(userId: number, songId: number): Promise<void>;
   removeFavorite(userId: number, songId: number): Promise<void>;
   listFavoriteSongIds(userId: number): Promise<number[]>;
+
+  listLibraryEntries?(userId: number): Promise<LibraryEntryRecord[]>;
+  findLibraryEntryById?(id: number, userId: number): Promise<LibraryEntryRecord | null>;
+  findLibraryEntryByExternalKey?(
+    userId: number,
+    entryType: LibraryEntryRecord['entryType'],
+    provider: string,
+    externalId: string,
+  ): Promise<LibraryEntryRecord | null>;
+  upsertLibraryEntry?(params: {
+    userId: number;
+    entryType: LibraryEntryRecord['entryType'];
+    provider: string;
+    externalId: string;
+    songId?: number | null;
+    manualOverrideSongId?: number | null;
+    downloadJobId?: string | null;
+    title: string;
+    artist?: string;
+    album?: string | null;
+    artworkUrl?: string | null;
+    duration?: number;
+    isrc?: string | null;
+    versionTag?: string | null;
+    releaseYear?: number | null;
+    matchConfidence?: number | null;
+    metadataJson?: Record<string, unknown> | null;
+  }): Promise<LibraryEntryRecord>;
+  deleteLibraryEntry?(userId: number, id: number): Promise<boolean>;
+  setLibraryEntryMatchOverride?(
+    userId: number,
+    entryId: number,
+    songId: number | null,
+    matchConfidence?: number | null,
+  ): Promise<LibraryEntryRecord | null>;
 }
 
 export interface CanonicalImportMetadata {
@@ -355,10 +401,10 @@ export class CatalogService {
       // A song artwork URL is a universal fallback endpoint: it serves the song
       // cover first, then album art, then artist art. This also keeps Now Playing
       // and Android media-session metadata on one stable artwork URL.
-      artworkUrl: song.artworkPath || album?.artworkPath || artistRows.some((artist) => artist.artworkPath)
+      artworkUrl: song.artworkPath || album?.artworkPath || artistRows.some((artist) => Boolean(resolveArtistArtworkUrl(artist)))
         ? `/api/songs/${song.id}/artwork`
         : null,
-      artistArtworkUrl: artistRows[0]?.artworkPath ? `/api/artists/${artistRows[0].id}/artwork` : null,
+      artistArtworkUrl: resolveArtistArtworkUrl(artistRows[0]),
       albumArtworkUrl: album?.artworkPath ? `/api/albums/${album.id}/artwork` : null,
       year: song.year ?? null,
       trackNumber: song.trackNumber ?? null,
@@ -368,6 +414,104 @@ export class CatalogService {
       albumArtist: song.albumArtist ?? null,
       activeAssetVersion: song.activeAssetVersion,
       createdAt: song.createdAt.toISOString(),
+    };
+  }
+
+  toArtistDto(artist: ArtistRecord & { songCount?: number }): ArtistDto {
+    const artistArtworkUrl = resolveArtistArtworkUrl(artist);
+    return {
+      id: artist.id,
+      name: artist.name,
+      artworkPath: artist.artworkPath ?? null,
+      artworkSource: artist.artworkSource ?? null,
+      artworkSourceUrl: artist.artworkSourceUrl ?? null,
+      artworkVerified: Boolean(artist.artworkVerified),
+      artworkFetchedAt: artist.artworkFetchedAt ? artist.artworkFetchedAt.toISOString() : null,
+      artworkRefreshAfter: artist.artworkRefreshAfter ? artist.artworkRefreshAfter.toISOString() : null,
+      artworkLibraryId: artist.artworkLibraryId ?? null,
+      musicbrainzId: artist.musicbrainzId ?? null,
+      songCount: artist.songCount ?? 0,
+      artistArtworkUrl,
+      artworkUrl: artistArtworkUrl,
+    };
+  }
+
+  toAlbumDto(
+    album: AlbumRecord & {
+      artistName?: string;
+      songCount?: number;
+      artistArtworkPath?: string | null;
+      artistArtworkVerified?: boolean;
+    },
+    artistOverride?: ArtistRecord | null,
+  ): AlbumDto {
+    const hasArtistFallback = artistOverride
+      ? Boolean(resolveArtistArtworkUrl(artistOverride))
+      : Boolean(album.artistArtworkPath && album.artistArtworkVerified === true);
+    return {
+      id: album.id,
+      artistId: album.artistId,
+      artistName: album.artistName ?? artistOverride?.name ?? 'Unknown Artist',
+      title: album.title,
+      year: album.year ?? null,
+      artworkPath: album.artworkPath ?? null,
+      songCount: album.songCount ?? 0,
+      artworkUrl: album.artworkPath || hasArtistFallback
+        ? `/api/albums/${album.id}/artwork`
+        : null,
+    };
+  }
+
+  async getArtistDetail(id: number): Promise<{
+    artist: ArtistDto;
+    albums: AlbumDto[];
+    songs: SongDto[];
+  } | null> {
+    const artist = await this.repo.getArtistById(id);
+    if (!artist) return null;
+    const [rawSongs, rawAlbums] = await Promise.all([
+      this.repo.listSongs({ artistId: id }),
+      this.repo.listAlbums(),
+    ]);
+    const availableSongs = rawSongs.filter((song) =>
+      Boolean(song.mainAudioPath || song.instrumentalAudioPath || song.vocalAudioPath),
+    );
+    const songs = await this.toSongDtos(availableSongs);
+    const linkedAlbumIds = new Set(availableSongs.map((song) => song.albumId).filter((aid): aid is number => Boolean(aid)));
+    const artistAlbums = rawAlbums
+      .filter((album) => album.artistId === id || linkedAlbumIds.has(album.id))
+      .map((album) => this.toAlbumDto(album, album.artistId === id ? artist : undefined));
+    return {
+      artist: this.toArtistDto({ ...artist, songCount: songs.length }),
+      albums: artistAlbums,
+      songs,
+    };
+  }
+
+  async getAlbumDetail(id: number): Promise<{
+    album: AlbumDto;
+    artist: ArtistDto | null;
+    songs: SongDto[];
+  } | null> {
+    const album = await this.repo.getAlbumById(id);
+    if (!album) return null;
+    const [artist, rawSongs] = await Promise.all([
+      this.repo.getArtistById(album.artistId),
+      this.repo.listSongs({ albumId: id }),
+    ]);
+    const availableSongs = rawSongs.filter((song) =>
+      Boolean(song.mainAudioPath || song.instrumentalAudioPath || song.vocalAudioPath),
+    );
+    const songs = await this.toSongDtos(availableSongs);
+    const sortedSongs = [...songs].sort((a, b) =>
+      (a.discNumber ?? 1) - (b.discNumber ?? 1) ||
+      (a.trackNumber ?? 9999) - (b.trackNumber ?? 9999) ||
+      a.id - b.id,
+    );
+    return {
+      album: this.toAlbumDto({ ...album, artistName: artist?.name ?? 'Unknown Artist', songCount: sortedSongs.length }, artist),
+      artist: artist ? this.toArtistDto(artist) : null,
+      songs: sortedSongs,
     };
   }
 

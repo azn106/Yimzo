@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import { Album, Disc3, ListMusic, Music2, Search, Edit3, RefreshCw, Replace, Plus, X, Loader2, Trash2 } from 'lucide-react';
+import SafeArtwork from '../components/jukebox/SafeArtwork';
+import { resolveAlbumArtworkSrc, resolveArtistArtworkSrc } from '../lib/catalogue-state';
 
 type Song = {
   id: number;
@@ -16,8 +18,8 @@ type Song = {
   separationStatus?: string;
   separationError?: string | null;
 };
-type Artist = { id: number; name: string; artworkUrl?: string | null; songCount?: number };
-type AlbumItem = { id: number; title: string; artist?: string | null; artworkUrl?: string | null; songCount?: number };
+type Artist = { id: number; name: string; artistArtworkUrl?: string | null; artworkUrl?: string | null; songCount?: number };
+type AlbumItem = { id: number; title: string; artistName?: string | null; artist?: string | null; artworkPath?: string | null; artworkUrl?: string | null; songCount?: number };
 type Playlist = { id: number; name: string; description?: string | null; songCount?: number };
 
 type Tab = 'songs' | 'artists' | 'albums' | 'playlists';
@@ -56,8 +58,8 @@ export default function ManagementLibrary() {
       if (failed) throw new Error(`Library request failed (HTTP ${failed.status})`);
       const [songData, artistData, albumData, playlistData] = await Promise.all(responses.map((response) => response.json()));
       setSongs(Array.isArray(songData.items) ? songData.items : []);
-      setArtists(Array.isArray(artistData.artists) ? artistData.artists : []);
-      setAlbums(Array.isArray(albumData.albums) ? albumData.albums : []);
+      setArtists(Array.isArray(artistData.artists) ? artistData.artists : (Array.isArray(artistData.items) ? artistData.items : []));
+      setAlbums(Array.isArray(albumData.albums) ? albumData.albums : (Array.isArray(albumData.items) ? albumData.items : []));
       setPlaylists(Array.isArray(playlistData.playlists) ? playlistData.playlists : []);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load library');
@@ -247,11 +249,11 @@ export default function ManagementLibrary() {
       <div className="mx-auto max-w-7xl space-y-7">
         <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <p className="text-xs font-bold uppercase tracking-[0.2em] text-[#F472B6]">Yimzo Management</p>
+            <p className="text-xs font-bold uppercase tracking-[0.2em] text-[var(--accent)]">Yimzo Management</p>
             <h1 className="mt-2 text-3xl font-black text-white">Library</h1>
             <p className="mt-2 text-sm text-zinc-400">Manage catalogue metadata, lyrics and audio processing. Playback controls are intentionally not shown here.</p>
           </div>
-          <button onClick={() => void load()} className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/10 bg-[#141622] px-4 py-2.5 text-sm font-semibold text-white hover:border-[#F472B6]/40">
+          <button onClick={() => void load()} className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/10 bg-[#141622] px-4 py-2.5 text-sm font-semibold text-white hover:border-white/25">
             <RefreshCw className="h-4 w-4" /> Refresh
           </button>
         </header>
@@ -262,14 +264,22 @@ export default function ManagementLibrary() {
         <div className="flex flex-col gap-4 border-b border-white/10 pb-4 md:flex-row md:items-center md:justify-between">
           <div className="flex flex-wrap gap-2">
             {tabs.map(({ id, label, icon: Icon, count }) => (
-              <button key={id} onClick={() => setTab(id)} className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition ${tab === id ? 'border border-[#F472B6]/30 bg-[#F472B6]/15 text-[#F472B6]' : 'border border-white/10 bg-[#141622] text-zinc-400 hover:text-white'}`}>
+              <button
+                key={id}
+                onClick={() => setTab(id)}
+                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition ${
+                  tab === id
+                    ? 'border border-white/20 bg-white/10 text-[var(--accent)]'
+                    : 'border border-white/10 bg-[#141622] text-zinc-400 hover:text-white'
+                }`}
+              >
                 <Icon className="h-4 w-4" /> {label} <span className="text-xs opacity-70">{count}</span>
               </button>
             ))}
           </div>
           <div className="relative w-full md:max-w-sm">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
-            <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={`Search ${tab}...`} className="w-full rounded-xl border border-white/10 bg-[#141622] py-3 pl-10 pr-4 text-sm text-white outline-none focus:border-[#F472B6]/50" />
+            <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={`Search ${tab}...`} className="w-full rounded-xl border border-white/10 bg-[#141622] py-3 pl-10 pr-4 text-sm text-white outline-none focus:border-[var(--accent)]" />
           </div>
         </div>
 
@@ -310,17 +320,17 @@ export default function ManagementLibrary() {
                 <span className="truncate text-xs text-zinc-400">{song.album || '—'}</span>
                 <span className="text-xs tabular-nums text-zinc-400">{formatDuration(song.duration)}</span>
                 <div className="flex flex-wrap gap-2">
-                  <button onClick={() => void openLyrics(song)} className="rounded-lg border border-white/10 px-2.5 py-2 text-[11px] font-semibold text-zinc-300 hover:border-[#F472B6]/40 hover:text-white"><Edit3 className="mr-1 inline h-3.5 w-3.5" />Lyrics</button>
-                  <button onClick={() => { setSelectedSong(song); setModal('replace'); }} className="rounded-lg border border-white/10 px-2.5 py-2 text-[11px] font-semibold text-zinc-300 hover:border-[#F472B6]/40 hover:text-white"><Replace className="mr-1 inline h-3.5 w-3.5" />Replace audio</button>
+                  <button onClick={() => void openLyrics(song)} className="rounded-lg border border-white/10 px-2.5 py-2 text-[11px] font-semibold text-zinc-300 hover:border-white/30 hover:text-white"><Edit3 className="mr-1 inline h-3.5 w-3.5" />Lyrics</button>
+                  <button onClick={() => { setSelectedSong(song); setModal('replace'); }} className="rounded-lg border border-white/10 px-2.5 py-2 text-[11px] font-semibold text-zinc-300 hover:border-white/30 hover:text-white"><Replace className="mr-1 inline h-3.5 w-3.5" />Replace audio</button>
                   <button
                     onClick={() => void regenerateInstrumental(song)}
                     disabled={busy || song.separationStatus === 'queued' || song.separationStatus === 'processing'}
-                    className="rounded-lg border border-white/10 px-2.5 py-2 text-[11px] font-semibold text-zinc-300 hover:border-[#F472B6]/40 hover:text-white disabled:opacity-40"
+                    className="rounded-lg border border-white/10 px-2.5 py-2 text-[11px] font-semibold text-zinc-300 hover:border-white/30 hover:text-white disabled:opacity-40"
                   >
                     <RefreshCw className={`mr-1 inline h-3.5 w-3.5 ${song.separationStatus === 'processing' ? 'animate-spin' : ''}`} />
                     {song.separationStatus === 'failed' ? 'Retry Stems' : 'Stems'}
                   </button>
-                  <button onClick={() => { setSelectedSong(song); setPlaylistId(''); setModal('playlist'); }} disabled={playlists.length === 0} className="rounded-lg border border-white/10 px-2.5 py-2 text-[11px] font-semibold text-zinc-300 hover:border-[#F472B6]/40 hover:text-white disabled:opacity-40"><Plus className="mr-1 inline h-3.5 w-3.5" />Playlist</button>
+                  <button onClick={() => { setSelectedSong(song); setPlaylistId(''); setModal('playlist'); }} disabled={playlists.length === 0} className="rounded-lg border border-white/10 px-2.5 py-2 text-[11px] font-semibold text-zinc-300 hover:border-white/30 hover:text-white disabled:opacity-40"><Plus className="mr-1 inline h-3.5 w-3.5" />Playlist</button>
                   <button disabled title="Safe song and media-file deletion is not yet implemented in Core" className="rounded-lg border border-white/5 px-2.5 py-2 text-[11px] font-semibold text-zinc-600"><Trash2 className="mr-1 inline h-3.5 w-3.5" />Delete</button>
                 </div>
               </div>
@@ -331,8 +341,16 @@ export default function ManagementLibrary() {
             {(filtered as Artist[]).map((artist) => (
               <div key={artist.id} className="rounded-2xl border border-white/10 bg-[#141622] p-4">
                 <div className="flex items-center gap-3">
-                  <img src={artist.artworkUrl || ''} alt="" className="h-14 w-14 rounded-xl bg-zinc-800 object-cover" />
-                  <div className="min-w-0"><p className="truncate text-sm font-bold text-white">{artist.name}</p><p className="text-xs text-zinc-500">{artist.songCount ?? 0} songs</p></div>
+                  <SafeArtwork
+                    src={resolveArtistArtworkSrc(artist)}
+                    kind="artist"
+                    className="h-14 w-14 shrink-0 rounded-xl border border-white/10"
+                    iconClassName="h-6 w-6 text-zinc-500"
+                  />
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-bold text-white">{artist.name}</p>
+                    <p className="text-xs text-zinc-500">{artist.songCount ?? 0} songs</p>
+                  </div>
                 </div>
               </div>
             ))}
@@ -341,8 +359,14 @@ export default function ManagementLibrary() {
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {(filtered as AlbumItem[]).map((album) => (
               <div key={album.id} className="rounded-2xl border border-white/10 bg-[#141622] p-4">
-                <img src={album.artworkUrl || ''} alt="" className="aspect-square w-full rounded-xl bg-zinc-800 object-cover" />
-                <p className="mt-3 truncate text-sm font-bold text-white">{album.title}</p><p className="truncate text-xs text-zinc-500">{album.artist || 'Unknown artist'}</p>
+                <SafeArtwork
+                  src={resolveAlbumArtworkSrc(album)}
+                  kind="album"
+                  className="aspect-square w-full rounded-xl border border-white/10"
+                  iconClassName="h-10 w-10 text-zinc-500"
+                />
+                <p className="mt-3 truncate text-sm font-bold text-white">{album.title}</p>
+                <p className="truncate text-xs text-zinc-500">{album.artist || album.artistName || 'Unknown artist'}</p>
               </div>
             ))}
           </div>
@@ -350,7 +374,7 @@ export default function ManagementLibrary() {
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {(filtered as Playlist[]).map((playlist) => (
               <div key={playlist.id} className="rounded-2xl border border-white/10 bg-[#141622] p-5">
-                <div className="flex items-center gap-3"><ListMusic className="h-8 w-8 text-[#F472B6]" /><div className="min-w-0"><p className="truncate text-sm font-bold text-white">{playlist.name}</p><p className="text-xs text-zinc-500">{playlist.songCount ?? 0} songs</p></div></div>
+                <div className="flex items-center gap-3"><ListMusic className="h-8 w-8 text-[var(--accent)]" /><div className="min-w-0"><p className="truncate text-sm font-bold text-white">{playlist.name}</p><p className="text-xs text-zinc-500">{playlist.songCount ?? 0} songs</p></div></div>
                 {playlist.description && <p className="mt-3 text-xs text-zinc-400">{playlist.description}</p>}
               </div>
             ))}
@@ -368,18 +392,18 @@ export default function ManagementLibrary() {
             {modal === 'lyrics' ? (
               <div className="space-y-4">
                 <div className="flex gap-2">
-                  <button onClick={() => setLyricsFormat('lrc')} className={`rounded-lg px-4 py-2 text-xs font-bold ${lyricsFormat === 'lrc' ? 'bg-[#F472B6]/15 text-[#F472B6]' : 'bg-white/5 text-zinc-400'}`}>LRC</button>
-                  <button onClick={() => setLyricsFormat('elrc')} className={`rounded-lg px-4 py-2 text-xs font-bold ${lyricsFormat === 'elrc' ? 'bg-[#F472B6]/15 text-[#F472B6]' : 'bg-white/5 text-zinc-400'}`}>eLRC</button>
+                  <button onClick={() => setLyricsFormat('lrc')} className={`rounded-lg px-4 py-2 text-xs font-bold ${lyricsFormat === 'lrc' ? 'bg-white/15 text-[var(--accent)]' : 'bg-white/5 text-zinc-400'}`}>LRC</button>
+                  <button onClick={() => setLyricsFormat('elrc')} className={`rounded-lg px-4 py-2 text-xs font-bold ${lyricsFormat === 'elrc' ? 'bg-white/15 text-[var(--accent)]' : 'bg-white/5 text-zinc-400'}`}>eLRC</button>
                 </div>
-                <textarea rows={14} value={lyricsFormat === 'lrc' ? lrc : elrc} onChange={(event) => lyricsFormat === 'lrc' ? setLrc(event.target.value) : setElrc(event.target.value)} className="w-full resize-y rounded-xl border border-white/10 bg-[#08090E] p-4 font-mono text-xs text-zinc-200 outline-none focus:border-[#F472B6]/50" placeholder={lyricsFormat === 'lrc' ? '[00:12.00]Lyrics line' : '[00:12.00]<00:12.00>Word'} />
-                <div className="flex justify-end"><button onClick={() => void saveLyrics()} disabled={busy} className="rounded-xl bg-[#F472B6] px-5 py-2.5 text-sm font-bold text-white disabled:opacity-50">{busy ? 'Saving…' : 'Save lyrics'}</button></div>
+                <textarea rows={14} value={lyricsFormat === 'lrc' ? lrc : elrc} onChange={(event) => lyricsFormat === 'lrc' ? setLrc(event.target.value) : setElrc(event.target.value)} className="w-full resize-y rounded-xl border border-white/10 bg-[#08090E] p-4 font-mono text-xs text-zinc-200 outline-none focus:border-[var(--accent)]" placeholder={lyricsFormat === 'lrc' ? '[00:12.00]Lyrics line' : '[00:12.00]<00:12.00>Word'} />
+                <div className="flex justify-end"><button onClick={() => void saveLyrics()} disabled={busy} className="rounded-xl bg-[var(--accent)] px-5 py-2.5 text-sm font-bold text-white hover:bg-[var(--accent-hover)] disabled:opacity-50">{busy ? 'Saving…' : 'Save lyrics'}</button></div>
               </div>
             ) : modal === 'replace' ? (
               <div className="space-y-4">
                 <label className="block text-xs font-semibold text-zinc-300">YouTube video URL</label>
-                <input value={replaceUrl} onChange={(event) => setReplaceUrl(event.target.value)} placeholder="https://www.youtube.com/watch?v=…" className="w-full rounded-xl border border-white/10 bg-[#08090E] px-4 py-3 text-sm text-white outline-none focus:border-[#F472B6]/50" />
+                <input value={replaceUrl} onChange={(event) => setReplaceUrl(event.target.value)} placeholder="https://www.youtube.com/watch?v=…" className="w-full rounded-xl border border-white/10 bg-[#08090E] px-4 py-3 text-sm text-white outline-none focus:border-[var(--accent)]" />
                 <p className="text-xs text-zinc-500">This replaces the source audio, then queues instrumental separation. Existing lyrics are retained unless refreshed by a later action.</p>
-                <div className="flex justify-end"><button onClick={() => void replaceAudio()} disabled={busy || !replaceUrl.trim()} className="rounded-xl bg-[#F472B6] px-5 py-2.5 text-sm font-bold text-white disabled:opacity-50">{busy ? 'Queuing…' : 'Queue replacement'}</button></div>
+                <div className="flex justify-end"><button onClick={() => void replaceAudio()} disabled={busy || !replaceUrl.trim()} className="rounded-xl bg-[var(--accent)] px-5 py-2.5 text-sm font-bold text-white hover:bg-[var(--accent-hover)] disabled:opacity-50">{busy ? 'Queuing…' : 'Queue replacement'}</button></div>
               </div>
             ) : (
               <div className="space-y-4">
@@ -388,7 +412,7 @@ export default function ManagementLibrary() {
                   <option value="">Select a playlist</option>
                   {playlists.map((playlist) => <option key={playlist.id} value={playlist.id}>{playlist.name}</option>)}
                 </select>
-                <div className="flex justify-end"><button onClick={() => void addToPlaylist()} disabled={busy || !playlistId} className="rounded-xl bg-[#F472B6] px-5 py-2.5 text-sm font-bold text-white disabled:opacity-50">{busy ? 'Adding…' : 'Add song'}</button></div>
+                <div className="flex justify-end"><button onClick={() => void addToPlaylist()} disabled={busy || !playlistId} className="rounded-xl bg-[var(--accent)] px-5 py-2.5 text-sm font-bold text-white hover:bg-[var(--accent-hover)] disabled:opacity-50">{busy ? 'Adding…' : 'Add song'}</button></div>
               </div>
             )}
           </div>

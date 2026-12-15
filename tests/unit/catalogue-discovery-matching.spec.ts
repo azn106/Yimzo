@@ -1,0 +1,284 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { SongDto } from '@yimsta/contracts';
+import { InMemoryYimstaStore } from '@yimsta/db';
+import {
+  CatalogueDiscoveryService,
+  InMemoryCatalogRepository,
+  InMemoryPipelineRepository,
+  CatalogService,
+  PipelineService,
+  extractVersionSignature,
+  findBestCanonicalSongMatch,
+  resolveCatalogueItemState,
+  scoreCanonicalSongMatch,
+} from '@yimsta/domain';
+
+function makeSongDto(overrides: Partial<SongDto> = {}): SongDto {
+  return {
+    id: 1,
+    libraryId: 1,
+    artistId: 1,
+    artist: 'Semisonic',
+    artists: [{ id: 1, name: 'Semisonic' }],
+    albumId: 1,
+    album: 'Feeling Strangely Fine',
+    title: 'Closing Time',
+    duration: 274,
+    variant: 'original',
+    hasOriginal: true,
+    hasInstrumental: true,
+    hasVocal: true,
+    separationStatus: 'completed',
+    separationError: null,
+    separationAttempts: 1,
+    separationRequestedAt: null,
+    separationCompletedAt: null,
+    hasLrc: true,
+    hasElrc: false,
+    lrcOffsetMs: 0,
+    elrcOffsetMs: 0,
+    artworkUrl: '/api/songs/1/artwork',
+    artistArtworkUrl: null,
+    albumArtworkUrl: '/api/albums/1/artwork',
+    year: 1998,
+    trackNumber: 1,
+    discNumber: 1,
+    genre: 'Alternative Rock',
+    isrc: 'USMC19841234',
+    albumArtist: 'Semisonic',
+    activeAssetVersion: 1,
+    createdAt: new Date().toISOString(),
+    ...overrides,
+  };
+}
+
+describe('Canonical music matching, version separation, and state model', () => {
+  it('matches exact ISRC with confidence 100 and matches title + artist + duration', () => {
+    const local = makeSongDto();
+
+    const byIsrc = scoreCanonicalSongMatch(
+      {
+        title: 'Closing Time',
+        artist: 'Semisonic',
+        duration: 274,
+        isrc: 'usmc-1984-1234',
+      },
+      local,
+    );
+    expect(byIsrc.matched).toBe(true);
+    expect(byIsrc.confidence).toBe(100);
+
+    const byMetadata = scoreCanonicalSongMatch(
+      {
+        title: 'Closing Time',
+        artist: 'Semisonic',
+        duration: 272,
+      },
+      makeSongDto({ isrc: null }),
+    );
+    expect(byMetadata.matched).toBe(true);
+    expect(byMetadata.confidence).toBeGreaterThanOrEqual(85);
+  });
+
+  it('keeps distinct versions separate instead of collapsing remasters, live, remix, acoustic, or karaoke', () => {
+    const studio = makeSongDto({ id: 10, title: 'Africa', artist: 'Toto', isrc: 'USSM18200123', duration: 295 });
+    const remaster2018 = makeSongDto({ id: 11, title: 'Africa (2018 Remaster)', artist: 'Toto', isrc: null, duration: 295 });
+
+    expect(extractVersionSignature('Africa (2018 Remaster)')).toMatchObject({
+      category: 'remaster',
+      remasterYear: 2018,
+    });
+    expect(extractVersionSignature('Africa (Live at Budokan)')).toMatchObject({ category: 'live' });
+    expect(extractVersionSignature('Africa (Club Remix)')).toMatchObject({ category: 'remix' });
+    expect(extractVersionSignature('Africa (Acoustic)')).toMatchObject({ category: 'acoustic' });
+    expect(extractVersionSignature('Africa (Karaoke Version)')).toMatchObject({ category: 'karaoke' });
+
+    expect(scoreCanonicalSongMatch({ title: 'Africa (2018 Remaster)', artist: 'Toto', duration: 295 }, studio).matched).toBe(false);
+    expect(scoreCanonicalSongMatch({ title: 'Africa (2011 Remaster)', artist: 'Toto', duration: 295 }, remaster2018).matched).toBe(false);
+    expect(scoreCanonicalSongMatch({ title: 'Africa (Live)', artist: 'Toto', duration: 295 }, studio).matched).toBe(false);
+    expect(scoreCanonicalSongMatch({ title: 'Africa (Remix)', artist: 'Toto', duration: 295 }, studio).matched).toBe(false);
+    expect(scoreCanonicalSongMatch({ title: 'Africa (Acoustic)', artist: 'Toto', duration: 295 }, studio).matched).toBe(false);
+    expect(scoreCanonicalSongMatch({ title: 'Africa (Karaoke)', artist: 'Toto', duration: 295 }, studio).matched).toBe(false);
+  });
+
+  it('groups original, instrumental, and vocal stems under one canonical song across all lifecycle states', () => {
+    expect(resolveCatalogueItemState({})).toBe('catalogue_only');
+    expect(resolveCatalogueItemState({ libraryEntry: { id: 1 } })).toBe('added_to_library');
+    expect(resolveCatalogueItemState({ downloadTrack: { status: 'queued' } })).toBe('download_queued');
+    expect(resolveCatalogueItemState({ downloadTrack: { status: 'downloading' } })).toBe('downloading');
+    expect(resolveCatalogueItemState({ downloadTrack: { status: 'processing' } })).toBe('processing');
+    expect(resolveCatalogueItemState({ downloadTrack: { status: 'failed' } })).toBe('download_failed');
+    expect(resolveCatalogueItemState({
+      localSong: { hasOriginal: true, hasInstrumental: false, hasVocal: false, separationStatus: 'pending' },
+    })).toBe('available_locally');
+    expect(resolveCatalogueItemState({
+      localSong: { hasOriginal: true, hasInstrumental: true, hasVocal: true, separationStatus: 'completed' },
+    })).toBe('ready_for_playback');
+
+    const songs = [
+      makeSongDto({ id: 101, title: 'Blinding Lights', artist: 'The Weeknd' }),
+      makeSongDto({ id: 102, title: 'Blinding Lights (Live)', artist: 'The Weeknd', hasOriginal: true, hasInstrumental: true, hasVocal: true }),
+    ];
+    const overridden = findBestCanonicalSongMatch(
+      { title: 'Blinding Lights', artist: 'The Weeknd' },
+      songs,
+      102,
+    );
+    expect(overridden?.songId).toBe(102);
+    expect(overridden?.reason).toMatch(/Manual user match/i);
+  });
+});
+
+describe('CatalogueDiscoveryService provider integration, caching, match overrides, and duplicate prevention', () => {
+  function createHarness(fetcher: (url: string) => Promise<any>) {
+    const store = new InMemoryYimstaStore();
+    const catalogRepo = new InMemoryCatalogRepository(store);
+    const pipelineRepo = new InMemoryPipelineRepository(store);
+    const catalogService = new CatalogService(catalogRepo, '/tmp/yimly-test-artwork');
+    const pipelineService = new PipelineService(pipelineRepo, {
+      downloader: { primaryClient: 'tv_samsung', fallbackClient: 'web', usePoToken: false, maxRetries: 3, proxyUrl: null },
+      lyricProviders: { providers: ['lrclib'], leadInMs: 0 },
+    });
+
+    const discovery = new CatalogueDiscoveryService(
+      catalogRepo,
+      catalogService,
+      pipelineRepo,
+      pipelineService,
+      { fetcher, cacheTtlMs: 60_000 },
+    );
+
+    return { store, catalogRepo, pipelineRepo, catalogService, pipelineService, discovery };
+  }
+
+  it('caches discovery home responses and strips insecure artwork URLs', async () => {
+    const fetcher = vi.fn(async (url: string) => {
+      if (url.includes('api.deezer.com/chart')) {
+        return {
+          data: [
+            {
+              id: 5001,
+              title: 'Get Lucky',
+              duration: 248,
+              isrc: 'USQX91300108',
+              artist: { id: 27, name: 'Daft Punk' },
+              album: {
+                id: 302,
+                title: 'Random Access Memories',
+                cover_big: 'http://cdn-images.dzcdn.net/images/cover/abc/500x500.jpg',
+              },
+            },
+          ],
+        };
+      }
+      return { data: [] };
+    });
+
+    const fx = createHarness(fetcher);
+    const user = await storeUser(fx);
+
+    const first = await fx.discovery.getDiscoveryHome(user.id);
+    expect(first.trendingTracks.length).toBeGreaterThan(0);
+    expect(first.trendingTracks[0].title).toBe('Get Lucky');
+    expect(first.trendingTracks[0].artworkUrl).toBe('https://cdn-images.dzcdn.net/images/cover/abc/500x500.jpg');
+
+    const second = await fx.discovery.getDiscoveryHome(user.id);
+    expect(second.trendingTracks.length).toBeGreaterThan(0);
+    expect(fetcher).toHaveBeenCalledTimes(4); // 4 chart endpoints requested in parallel
+  });
+
+  it('skips/reuses already-local tracks and queues only missing tracks in downloadMissingCollectionTracks', async () => {
+    const fetcher = vi.fn(async () => ({}));
+    const fx = createHarness(fetcher);
+    const user = await storeUser(fx);
+    const lib = await fx.catalogRepo.createLibrary('Music', '/tmp/music');
+    const artist = await fx.catalogRepo.getOrCreateArtist('Queen');
+    const album = await fx.catalogRepo.getOrCreateAlbum({ artistId: artist.id, title: 'Jazz' });
+
+    const fs = await import('node:fs');
+    fs.mkdirSync('/tmp/music/Queen', { recursive: true });
+    const existingAudio = '/tmp/music/Queen/DontStopMeNow.mp3';
+    fs.writeFileSync(existingAudio, Buffer.from('mp3'));
+
+    const existingSong = await fx.catalogRepo.upsertSongFromScan({
+      libraryId: lib.id,
+      primaryArtistId: artist.id,
+      artistIds: [artist.id],
+      albumId: album.id,
+      title: "Don't Stop Me Now",
+      normalizedTitle: "don't stop me now",
+      audioPath: existingAudio,
+      duration: 209,
+      fileSize: 3,
+      format: 'mp3',
+      isrc: 'GBUM71029604',
+    });
+
+    const result = await fx.discovery.downloadMissingCollectionTracks({
+      userId: user.id,
+      defaultLibraryId: lib.id,
+      input: {
+        collectionType: 'album',
+        provider: 'deezer',
+        externalId: 'album-jazz',
+        title: 'Jazz',
+        artist: 'Queen',
+        createLocalPlaylist: false,
+        saveCollectionToLibrary: true,
+        tracks: [
+          {
+            provider: 'deezer',
+            externalId: 'track-1',
+            title: "Don't Stop Me Now",
+            artist: 'Queen',
+            duration: 209,
+            isrc: 'GBUM71029604',
+          },
+          {
+            provider: 'deezer',
+            externalId: 'track-2',
+            title: 'Bicycle Race',
+            artist: 'Queen',
+            duration: 181,
+          },
+        ],
+      },
+    });
+
+    expect(result.reusedLocalSongIds).toEqual([existingSong.id]);
+    expect(result.queuedCount).toBe(1);
+    expect(result.tracks.find((t) => t.title === "Don't Stop Me Now")?.action).toBe('reused_local');
+    expect(result.tracks.find((t) => t.title === 'Bicycle Race')?.action).toBe('queued');
+    expect(result.jobId).toBeTruthy();
+
+    const saved = await fx.catalogRepo.upsertLibraryEntry({
+      userId: user.id,
+      entryType: 'song',
+      provider: 'deezer',
+      externalId: 'ext-override',
+      title: 'Manual Relink Track',
+      artist: 'Queen',
+      duration: 200,
+    });
+    const updated = await fx.catalogRepo.setLibraryEntryMatchOverride(user.id, saved.id, existingSong.id, 100);
+    expect(updated?.manualOverrideSongId).toBe(existingSong.id);
+
+    const entriesWithState = await fx.discovery.listLibraryEntriesWithState(user.id);
+    const linked = entriesWithState.find((entry) => entry.id === saved.id);
+    expect(linked?.localSong?.id).toBe(existingSong.id);
+    expect(linked?.matchConfidence).toBe(100);
+    expect(['available_locally', 'ready_for_playback']).toContain(linked?.state);
+
+    fs.rmSync('/tmp/music/Queen', { recursive: true, force: true });
+  });
+});
+
+async function storeUser(fx: { store: InMemoryYimstaStore }) {
+  const { InMemoryUserRepository } = await import('@yimsta/domain');
+  const userRepo = new InMemoryUserRepository(fx.store);
+  return userRepo.createUser({
+    username: 'discovery-tester',
+    passwordHash: 'hash',
+    role: 'admin',
+  });
+}

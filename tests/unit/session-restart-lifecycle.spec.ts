@@ -103,3 +103,128 @@ describe('Inactive Room "Start New Session" & Session Restart Lifecycle', () => 
     expect(restarted.session.status).toBe('active');
   });
 });
+
+import { closePreviousSessionForRestart } from '../../apps/client/src/lib/session-restart.ts';
+
+function jsonResponse(status: number, body: Record<string, unknown>) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  });
+}
+
+describe('closePreviousSessionForRestart HTTP error classification', () => {
+  it('proceeds on 200 OK and confirmed 404 SESSION_NOT_FOUND / SESSION_NOT_ACTIVE', async () => {
+    await expect(
+      closePreviousSessionForRestart({
+        sessionId: 'sess-1',
+        headers: {},
+        fetchFn: vi.fn(async () => jsonResponse(200, { session: { id: 'sess-1', status: 'closed' } })),
+      }),
+    ).resolves.toEqual({ previousSessionClosed: true });
+
+    await expect(
+      closePreviousSessionForRestart({
+        sessionId: 'sess-missing',
+        headers: {},
+        fetchFn: vi.fn(async () =>
+          jsonResponse(404, { code: 'SESSION_NOT_FOUND', error: 'Session sess-missing not found' }),
+        ),
+      }),
+    ).resolves.toEqual({ previousSessionClosed: true });
+
+    await expect(
+      closePreviousSessionForRestart({
+        sessionId: 'sess-expired',
+        headers: {},
+        fetchFn: vi.fn(async () =>
+          jsonResponse(404, { code: 'SESSION_NOT_ACTIVE', error: 'Session is expired' }),
+        ),
+      }),
+    ).resolves.toEqual({ previousSessionClosed: true });
+  });
+
+  it('rejects arbitrary HTTP 400 validation or malformed request errors', async () => {
+    await expect(
+      closePreviousSessionForRestart({
+        sessionId: 'sess-1',
+        headers: {},
+        fetchFn: vi.fn(async () =>
+          jsonResponse(400, { code: 'VALIDATION_ERROR', error: 'Invalid close-session payload' }),
+        ),
+      }),
+    ).rejects.toThrow(/Invalid close-session payload/);
+  });
+
+  it('rejects 401 authentication and 403 permission errors without ignoring them', async () => {
+    await expect(
+      closePreviousSessionForRestart({
+        sessionId: 'sess-1',
+        headers: {},
+        fetchFn: vi.fn(async () =>
+          jsonResponse(401, { code: 'UNAUTHORIZED', error: 'Authentication required' }),
+        ),
+      }),
+    ).rejects.toThrow(/Authentication required/);
+
+    await expect(
+      closePreviousSessionForRestart({
+        sessionId: 'sess-1',
+        headers: {},
+        fetchFn: vi.fn(async () =>
+          jsonResponse(403, { code: 'FORBIDDEN_HOST_OR_ADMIN', error: 'Only host can close' }),
+        ),
+      }),
+    ).rejects.toThrow(/Only host can close/);
+  });
+
+  it('verifies session state on 409 STALE_FENCE_TOKEN: proceeds if closed, stops if active', async () => {
+    const fetchClosed = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(409, { code: 'STALE_FENCE_TOKEN', error: 'Stale fence token' }))
+      .mockResolvedValueOnce(jsonResponse(200, { state: { session: { id: 'sess-1', status: 'closed' } } }));
+
+    await expect(
+      closePreviousSessionForRestart({
+        sessionId: 'sess-1',
+        headers: {},
+        fetchFn: fetchClosed as unknown as typeof fetch,
+      }),
+    ).resolves.toEqual({ previousSessionClosed: true });
+
+    const fetchActive = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(409, { code: 'STALE_FENCE_TOKEN', error: 'Stale fence token' }))
+      .mockResolvedValueOnce(jsonResponse(200, { state: { session: { id: 'sess-1', status: 'active' } } }));
+
+    await expect(
+      closePreviousSessionForRestart({
+        sessionId: 'sess-1',
+        headers: {},
+        fetchFn: fetchActive as unknown as typeof fetch,
+      }),
+    ).rejects.toThrow(/newer host window/i);
+  });
+
+  it('stops restart on unexpected 5xx server responses and network failures', async () => {
+    await expect(
+      closePreviousSessionForRestart({
+        sessionId: 'sess-1',
+        headers: {},
+        fetchFn: vi.fn(async () =>
+          jsonResponse(500, { code: 'INTERNAL_ERROR', error: 'Database unavailable' }),
+        ),
+      }),
+    ).rejects.toThrow(/Database unavailable/);
+
+    await expect(
+      closePreviousSessionForRestart({
+        sessionId: 'sess-1',
+        headers: {},
+        fetchFn: vi.fn(async () => {
+          throw new TypeError('Failed to fetch');
+        }),
+      }),
+    ).rejects.toThrow(/Network error.*Failed to fetch/);
+  });
+});

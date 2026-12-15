@@ -12,9 +12,11 @@
 @font-face{font-family:'Super Sale';src:url('./components/font/Super Sale.otf') format('opentype');font-weight:400;font-style:normal;font-display:swap}
 
 :root {
-  --accent: #F472B6;
-  --accent-hover: #DB2777;
-  --accent-glow: rgba(244, 114, 182, 0.25);
+  --accent: #27C99A;
+  --accent-hover: #1FA880;
+  --accent-glow: rgba(39, 201, 154, 0.25);
+  --accent-soft: rgba(39, 201, 154, 0.14);
+  --accent-border: rgba(39, 201, 154, 0.34);
   --bg-main: #0a0b10;
   --bg-surface: #12131c;
   --bg-card: #181926;
@@ -97,7 +99,7 @@ html, body {
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(244, 114, 182, 0.4);
+  background: var(--accent-glow);
 }
 
 /* Fallback immersive view for legacy browsers (iOS 10 Safari) lacking native Element Fullscreen API */
@@ -143,18 +145,18 @@ html, body {
 }
 
 #room-session-root .yk-kb-key.yk-tv-focused {
-  background-color: #F472B6 !important;
-  border-color: #fbcfe8 !important;
+  background-color: var(--accent) !important;
+  border-color: rgba(255, 255, 255, 0.85) !important;
   color: #ffffff !important;
-  box-shadow: 0 0 12px rgba(244, 114, 182, 0.55) !important;
+  box-shadow: 0 0 12px var(--accent-glow) !important;
   transform: scale(1.07);
   z-index: 2;
 }
 
 #room-session-root .yk-kb-key-primary.yk-tv-focused {
-  background-color: #DB2777 !important;
+  background-color: var(--accent-hover) !important;
   border-color: #ffffff !important;
-  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.9), 0 0 14px rgba(244, 114, 182, 0.65) !important;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.9), 0 0 14px var(--accent-glow) !important;
 }
 
 /* Responsive Layout System: Default mobile / narrow-device styles (mobile-first) */

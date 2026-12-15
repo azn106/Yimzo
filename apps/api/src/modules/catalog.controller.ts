@@ -656,7 +656,10 @@ export class CatalogController {
     // Keep the original complete-list response for older clients. New clients
     // pass limit/cursor and receive a bounded keyset page.
     if (query.limit === undefined && query.cursor === undefined) {
-      return { artists: await this.ctx.catalogRepo.listArtists() };
+      const artists = await this.ctx.catalogRepo.listArtists();
+      return {
+        artists: artists.map((artist) => this.ctx.catalogService.toArtistDto(artist)),
+      };
     }
     const parsed = CatalogPageQuerySchema.parse(query);
     const cursor = decodeCatalogCursor(parsed.cursor);
@@ -666,12 +669,27 @@ export class CatalogController {
       afterId: cursor?.id,
     });
     const hasMore = page.rows.length > parsed.limit;
-    const items = page.rows.slice(0, parsed.limit);
+    const items = page.rows
+      .slice(0, parsed.limit)
+      .map((artist) => this.ctx.catalogService.toArtistDto(artist));
     const last = items.at(-1);
     return {
       items,
       total: page.total,
       nextCursor: hasMore && last ? encodeCatalogCursor(last.name, last.id) : null,
+    };
+  }
+
+  @Get('artists/:id')
+  async getArtist(@Req() req: Request, @Param('id', ParseIntPipe) id: number) {
+    await requireUser(this.ctx, req);
+    const detail = await this.ctx.catalogService.getArtistDetail(id);
+    if (!detail) throw new NotFoundException(`Artist ${id} not found`);
+    const songs = await Promise.all(detail.songs.map((song) => this.withStemAvailability(song)));
+    return {
+      artist: detail.artist,
+      albums: detail.albums,
+      songs,
     };
   }
 
@@ -683,16 +701,11 @@ export class CatalogController {
         this.ctx.catalogRepo.listAlbums(),
         this.ctx.catalogRepo.listArtists(),
       ]);
-      const artistArtworkById = new Map(
-        artists.filter((artist) => artist.artworkPath).map((artist) => [artist.id, artist.artworkPath]),
-      );
+      const artistById = new Map(artists.map((artist) => [artist.id, artist]));
       return {
-        albums: albums.map((album) => ({
-          ...album,
-          artworkUrl: album.artworkPath || artistArtworkById.has(album.artistId)
-            ? `/api/albums/${album.id}/artwork`
-            : null,
-        })),
+        albums: albums.map((album) =>
+          this.ctx.catalogService.toAlbumDto(album, artistById.get(album.artistId) ?? null),
+        ),
       };
     }
     const parsed = CatalogPageQuerySchema.parse(query);
@@ -703,17 +716,27 @@ export class CatalogController {
       afterId: cursor?.id,
     });
     const hasMore = page.rows.length > parsed.limit;
-    const items = page.rows.slice(0, parsed.limit).map((album) => ({
-      ...album,
-      artworkUrl: album.artworkPath || album.artistArtworkPath
-        ? `/api/albums/${album.id}/artwork`
-        : null,
-    }));
+    const items = page.rows
+      .slice(0, parsed.limit)
+      .map((album) => this.ctx.catalogService.toAlbumDto(album));
     const last = items.at(-1);
     return {
       items,
       total: page.total,
       nextCursor: hasMore && last ? encodeCatalogCursor(last.title, last.id) : null,
+    };
+  }
+
+  @Get('albums/:id')
+  async getAlbum(@Req() req: Request, @Param('id', ParseIntPipe) id: number) {
+    await requireUser(this.ctx, req);
+    const detail = await this.ctx.catalogService.getAlbumDetail(id);
+    if (!detail) throw new NotFoundException(`Album ${id} not found`);
+    const songs = await Promise.all(detail.songs.map((song) => this.withStemAvailability(song)));
+    return {
+      album: detail.album,
+      artist: detail.artist,
+      songs,
     };
   }
 

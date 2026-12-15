@@ -912,3 +912,49 @@ export const deadLetterEvents = pgTable(
     check('chk_dead_letter_events_aggregate_version', sql`${table.aggregateVersion} >= 0`),
   ],
 );
+
+export const libraryEntries = pgTable(
+  'library_entries',
+  {
+    id: serial('id').primaryKey(),
+    publicId: uuid('public_id').notNull().defaultRandom().unique(),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    entryType: text('entry_type').notNull(), // 'song' | 'album' | 'artist' | 'playlist'
+    provider: text('provider').notNull(), // 'local' | 'deezer' | 'itunes' | 'spotify' | 'youtube' | 'custom'
+    externalId: text('external_id').notNull(),
+    songId: integer('song_id').references(() => songs.id, { onDelete: 'set null' }),
+    manualOverrideSongId: integer('manual_override_song_id').references(() => songs.id, { onDelete: 'set null' }),
+    downloadJobId: text('download_job_id').references(() => downloadJobs.id, { onDelete: 'set null' }),
+    title: text('title').notNull(),
+    artist: text('artist').notNull().default(''),
+    album: text('album'),
+    artworkUrl: text('artwork_url'),
+    duration: integer('duration').notNull().default(0),
+    isrc: text('isrc'),
+    versionTag: text('version_tag'),
+    releaseYear: integer('release_year'),
+    matchConfidence: integer('match_confidence'),
+    metadataJson: jsonb('metadata_json'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('library_entries_user_type_provider_ext_uidx').on(
+      table.userId,
+      table.entryType,
+      table.provider,
+      table.externalId,
+    ),
+    index('library_entries_user_updated_idx').on(table.userId, table.updatedAt),
+    index('library_entries_song_idx').on(table.songId),
+    check('chk_library_entries_type', sql`${table.entryType} IN ('song', 'album', 'artist', 'playlist')`),
+    check('chk_library_entries_duration', sql`${table.duration} >= 0`),
+    check(
+      'chk_library_entries_confidence',
+      sql`${table.matchConfidence} IS NULL OR (${table.matchConfidence} >= 0 AND ${table.matchConfidence} <= 100)`,
+    ),
+  ],
+);
+

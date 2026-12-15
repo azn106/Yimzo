@@ -143,6 +143,29 @@ export interface PlaylistRecord {
   updatedAt: Date;
 }
 
+export interface LibraryEntryRecord {
+  id: number;
+  userId: number;
+  entryType: 'song' | 'album' | 'artist' | 'playlist';
+  provider: string;
+  externalId: string;
+  songId: number | null;
+  manualOverrideSongId: number | null;
+  downloadJobId: string | null;
+  title: string;
+  artist: string;
+  album: string | null;
+  artworkUrl: string | null;
+  duration: number;
+  isrc: string | null;
+  versionTag: string | null;
+  releaseYear: number | null;
+  matchConfidence: number | null;
+  metadataJson: Record<string, unknown> | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
 export interface SessionRecord {
   id: string;
   roomCode: string;
@@ -351,6 +374,7 @@ interface SnapshotData {
   playlistSongs: Array<{ id?: number; playlistId: number; songId: number; position: number; sourcePosition?: number | null }>;
   playlistShares: Array<{ playlistId: number; userId: number }>;
   favorites: Array<{ userId: number; songId: number }>;
+  libraryEntries: LibraryEntryRecord[];
   sessions: SessionRecord[];
   roomControllers: RoomControllerRecord[];
   roomStates: RoomStateRecord[];
@@ -375,6 +399,7 @@ interface SnapshotData {
     lyric: number;
     lyricAsset: number;
     playlist: number;
+    libraryEntry: number;
     controller: number;
     queueItem: number;
     outboxSeq: number;
@@ -414,6 +439,7 @@ export class InMemoryYimstaStore implements OutboxStorePort {
       playlistSongs: [],
       playlistShares: [],
       favorites: [],
+      libraryEntries: [],
       sessions: [],
       roomControllers: [],
       roomStates: [],
@@ -438,6 +464,7 @@ export class InMemoryYimstaStore implements OutboxStorePort {
         lyric: 1,
         lyricAsset: 1,
         playlist: 1,
+        libraryEntry: 1,
         controller: 1,
         queueItem: 1,
         outboxSeq: 1,

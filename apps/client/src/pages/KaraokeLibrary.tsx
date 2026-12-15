@@ -125,14 +125,14 @@ export default function KaraokeLibrary() {
     <div className="mx-auto w-full max-w-6xl space-y-6 p-5 md:p-10">
       <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <div className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.18em] text-[#F472B6]">
+          <div className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.18em] text-[var(--accent)]">
             <Music className="h-4 w-4" /> Yimsta Library
           </div>
           <h1 className="text-3xl font-extrabold tracking-tight text-white md:text-4xl">Choose songs</h1>
           <p className="mt-2 max-w-xl text-sm text-zinc-400">Add tracks from your library to an active karaoke room queue.</p>
         </div>
         <button type="button" onClick={startSession} disabled={starting}
-          className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#F472B6] px-5 py-3 text-sm font-bold text-white shadow-lg shadow-[#F472B6]/20 transition hover:bg-[#DB2777] disabled:cursor-wait disabled:opacity-60">
+          className="inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-5 py-3 text-sm font-bold text-white shadow-lg transition hover:bg-[var(--accent-hover)] disabled:cursor-wait disabled:opacity-60">
           {starting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Mic className="h-4 w-4" />}
           Start Session
         </button>
@@ -145,14 +145,14 @@ export default function KaraokeLibrary() {
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
             <input id="karaoke-library-search" value={search} onChange={event => setSearch(event.target.value)}
               placeholder="Song, artist or album"
-              className="w-full rounded-xl border border-white/10 bg-[#0D0E15] py-3 pl-10 pr-4 text-sm text-white outline-none transition placeholder:text-zinc-600 focus:border-[#F472B6]" />
+              className="w-full rounded-xl border border-white/10 bg-[#0D0E15] py-3 pl-10 pr-4 text-sm text-white outline-none transition placeholder:text-zinc-600 focus:border-[var(--accent)]" />
           </div>
         </div>
         <div className="sm:w-64">
           <label htmlFor="karaoke-library-room" className="mb-1.5 block text-xs font-semibold text-zinc-400">Add to room</label>
           <select id="karaoke-library-room" value={sessionId} onChange={event => setSessionId(event.target.value)}
             disabled={sessions.length === 0}
-            className="w-full rounded-xl border border-white/10 bg-[#0D0E15] px-3 py-3 text-sm text-white outline-none focus:border-[#F472B6] disabled:opacity-50">
+            className="w-full rounded-xl border border-white/10 bg-[#0D0E15] px-3 py-3 text-sm text-white outline-none focus:border-[var(--accent)] disabled:opacity-50">
             {sessions.length === 0 && <option value="">No active rooms</option>}
             {sessions.map(session => <option key={session.id} value={session.id}>{session.name || 'Karaoke Room'}{session.roomCode ? ` • ${session.roomCode}` : ''}</option>)}
           </select>
@@ -162,8 +162,8 @@ export default function KaraokeLibrary() {
       {error && <div role="alert" className="flex items-start gap-2 rounded-xl border border-red-400/25 bg-red-500/10 px-4 py-3 text-sm text-red-200"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />{error}</div>}
 
       {sessions.length === 0 && !loading && (
-        <div className="rounded-2xl border border-dashed border-[#F472B6]/30 bg-[#F472B6]/5 p-6 text-center">
-          <Radio className="mx-auto mb-2 h-7 w-7 text-[#F472B6]" />
+        <div className="rounded-2xl border border-dashed border-white/20 bg-white/[0.03] p-6 text-center">
+          <Radio className="mx-auto mb-2 h-7 w-7 text-[var(--accent)]" />
           <h2 className="font-semibold text-white">Start a session to queue songs</h2>
           <p className="mt-1 text-sm text-zinc-400">Your library is ready. Start a karaoke room, then add songs here.</p>
         </div>
@@ -175,7 +175,7 @@ export default function KaraokeLibrary() {
           <span className="text-xs text-zinc-500">{filteredSongs.length} shown</span>
         </div>
         {loading ? (
-          <div className="flex items-center justify-center gap-2 p-12 text-sm text-zinc-400"><Loader2 className="h-4 w-4 animate-spin text-[#F472B6]" />Loading library…</div>
+          <div className="flex items-center justify-center gap-2 p-12 text-sm text-zinc-400"><Loader2 className="h-4 w-4 animate-spin text-[var(--accent)]" />Loading library…</div>
         ) : filteredSongs.length === 0 ? (
           <div className="p-12 text-center text-sm text-zinc-500">{songs.length ? 'No songs match your search.' : 'No songs are available in the library yet.'}</div>
         ) : (
@@ -197,7 +197,7 @@ export default function KaraokeLibrary() {
                   </div>
                   <span className="hidden shrink-0 font-mono text-xs text-zinc-500 sm:block">{formatDuration(song.duration)}</span>
                   <button type="button" onClick={() => void addToQueue(song)} disabled={!sessionId || adding || added}
-                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${added ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300' : 'border-[#F472B6]/30 bg-[#F472B6]/10 text-[#F472B6] hover:bg-[#F472B6] hover:text-white'}`}>
+                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${added ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300' : 'border-white/15 bg-white/5 text-[var(--accent)] hover:bg-[var(--accent)] hover:text-white'}`}>
                     {adding ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : added ? <Check className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
                     {added ? 'Queued' : adding ? 'Adding' : 'Add'}
                   </button>

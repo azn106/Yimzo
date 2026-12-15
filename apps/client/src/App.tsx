@@ -25,38 +25,45 @@ import type { AppExperience } from './types/app-experience.ts';
 
 import { PlaybackProvider } from './context/PlaybackContext.tsx';
 import { ReplacementProvider } from './context/ReplacementContext.tsx';
+import {
+  APP_IDENTITIES,
+  applyDocumentAppIdentity,
+  resolveAppExperienceFromInputs,
+  resolveInitialBrowserAppExperience,
+} from './lib/app-identity.ts';
 
 async function resolveAppExperience(): Promise<AppExperience> {
+  const initial = resolveInitialBrowserAppExperience();
   try {
     const response = await fetch('/api/app-config', { credentials: 'include' });
-    if (!response.ok) return 'yimzo';
+    if (!response.ok) return initial;
     const payload = await response.json();
-    const currentHost = window.location.host.toLowerCase();
-    const appUrls = payload?.appUrls || {};
-
-    for (const experience of ['yimly', 'yimsta', 'yimzo'] as const) {
-      const configuredUrl = appUrls[experience];
-      if (typeof configuredUrl !== 'string' || !configuredUrl.trim()) continue;
-      try {
-        if (new URL(configuredUrl).host.toLowerCase() === currentHost) return experience;
-      } catch {
-        // Ignore malformed stored values; the API setup schema validates these on write.
-      }
+    let stored: string | null = null;
+    try {
+      stored = window.sessionStorage.getItem('yim_active_app_experience');
+    } catch {
+      stored = null;
     }
-
-    const hostname = window.location.hostname.toLowerCase();
-    if (hostname.includes('yimly') || hostname.includes('jukebox')) return 'yimly';
-    if (hostname.includes('yimsta') || hostname.includes('karaoke')) return 'yimsta';
-    return 'yimzo';
+    return resolveAppExperienceFromInputs({
+      host: window.location.host,
+      hostname: window.location.hostname,
+      search: window.location.search,
+      appUrls: payload?.appUrls,
+      storedExperience: stored,
+    });
   } catch {
-    return 'yimzo';
+    return initial;
   }
 }
 
 export default function App() {
   const [setupStatus, setSetupStatus] = useState<boolean | null>(null);
   const [setupError, setSetupError] = useState<string | null>(null);
-  const [appExperience, setAppExperience] = useState<AppExperience>('yimzo');
+  const [appExperience, setAppExperience] = useState<AppExperience>(() =>
+    resolveInitialBrowserAppExperience(),
+  );
+
+  const identity = APP_IDENTITIES[appExperience];
 
   const checkSetupStatus = async () => {
     setSetupStatus(null);
@@ -64,29 +71,24 @@ export default function App() {
     try {
       const response = await fetch('/api/setup/status', { credentials: 'include' });
       if (!response.ok) {
-        throw new Error(`Yimzo Core API returned HTTP ${response.status}`);
+        throw new Error(`${identity.name} API returned HTTP ${response.status}`);
       }
       const data = await response.json();
       if (typeof data?.setupCompleted !== 'boolean') {
         throw new Error('The API returned an invalid setup status response');
       }
-      if (data.setupCompleted) setAppExperience(await resolveAppExperience());
+      const resolved = await resolveAppExperience();
+      setAppExperience(resolved);
+      applyDocumentAppIdentity(resolved);
       setSetupStatus(data.setupCompleted);
     } catch (error) {
-      setSetupError(error instanceof Error ? error.message : 'Unable to contact Yimzo Core API');
+      setSetupError(error instanceof Error ? error.message : `Unable to contact ${identity.name} service`);
     }
   };
 
   useEffect(() => {
-    if (setupStatus !== true) return;
-
-    const titles: Record<AppExperience, string> = {
-      yimly: 'Yimly',
-      yimsta: 'Yimsta',
-      yimzo: 'Yimzo',
-    };
-    document.title = titles[appExperience];
-  }, [appExperience, setupStatus]);
+    applyDocumentAppIdentity(appExperience);
+  }, [appExperience]);
 
   useEffect(() => {
     void checkSetupStatus();
@@ -94,13 +96,22 @@ export default function App() {
 
   if (setupError) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-zinc-950 px-6 text-center text-white">
-        <h1 className="text-xl font-semibold">Unable to connect to Yimzo Core</h1>
+      <div
+        data-app-identity={identity.id}
+        className="flex min-h-screen flex-col items-center justify-center gap-4 bg-[#0A0B10] px-6 text-center text-white"
+      >
+        <img
+          src={identity.icon192}
+          alt={identity.name}
+          className="h-14 w-14 rounded-2xl object-cover border border-white/10"
+        />
+        <h1 className="text-xl font-semibold">Unable to connect to {identity.name}</h1>
         <p className="max-w-lg text-sm text-zinc-400">{setupError}</p>
         <button
           type="button"
           onClick={() => void checkSetupStatus()}
-          className="rounded-xl bg-pink-500 px-5 py-2.5 text-sm font-semibold text-white hover:bg-pink-600"
+          className="rounded-xl px-5 py-2.5 text-sm font-semibold text-white transition-opacity hover:opacity-90"
+          style={{ backgroundColor: identity.accent }}
         >
           Retry connection
         </button>
@@ -109,7 +120,19 @@ export default function App() {
   }
 
   if (setupStatus === null) {
-    return <div className="flex h-screen items-center justify-center bg-zinc-950 text-white">Connecting to Yimzo Core...</div>;
+    return (
+      <div
+        data-app-identity={identity.id}
+        className="flex h-screen flex-col items-center justify-center gap-3 bg-[#0A0B10] text-white"
+      >
+        <img
+          src={identity.icon192}
+          alt={identity.name}
+          className="h-12 w-12 rounded-2xl object-cover border border-white/10 animate-pulse"
+        />
+        <span className="text-sm font-medium text-zinc-300">Connecting to {identity.name}...</span>
+      </div>
+    );
   }
 
   const rootPage = appExperience === 'yimly'
@@ -125,20 +148,40 @@ export default function App() {
           <Routes>
             {!setupStatus ? (
               <>
-                <Route path="/setup" element={<Setup onComplete={() => {
-                  setSetupStatus(true);
-                  void resolveAppExperience().then(setAppExperience);
-                }} />} />
+                <Route
+                  path="/setup"
+                  element={
+                    <Setup
+                      experience={appExperience}
+                      onComplete={() => {
+                        setSetupStatus(true);
+                        void resolveAppExperience().then((exp) => {
+                          setAppExperience(exp);
+                          applyDocumentAppIdentity(exp);
+                        });
+                      }}
+                    />
+                  }
+                />
                 <Route path="*" element={<Navigate to="/setup" replace />} />
               </>
             ) : (
               <>
                 <Route path="/setup" element={<Navigate to="/login" replace />} />
-                <Route path="/login" element={<Login />} />
+                <Route path="/login" element={<Login experience={appExperience} />} />
                 <Route path="/join" element={appExperience === 'yimsta' ? <Join /> : <Navigate to="/" replace />} />
                 <Route path="/rooms/:sessionId" element={appExperience === 'yimsta' ? <RoomSession /> : <Navigate to="/" replace />} />
                 <Route path="/" element={<Layout experience={appExperience} />}>
                   <Route index element={rootPage} />
+                  <Route path="discover" element={appExperience === 'yimly' ? <Library /> : <Navigate to="/" replace />} />
+                  <Route path="artist/:id" element={appExperience === 'yimly' ? <Library /> : <Navigate to="/" replace />} />
+                  <Route path="artist/:provider/:externalId" element={appExperience === 'yimly' ? <Library /> : <Navigate to="/" replace />} />
+                  <Route path="album/:id" element={appExperience === 'yimly' ? <Library /> : <Navigate to="/" replace />} />
+                  <Route path="album/:provider/:externalId" element={appExperience === 'yimly' ? <Library /> : <Navigate to="/" replace />} />
+                  <Route path="playlist/:id" element={appExperience === 'yimly' ? <Library /> : <Navigate to="/" replace />} />
+                  <Route path="playlist/:provider/:externalId" element={appExperience === 'yimly' ? <Library /> : <Navigate to="/" replace />} />
+                  <Route path="song/:id" element={appExperience === 'yimly' ? <Library /> : <Navigate to="/" replace />} />
+                  <Route path="song/:provider/:externalId" element={appExperience === 'yimly' ? <Library /> : <Navigate to="/" replace />} />
                   <Route path="settings" element={<Settings />} />
                   <Route path="users" element={appExperience === 'yimzo' ? <Users /> : <Navigate to="/" replace />} />
                   <Route path="library" element={

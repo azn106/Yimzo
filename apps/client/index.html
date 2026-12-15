@@ -2,54 +2,91 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="theme-color" content="#08090E">
+    <meta name="theme-color" content="#08090E" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="description" content="Manage your Yimzo music and audio platform." />
 
     <!-- Viewport configuration for iOS and modern displays -->
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Yimzo</title>
-    
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 
-    <!-- Host-specific PWA identity: each Yim domain installs as its own app. -->
+    <link rel="icon" type="image/png" href="/yimzo-favicon.png" />
+
+    <!-- Host- and ?app=-specific PWA identity: each Yim domain installs as its own app. -->
     <script>
       (function () {
         var host = window.location.hostname.toLowerCase();
+        var params = new URLSearchParams(window.location.search || '');
+        var queryApp = (params.get('app') || '').toLowerCase();
+        var validQueryApp = queryApp === 'yimly' || queryApp === 'yimsta' || queryApp === 'yimzo' ? queryApp : '';
+        var storedApp = '';
+        try {
+          storedApp = window.sessionStorage.getItem('yim_active_app_experience') || '';
+        } catch (e) {}
+
         var app = host.indexOf('yimly') !== -1 || host.indexOf('jukebox') !== -1
           ? 'yimly'
           : host.indexOf('yimsta') !== -1 || host.indexOf('karaoke') !== -1
             ? 'yimsta'
-            : 'yimzo';
+            : host.indexOf('yimzo') !== -1
+              ? 'yimzo'
+              : validQueryApp || (storedApp === 'yimly' || storedApp === 'yimsta' || storedApp === 'yimzo' ? storedApp : 'yimzo');
+
+        if (validQueryApp) {
+          try { window.sessionStorage.setItem('yim_active_app_experience', validQueryApp); } catch (e) {}
+        }
+
         var labels = {
           yimly: {
             name: 'Yimly',
             description: 'Discover, organise and play your music.',
             manifest: '/manifest-yimly.webmanifest',
             icon: '/yimly-favicon.png',
+            appIcon: '/yimly-icon-192.png',
             apple: '/yimly-apple-touch-icon.png',
-            theme: '#7B2CFF'
+            theme: '#7B2CFF',
+            themeHover: '#6420D9',
+            themeGlow: 'rgba(123, 44, 255, 0.28)',
+            themeSoft: 'rgba(123, 44, 255, 0.14)'
           },
           yimsta: {
             name: 'Yimsta',
             description: 'Sing along and host karaoke sessions.',
             manifest: '/manifest-yimsta.webmanifest',
             icon: '/yimsta-favicon.png',
+            appIcon: '/yimsta-icon-192.png',
             apple: '/yimsta-apple-touch-icon.png',
-            theme: '#A12BFF'
+            theme: '#A12BFF',
+            themeHover: '#8520D9',
+            themeGlow: 'rgba(161, 43, 255, 0.28)',
+            themeSoft: 'rgba(161, 43, 255, 0.14)'
           },
           yimzo: {
             name: 'Yimzo',
             description: 'Manage your Yimzo music and audio platform.',
             manifest: '/manifest-yimzo.webmanifest',
             icon: '/yimzo-favicon.png',
+            appIcon: '/yimzo-icon-192.png',
             apple: '/yimzo-apple-touch-icon.png',
-            theme: '#27C99A'
+            theme: '#27C99A',
+            themeHover: '#1FA880',
+            themeGlow: 'rgba(39, 201, 154, 0.28)',
+            themeSoft: 'rgba(39, 201, 154, 0.14)'
           }
         };
         var config = labels[app];
 
         document.title = config.name;
+        document.documentElement.style.setProperty('--accent', config.theme);
+        document.documentElement.style.setProperty('--accent-hover', config.themeHover);
+        document.documentElement.style.setProperty('--accent-glow', config.themeGlow);
+        document.documentElement.style.setProperty('--accent-soft', config.themeSoft);
+        document.documentElement.setAttribute('data-app-identity', app);
+
         window.__yim_app_identity = app;
         window.__yim_app_name = config.name;
+        window.__yim_app_config = config;
 
         var manifest = document.querySelector('link[rel="manifest"]');
         if (!manifest) {
@@ -98,10 +135,8 @@
         appleTitle.content = config.name;
       })();
     </script>
-    <!-- Web App Manifest and icons are selected by hostname above. -->
-    
-    
-    
+    <meta property="og:title" content="Yimzo" />
+    <meta property="og:description" content="Manage your Yimzo music and audio platform." />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
     <script>
@@ -111,14 +146,15 @@
           if (window.__yimly_started) return;
           var root = document.getElementById('root');
           if (root && !root.hasChildNodes()) {
+            var cfg = window.__yim_app_config || { name: 'Yimzo', theme: '#27C99A', themeSoft: 'rgba(39,201,154,0.14)', appIcon: '/yimzo-icon-192.png' };
             var detail = (msg || 'Unknown script initialization error') + (line ? ' (Line ' + line + ')' : '');
             root.innerHTML = '<div style="background-color:#0a0b10;color:#ffffff;min-height:100vh;display:-webkit-box;display:flex;-webkit-box-orient:vertical;-webkit-box-direction:normal;flex-direction:column;-webkit-box-align:center;align-items:center;-webkit-box-pack:center;justify-content:center;padding:24px;font-family:-apple-system,sans-serif;text-align:center;">' +
               '<div style="max-width:380px;width:100%;background-color:#12131d;border:1px solid rgba(255,255,255,0.1);border-radius:24px;padding:32px;box-shadow:0 20px 25px -5px rgba(0,0,0,0.5);">' +
-              '<div style="width:56px;height:56px;border-radius:16px;background-color:rgba(255,79,163,0.15);border:1px solid rgba(255,79,163,0.3);display:-webkit-box;display:flex;-webkit-box-align:center;align-items:center;-webkit-box-pack:center;justify-content:center;margin:0 auto 20px auto;color:#FF4FA3;font-size:24px;">&#9888;</div>' +
-              '<h2 style="font-size:20px;font-weight:800;margin:0 0 8px 0;color:#ffffff;">' + (window.__yim_app_name || 'Yimzo') + ' could not start</h2>' +
+              '<img src="' + cfg.appIcon + '" alt="' + cfg.name + '" style="width:56px;height:56px;border-radius:16px;display:block;margin:0 auto 20px auto;object-fit:cover;" />' +
+              '<h2 style="font-size:20px;font-weight:800;margin:0 0 8px 0;color:#ffffff;">' + cfg.name + ' could not start</h2>' +
               '<p style="font-size:12px;color:#a1a1aa;margin:0 0 20px 0;line-height:1.5;">Application startup failed on this browser session.</p>' +
-              '<div style="background-color:rgba(255,79,163,0.1);border:1px solid rgba(255,79,163,0.2);border-radius:12px;padding:12px;font-size:11px;font-family:monospace;color:#ff7ebd;word-break:break-all;text-align:left;max-height:100px;overflow-y:auto;margin-bottom:20px;">' + detail + '</div>' +
-              '<button onclick="window.location.reload()" style="width:100%;padding:12px;background-color:#FF4FA3;color:#ffffff;border:none;border-radius:12px;font-weight:700;font-size:13px;cursor:pointer;" >Reload ' + (window.__yim_app_name || 'Yimzo') + '</button>' +
+              '<div style="background-color:' + cfg.themeSoft + ';border:1px solid rgba(255,255,255,0.12);border-radius:12px;padding:12px;font-size:11px;font-family:monospace;color:#e4e4e7;word-break:break-all;text-align:left;max-height:100px;overflow-y:auto;margin-bottom:20px;">' + detail + '</div>' +
+              '<button onclick="window.location.reload()" style="width:100%;padding:12px;background-color:' + cfg.theme + ';color:#ffffff;border:none;border-radius:12px;font-weight:700;font-size:13px;cursor:pointer;" >Reload ' + cfg.name + '</button>' +
               '</div></div>';
           }
         };
@@ -130,4 +166,3 @@
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
-

@@ -71,6 +71,7 @@ function YouTubeCookiesCard() {
   const [healthState, setHealthState] = useState('unknown');
   const [healthMessage, setHealthMessage] = useState<string | null>(null);
   const [checkedAt, setCheckedAt] = useState<string | null>(null);
+  const [refreshedAt, setRefreshedAt] = useState<string | null>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -84,24 +85,26 @@ function YouTubeCookiesCard() {
     setHealthState(status.health?.state ?? 'unknown');
     setHealthMessage(status.health?.message ?? null);
     setCheckedAt(status.health?.checkedAt ?? null);
+    setRefreshedAt(status.health?.refreshedAt ?? null);
   };
 
   useEffect(() => { void refresh().catch(() => setMessage('Cookie status is unavailable.')); }, []);
 
-  const checkNow = async () => {
+  const renewCookies = async () => {
     setBusy(true);
-    setMessage('Checking the YouTube session…');
+    setMessage('Renewing YouTube session…');
     try {
       const response = await fetch('/api/youtube/cookies/check', { method: 'POST', credentials: 'include' });
       const payload = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(payload.error || payload.message || 'Cookie check failed');
+      if (!response.ok) throw new Error(payload.error || payload.message || 'Cookie renewal failed');
       setHealthState(payload.health?.state ?? 'unknown');
       setHealthMessage(payload.health?.message ?? null);
       setCheckedAt(payload.health?.checkedAt ?? null);
-      setMessage('YouTube cookie check completed.');
+      setRefreshedAt(payload.health?.refreshedAt ?? null);
+      setMessage('YouTube cookie renewal completed.');
       await refresh();
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Cookie check failed.');
+      setMessage(error instanceof Error ? error.message : 'Cookie renewal failed.');
     } finally {
       setBusy(false);
     }
@@ -142,26 +145,30 @@ function YouTubeCookiesCard() {
     }
   };
 
+  const nextScheduled = checkedAt ? new Date(new Date(checkedAt).getTime() + 15 * 60 * 1000).toLocaleTimeString() : 'In 15 minutes';
+
   return (
     <section className="space-y-4 rounded-2xl border border-white/10 bg-[#12131D] p-5 md:p-6">
       <div className="flex items-center gap-3">
         <div className="rounded-xl border border-emerald-400/20 bg-emerald-400/10 p-2 text-emerald-300"><ShieldCheck className="h-5 w-5" /></div>
-        <div><h2 className="text-lg font-black text-white">YouTube Cookies</h2><p className="text-xs text-zinc-400">Manage the signed-in YouTube session used by downloads.</p></div>
+        <div><h2 className="text-lg font-black text-white">YouTube Cookies</h2><p className="text-xs text-zinc-400">Manage the signed-in YouTube session and automatic Downtify-style renewal.</p></div>
       </div>
-      <div className="flex flex-wrap items-center gap-2 text-sm">
-        <span className={configured ? 'rounded-full bg-emerald-400/10 px-3 py-1 text-emerald-300' : 'rounded-full bg-amber-400/10 px-3 py-1 text-amber-300'}>{configured ? 'Cookie file configured' : 'No cookie file uploaded'}</span>
-        {updatedAt && <span className="text-xs text-zinc-500">Updated {new Date(updatedAt).toLocaleString()}</span>}
-        <span className="text-xs text-zinc-400">Session: {healthState.replace('_', ' ')}</span>
-        {checkedAt && <span className="text-xs text-zinc-500">Checked {new Date(checkedAt).toLocaleString()}</span>}
+      <div className="grid grid-cols-1 gap-2 text-xs sm:grid-cols-2 lg:grid-cols-3 bg-white/5 rounded-xl p-3 border border-white/5">
+        <div><span className="text-zinc-500 block">Status</span><span className={configured ? 'text-emerald-400 font-bold' : 'text-amber-400 font-bold'}>{configured ? 'Cookie file configured' : 'No cookie file uploaded'}</span></div>
+        <div><span className="text-zinc-500 block">Session Validation</span><span className="text-zinc-200 capitalize font-medium">{healthState.replace('_', ' ')}</span></div>
+        <div><span className="text-zinc-500 block">Last Renewal Attempt</span><span className="text-zinc-300">{checkedAt ? new Date(checkedAt).toLocaleString() : 'Never'}</span></div>
+        <div><span className="text-zinc-500 block">Last Successful Renewal</span><span className="text-zinc-300">{refreshedAt ? new Date(refreshedAt).toLocaleString() : 'Never'}</span></div>
+        <div><span className="text-zinc-500 block">Next Scheduled Renewal</span><span className="text-zinc-300">{nextScheduled}</span></div>
+        <div><span className="text-zinc-500 block">File Updated</span><span className="text-zinc-300">{updatedAt ? new Date(updatedAt).toLocaleString() : 'N/A'}</span></div>
       </div>
-      <p className="text-xs leading-relaxed text-zinc-400">Export cookies from a browser where you are signed in to YouTube, using Netscape cookies.txt format. The cookie contents are stored privately and are never displayed here.</p>
+      <p className="text-xs leading-relaxed text-zinc-400">Export cookies from a browser where you are signed in to YouTube, using Netscape cookies.txt format. The cookie contents are stored privately and never displayed here. Sessions are automatically rotated and validated every 15 minutes.</p>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
         <input type="file" accept=".txt,text/plain" onChange={(event) => setSelectedFile(event.target.files?.[0] ?? null)} className="min-w-0 flex-1 text-xs text-zinc-300 file:mr-3 file:rounded-lg file:border-0 file:bg-white/10 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-white" />
         <button type="button" disabled={!selectedFile || busy} onClick={() => void upload()} className="rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-black disabled:opacity-40">{busy ? 'Working…' : configured ? 'Replace cookies' : 'Upload cookies'}</button>
-        {configured && <button type="button" disabled={busy} onClick={() => void checkNow()} className="rounded-xl border border-white/10 px-4 py-2 text-xs font-bold text-zinc-200 disabled:opacity-40">Check now</button>}
+        {configured && <button type="button" disabled={busy} onClick={() => void renewCookies()} className="rounded-xl bg-purple-600 hover:bg-purple-500 px-4 py-2 text-xs font-bold text-white disabled:opacity-40">Renew Cookies</button>}
         {configured && <button type="button" disabled={busy} onClick={() => void remove()} className="rounded-xl border border-rose-400/20 px-4 py-2 text-xs font-bold text-rose-300 disabled:opacity-40">Remove</button>}
       </div>
-      {healthMessage && <p className="text-xs text-amber-300">{healthMessage}</p>}
+      {healthMessage && <p className="text-xs text-amber-300 bg-amber-400/10 p-2.5 rounded-lg border border-amber-400/20">{healthMessage}</p>}
       {message && <p role="status" className="text-xs text-zinc-300">{message}</p>}
     </section>
   );

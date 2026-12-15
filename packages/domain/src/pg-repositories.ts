@@ -1582,7 +1582,7 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
     };
   }
 
-  async listAlbumsPage(filter: { limit: number; afterTitle?: string; afterId?: number }): Promise<{ rows: Array<AlbumRecord & { artistName: string; songCount: number; artistArtworkPath?: string | null }>; total: number }> {
+  async listAlbumsPage(filter: { limit: number; afterTitle?: string; afterId?: number }): Promise<{ rows: Array<AlbumRecord & { artistName: string; songCount: number; artistArtworkPath?: string | null; artistArtworkVerified?: boolean }>; total: number }> {
     const params: unknown[] = [];
     let cursorClause = '';
     if (filter.afterTitle !== undefined && filter.afterId !== undefined) {
@@ -1593,12 +1593,13 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
       this.db.query('SELECT COUNT(*)::int AS total FROM albums'),
       this.db.query(
         `SELECT alb.*, a.name AS artist_name, a.artwork_path AS artist_artwork_path,
+                COALESCE(a.artwork_verified, FALSE) AS artist_artwork_verified,
                 COUNT(s.id)::int AS song_count
            FROM albums alb
            LEFT JOIN artists a ON a.id = alb.artist_id
            LEFT JOIN songs s ON s.album_id = alb.id AND s.is_hidden = FALSE
            ${cursorClause}
-          GROUP BY alb.id, a.name, a.artwork_path
+          GROUP BY alb.id, a.name, a.artwork_path, a.artwork_verified
           ORDER BY LOWER(alb.title) ASC, alb.id ASC
           LIMIT ${params.length ? '$3' : '$1'}`,
         [...params, filter.limit + 1],
@@ -1609,6 +1610,7 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
       rows: pageResult.rows.map((r) => ({
         id: r.id, artistId: r.artist_id, title: r.title, year: r.year, artworkPath: r.artwork_path,
         artistName: r.artist_name ?? 'Unknown Artist', artistArtworkPath: r.artist_artwork_path ?? null,
+        artistArtworkVerified: Boolean(r.artist_artwork_verified),
         songCount: Number(r.song_count ?? 0),
       })),
     };
@@ -1762,7 +1764,7 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
     const sql = [
       'WITH song_matches AS (',
       " SELECT 'song'::text AS type, s.id::text AS id, s.title, COALESCE(a.name, 'Unknown Artist') AS subtitle,",
-      " CASE WHEN s.artwork_path IS NOT NULL OR alb.artwork_path IS NOT NULL OR a.artwork_path IS NOT NULL THEN '/api/songs/' || s.id::text || '/artwork' ELSE NULL END AS artwork_url,",
+      " CASE WHEN s.artwork_path IS NOT NULL OR alb.artwork_path IS NOT NULL OR (a.artwork_path IS NOT NULL AND a.artwork_verified = TRUE) THEN '/api/songs/' || s.id::text || '/artwork' ELSE NULL END AS artwork_url,",
       ' 0 AS category_order, LOWER(s.title) AS sort_value',
       ' FROM songs s LEFT JOIN artists a ON a.id = s.artist_id LEFT JOIN albums alb ON alb.id = s.album_id',
       ' WHERE s.is_hidden = FALSE AND (s.main_audio_path IS NOT NULL OR s.instrumental_audio_path IS NOT NULL OR s.vocal_audio_path IS NOT NULL)',
@@ -1770,12 +1772,12 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
       ' ORDER BY LOWER(s.title), s.id LIMIT GREATEST(1, $2 / 2)',
       '), artist_matches AS (',
       " SELECT 'artist'::text AS type, a.id::text AS id, a.name AS title, 'Artist'::text AS subtitle,",
-      " CASE WHEN a.artwork_path IS NOT NULL THEN '/api/artists/' || a.id::text || '/artwork' ELSE NULL END AS artwork_url,",
+      " CASE WHEN a.artwork_path IS NOT NULL AND a.artwork_verified = TRUE THEN '/api/artists/' || a.id::text || '/artwork' ELSE NULL END AS artwork_url,",
       ' 1 AS category_order, LOWER(a.name) AS sort_value FROM artists a',
       " WHERE LOWER(a.name) LIKE LOWER($1) || '%' ORDER BY LOWER(a.name), a.id LIMIT GREATEST(0, $2 / 4)",
       '), album_matches AS (',
       " SELECT 'album'::text AS type, alb.id::text AS id, alb.title, COALESCE(a.name, 'Unknown Artist') AS subtitle,",
-      " CASE WHEN alb.artwork_path IS NOT NULL THEN '/api/albums/' || alb.id::text || '/artwork' ELSE NULL END AS artwork_url,",
+      " CASE WHEN alb.artwork_path IS NOT NULL OR (a.artwork_path IS NOT NULL AND a.artwork_verified = TRUE) THEN '/api/albums/' || alb.id::text || '/artwork' ELSE NULL END AS artwork_url,",
       ' 2 AS category_order, LOWER(alb.title) AS sort_value FROM albums alb LEFT JOIN artists a ON a.id = alb.artist_id',
       " WHERE LOWER(alb.title) LIKE LOWER($1) || '%' ORDER BY LOWER(alb.title), alb.id LIMIT GREATEST(0, $2 - GREATEST(1, $2 / 2) - GREATEST(0, $2 / 4))",
       ')',
@@ -2549,6 +2551,152 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
       userId,
     ]);
     return res.rows.map((r) => r.song_id);
+  }
+
+  private mapLibraryEntry(r: any) {
+    return {
+      id: Number(r.id),
+      userId: Number(r.user_id),
+      entryType: r.entry_type as 'song' | 'album' | 'artist' | 'playlist',
+      provider: String(r.provider),
+      externalId: String(r.external_id),
+      songId: r.song_id !== null && r.song_id !== undefined ? Number(r.song_id) : null,
+      manualOverrideSongId: r.manual_override_song_id !== null && r.manual_override_song_id !== undefined ? Number(r.manual_override_song_id) : null,
+      downloadJobId: r.download_job_id ?? null,
+      title: String(r.title),
+      artist: String(r.artist ?? ''),
+      album: r.album ?? null,
+      artworkUrl: r.artwork_url ?? null,
+      duration: Number(r.duration ?? 0),
+      isrc: r.isrc ?? null,
+      versionTag: r.version_tag ?? null,
+      releaseYear: r.release_year !== null && r.release_year !== undefined ? Number(r.release_year) : null,
+      matchConfidence: r.match_confidence !== null && r.match_confidence !== undefined ? Number(r.match_confidence) : null,
+      metadataJson: (r.metadata_json && typeof r.metadata_json === 'object') ? r.metadata_json as Record<string, unknown> : null,
+      createdAt: new Date(r.created_at),
+      updatedAt: new Date(r.updated_at),
+    };
+  }
+
+  async listLibraryEntries(userId: number) {
+    const res = await this.db.query(
+      'SELECT * FROM library_entries WHERE user_id = $1 ORDER BY updated_at DESC, id DESC',
+      [userId],
+    );
+    return res.rows.map((r) => this.mapLibraryEntry(r));
+  }
+
+  async findLibraryEntryById(id: number, userId: number) {
+    const res = await this.db.query(
+      'SELECT * FROM library_entries WHERE id = $1 AND user_id = $2 LIMIT 1',
+      [id, userId],
+    );
+    return res.rows[0] ? this.mapLibraryEntry(res.rows[0]) : null;
+  }
+
+  async findLibraryEntryByExternalKey(
+    userId: number,
+    entryType: 'song' | 'album' | 'artist' | 'playlist',
+    provider: string,
+    externalId: string,
+  ) {
+    const res = await this.db.query(
+      'SELECT * FROM library_entries WHERE user_id = $1 AND entry_type = $2 AND provider = $3 AND external_id = $4 LIMIT 1',
+      [userId, entryType, provider, externalId],
+    );
+    return res.rows[0] ? this.mapLibraryEntry(res.rows[0]) : null;
+  }
+
+  async upsertLibraryEntry(params: {
+    userId: number;
+    entryType: 'song' | 'album' | 'artist' | 'playlist';
+    provider: string;
+    externalId: string;
+    songId?: number | null;
+    manualOverrideSongId?: number | null;
+    downloadJobId?: string | null;
+    title: string;
+    artist?: string;
+    album?: string | null;
+    artworkUrl?: string | null;
+    duration?: number;
+    isrc?: string | null;
+    versionTag?: string | null;
+    releaseYear?: number | null;
+    matchConfidence?: number | null;
+    metadataJson?: Record<string, unknown> | null;
+  }) {
+    const res = await this.db.query(
+      `INSERT INTO library_entries (
+         user_id, entry_type, provider, external_id, song_id, manual_override_song_id, download_job_id,
+         title, artist, album, artwork_url, duration, isrc, version_tag, release_year, match_confidence, metadata_json
+       )
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
+       ON CONFLICT (user_id, entry_type, provider, external_id)
+       DO UPDATE SET
+         song_id = COALESCE(EXCLUDED.song_id, library_entries.song_id),
+         manual_override_song_id = COALESCE(EXCLUDED.manual_override_song_id, library_entries.manual_override_song_id),
+         download_job_id = COALESCE(EXCLUDED.download_job_id, library_entries.download_job_id),
+         title = EXCLUDED.title,
+         artist = EXCLUDED.artist,
+         album = COALESCE(EXCLUDED.album, library_entries.album),
+         artwork_url = COALESCE(EXCLUDED.artwork_url, library_entries.artwork_url),
+         duration = CASE WHEN EXCLUDED.duration > 0 THEN EXCLUDED.duration ELSE library_entries.duration END,
+         isrc = COALESCE(EXCLUDED.isrc, library_entries.isrc),
+         version_tag = COALESCE(EXCLUDED.version_tag, library_entries.version_tag),
+         release_year = COALESCE(EXCLUDED.release_year, library_entries.release_year),
+         match_confidence = COALESCE(EXCLUDED.match_confidence, library_entries.match_confidence),
+         metadata_json = COALESCE(EXCLUDED.metadata_json, library_entries.metadata_json),
+         updated_at = NOW()
+       RETURNING *`,
+      [
+        params.userId,
+        params.entryType,
+        params.provider,
+        params.externalId,
+        params.songId ?? null,
+        params.manualOverrideSongId ?? null,
+        params.downloadJobId ?? null,
+        params.title,
+        params.artist ?? '',
+        params.album ?? null,
+        params.artworkUrl ?? null,
+        params.duration ?? 0,
+        params.isrc ?? null,
+        params.versionTag ?? null,
+        params.releaseYear ?? null,
+        params.matchConfidence ?? null,
+        params.metadataJson ? JSON.stringify(params.metadataJson) : null,
+      ],
+    );
+    return this.mapLibraryEntry(res.rows[0]);
+  }
+
+  async deleteLibraryEntry(userId: number, id: number): Promise<boolean> {
+    const res = await this.db.query(
+      'DELETE FROM library_entries WHERE id = $1 AND user_id = $2',
+      [id, userId],
+    );
+    return (res.rowCount ?? 0) > 0;
+  }
+
+  async setLibraryEntryMatchOverride(
+    userId: number,
+    entryId: number,
+    songId: number | null,
+    matchConfidence?: number | null,
+  ) {
+    const res = await this.db.query(
+      `UPDATE library_entries
+          SET manual_override_song_id = $3,
+              song_id = COALESCE($3, song_id),
+              match_confidence = COALESCE($4, match_confidence),
+              updated_at = NOW()
+        WHERE id = $1 AND user_id = $2
+        RETURNING *`,
+      [entryId, userId, songId, matchConfidence ?? (songId !== null ? 100 : null)],
+    );
+    return res.rows[0] ? this.mapLibraryEntry(res.rows[0]) : null;
   }
 
   private mapSong(r: any): SongRecord {

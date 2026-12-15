@@ -20,6 +20,7 @@ type JukeboxSongCardProps = {
   onReplaceAudio?: () => void;
   onReplaceInstrumental?: () => void;
   onDeleteSong?: () => void;
+  onOpenDetail?: () => void;
   children?: React.ReactNode;
   className?: string;
   showAlbum?: boolean;
@@ -44,6 +45,7 @@ export default function JukeboxSongCard({
   onReplaceAudio,
   onReplaceInstrumental,
   onDeleteSong,
+  onOpenDetail,
   children,
   className = '',
   showAlbum = true,
@@ -86,6 +88,7 @@ export default function JukeboxSongCard({
   const formattedDuration = duration > 0
     ? `${Math.floor(duration / 60)}:${String(Math.floor(duration % 60)).padStart(2, '0')}`
     : '--:--';
+  const artworkSrc = song?.artworkUrl || (song?.hasArtwork && song?.id ? `/api/songs/${song.id}/artwork` : null);
   const hasLibraryActions = !!(onToggleFavorite || onAddToPlaylist || onReplaceAudio || onReplaceInstrumental || onDeleteSong);
   const runAction = (action?: () => void) => {
     setMenuOpen(false);
@@ -93,7 +96,7 @@ export default function JukeboxSongCard({
   };
 
   return (
-    <div className={`flex min-w-0 items-center gap-2.5 py-2 transition-colors ${isCurrent ? 'bg-[#F472B6]/[0.04]' : ''} ${className}`}>
+    <div className={`flex min-w-0 items-center gap-2.5 py-2 transition-colors ${isCurrent ? 'bg-white/[0.03]' : ''} ${className}`}>
       {leading}
       <button
         type="button"
@@ -103,12 +106,12 @@ export default function JukeboxSongCard({
         title={unavailable ? 'Track unavailable' : isPlaying ? 'Pause in Jukebox' : 'Play in Jukebox'}
         aria-label={`${isPlaying ? 'Pause' : 'Play'} ${title} in Jukebox`}
       >
-        {song?.hasArtwork ? (
-          <img src={`/api/songs/${song.id}/artwork`} alt="" className="h-full w-full object-cover yk-artwork-image" loading="lazy" onError={event => { (event.currentTarget as HTMLImageElement).style.display = 'none'; }} />
+        {artworkSrc ? (
+          <img src={artworkSrc} alt="" className="h-full w-full object-cover yk-artwork-image" loading="lazy" onError={event => { (event.currentTarget as HTMLImageElement).style.display = 'none'; }} />
         ) : <Music className="h-4 w-4 text-zinc-500" />}
         {onPlay && !unavailable && (
           <span className={`absolute inset-0 flex items-center justify-center bg-black/55 transition-opacity ${isPlaying ? 'opacity-100' : 'opacity-0 group-hover/play:opacity-100'}`}>
-            {isPlaying ? <Pause className="h-4 w-4 fill-current text-[#F472B6]" /> : <Play className="ml-0.5 h-4 w-4 fill-current text-white" />}
+            {isPlaying ? <Pause className="h-4 w-4 fill-current text-[var(--accent)]" /> : <Play className="ml-0.5 h-4 w-4 fill-current text-white" />}
           </span>
         )}
       </button>
@@ -116,7 +119,18 @@ export default function JukeboxSongCard({
 
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:gap-2">
-          <span className={`truncate text-sm font-semibold ${unavailable ? 'italic text-zinc-500' : isCurrent ? 'text-[#F472B6]' : 'text-white'}`} title={title}>{title}</span>
+          {onOpenDetail ? (
+            <button
+              type="button"
+              onClick={onOpenDetail}
+              className={`truncate text-left text-sm font-semibold hover:underline ${unavailable ? 'italic text-zinc-500' : isCurrent ? 'text-[var(--accent)]' : 'text-white'}`}
+              title={title}
+            >
+              {title}
+            </button>
+          ) : (
+            <span className={`truncate text-sm font-semibold ${unavailable ? 'italic text-zinc-500' : isCurrent ? 'text-[var(--accent)]' : 'text-white'}`} title={title}>{title}</span>
+          )}
           {isCurrent && <EqualizerIndicator isPlaying={isPlaying} />}
           {!unavailable && (song?.hasLrc || song?.hasElrc) && <LyricBadges hasLrc={song.hasLrc} hasElrc={song.hasElrc} onOpenLyrics={onOpenLyrics} />}
           {audioJob && <ReplacementBadge job={audioJob} />}
@@ -152,7 +166,7 @@ export default function JukeboxSongCard({
             }
             setMenuOpen(nextOpen);
           }} ref={menuButtonRef}
-            className={`rounded-full p-2 transition-colors ${menuOpen ? 'bg-white/15 text-[#F472B6]' : 'text-zinc-400 hover:bg-white/10 hover:text-white'}`} title="More options" aria-label={`More options for ${title}`} aria-expanded={menuOpen}>
+            className={`rounded-full p-2 transition-colors ${menuOpen ? 'bg-white/15 text-[var(--accent)]' : 'text-zinc-400 hover:bg-white/10 hover:text-white'}`} title="More options" aria-label={`More options for ${title}`} aria-expanded={menuOpen}>
             <MoreVertical className="h-4 w-4" />
           </button>
           {menuOpen && menuPosition && createPortal(
@@ -162,7 +176,7 @@ export default function JukeboxSongCard({
               className="z-[9999] rounded-xl border border-white/10 bg-[#171926] p-1.5 text-left shadow-2xl backdrop-blur-xl animate-in fade-in zoom-in-95 duration-100"
               onClick={event => event.stopPropagation()}
             >
-              {onToggleFavorite && <button type="button" onClick={() => runAction(onToggleFavorite)} className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium text-zinc-200 transition-colors hover:bg-white/10 hover:text-white"><Heart className={`h-4 w-4 ${isFavorite ? 'fill-[#F472B6] text-[#F472B6]' : 'text-zinc-400'}`} /><span>{isFavorite ? 'Remove from Favourites' : 'Add to Favourites'}</span></button>}
+              {onToggleFavorite && <button type="button" onClick={() => runAction(onToggleFavorite)} className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium text-zinc-200 transition-colors hover:bg-white/10 hover:text-white"><Heart className={`h-4 w-4 ${isFavorite ? 'fill-[var(--accent)] text-[var(--accent)]' : 'text-zinc-400'}`} /><span>{isFavorite ? 'Remove from Favourites' : 'Add to Favourites'}</span></button>}
               {onAddToPlaylist && <button type="button" onClick={() => runAction(onAddToPlaylist)} className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium text-zinc-200 transition-colors hover:bg-white/10 hover:text-white"><ListMusic className="h-4 w-4 text-zinc-400" /><span>Add to Playlist</span></button>}
               {onReplaceAudio && <button type="button" onClick={() => runAction(onReplaceAudio)} className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium text-zinc-200 transition-colors hover:bg-white/10 hover:text-white"><RefreshCw className="h-4 w-4 text-zinc-400" /><span>Replace Audio</span></button>}
               {onReplaceInstrumental && <button type="button" onClick={() => runAction(onReplaceInstrumental)} className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium text-zinc-200 transition-colors hover:bg-white/10 hover:text-white"><Mic className="h-4 w-4 text-zinc-400" /><span>Replace Instrumental</span></button>}

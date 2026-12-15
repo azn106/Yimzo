@@ -125,3 +125,166 @@ export const SongDtoSchema = z.object({
   createdAt: z.string(),
 });
 export type SongDto = z.infer<typeof SongDtoSchema>;
+
+export const ArtistDtoSchema = z.object({
+  id: z.number().int().positive(),
+  name: z.string(),
+  artworkPath: z.string().nullable(),
+  artworkSource: z.string().nullable().optional(),
+  artworkSourceUrl: z.string().nullable().optional(),
+  artworkVerified: z.boolean().optional(),
+  artworkFetchedAt: z.string().nullable().optional(),
+  artworkRefreshAfter: z.string().nullable().optional(),
+  artworkLibraryId: z.number().int().nullable().optional(),
+  musicbrainzId: z.string().nullable().optional(),
+  songCount: z.number().int().nonnegative(),
+  artistArtworkUrl: z.string().nullable(),
+  artworkUrl: z.string().nullable(),
+});
+export type ArtistDto = z.infer<typeof ArtistDtoSchema>;
+
+export const AlbumDtoSchema = z.object({
+  id: z.number().int().positive(),
+  artistId: z.number().int().positive(),
+  artistName: z.string(),
+  title: z.string(),
+  year: z.number().int().nullable(),
+  artworkPath: z.string().nullable(),
+  songCount: z.number().int().nonnegative(),
+  artworkUrl: z.string().nullable(),
+});
+export type AlbumDto = z.infer<typeof AlbumDtoSchema>;
+
+export const CatalogueItemStateSchema = z.enum([
+  'catalogue_only',
+  'added_to_library',
+  'download_queued',
+  'downloading',
+  'download_failed',
+  'available_locally',
+  'processing',
+  'ready_for_playback',
+]);
+export type CatalogueItemState = z.infer<typeof CatalogueItemStateSchema>;
+
+export const DiscoveryProviderSchema = z.enum(['local', 'deezer', 'itunes', 'spotify', 'youtube', 'custom']);
+export type DiscoveryProvider = z.infer<typeof DiscoveryProviderSchema>;
+
+export const DiscoveryEntityTypeSchema = z.enum(['song', 'album', 'artist', 'playlist']);
+export type DiscoveryEntityType = z.infer<typeof DiscoveryEntityTypeSchema>;
+
+export const DiscoveryItemDtoSchema = z.object({
+  id: z.string(),
+  type: DiscoveryEntityTypeSchema,
+  provider: DiscoveryProviderSchema,
+  externalId: z.string(),
+  title: z.string(),
+  subtitle: z.string(),
+  artist: z.string().optional(),
+  artists: z.array(z.string()).optional(),
+  album: z.string().nullable().optional(),
+  artworkUrl: z.string().nullable(),
+  duration: z.number().int().nonnegative().optional(),
+  releaseYear: z.number().int().nullable().optional(),
+  isrc: z.string().nullable().optional(),
+  versionTag: z.string().nullable().optional(),
+  externalUrl: z.string().nullable().optional(),
+  previewUrl: z.string().nullable().optional(),
+  trackCount: z.number().int().nonnegative().optional(),
+  state: CatalogueItemStateSchema,
+  inLibrary: z.boolean(),
+  libraryEntryId: z.number().int().positive().nullable().optional(),
+  localSongId: z.number().int().positive().nullable().optional(),
+  localArtistId: z.number().int().positive().nullable().optional(),
+  localAlbumId: z.number().int().positive().nullable().optional(),
+  localPlaylistId: z.number().int().positive().nullable().optional(),
+  matchConfidence: z.number().int().min(0).max(100).nullable().optional(),
+  matchReason: z.string().nullable().optional(),
+  downloadJobId: z.string().nullable().optional(),
+  downloadError: z.string().nullable().optional(),
+  hasOriginal: z.boolean().optional(),
+  hasInstrumental: z.boolean().optional(),
+  hasVocal: z.boolean().optional(),
+});
+export type DiscoveryItemDto = z.infer<typeof DiscoveryItemDtoSchema>;
+
+export const LibraryEntryDtoSchema = z.object({
+  id: z.number().int().positive(),
+  userId: z.number().int().positive(),
+  entryType: DiscoveryEntityTypeSchema,
+  provider: DiscoveryProviderSchema,
+  externalId: z.string(),
+  songId: z.number().int().positive().nullable(),
+  manualOverrideSongId: z.number().int().positive().nullable(),
+  downloadJobId: z.string().nullable(),
+  title: z.string(),
+  artist: z.string(),
+  album: z.string().nullable(),
+  artworkUrl: z.string().nullable(),
+  duration: z.number().int().nonnegative(),
+  isrc: z.string().nullable(),
+  versionTag: z.string().nullable(),
+  releaseYear: z.number().int().nullable(),
+  matchConfidence: z.number().int().min(0).max(100).nullable(),
+  state: CatalogueItemStateSchema,
+  localSong: SongDtoSchema.nullable().optional(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type LibraryEntryDto = z.infer<typeof LibraryEntryDtoSchema>;
+
+export const CreateLibraryEntrySchema = z.object({
+  entryType: DiscoveryEntityTypeSchema,
+  provider: DiscoveryProviderSchema,
+  externalId: z.string().trim().min(1).max(255),
+  title: z.string().trim().min(1).max(300),
+  artist: z.string().trim().max(300).optional().default(''),
+  album: z.string().trim().max(300).optional().nullable(),
+  artworkUrl: z.string().trim().max(2048).optional().nullable(),
+  duration: z.coerce.number().int().min(0).max(86400).optional().default(0),
+  isrc: z.string().trim().max(64).optional().nullable(),
+  versionTag: z.string().trim().max(120).optional().nullable(),
+  releaseYear: z.coerce.number().int().min(1900).max(2100).optional().nullable(),
+  externalUrl: z.string().trim().max(2048).optional().nullable(),
+  songId: z.coerce.number().int().positive().optional().nullable(),
+  downloadJobId: z.string().trim().max(128).optional().nullable(),
+  metadataJson: z.record(z.unknown()).optional().nullable(),
+});
+export type CreateLibraryEntryRequest = z.infer<typeof CreateLibraryEntrySchema>;
+
+export const MatchCorrectionSchema = z.object({
+  songId: z.coerce.number().int().positive().nullable(),
+});
+export type MatchCorrectionRequest = z.infer<typeof MatchCorrectionSchema>;
+
+export const DownloadCollectionTrackSchema = z.object({
+  provider: DiscoveryProviderSchema.optional(),
+  externalId: z.string().trim().min(1).max(255).optional(),
+  title: z.string().trim().min(1).max(300),
+  artist: z.string().trim().min(1).max(300),
+  artists: z.array(z.string().trim().min(1).max(200)).optional(),
+  album: z.string().trim().max(300).optional().nullable(),
+  artworkUrl: z.string().trim().max(2048).optional().nullable(),
+  duration: z.coerce.number().int().min(0).max(86400).optional().default(0),
+  trackNumber: z.coerce.number().int().positive().optional().nullable(),
+  discNumber: z.coerce.number().int().positive().optional().nullable(),
+  releaseYear: z.coerce.number().int().min(1900).max(2100).optional().nullable(),
+  isrc: z.string().trim().max(64).optional().nullable(),
+  versionTag: z.string().trim().max(120).optional().nullable(),
+  spotifyUrl: z.string().trim().max(2048).optional().nullable(),
+  youtubeUrl: z.string().trim().max(2048).optional().nullable(),
+});
+
+export const DownloadCollectionSchema = z.object({
+  collectionType: z.enum(['album', 'playlist', 'artist', 'song']),
+  provider: DiscoveryProviderSchema,
+  externalId: z.string().trim().min(1).max(255),
+  title: z.string().trim().min(1).max(300),
+  artist: z.string().trim().max(300).optional().default(''),
+  artworkUrl: z.string().trim().max(2048).optional().nullable(),
+  tracks: z.array(DownloadCollectionTrackSchema).min(1).max(200),
+  saveCollectionToLibrary: z.boolean().optional().default(true),
+  createLocalPlaylist: z.boolean().optional().default(false),
+});
+export type DownloadCollectionRequest = z.infer<typeof DownloadCollectionSchema>;
+

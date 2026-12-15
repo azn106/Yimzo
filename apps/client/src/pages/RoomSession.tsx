@@ -51,6 +51,7 @@ import {
 } from '../lib/karaoke-queue-utils';
 import { getAuthToken, getGuestToken } from '../lib/auth';
 import { mergeFenceToken, sendHostHeartbeatRequest } from '../lib/room-heartbeat';
+import { closePreviousSessionForRestart } from '../lib/session-restart';
 import {
   getBackgroundMusicSettings,
   fetchServerBackgroundMusicSettings,
@@ -117,6 +118,7 @@ export default function RoomSession() {
 
   const [validationStatus, setValidationStatus] = useState<ValidationStatus>('loading');
   const [errorMessage, setErrorMessage] = useState<string>('');
+  const [restartError, setRestartError] = useState<string | null>(null);
   const [guestUsername, setGuestUsername] = useState<string>(() => {
     if (!sessionId) return '';
     try { return sessionStorage.getItem(`yimly_guest_name_${sessionId}`) || ''; } catch { return ''; }
@@ -1754,29 +1756,21 @@ export default function RoomSession() {
   const handleStartNewSession = async () => {
     if (!isHost || isRestartingSession) return;
     setIsRestartingSession(true);
+    setRestartError(null);
     let previousSessionClosed = false;
     try {
+      const token = getAuthToken();
+      const headers: Record<string, string> = {};
+      if (token) {
+        headers['Authorization'] = `Bearer ${token}`;
+      }
+
       if (sessionId) {
-        const token = getAuthToken();
-        const headers: Record<string, string> = {};
-        if (token) {
-          headers['Authorization'] = `Bearer ${token}`;
-        }
-        try {
-          const endRes = await fetch(`/api/karaoke/sessions/${sessionId}/close`, {
-            method: 'POST',
-            credentials: 'include',
-            headers: {
-              ...headers,
-              'Content-Type': 'application/json'
-            }
-          });
-          if (endRes.ok || endRes.status === 404 || endRes.status === 400 || endRes.status === 409) {
-            previousSessionClosed = true;
-          }
-        } catch {
-          previousSessionClosed = true;
-        }
+        const closeOutcome = await closePreviousSessionForRestart({
+          sessionId,
+          headers,
+        });
+        previousSessionClosed = closeOutcome.previousSessionClosed;
       }
 
       if (bgmTransitionRafRef.current !== null) cancelAnimationFrame(bgmTransitionRafRef.current);
@@ -1803,12 +1797,6 @@ export default function RoomSession() {
       setLyrics([]);
       setCurrentSongDetails(null);
       setQueue([]);
-
-      const token = getAuthToken();
-      const headers: Record<string, string> = {};
-      if (token) {
-        headers['Authorization'] = `Bearer ${token}`;
-      }
 
       const res = await fetch('/api/karaoke/sessions', {
         method: 'POST',
@@ -1840,7 +1828,7 @@ export default function RoomSession() {
         setSession(null);
         setValidationStatus('expired');
       }
-      alert(err?.message || 'Failed to start a new session. Please try again.');
+      setRestartError(err?.message || 'Failed to start a new session. Please try again.');
     } finally {
       setIsRestartingSession(false);
     }
@@ -2815,15 +2803,22 @@ export default function RoomSession() {
             No Active Session
           </h2>
 
-          <p className="text-xs text-zinc-400 mb-8 leading-relaxed max-w-xs mx-auto">
+          <p className="text-xs text-zinc-400 mb-6 leading-relaxed max-w-xs mx-auto">
             Start a new session to host karaoke, display your room QR code, and sync lyrics live with guests.
           </p>
+
+          {restartError && (
+            <div role="alert" className="mb-5 p-3 bg-red-950/50 border border-red-500/30 rounded-xl text-red-200 text-xs flex items-start gap-2 text-left">
+              <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+              <span className="flex-1">{restartError}</span>
+            </div>
+          )}
 
           <button
             data-tv-id="start-session-button"
             onClick={handleStartNewSession}
             disabled={isRestartingSession}
-            className="w-full py-4 bg-[#F472B6] hover:bg-[#DB2777] text-white font-bold text-base rounded-xl transition-all shadow-lg shadow-[#F472B6]/25 flex items-center justify-center gap-2 active:scale-95 disabled:opacity-50 focus:outline-none focus:ring-4 focus:ring-[#F472B6] focus:ring-offset-2 focus:ring-offset-[#08090E]"
+            className="w-full py-4 bg-[#A12BFF] hover:bg-[#8520D9] text-white font-bold text-base rounded-xl transition-all shadow-lg shadow-[#A12BFF]/25 flex items-center justify-center gap-2 active:scale-95 disabled:opacity-50 focus:outline-none focus:ring-4 focus:ring-[#A12BFF] focus:ring-offset-2 focus:ring-offset-[#08090E]"
           >
             <RefreshCw className={`w-5 h-5 ${isRestartingSession ? 'animate-spin' : ''}`} />
             <span>{isRestartingSession ? 'Creating Session...' : 'Start New Session'}</span>
@@ -2926,6 +2921,22 @@ export default function RoomSession() {
   // -------------------------------------------------------------
   return (
     <div id="room-session-root" className="fixed inset-0 flex h-full w-full bg-[#08090E] text-white overflow-hidden flex-col font-sans select-none">
+      {restartError && (
+        <div role="alert" className="bg-red-950/90 border-b border-red-500/40 px-4 py-2 text-xs text-red-100 flex items-center justify-between gap-3 shrink-0 z-[60]">
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
+            <span className="truncate">{restartError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setRestartError(null)}
+            className="text-red-200 hover:text-white p-1 rounded"
+            aria-label="Dismiss session error"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
       {/* Top Room Navigation Bar */}
       <header id="room-session-header" className="px-4 md:px-6 py-2.5 border-b border-white/10 bg-[#0D0E17]/80 backdrop-blur-xl flex items-center justify-between relative z-50 shrink-0 select-none shadow-lg shadow-black/20">
         {/* Left: Refresh, QR, Add Song, then the upcoming queue */}
