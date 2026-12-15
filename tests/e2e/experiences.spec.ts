@@ -92,6 +92,10 @@ for (const item of experienceCases) {
     await mockCore(page, item.experience);
     await page.goto('/');
     await expect(page.getByText(item.brand, { exact: true }).first()).toBeVisible();
+    if (item.experience === 'yimly') {
+      await expect(page.getByRole('link', { name: 'Discover', exact: true })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Discover', exact: true })).toBeVisible();
+    }
     await expect(page.getByText(item.landmark).first()).toBeVisible();
   });
 
@@ -99,6 +103,9 @@ for (const item of experienceCases) {
     await page.setViewportSize({ width: 390, height: 844 });
     await mockCore(page, item.experience);
     await page.goto('/');
+    if (item.experience === 'yimly') {
+      await expect(page.getByRole('heading', { name: 'Discover', exact: true })).toBeVisible();
+    }
     await expect(page.getByText(item.mobileLandmark).filter({ visible: true }).first()).toBeVisible();
   });
 }
