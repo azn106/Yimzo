@@ -50,6 +50,7 @@ import {
   hasPreparingQueueItems,
 } from '../lib/karaoke-queue-utils';
 import { getAuthToken, getGuestToken } from '../lib/auth';
+import { canContinueAfterSessionClose } from '../lib/session-restart';
 import { mergeFenceToken, sendHostHeartbeatRequest } from '../lib/room-heartbeat';
 import {
   getBackgroundMusicSettings,
@@ -1762,21 +1763,32 @@ export default function RoomSession() {
         if (token) {
           headers['Authorization'] = `Bearer ${token}`;
         }
-        try {
-          const endRes = await fetch(`/api/karaoke/sessions/${sessionId}/close`, {
-            method: 'POST',
-            credentials: 'include',
-            headers: {
-              ...headers,
-              'Content-Type': 'application/json'
-            }
-          });
-          if (endRes.ok || endRes.status === 404 || endRes.status === 400 || endRes.status === 409) {
-            previousSessionClosed = true;
+        const endRes = await fetch(`/api/karaoke/sessions/${sessionId}/close`, {
+          method: 'POST',
+          credentials: 'include',
+          headers: {
+            ...headers,
+            'Content-Type': 'application/json'
           }
+        });
+        let closeResponseBody: unknown = null;
+        try {
+          closeResponseBody = await endRes.clone().json();
         } catch {
-          previousSessionClosed = true;
+          // Successful responses may be empty; non-JSON failures remain fatal.
         }
+        if (!canContinueAfterSessionClose(endRes.status, closeResponseBody)) {
+          const errorBody = closeResponseBody && typeof closeResponseBody === 'object'
+            ? closeResponseBody as Record<string, unknown>
+            : {};
+          const message = typeof errorBody.error === 'string'
+            ? errorBody.error
+            : typeof errorBody.message === 'string'
+              ? errorBody.message
+              : `Could not close the previous session (HTTP ${endRes.status})`;
+          throw new Error(message);
+        }
+        previousSessionClosed = true;
       }
 
       if (bgmTransitionRafRef.current !== null) cancelAnimationFrame(bgmTransitionRafRef.current);
