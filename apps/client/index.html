@@ -22,8 +22,39 @@
     <link rel="apple-touch-icon-precomposed" sizes="120x120" href="/apple-touch-icon-120x120.png">
     <link rel="apple-touch-icon-precomposed" sizes="76x76" href="/apple-touch-icon-76x76.png">
 
-    <!-- Web App Manifest -->
-    <link rel="manifest" href="/manifest.json">
+    <!-- Host-specific PWA identity: each Yim domain installs as its own app. -->
+    <script>
+      (function () {
+        var host = window.location.hostname.toLowerCase();
+        var app = host.indexOf('yimly') !== -1 || host.indexOf('jukebox') !== -1
+          ? 'yimly'
+          : host.indexOf('yimsta') !== -1 || host.indexOf('karaoke') !== -1
+            ? 'yimsta'
+            : 'yimzo';
+        var labels = {
+          yimly: { name: 'Yimly', manifest: '/manifest-yimly.webmanifest', icon: '/yimly-favicon.png', apple: '/yimly-apple-touch-icon.png' },
+          yimsta: { name: 'Yimsta', manifest: '/manifest-yimsta.webmanifest', icon: '/yimsta-favicon.png', apple: '/yimsta-apple-touch-icon.png' },
+          yimzo: { name: 'Yimzo', manifest: '/manifest-yimzo.webmanifest', icon: '/yimzo-favicon.png', apple: '/yimzo-apple-touch-icon.png' }
+        };
+        var config = labels[app];
+        document.title = config.name;
+        var manifest = document.querySelector('link[rel="manifest"]');
+        if (!manifest) {
+          manifest = document.createElement('link');
+          manifest.rel = 'manifest';
+          document.head.appendChild(manifest);
+        }
+        manifest.href = config.manifest;
+        var favicon = document.querySelector('link[rel="icon"]');
+        if (favicon) { favicon.type = 'image/png'; favicon.href = config.icon; }
+        var apple = document.querySelector('link[rel="apple-touch-icon"]');
+        if (apple) apple.href = config.apple;
+        var theme = document.querySelector('meta[name="theme-color"]');
+        if (theme) theme.content = app === 'yimzo' ? '#27C99A' : app === 'yimsta' ? '#A12BFF' : '#7B2CFF';
+        window.__yim_app_identity = app;
+      })();
+    </script>
+    <!-- Web App Manifest is selected by hostname above. -->
     <meta name="description" content="A lightweight, self-hosted karaoke media server and web application." />
     <meta property="og:title" content="Yimly" />
     <meta property="og:description" content="A lightweight, self-hosted karaoke media server and web application." />
