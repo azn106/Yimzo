@@ -1,0 +1,37 @@
+{
+  "id": "/?app=yimzo",
+  "name": "Yimzo",
+  "short_name": "Yimzo",
+  "description": "Audio engine and music platform management.",
+  "start_url": "/?app=yimzo",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#10091F",
+  "theme_color": "#27C99A",
+  "icons": [
+    {
+      "src": "/yimzo-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/yimzo-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/yimzo-maskable-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/yimzo-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
