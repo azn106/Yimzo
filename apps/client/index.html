@@ -10,18 +10,6 @@
     
     <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 
-    <!-- Apple Touch Icons for iOS Home Screen (iPad 4 iOS 10.3.4 compatibility) -->
-    <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-    <link rel="apple-touch-icon" sizes="152x152" href="/apple-touch-icon-152x152.png">
-    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon-180x180.png">
-    <link rel="apple-touch-icon" sizes="120x120" href="/apple-touch-icon-120x120.png">
-    <link rel="apple-touch-icon" sizes="76x76" href="/apple-touch-icon-76x76.png">
-    <link rel="apple-touch-icon-precomposed" href="/apple-touch-icon.png">
-    <link rel="apple-touch-icon-precomposed" sizes="152x152" href="/apple-touch-icon-152x152.png">
-    <link rel="apple-touch-icon-precomposed" sizes="180x180" href="/apple-touch-icon-180x180.png">
-    <link rel="apple-touch-icon-precomposed" sizes="120x120" href="/apple-touch-icon-120x120.png">
-    <link rel="apple-touch-icon-precomposed" sizes="76x76" href="/apple-touch-icon-76x76.png">
-
     <!-- Host-specific PWA identity: each Yim domain installs as its own app. -->
     <script>
       (function () {
@@ -32,12 +20,37 @@
             ? 'yimsta'
             : 'yimzo';
         var labels = {
-          yimly: { name: 'Yimly', manifest: '/manifest-yimly.webmanifest', icon: '/yimly-favicon.png', apple: '/yimly-apple-touch-icon.png' },
-          yimsta: { name: 'Yimsta', manifest: '/manifest-yimsta.webmanifest', icon: '/yimsta-favicon.png', apple: '/yimsta-apple-touch-icon.png' },
-          yimzo: { name: 'Yimzo', manifest: '/manifest-yimzo.webmanifest', icon: '/yimzo-favicon.png', apple: '/yimzo-apple-touch-icon.png' }
+          yimly: {
+            name: 'Yimly',
+            description: 'Discover, organise and play your music.',
+            manifest: '/manifest-yimly.webmanifest',
+            icon: '/yimly-favicon.png',
+            apple: '/yimly-apple-touch-icon.png',
+            theme: '#7B2CFF'
+          },
+          yimsta: {
+            name: 'Yimsta',
+            description: 'Sing along and host karaoke sessions.',
+            manifest: '/manifest-yimsta.webmanifest',
+            icon: '/yimsta-favicon.png',
+            apple: '/yimsta-apple-touch-icon.png',
+            theme: '#A12BFF'
+          },
+          yimzo: {
+            name: 'Yimzo',
+            description: 'Manage your Yimzo music and audio platform.',
+            manifest: '/manifest-yimzo.webmanifest',
+            icon: '/yimzo-favicon.png',
+            apple: '/yimzo-apple-touch-icon.png',
+            theme: '#27C99A'
+          }
         };
         var config = labels[app];
+
         document.title = config.name;
+        window.__yim_app_identity = app;
+        window.__yim_app_name = config.name;
+
         var manifest = document.querySelector('link[rel="manifest"]');
         if (!manifest) {
           manifest = document.createElement('link');
@@ -45,19 +58,50 @@
           document.head.appendChild(manifest);
         }
         manifest.href = config.manifest;
+
         var favicon = document.querySelector('link[rel="icon"]');
-        if (favicon) { favicon.type = 'image/png'; favicon.href = config.icon; }
-        var apple = document.querySelector('link[rel="apple-touch-icon"]');
-        if (apple) apple.href = config.apple;
+        if (!favicon) {
+          favicon = document.createElement('link');
+          favicon.rel = 'icon';
+          document.head.appendChild(favicon);
+        }
+        favicon.type = 'image/png';
+        favicon.href = config.icon;
+
+        // Remove every generic Apple icon so iOS cannot select a shared Yimly/Yimzo asset.
+        document.querySelectorAll('link[rel="apple-touch-icon"], link[rel="apple-touch-icon-precomposed"]').forEach(function (link) {
+          link.remove();
+        });
+        var apple = document.createElement('link');
+        apple.rel = 'apple-touch-icon';
+        apple.href = config.apple;
+        document.head.appendChild(apple);
+
         var theme = document.querySelector('meta[name="theme-color"]');
-        if (theme) theme.content = app === 'yimzo' ? '#27C99A' : app === 'yimsta' ? '#A12BFF' : '#7B2CFF';
-        window.__yim_app_identity = app;
+        if (theme) theme.content = config.theme;
+
+        var description = document.querySelector('meta[name="description"]');
+        if (description) description.content = config.description;
+
+        var ogTitle = document.querySelector('meta[property="og:title"]');
+        if (ogTitle) ogTitle.content = config.name;
+
+        var ogDescription = document.querySelector('meta[property="og:description"]');
+        if (ogDescription) ogDescription.content = config.description;
+
+        var appleTitle = document.querySelector('meta[name="apple-mobile-web-app-title"]');
+        if (!appleTitle) {
+          appleTitle = document.createElement('meta');
+          appleTitle.name = 'apple-mobile-web-app-title';
+          document.head.appendChild(appleTitle);
+        }
+        appleTitle.content = config.name;
       })();
     </script>
-    <!-- Web App Manifest is selected by hostname above. -->
-    <meta name="description" content="A lightweight, self-hosted karaoke media server and web application." />
-    <meta property="og:title" content="Yimly" />
-    <meta property="og:description" content="A lightweight, self-hosted karaoke media server and web application." />
+    <!-- Web App Manifest and icons are selected by hostname above. -->
+    
+    
+    
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
     <script>
@@ -71,10 +115,10 @@
             root.innerHTML = '<div style="background-color:#0a0b10;color:#ffffff;min-height:100vh;display:-webkit-box;display:flex;-webkit-box-orient:vertical;-webkit-box-direction:normal;flex-direction:column;-webkit-box-align:center;align-items:center;-webkit-box-pack:center;justify-content:center;padding:24px;font-family:-apple-system,sans-serif;text-align:center;">' +
               '<div style="max-width:380px;width:100%;background-color:#12131d;border:1px solid rgba(255,255,255,0.1);border-radius:24px;padding:32px;box-shadow:0 20px 25px -5px rgba(0,0,0,0.5);">' +
               '<div style="width:56px;height:56px;border-radius:16px;background-color:rgba(255,79,163,0.15);border:1px solid rgba(255,79,163,0.3);display:-webkit-box;display:flex;-webkit-box-align:center;align-items:center;-webkit-box-pack:center;justify-content:center;margin:0 auto 20px auto;color:#FF4FA3;font-size:24px;">&#9888;</div>' +
-              '<h2 style="font-size:20px;font-weight:800;margin:0 0 8px 0;color:#ffffff;">Yimly could not start</h2>' +
+              '<h2 style="font-size:20px;font-weight:800;margin:0 0 8px 0;color:#ffffff;">' + (window.__yim_app_name || 'Yimzo') + ' could not start</h2>' +
               '<p style="font-size:12px;color:#a1a1aa;margin:0 0 20px 0;line-height:1.5;">Application startup failed on this browser session.</p>' +
               '<div style="background-color:rgba(255,79,163,0.1);border:1px solid rgba(255,79,163,0.2);border-radius:12px;padding:12px;font-size:11px;font-family:monospace;color:#ff7ebd;word-break:break-all;text-align:left;max-height:100px;overflow-y:auto;margin-bottom:20px;">' + detail + '</div>' +
-              '<button onclick="window.location.reload()" style="width:100%;padding:12px;background-color:#FF4FA3;color:#ffffff;border:none;border-radius:12px;font-weight:700;font-size:13px;cursor:pointer;">Reload Yimly</button>' +
+              '<button onclick="window.location.reload()" style="width:100%;padding:12px;background-color:#FF4FA3;color:#ffffff;border:none;border-radius:12px;font-weight:700;font-size:13px;cursor:pointer;">' + (window.__yim_app_name || 'Yimzo') + ' reload</button>' +
               '</div></div>';
           }
         };
