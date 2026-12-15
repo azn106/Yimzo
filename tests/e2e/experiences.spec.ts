@@ -15,7 +15,29 @@ async function mockCore(page: Page, experience: Experience) {
     const method = request.method();
     let payload: unknown = {};
 
-    if (pathname === '/api/setup/status') {
+    if (pathname === '/api/discovery/home') {
+      payload = {
+        trendingTracks: [{
+          id: 'chart-track-1',
+          provider: 'test',
+          externalId: 'track-1',
+          title: 'Discover Test Track',
+          artist: 'Discover Test Artist',
+          subtitle: 'Discover Test Artist',
+          artworkUrl: null,
+          duration: 180,
+          state: 'catalogue_only',
+          inLibrary: false,
+          localSongId: null,
+        }],
+        popularAlbums: [],
+        featuredArtists: [],
+        curatedPlaylists: [],
+        recentlyAdded: [],
+        providerWarnings: [],
+        cachedAt: '2026-12-15T00:00:00.000Z',
+      };
+    } else if (pathname === '/api/setup/status') {
       payload = { setupCompleted: true };
     } else if (pathname === '/api/app-config') {
       payload = { appUrls };
@@ -59,7 +81,7 @@ const experienceCases: Array<{
   landmark: RegExp;
   mobileLandmark: RegExp;
 }> = [
-  { experience: 'yimly', brand: 'Yimly', landmark: /Jukebox/, mobileLandmark: /Recently Added/ },
+  { experience: 'yimly', brand: 'Yimly', landmark: /Trending Tracks/, mobileLandmark: /Trending Tracks/ },
   { experience: 'yimsta', brand: 'Yimsta', landmark: /Start Session/, mobileLandmark: /Start Session/ },
   { experience: 'yimzo', brand: 'Yimzo', landmark: /Dashboard/, mobileLandmark: /Dashboard/ },
 ];
