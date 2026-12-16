@@ -1885,6 +1885,14 @@ export class TrackPipelineProcessor {
       }
 
       if (!reuseExistingOriginal) {
+        let lastPersistedProgress = 0;
+        const onDownloadProgress = async (value: number) => {
+          if (!this.deps.pipelineRepo.updateDownloadTrackProgress) return;
+          const progress = Math.min(99, Math.max(0, Math.floor(value)));
+          if (progress < 99 && progress < lastPersistedProgress + 5) return;
+          lastPersistedProgress = progress;
+          await this.deps.pipelineRepo.updateDownloadTrackProgress(track.id, progress);
+        };
         const trackForExec: DownloadTrackJobRecord = {
           ...track,
           youtubeUrl: effectiveYoutubeUrl,
@@ -1897,6 +1905,7 @@ export class TrackPipelineProcessor {
             format: 'mp3',
             bitrateKbps: runtimeSettings.downloader.audioBitrateKbps,
             youtubeUrl: effectiveYoutubeUrl ?? undefined,
+            onProgress: onDownloadProgress,
           });
           await this.assertNotCancelled(track.id, abortController.signal);
           await validateOriginalRecordingFile(rawDownloadPath);
@@ -1935,6 +1944,7 @@ export class TrackPipelineProcessor {
               format: 'mp3',
               bitrateKbps: runtimeSettings.downloader.audioBitrateKbps,
               youtubeUrl: effectiveYoutubeUrl,
+              onProgress: onDownloadProgress,
             });
             await this.assertNotCancelled(track.id, abortController.signal);
             await validateOriginalRecordingFile(rawDownloadPath);
