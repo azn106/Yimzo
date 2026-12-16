@@ -45,7 +45,7 @@ The clients must map their own view models to these contracts. For example, Andr
 
 The queue API is being completed against the existing `download_jobs` and `download_track_jobs` records and the current BullMQ worker lifecycle. No second queue table or compatibility backend is introduced.
 
-- Implemented: `GET /api/downloader/queue` provides a flattened, ordered track read model, queue positions, status counts, submitted-source statistics, and parent batch progress. `GET /api/downloader/jobs` remains available.
+- Implemented: `GET /api/downloader/queue` provides a flattened, ordered track read model, queue positions, status counts, submitted-source statistics, and parent batch progress. `GET /api/downloader/jobs` remains available. The `queuePosition` is a stable UI ordering derived from persisted creation/track position; it is not a promise of BullMQ's exact execution order or worker scheduling.
 - Implemented: individual track cancellation and retry. Retry is restricted to failed tracks, resets transfer state, emits a versioned queued event, safely clears retained terminal BullMQ records, and redispatches with the stable track ID. A bulk retry-failed action is also available.
 - Implemented: clear-completed removes ready track rows without deleting failed siblings; clear-all requests cancellation for queued/active work, removes only unstarted BullMQ entries, and deletes terminal history while active workers complete their cancellation path.
 - Implemented: authenticated queue state plus admin-only global pause/resume using BullMQ. Pause prevents new jobs starting; active tracks continue.
