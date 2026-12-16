@@ -3283,6 +3283,20 @@ export class PgPipelineRepository implements PipelineRepositoryPort {
 
   async clearCompletedDownloadHistory(userId?: number): Promise<number> {
     return this.db.withTransaction(async (_tx, client) => {
+      // Lock parent jobs before touching track rows. Worker finalisation and
+      // cancellation use the same parent -> track order; reversing it here can
+      // deadlock when clear-completed races an active track transition.
+      await client.query(
+        `SELECT j.id
+         FROM download_jobs j
+         WHERE ($1::int IS NULL OR j.user_id = $1)
+           AND EXISTS (
+             SELECT 1 FROM download_track_jobs t
+             WHERE t.download_job_id = j.id AND t.status = 'ready'
+           )
+         FOR UPDATE OF j`,
+        [userId ?? null],
+      );
       const deleted = await client.query<{ download_job_id: string }>(
         `DELETE FROM download_track_jobs t
          USING download_jobs j
