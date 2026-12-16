@@ -1,0 +1,74 @@
+# Yimzo API integration contract
+
+**Status:** Phase 1 foundation  
+**API base:** `/api`  
+**Contract source:** `packages/contracts/src` (Zod schemas and shared TypeScript event types)  
+**OpenAPI:** `GET /api/docs.json`
+
+## Product and compatibility rules
+
+- Yimzo is the only backend and source of truth for both the rebuilt web client and the Android client.
+- Clients call Yimzo-native endpoints. Do not add Downtify route aliases, a Downtify API facade, or a second backend.
+- Extend the existing contracts package and OpenAPI document. Do not introduce a parallel API specification.
+- Keep existing database entities and pipelines. The shared catalogue remains `songs` and `media_assets`; use the song `publicId` as the stable cross-client identifier where the API exposes it.
+- Preserve current endpoints and response shapes unless a deliberate, versioned contract change is approved.
+- Do not change download extraction, YouTube player-client, cookie/PO-token, separation, tagging, or media-storage behaviour as part of client integration.
+
+## Existing API capabilities to reuse
+
+| Client capability | Yimzo API contract |
+| --- | --- |
+| Sign in / session | `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me` |
+| Bootstrap / server identity | `GET /api/app-config`, `GET /api/health` |
+| Song catalogue and search | `GET /api/songs`, `GET /api/search/instant` |
+| Artists / albums | `GET /api/artists`, `GET /api/artists/:id`, `GET /api/albums`, `GET /api/albums/:id` |
+| Playlists | `/api/playlists` and its detail, import, song, reorder and sharing routes |
+| Favourites | `GET /api/favorites`, `POST /api/favorites/:songId`, `DELETE /api/favorites/:songId` |
+| Audio playback | `POST /api/songs/:id/stream-ticket`, `GET/HEAD /api/songs/:id/audio` |
+| Lyrics | `GET/PUT/DELETE /api/songs/:id/lyrics`, lyrics fetch and offset routes |
+| Download admission and job listing | `POST /api/downloader/jobs`, `GET /api/downloader/jobs` |
+| Stem separation | `POST /api/songs/:id/separate`, `GET /api/pipelines/separations` |
+| Karaoke rooms | `/api/karaoke/sessions` and room state, queue and playback routes |
+| Admin / maintenance | Existing users, settings, library, font and YouTube-cookie management routes |
+
+The clients must map their own view models to these contracts. For example, Android lyrics should map Yimzo's `lrc`, `elrc` and offset fields into its local lyric model; the server should not add the old Android/Downtify DTO solely to avoid client mapping.
+
+## Authentication and realtime
+
+- Browser login currently establishes the HTTP-only `yimsta_token` session cookie and returns `{ user }`. Logout revokes the session and clears the cookie.
+- Native Android must use a secure, persistent authentication mechanism and send the same authenticated identity to REST and Socket.IO. Verify cookie-jar behaviour before deciding whether a separate native token exchange is necessary. Do not weaken session revocation or invent an admin auto-grant.
+- Realtime is authenticated Socket.IO, not the Downtify raw `/api/ws` protocol.
+- Existing typed events include room state/playback, pipeline job updates and song separation updates. Extend the existing realtime contracts for new client events; do not add a parallel raw WebSocket server.
+- Personal listening history is not the same thing as karaoke-room playback. A personal activity API is a separate product decision and is not assumed by this contract.
+
+## Queue parity: known backend gaps
+
+The current download-job API is not yet a complete equivalent of the Downtify Queue manager. The following must be designed against the existing download job/track records and worker lifecycle before UI controls are wired:
+
+1. A queue read model with stable track-level identifiers, status, ordering, source, parent job and song association.
+2. Individual track retry and cancellation/removal, including safe handling of queued versus actively executing BullMQ work.
+3. Separate clear-completed and clear-all semantics. Clear-all must explicitly define whether active work is cancelled; it must never silently delete active work.
+4. Global pause/resume with an observable state machine and safe worker coordination.
+5. Genuine per-track transfer progress. Parent-job percentage currently represents terminal batch completion, not bytes transferred.
+6. Missing-download views and the data needed to explain why an item is missing.
+
+Existing whole-job cancellation and terminal-history cleanup are not substitutes for these operations. The karaoke `queue_items` table is a room queue, not the download queue.
+
+## Monitoring and policy gaps
+
+Playlist/artist monitoring, scheduled checks, release discovery, exclusions and a combined missing-download view require a separate audit of persistence, scheduling and provenance. Do not model these as client-only flags or conflate them with karaoke room queues.
+
+## Android integration decisions
+
+- Reuse Yimzo catalogue, playlist, favourites, lyrics, stream-ticket and audio endpoints.
+- Adapt the Android networking/data layers to Yimzo response schemas and Socket.IO events.
+- Use Yimzo's paginated catalogue unless offline incremental sync is explicitly required; a Downtify-style change-feed is not assumed to exist.
+- Playback activity/listen reporting and loudness analysis are optional features with no confirmed equivalent in the inspected Yimzo API/schema. They are not blockers for initial client connection.
+
+## Phase 1 acceptance checks
+
+- Public bootstrap and OpenAPI identify the product as Yimzo while preserving existing `appUrls`.
+- Existing API paths and response shapes remain compatible.
+- Shared Zod contracts remain the single source of truth.
+- Web and Android clients can be mapped to native Yimzo endpoints without Downtify backend routes.
+- Download and separation worker behaviour, settings, data and migrations remain unchanged.
