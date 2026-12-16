@@ -12,15 +12,15 @@ export interface OpenApiDocument {
   paths: Record<string, unknown>;
 }
 
-export function buildYimstaOpenApiDocument(baseUrl = '/api'): OpenApiDocument {
+export function buildYimzoOpenApiDocument(baseUrl = '/api'): OpenApiDocument {
   return {
     openapi: '3.0.3',
     info: {
-      title: 'Yimsta Karaoke & Jukebox API',
+      title: 'Yimzo Music Platform API',
       version: '1.0.0',
-      description: 'Architecture V1.0 OpenAPI contract for Yimsta NestJS API',
+      description: 'Yimzo API v1 contract for the unified music platform',
     },
-    servers: [{ url: baseUrl, description: 'Yimsta API Server' }],
+    servers: [{ url: baseUrl, description: 'Yimzo API Server' }],
     components: {
       securitySchemes: {
         bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
@@ -92,3 +92,6 @@ export function buildYimstaOpenApiDocument(baseUrl = '/api'): OpenApiDocument {
     },
   };
 }
+
+/** @deprecated Use buildYimzoOpenApiDocument. Kept for internal compatibility during migration. */
+export const buildYimstaOpenApiDocument = buildYimzoOpenApiDocument;
