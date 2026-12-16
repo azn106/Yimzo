@@ -271,6 +271,8 @@ export interface DownloadTrackJobRecord {
   sessionId: string | null;
   queueItemId: number | null;
   position?: number;
+  /** yt-dlp transfer percentage (0-100); distinct from parent batch completion. */
+  progress?: number;
   error: string | null;
   aggregateVersion: number;
   createdAt: Date;
