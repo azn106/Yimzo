@@ -89,6 +89,7 @@ export function buildYimzoOpenApiDocument(baseUrl = '/api'): OpenApiDocument {
         get: { summary: 'List download jobs', tags: ['Pipeline'] },
         post: { summary: 'Create background download job', tags: ['Pipeline'] },
       },
+      '/downloader/jobs/{id}': { delete: { summary: 'Cancel one complete download batch', tags: ['Pipeline'] } },
       '/downloader/queue': {
         get: { summary: 'Read ordered download queue, track progress, source counts and batch progress', tags: ['Pipeline'] },
         delete: { summary: 'Cancel active/queued work safely and clear terminal queue history', tags: ['Pipeline'] },
