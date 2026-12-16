@@ -2200,6 +2200,20 @@ export class InMemoryPipelineRepository implements PipelineRepositoryPort {
     });
   }
 
+  async updateDownloadTrackProgress(trackJobId: string, progress: number): Promise<number | null> {
+    return this.store.withTransaction(async () => {
+      const track = this.store.data.downloadTrackJobs.find((item) => item.id === trackJobId);
+      if (!track || track.status !== 'downloading') return null;
+      const job = this.store.data.downloadJobs.find((item) => item.id === track.downloadJobId);
+      if (!job || job.status === 'cancelling' || job.status === 'cancelled') return null;
+      const nextProgress = Math.max(track.progress ?? 0, Math.min(99, Math.max(0, Math.floor(progress))));
+      if (nextProgress === (track.progress ?? 0)) return nextProgress;
+      track.progress = nextProgress;
+      track.updatedAt = new Date();
+      return nextProgress;
+    });
+  }
+
   async listQueuedDownloadTracks(): Promise<DownloadTrackJobRecord[]> {
     const blockedJobIds = new Set(
       this.store.data.downloadJobs
