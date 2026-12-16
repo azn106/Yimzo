@@ -155,6 +155,66 @@ export class PipelineController {
     return { ok: true, deletedJobs };
   }
 
+  @Post('downloader/tracks/:trackJobId/retry')
+  async retryDownloadTrack(@Req() req: Request, @Param('trackJobId') trackJobId: string) {
+    const user = await requireUser(this.ctx, req);
+    if (!this.ctx.pipelineRepo.retryDownloadTrack || !this.ctx.pipelineRepo.findDownloadTrackJob) {
+      throw new ServiceUnavailableException('Individual download-track retry is unavailable');
+    }
+
+    const found = await this.ctx.pipelineRepo.findDownloadTrackJob(trackJobId);
+    if (!found) throw new NotFoundException(`Download track ${trackJobId} not found`);
+    if (user.role !== 'admin') {
+      const owned = this.ctx.pipelineRepo.findDownloadJobForUser
+        ? await this.ctx.pipelineRepo.findDownloadJobForUser(found.job.id, user.sub)
+        : null;
+      if (!owned || !owned.tracks.some((track) => track.id === trackJobId)) {
+        throw new NotFoundException(`Download track ${trackJobId} not found`);
+      }
+    }
+    if (found.track.status !== 'failed') {
+      throw new ConflictException(`Only failed download tracks can be retried (current status: ${found.track.status})`);
+    }
+
+    // BullMQ retains completed/failed job records. Remove only those terminal
+    // records before reusing the stable database track ID; never remove active work.
+    if (this.ctx.downloadQueue) {
+      const queueJob = await this.ctx.downloadQueue.getJob(trackJobId);
+      if (queueJob) {
+        const state = await queueJob.getState();
+        if (state !== 'completed' && state !== 'failed') {
+          throw new ConflictException(`Download track ${trackJobId} still has a ${state} queue entry`);
+        }
+        try {
+          await queueJob.remove();
+        } catch {
+          throw new ConflictException(`Download track ${trackJobId} queue entry could not be safely reset`);
+        }
+      }
+    }
+
+    const retried = await this.ctx.pipelineRepo.retryDownloadTrack(
+      trackJobId,
+      user.role === 'admin' ? undefined : user.sub,
+    );
+    if (!retried) {
+      throw new ConflictException(`Download track ${trackJobId} is no longer eligible for retry`);
+    }
+    const dispatch = await this.ctx.pipelineService.dispatchDownloadTracks([retried]);
+    if (dispatch.failedTracks.length) {
+      this.ctx.logger.warn(
+        { trackJobId, error: dispatch.failedTracks[0].error },
+        'Download track retry persisted; queue recovery will retry dispatch',
+      );
+    }
+    return {
+      ok: true,
+      trackJobId,
+      status: 'queued',
+      dispatched: dispatch.dispatchedTrackIds.includes(trackJobId),
+    };
+  }
+
   @Delete('downloader/tracks/:trackJobId')
   async cancelDownloadTrack(@Req() req: Request, @Param('trackJobId') trackJobId: string) {
     const user = await requireUser(this.ctx, req);
