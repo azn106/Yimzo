@@ -135,6 +135,7 @@ export class PipelineController {
       album: track.album,
       status: track.status,
       progress: track.progress ?? 0,
+      retryCount: track.retryCount ?? 0,
       error: track.error,
       songId: track.songId,
       source: track.youtubeUrl ? 'youtube' : track.spotifyUrl ? 'spotify' : 'metadata',
