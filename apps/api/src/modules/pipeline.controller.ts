@@ -197,7 +197,7 @@ export class PipelineController {
         error: track.error,
         failedAt: track.updatedAt.toISOString(),
         retrying: false,
-        retryable: true,
+        retryable: job.status !== 'cancelling' && job.status !== 'cancelled',
         origin: 'download_queue',
       })));
     return MissingDownloadsResponseSchema.parse({
