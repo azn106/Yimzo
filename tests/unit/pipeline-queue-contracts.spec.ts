@@ -7,7 +7,7 @@ import {
 
 const queueItem = {
   id: 'track_1', downloadJobId: 'job_1', title: 'Song', artist: 'Artist', album: null,
-  status: 'downloading', progress: 35, error: null, songId: null, source: 'youtube',
+  status: 'downloading', progress: 35, retryCount: 2, error: null, songId: null, source: 'youtube',
   sourceUrl: 'https://www.youtube.com/watch?v=abcdefghijk', position: 0,
   createdAt: '2026-12-16T00:00:00.000Z', updatedAt: '2026-12-16T00:00:01.000Z',
   sessionId: null, queueItemId: null, queuePosition: null,
