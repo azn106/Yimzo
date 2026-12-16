@@ -1,9 +1,14 @@
 # Yimzo API integration contract
 
-**Status:** Phase 2 queue API implementation in progress  
+**Status:** Full Yimzo API parity audit and implementation in progress  
 **API base:** `/api`  
 **Contract source:** `packages/contracts/src` (Zod schemas and shared TypeScript event types)  
 **OpenAPI:** `GET /api/docs.json`
+**Parity roadmap:** [API-PARITY-AUDIT.md](./API-PARITY-AUDIT.md) — compares current Yimzo API capabilities with the Downtify server/mobile feature surface.
+
+## API inventory status
+
+The OpenAPI document now lists all current NestJS controller operations: 129 controller operations plus the documented audio `HEAD` operation. A route-inventory unit test guards the 103 unique paths and 130 operations. This verifies documentation coverage only; it does not imply that the parity gaps in the API parity audit have been implemented or tested.
 
 ## Product and compatibility rules
 
