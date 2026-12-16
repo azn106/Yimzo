@@ -2106,16 +2106,45 @@ export class InMemoryPipelineRepository implements PipelineRepositoryPort {
 
   async clearCompletedDownloadHistory(userId?: number): Promise<number> {
     return this.store.withTransaction(async () => {
-      const removedIds = new Set(
+      const eligibleJobs = new Set(
         this.store.data.downloadJobs
-          .filter((job) => job.status === 'ready' && (userId === undefined || job.userId === userId))
+          .filter((job) => userId === undefined || job.userId === userId)
           .map((job) => job.id),
       );
-      this.store.data.downloadJobs = this.store.data.downloadJobs.filter((job) => !removedIds.has(job.id));
-      this.store.data.downloadTrackJobs = this.store.data.downloadTrackJobs.filter(
-        (track) => !removedIds.has(track.downloadJobId),
+      const removedTrackIds = new Set(
+        this.store.data.downloadTrackJobs
+          .filter((track) => eligibleJobs.has(track.downloadJobId) && track.status === 'ready')
+          .map((track) => track.id),
       );
-      return removedIds.size;
+      if (removedTrackIds.size === 0) return 0;
+      const affectedJobIds = new Set(
+        this.store.data.downloadTrackJobs
+          .filter((track) => removedTrackIds.has(track.id))
+          .map((track) => track.downloadJobId),
+      );
+      this.store.data.downloadTrackJobs = this.store.data.downloadTrackJobs.filter(
+        (track) => !removedTrackIds.has(track.id),
+      );
+      for (const job of this.store.data.downloadJobs) {
+        if (!affectedJobIds.has(job.id)) continue;
+        const remaining = this.store.data.downloadTrackJobs.filter((track) => track.downloadJobId === job.id);
+        job.totalTracks = remaining.length;
+        job.completedTracks = remaining.filter((track) => track.status === 'ready').length;
+        job.failedTracks = remaining.filter((track) => track.status === 'failed').length;
+        if (remaining.some((track) => track.status === 'cancelling')) job.status = 'cancelling';
+        else if (remaining.some((track) => track.status === 'processing')) job.status = 'processing';
+        else if (remaining.some((track) => track.status === 'downloading')) job.status = 'downloading';
+        else if (remaining.some((track) => track.status === 'queued')) job.status = 'queued';
+        else if (job.completedTracks > 0) job.status = 'ready';
+        else if (job.failedTracks > 0) job.status = 'failed';
+        else job.status = 'cancelled';
+        job.updatedAt = new Date();
+      }
+      const emptyJobIds = new Set(
+        [...affectedJobIds].filter((jobId) => !this.store.data.downloadTrackJobs.some((track) => track.downloadJobId === jobId)),
+      );
+      this.store.data.downloadJobs = this.store.data.downloadJobs.filter((job) => !emptyJobIds.has(job.id));
+      return removedTrackIds.size;
     });
   }
 
