@@ -3089,6 +3089,7 @@ export class PgPipelineRepository implements PipelineRepositoryPort {
         `UPDATE download_jobs dj
          SET completed_tracks = agg.completed_tracks,
              failed_tracks = agg.failed_tracks,
+             error = NULL,
              status = CASE
                WHEN agg.has_cancelling THEN 'cancelling'
                WHEN agg.has_processing THEN 'processing'
