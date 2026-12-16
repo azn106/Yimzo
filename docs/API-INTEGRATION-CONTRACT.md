@@ -1,6 +1,6 @@
 # Yimzo API integration contract
 
-**Status:** Phase 1 foundation  
+**Status:** Phase 2 queue API implementation in progress  
 **API base:** `/api`  
 **Contract source:** `packages/contracts/src` (Zod schemas and shared TypeScript event types)  
 **OpenAPI:** `GET /api/docs.json`
@@ -80,7 +80,7 @@ Playlist/artist monitoring, scheduled checks, release discovery, exclusions and 
 
 - `GET /api/downloader/queue/state` returns `running` or `paused` for authenticated users.
 - `POST /api/downloader/queue/pause` and `POST /api/downloader/queue/resume` are admin-only and use BullMQ global pause/resume. Pausing stops new jobs from starting; active jobs continue.
-- Download track records now expose the existing persisted `progress` value, and new tracks initialize it to `0`. This is not live transfer progress yet; yt-dlp streaming and persistence wiring remain outstanding.
+- Download track records expose persisted transfer progress. The worker parses yt-dlp newline progress output and persists monotonic updates; clients can reconcile percentage changes by polling the queue read model.
 - Worker cancellation finalisation emits the typed `download.track.cancelled` outbox event after atomically marking the track cancelled and advancing its aggregate version.
 - `DELETE /api/downloader/tracks/:trackJobId` requests cancellation for one track. Queued tracks are cancelled transactionally with a versioned outbox event; downloading/processing tracks transition to `cancelling` and are stopped by the existing worker cancellation poll. Only the owner or an admin can cancel a track, and queued BullMQ entries are removed only when they have not started.
 - `POST /api/downloader/tracks/:trackJobId/retry` retries one failed track for its owner or an admin. It resets persisted transfer progress/error, advances the track aggregate version, emits `download.track.queued`, reopens the parent job as needed, removes only retained terminal BullMQ records (`completed`/`failed`), and redispatches using the existing track ID. Active/nonterminal queue entries are never removed. If dispatch fails after the database transition, normal queued-job recovery remains responsible for redispatch.
@@ -88,6 +88,6 @@ Playlist/artist monitoring, scheduled checks, release discovery, exclusions and 
 - `GET /api/downloader/queue` exposes the flattened track queue, status counts, queue positions, submitted-source statistics, and parent batch progress. `GET /api/downloader/queue/failed-by-source` groups failed tracks by their submitted URL type (`spotify`, `youtube`, or metadata-only); this is not a claim about which provider ultimately failed.
 - `DELETE /api/downloader/queue/completed` removes only `ready` track rows, scoped to the signed-in user unless the caller is an admin. Failed siblings are retained and their parent batch totals/status are recalculated; empty parent jobs are removed.
 - yt-dlp now emits newline-delimited transfer progress only when a progress callback is requested. The worker persists monotonic per-track progress (throttled to meaningful increments), exposes it through the queue read model, and marks ready tracks at 100%. The web client can reconcile progress with a 3-second queue poll, matching Downtify's existing polling cadence; status transitions continue through the existing outbox/realtime path.
-- A dedicated `Missing` list is not yet safely derivable from the current download schema: Yimzo does not yet persist playlist-monitor membership or per-item missing state. That endpoint depends on the monitoring persistence/API work in Phase 5; do not mislabel generic failed downloads as missing.
+- `GET /api/downloader/queue/missing` currently includes only unresolved failed tracks originating in the download queue. It does not include watch-derived missing items because playlist/artist monitoring membership and per-item missing state are not yet persisted; the response advertises this with `monitoringItemsAvailable: false`.
 - `DELETE /api/downloader/queue` clears the caller's entire queue/history: active jobs receive the existing transactional cancellation request, queued BullMQ entries are removed only if they have not started, active workers finish cancellation through their existing polling/finalisation path, and terminal history is then deleted. This endpoint does not forcibly terminate an active worker or delete active database rows.
 - Queue-management repository reads are unbounded and user-scoped, unlike the normal recent-jobs listing, so clear-all does not silently stop at the most recent 50 jobs.
