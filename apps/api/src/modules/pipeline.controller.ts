@@ -185,7 +185,7 @@ export class PipelineController {
       user.role === 'admin' ? undefined : user.sub,
     );
     const items = entries.flatMap(({ job, tracks }) => tracks
-      .filter((track) => track.status === 'failed')
+      .filter((track) => track.status === 'failed' && track.songId === null)
       .map((track) => ({
         trackJobId: track.id,
         downloadJobId: job.id,
