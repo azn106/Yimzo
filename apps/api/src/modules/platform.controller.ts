@@ -21,7 +21,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import type { Request, Response } from 'express';
 import {
   BackgroundMusicSettingsPayloadSchema,
-  buildYimstaOpenApiDocument,
+  buildYimzoOpenApiDocument,
   DownloaderSettingsSchema,
   KaraokeDefaultsSettingsPayloadSchema,
   LyricsAppearancePayloadSchema,
@@ -61,7 +61,7 @@ export class PlatformController {
   /** Public, non-secret bootstrap config sourced exclusively from deployment environment. */
   @Get('app-config')
   getPublicAppConfig() {
-    return { appUrls: this.ctx.config.appUrls };
+    return { product: { id: 'yimzo', name: 'Yimzo' }, apiVersion: '1.0.0', appUrls: this.ctx.config.appUrls };
   }
 
   @Get('health')
@@ -113,7 +113,7 @@ export class PlatformController {
 
     return {
       ok: dbOk && storageOk && (this.ctx.mode !== 'postgres' || redisOk),
-      service: 'yimsta-api',
+      service: 'yimzo-api',
       mode: this.ctx.mode,
       previewMode: this.ctx.config.previewMode,
       dependencies: {
@@ -133,7 +133,7 @@ export class PlatformController {
   @Get('docs.json')
   getOpenApiJson(@Req() req: Request) {
     const base = `${req.protocol}://${req.get('host') ?? 'localhost'}/api`;
-    return buildYimstaOpenApiDocument(base);
+    return buildYimzoOpenApiDocument(base);
   }
 
   @Get('docs')
@@ -142,7 +142,7 @@ export class PlatformController {
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <title>Yimsta API OpenAPI Specification</title>
+    <title>Yimzo API OpenAPI Specification</title>
     <style>
       body { font-family: system-ui, sans-serif; background: #08090e; color: #f4f4f6; padding: 2rem; }
       a { color: #f472b6; }
@@ -150,7 +150,7 @@ export class PlatformController {
     </style>
   </head>
   <body>
-    <h1>Yimsta API v1.0.0</h1>
+    <h1>Yimzo API v1.0.0</h1>
     <p>OpenAPI JSON specification: <a href="/api/docs.json">/api/docs.json</a></p>
   </body>
 </html>`);
