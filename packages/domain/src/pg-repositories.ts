@@ -2997,7 +2997,7 @@ export class PgPipelineRepository implements PipelineRepositoryPort {
          FROM download_jobs dj
          INNER JOIN download_track_jobs dtj ON dtj.download_job_id = dj.id
          WHERE dtj.id = $1
-         FOR UPDATE OF dj, dtj`,
+         FOR UPDATE OF dj`,
         [trackJobId],
       );
       const parent = parentRes.rows[0];
