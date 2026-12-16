@@ -20,6 +20,10 @@ import {
 import type { Request } from 'express';
 import {
   CreateDownloadJobSchema,
+  DownloadQueueResponseSchema,
+  DownloadQueueStateResponseSchema,
+  FailedDownloadsBySourceResponseSchema,
+  MissingDownloadsResponseSchema,
   OUTBOX_REDIS_CHANNEL,
   ReplaceAudioRequestSchema,
   ReplaceInstrumentalRequestSchema,
@@ -160,7 +164,7 @@ export class PipelineController {
       total: items.filter((item) => item.source === source).length,
       failed: items.filter((item) => item.source === source && item.status === 'failed').length,
     }));
-    return {
+    return DownloadQueueResponseSchema.parse({
       state: this.ctx.downloadQueue
         ? ((await this.ctx.downloadQueue.isPaused()) ? 'paused' : 'running')
         : 'unavailable',
@@ -168,7 +172,7 @@ export class PipelineController {
       sourceStats,
       jobs,
       items,
-    };
+    });
   }
 
   @Get('downloader/queue/missing')
@@ -195,23 +199,23 @@ export class PipelineController {
         retryable: true,
         origin: 'download_queue',
       })));
-    return {
+    return MissingDownloadsResponseSchema.parse({
       items,
       count: items.length,
       monitoringItemsAvailable: false,
-    };
+    });
   }
 
   @Get('downloader/queue/failed-by-source')
   async getFailedDownloadsBySource(@Req() req: Request) {
     const queue = await this.getDownloadQueue(req);
-    return {
+    return FailedDownloadsBySourceResponseSchema.parse({
       sourceBasis: 'submitted_source_url',
       sources: queue.sourceStats.map((source) => ({
         ...source,
         items: queue.items.filter((item) => item.status === 'failed' && item.source === source.source),
       })).filter((source) => source.items.length > 0),
-    };
+    });
   }
 
   @Get('downloader/queue/state')
@@ -220,7 +224,7 @@ export class PipelineController {
     if (!this.ctx.downloadQueue) {
       throw new ServiceUnavailableException('Download queue is unavailable');
     }
-    return { state: (await this.ctx.downloadQueue.isPaused()) ? 'paused' : 'running' };
+    return DownloadQueueStateResponseSchema.parse({ state: (await this.ctx.downloadQueue.isPaused()) ? 'paused' : 'running' });
   }
 
   @Post('downloader/queue/pause')
