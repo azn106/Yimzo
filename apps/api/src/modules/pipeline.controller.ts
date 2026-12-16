@@ -171,6 +171,37 @@ export class PipelineController {
     };
   }
 
+  @Get('downloader/queue/missing')
+  async getMissingDownloadTracks(@Req() req: Request) {
+    const user = await requireUser(this.ctx, req);
+    if (!this.ctx.pipelineRepo.listDownloadJobsForQueueManagement) {
+      throw new ServiceUnavailableException('Missing-download queue read model is unavailable');
+    }
+    const entries = await this.ctx.pipelineRepo.listDownloadJobsForQueueManagement(
+      user.role === 'admin' ? undefined : user.sub,
+    );
+    const items = entries.flatMap(({ job, tracks }) => tracks
+      .filter((track) => track.status === 'failed')
+      .map((track) => ({
+        trackJobId: track.id,
+        downloadJobId: job.id,
+        title: track.title,
+        artist: track.artist,
+        album: track.album,
+        source: track.youtubeUrl ? 'youtube' : track.spotifyUrl ? 'spotify' : 'metadata',
+        error: track.error,
+        failedAt: track.updatedAt.toISOString(),
+        retrying: false,
+        retryable: true,
+        origin: 'download_queue',
+      })));
+    return {
+      items,
+      count: items.length,
+      monitoringItemsAvailable: false,
+    };
+  }
+
   @Get('downloader/queue/failed-by-source')
   async getFailedDownloadsBySource(@Req() req: Request) {
     const queue = await this.getDownloadQueue(req);
