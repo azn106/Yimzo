@@ -2962,10 +2962,31 @@ export class PgPipelineRepository implements PipelineRepositoryPort {
       let hasCancelling = false;
       for (const track of tracksRes.rows) {
         if (track.status === 'queued') {
-          await client.query(
-            `UPDATE download_track_jobs SET status = 'cancelled', updated_at = NOW() WHERE id = $1`,
+          const cancelled = await client.query<{ aggregate_version: number }>(
+            `UPDATE download_track_jobs
+             SET status = 'cancelled',
+                 aggregate_version = aggregate_version + 1,
+                 updated_at = NOW()
+             WHERE id = $1 AND status = 'queued'
+             RETURNING aggregate_version`,
             [track.id],
           );
+          if (cancelled.rows[0]) {
+            const event = createOutboxEnvelope({
+              eventId: crypto.randomUUID(),
+              eventType: 'download.track.cancelled',
+              aggregateType: 'download_track',
+              aggregateId: track.id,
+              aggregateVersion: Number(cancelled.rows[0].aggregate_version),
+              traceId: jobId,
+              payload: {
+                downloadJobId: jobId,
+                trackJobId: track.id,
+                status: 'cancelled',
+              },
+            });
+            await this.outboxStore.appendOutboxEvent(event, client);
+          }
         } else if (track.status === 'downloading' || track.status === 'processing') {
           hasCancelling = true;
           await client.query(
