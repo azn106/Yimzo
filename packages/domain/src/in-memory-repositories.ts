@@ -1938,6 +1938,7 @@ export class InMemoryPipelineRepository implements PipelineRepositoryPort {
       const now = new Date();
       track.status = 'queued';
       track.progress = 0;
+      track.retryCount = (track.retryCount ?? 0) + 1;
       track.error = null;
       track.aggregateVersion += 1;
       track.updatedAt = now;
