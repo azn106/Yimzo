@@ -72,3 +72,10 @@ Playlist/artist monitoring, scheduled checks, release discovery, exclusions and 
 - Shared Zod contracts remain the single source of truth.
 - Web and Android clients can be mapped to native Yimzo endpoints without Downtify backend routes.
 - Download and separation worker behaviour, settings, data and migrations remain unchanged.
+
+
+### Implemented queue foundations (branch work)
+
+- `GET /api/downloader/queue/state` returns `running` or `paused` for authenticated users.
+- `POST /api/downloader/queue/pause` and `POST /api/downloader/queue/resume` are admin-only and use BullMQ global pause/resume. Pausing stops new jobs from starting; active jobs continue.
+- Download track records now expose the existing persisted `progress` value, and new tracks initialize it to `0`. This is not live transfer progress yet; yt-dlp streaming and persistence wiring remain outstanding.
