@@ -446,6 +446,7 @@ export class PipelineService {
         sessionId: t.sessionId ?? null,
         queueItemId: t.queueItemId ?? null,
         position: tracks.length,
+        progress: 0,
         error: null,
         aggregateVersion: 1,
         createdAt: now,
