@@ -64,6 +64,7 @@ describe('individual download track retry', () => {
       id: failed.id,
       status: 'queued',
       progress: 0,
+      retryCount: 1,
       error: null,
       aggregateVersion: 5,
     });
