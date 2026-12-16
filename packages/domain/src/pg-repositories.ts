@@ -3558,6 +3558,7 @@ export class PgPipelineRepository implements PipelineRepositoryPort {
       sessionId: r.session_id,
       queueItemId: r.queue_item_id,
       position: Number(r.position ?? 0),
+      progress: Number.isFinite(Number(r.progress)) ? Math.max(0, Math.min(100, Number(r.progress))) : 0,
       error: r.error,
       aggregateVersion: r.aggregate_version,
       createdAt: new Date(r.created_at),
