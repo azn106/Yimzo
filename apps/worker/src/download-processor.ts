@@ -107,6 +107,7 @@ function execProcessGroupCommand(
     timeoutMs: number;
     signal?: AbortSignal;
     sigtermGraceMs?: number;
+    onOutputLine?: (line: string) => void;
   },
 ): Promise<{ stdout: string; stderr: string }> {
   if (opts.signal?.aborted) {
@@ -121,6 +122,14 @@ function execProcessGroupCommand(
 
     let stdout = '';
     let stderr = '';
+    let stdoutLineBuffer = '';
+    let stderrLineBuffer = '';
+    const emitLines = (buffer: string, chunk: Buffer | string): string => {
+      const parts = (buffer + String(chunk)).split(/\r\n|\n|\r/);
+      const pending = parts.pop() ?? '';
+      for (const line of parts) opts.onOutputLine?.(line);
+      return pending;
+    };
     let settled = false;
     let aborted = false;
     let timedOut = false;
@@ -128,14 +137,12 @@ function execProcessGroupCommand(
     let timeoutTimer: ReturnType<typeof setTimeout> | null = null;
 
     child.stdout?.on('data', (chunk: Buffer | string) => {
-      if (stdout.length < 256_000) {
-        stdout += String(chunk);
-      }
+      if (stdout.length < 256_000) stdout += String(chunk);
+      if (opts.onOutputLine) stdoutLineBuffer = emitLines(stdoutLineBuffer, chunk);
     });
     child.stderr?.on('data', (chunk: Buffer | string) => {
-      if (stderr.length < 256_000) {
-        stderr += String(chunk);
-      }
+      if (stderr.length < 256_000) stderr += String(chunk);
+      if (opts.onOutputLine) stderrLineBuffer = emitLines(stderrLineBuffer, chunk);
     });
 
     const initiateStop = () => {
@@ -177,6 +184,10 @@ function execProcessGroupCommand(
       if (settled) return;
       settled = true;
       cleanupListeners();
+      if (opts.onOutputLine) {
+        if (stdoutLineBuffer) opts.onOutputLine(stdoutLineBuffer);
+        if (stderrLineBuffer) opts.onOutputLine(stderrLineBuffer);
+      }
       if (aborted || opts.signal?.aborted) {
         reject(new Error('Download aborted'));
         return;
@@ -246,6 +257,7 @@ export interface TrackDownloadExecutor {
     format?: string;
     bitrateKbps?: number;
     youtubeUrl?: string;
+    onProgress?: (progress: number) => void | Promise<void>;
   }): Promise<void>;
 }
 
@@ -542,6 +554,7 @@ export function buildYtDlpAudioDownloadArgs(params: {
   prefixArgs?: string[];
   useTvSamsungClient?: boolean;
   includeRemoteEjs?: boolean;
+  progress?: boolean;
 }): string[] {
   const format = normalizeYtDlpAudioFormat(params.format);
   const quality = bitrateToYtDlpQuality(params.bitrateKbps);
@@ -554,6 +567,7 @@ export function buildYtDlpAudioDownloadArgs(params: {
     ...extractorArgs,
     ...(params.cookiesPath ? ['--cookies', params.cookiesPath] : []),
     '--no-playlist',
+    ...(params.progress ? ['--newline', '--progress-template', 'download:%(progress._percent)s'] : []),
     '--max-filesize',
     '100M',
     '--js-runtimes',
@@ -695,6 +709,7 @@ export class YtDlpTrackExecutor implements TrackDownloadExecutor {
     format?: string;
     bitrateKbps?: number;
     youtubeUrl?: string;
+    onProgress?: (progress: number) => void | Promise<void>;
   }): Promise<void> {
     await fs.mkdir(path.dirname(params.targetAudioPath), { recursive: true });
 
@@ -768,12 +783,26 @@ export class YtDlpTrackExecutor implements TrackDownloadExecutor {
           prefixArgs: this.executablePrefixArgs,
           useTvSamsungClient: strategy.useTvSamsungClient,
           includeRemoteEjs: strategy.includeRemoteEjs,
+          progress: Boolean(params.onProgress),
         });
+        let progressChain = Promise.resolve();
+        const onOutputLine = (line: string) => {
+          const match = line.match(/^download:\s*(\d+(?:\.\d+)?)/i);
+          if (!match || !params.onProgress) return;
+          const progress = Number(match[1]);
+          if (!Number.isFinite(progress)) return;
+          progressChain = progressChain
+            .then(() => params.onProgress?.(progress))
+            .then(() => undefined)
+            .catch(() => undefined);
+        };
         await execProcessGroupCommand(bin, dlArgs, {
           timeoutMs: 180_000,
           signal: params.signal,
           sigtermGraceMs: this.sigtermGraceMs,
+          onOutputLine,
         });
+        await progressChain;
 
         if (!fsSync.existsSync(params.targetAudioPath)) {
           if (fsSync.existsSync(expectedConvertedPath)) {
