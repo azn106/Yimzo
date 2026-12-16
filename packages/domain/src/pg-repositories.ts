@@ -3342,6 +3342,7 @@ export class PgPipelineRepository implements PipelineRepositoryPort {
          SET status = $2,
              song_id = COALESCE($3, song_id),
              error = $4,
+             progress = CASE WHEN $2 = 'ready' THEN 100 ELSE progress END,
              aggregate_version = $5,
              updated_at = NOW()
          WHERE id = $1
