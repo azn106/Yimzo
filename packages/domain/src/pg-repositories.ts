@@ -2989,23 +2989,45 @@ export class PgPipelineRepository implements PipelineRepositoryPort {
 
   async finalizeCancelledDownloadTrack(trackJobId: string): Promise<void> {
     await this.db.withTransaction(async (_tx, client) => {
-      const parentRes = await client.query<{ id: string; status: DownloadJobRecord['status'] }>(
+      const parentRes = await client.query<{
+        id: string;
+        status: DownloadJobRecord['status'];
+      }>(
         `SELECT dj.id, dj.status
          FROM download_jobs dj
          INNER JOIN download_track_jobs dtj ON dtj.download_job_id = dj.id
          WHERE dtj.id = $1
-         FOR UPDATE OF dj`,
+         FOR UPDATE OF dj, dtj`,
         [trackJobId],
       );
       const parent = parentRes.rows[0];
       if (!parent) return;
 
-      await client.query(
+      const cancelled = await client.query(
         `UPDATE download_track_jobs
-         SET status = 'cancelled', updated_at = NOW()
-         WHERE id = $1 AND status IN ('queued', 'downloading', 'processing', 'cancelling')`,
+         SET status = 'cancelled',
+             aggregate_version = aggregate_version + 1,
+             updated_at = NOW()
+         WHERE id = $1 AND status IN ('queued', 'downloading', 'processing', 'cancelling')
+         RETURNING download_job_id, aggregate_version`,
         [trackJobId],
       );
+      if (cancelled.rows[0]) {
+        const event = createOutboxEnvelope({
+          eventId: crypto.randomUUID(),
+          eventType: 'download.track.cancelled',
+          aggregateType: 'download_track',
+          aggregateId: trackJobId,
+          aggregateVersion: Number(cancelled.rows[0].aggregate_version),
+          traceId: parent.id,
+          payload: {
+            downloadJobId: parent.id,
+            trackJobId,
+            status: 'cancelled',
+          },
+        });
+        await this.outboxStore.appendOutboxEvent(event, client);
+      }
 
       if (parent.status === 'ready' || parent.status === 'failed' || parent.status === 'cancelled') {
         return;
