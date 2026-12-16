@@ -143,6 +143,7 @@ export const DownloadQueueItemSchema = z.object({
   album: z.string().nullable(),
   status: DownloadQueueTrackStatusSchema,
   progress: z.number().int().min(0).max(100),
+  retryCount: z.number().int().nonnegative(),
   error: z.string().nullable(),
   songId: z.number().int().nullable(),
   source: DownloadQueueSourceSchema,
