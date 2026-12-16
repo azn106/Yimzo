@@ -1914,6 +1914,53 @@ export class InMemoryPipelineRepository implements PipelineRepositoryPort {
     });
   }
 
+  async retryDownloadTrack(trackJobId: string, userId?: number): Promise<DownloadTrackJobRecord | null> {
+    return this.store.withTransaction(async () => {
+      const track = this.store.data.downloadTrackJobs.find((item) => item.id === trackJobId);
+      if (!track || track.status !== 'failed') return null;
+      const job = this.store.data.downloadJobs.find(
+        (item) => item.id === track.downloadJobId && (userId === undefined || item.userId === userId),
+      );
+      if (!job || job.status === 'cancelling' || job.status === 'cancelled') return null;
+
+      const now = new Date();
+      track.status = 'queued';
+      track.progress = 0;
+      track.error = null;
+      track.aggregateVersion += 1;
+      track.updatedAt = now;
+      await this.store.appendOutboxEvent(createOutboxEnvelope({
+        eventId: crypto.randomUUID(),
+        eventType: 'download.track.queued',
+        aggregateType: 'download_track',
+        aggregateId: track.id,
+        aggregateVersion: track.aggregateVersion,
+        traceId: job.id,
+        payload: {
+          downloadJobId: job.id,
+          trackJobId: track.id,
+          sessionId: track.sessionId,
+          queueItemId: track.queueItemId,
+          status: 'queued',
+          retry: true,
+        },
+      }));
+
+      const siblings = this.store.data.downloadTrackJobs.filter((item) => item.downloadJobId === job.id);
+      job.completedTracks = siblings.filter((item) => item.status === 'ready').length;
+      job.failedTracks = siblings.filter((item) => item.status === 'failed').length;
+      if (siblings.some((item) => item.status === 'cancelling')) job.status = 'cancelling';
+      else if (siblings.some((item) => item.status === 'processing')) job.status = 'processing';
+      else if (siblings.some((item) => item.status === 'downloading')) job.status = 'downloading';
+      else if (siblings.some((item) => item.status === 'queued')) job.status = 'queued';
+      else if (job.completedTracks > 0) job.status = 'ready';
+      else if (job.failedTracks > 0) job.status = 'failed';
+      else job.status = 'cancelled';
+      job.updatedAt = now;
+      return structuredClone(track);
+    });
+  }
+
   async cancelDownloadJob(jobId: string): Promise<boolean> {
     return this.cancelDownloadJobInternal(jobId);
   }
