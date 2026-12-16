@@ -52,7 +52,7 @@ The current download-job API is not yet a complete equivalent of the Downtify Qu
 5. Genuine per-track transfer progress. The database already has a `download_track_jobs.progress` column, but the shared `DownloadTrackJobRecord` and PostgreSQL mapper do not expose it. The yt-dlp executor currently captures stdout/stderr only after process exit; it has no streaming progress callback. Its download arguments do not disable progress, so the next implementation can stream and parse yt-dlp progress output (with newline output enabled), persist track progress, and emit a typed update. Parent-job percentage represents terminal batch completion, not bytes transferred.
 6. Missing-download views and the data needed to explain why an item is missing.
 
-Existing whole-job cancellation and terminal-history cleanup are not substitutes for these operations. The existing cancellation helper removes only BullMQ jobs that have not started; active jobs retain the database/audio-engine cancellation path. Individual track actions must preserve that distinction. The karaoke `queue_items` table is a room queue, not the download queue.
+Existing whole-job cancellation and terminal-history cleanup are not substitutes for these operations. The existing cancellation helper removes only BullMQ jobs that have not started; active jobs retain the database/audio-engine cancellation path. Cancellation finalisation now emits `download.track.cancelled` through the transactional outbox in both PostgreSQL and in-memory repository modes. Individual track actions must preserve that distinction. The karaoke `queue_items` table is a room queue, not the download queue.
 
 ## Monitoring and policy gaps
 
@@ -79,3 +79,4 @@ Playlist/artist monitoring, scheduled checks, release discovery, exclusions and 
 - `GET /api/downloader/queue/state` returns `running` or `paused` for authenticated users.
 - `POST /api/downloader/queue/pause` and `POST /api/downloader/queue/resume` are admin-only and use BullMQ global pause/resume. Pausing stops new jobs from starting; active jobs continue.
 - Download track records now expose the existing persisted `progress` value, and new tracks initialize it to `0`. This is not live transfer progress yet; yt-dlp streaming and persistence wiring remain outstanding.
+- Worker cancellation finalisation emits the typed `download.track.cancelled` outbox event after atomically marking the track cancelled and advancing its aggregate version.
