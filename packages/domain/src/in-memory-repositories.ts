@@ -2174,6 +2174,7 @@ export class InMemoryPipelineRepository implements PipelineRepositoryPort {
       track.status = params.status;
       if (params.songId !== undefined) track.songId = params.songId;
       track.error = params.error ?? null;
+      if (params.status === 'ready') track.progress = 100;
       track.aggregateVersion = params.outboxEvent.aggregateVersion;
       track.updatedAt = new Date();
 
