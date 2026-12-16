@@ -84,6 +84,7 @@ export interface PipelineRepositoryPort {
   }): Promise<void>;
   listDownloadJobs(): Promise<Array<{ job: DownloadJobRecord; tracks: DownloadTrackJobRecord[] }>>;
   listDownloadJobsForUser?(userId: number): Promise<Array<{ job: DownloadJobRecord; tracks: DownloadTrackJobRecord[] }>>;
+  listDownloadJobsForQueueManagement?(userId?: number): Promise<Array<{ job: DownloadJobRecord; tracks: DownloadTrackJobRecord[] }>>;
   findDownloadJob(jobId: string): Promise<{ job: DownloadJobRecord; tracks: DownloadTrackJobRecord[] } | null>;
   findDownloadJobForUser?(jobId: string, userId: number): Promise<{ job: DownloadJobRecord; tracks: DownloadTrackJobRecord[] } | null>;
   findDownloadTrackJob?(trackJobId: string): Promise<{ job: DownloadJobRecord; track: DownloadTrackJobRecord } | null>;
@@ -95,6 +96,7 @@ export interface PipelineRepositoryPort {
   deleteDownloadJobArtifacts(jobId: string): Promise<void>;
   clearTerminalDownloadHistory(): Promise<number>;
   clearTerminalDownloadHistoryForUser?(userId: number): Promise<number>;
+  clearCompletedDownloadHistory?(userId?: number): Promise<number>;
   updateDownloadTrackStatusWithOutbox(params: {
     trackJobId: string;
     status: DownloadTrackJobRecord['status'];
