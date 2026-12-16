@@ -41,13 +41,28 @@ describe('download queue management repository', () => {
     const completed = addJob(store, 'completed', 7, 'ready');
     const failed = addJob(store, 'failed', 7, 'failed');
     const active = addJob(store, 'active', 7, 'queued');
+    const mixed = addJob(store, 'mixed', 7, 'ready');
+    mixed.job.totalTracks = 2;
+    mixed.job.failedTracks = 1;
+    const mixedFailure: DownloadTrackJobRecord = {
+      ...mixed.track,
+      id: 'track_mixed_failed',
+      status: 'failed',
+      progress: 42,
+      error: 'source unavailable',
+    };
+    store.data.downloadTrackJobs.push(mixedFailure);
     const otherUser = addJob(store, 'other_user', 8, 'ready');
 
-    await expect(repository.clearCompletedDownloadHistory(7)).resolves.toBe(1);
-    expect(store.data.downloadJobs.map((job) => job.id).sort()).toEqual(['active', 'failed', 'other_user']);
+    await expect(repository.clearCompletedDownloadHistory(7)).resolves.toBe(2);
+    expect(store.data.downloadJobs.map((job) => job.id).sort()).toEqual(['active', 'failed', 'mixed', 'other_user']);
     expect(store.data.downloadTrackJobs.some((track) => track.id === completed.track.id)).toBe(false);
     expect(store.data.downloadTrackJobs.some((track) => track.id === failed.track.id)).toBe(true);
     expect(store.data.downloadTrackJobs.some((track) => track.id === active.track.id)).toBe(true);
+    expect(store.data.downloadTrackJobs.some((track) => track.id === mixedFailure.id)).toBe(true);
+    expect(mixed.job.status).toBe('failed');
+    expect(mixed.job.totalTracks).toBe(1);
+    expect(mixed.job.failedTracks).toBe(1);
     expect(store.data.downloadJobs.some((job) => job.id === otherUser.job.id)).toBe(true);
   });
 });
