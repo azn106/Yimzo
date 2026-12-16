@@ -28,16 +28,29 @@ export function buildYimzoOpenApiDocument(baseUrl = '/api'): OpenApiDocument {
       },
     },
     paths: {
-      '/app-config': { get: { summary: 'Get public Yimzo product identity and configured app URLs', tags: ['Platform'] } },
-      '/setup/status': { get: { summary: 'Check initial setup completion', tags: ['Setup'] } },
-      '/setup': { post: { summary: 'Complete first-time admin and library setup', tags: ['Setup'] } },
-      '/auth/login': { post: { summary: 'Authenticate user and issue JWT/cookie', tags: ['Auth'] } },
-      '/auth/logout': { post: { summary: 'Clear session auth cookie', tags: ['Auth'] } },
-      '/auth/me': { get: { summary: 'Get authenticated user profile', tags: ['Auth'] } },
+      '/app-config': {
+        get: { summary: 'Get public Yimzo product identity and configured app URLs', tags: ['Platform'] },
+      },
+      '/setup/status': {
+        get: { summary: 'Check initial setup completion', tags: ['Setup'] },
+      },
+      '/setup': {
+        post: { summary: 'Complete first-time admin and library setup', tags: ['Setup'] },
+      },
+      '/auth/login': {
+        post: { summary: 'Authenticate user and issue JWT/cookie', tags: ['Auth'] },
+      },
+      '/auth/logout': {
+        post: { summary: 'Clear session auth cookie', tags: ['Auth'] },
+      },
+      '/auth/me': {
+        get: { summary: 'Get authenticated user profile', tags: ['Auth'] },
+      },
       '/users': {
         get: { summary: 'List users (Admin)', tags: ['Users'] },
         post: { summary: 'Create user (Admin)', tags: ['Users'] },
       },
+    },
       '/users/{id}': {
         patch: { summary: 'Update user role/password (Admin, last-admin guarded)', tags: ['Users'] },
         delete: { summary: 'Delete user (Admin, last-admin guarded)', tags: ['Users'] },
