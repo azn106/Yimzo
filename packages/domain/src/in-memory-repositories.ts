@@ -1844,6 +1844,18 @@ export class InMemoryPipelineRepository implements PipelineRepositoryPort {
       }));
   }
 
+  async listDownloadJobsForQueueManagement(userId?: number): Promise<Array<{ job: DownloadJobRecord; tracks: DownloadTrackJobRecord[] }>> {
+    return [...this.store.data.downloadJobs]
+      .filter((job) => userId === undefined || job.userId === userId)
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+      .map((job) => ({
+        job: structuredClone(job),
+        tracks: this.store.data.downloadTrackJobs
+          .filter((track) => track.downloadJobId === job.id)
+          .map((track) => structuredClone(track)),
+      }));
+  }
+
   async findDownloadJobForUser(jobId: string, userId: number) {
     const job = this.store.data.downloadJobs.find((j) => j.id === jobId && j.userId === userId);
     if (!job) return null;
@@ -2089,6 +2101,21 @@ export class InMemoryPipelineRepository implements PipelineRepositoryPort {
         (t) => t.downloadJobId !== jobId,
       );
       this.store.data.downloadJobs = this.store.data.downloadJobs.filter((j) => j.id !== jobId);
+    });
+  }
+
+  async clearCompletedDownloadHistory(userId?: number): Promise<number> {
+    return this.store.withTransaction(async () => {
+      const removedIds = new Set(
+        this.store.data.downloadJobs
+          .filter((job) => job.status === 'ready' && (userId === undefined || job.userId === userId))
+          .map((job) => job.id),
+      );
+      this.store.data.downloadJobs = this.store.data.downloadJobs.filter((job) => !removedIds.has(job.id));
+      this.store.data.downloadTrackJobs = this.store.data.downloadTrackJobs.filter(
+        (track) => !removedIds.has(track.downloadJobId),
+      );
+      return removedIds.size;
     });
   }
 
