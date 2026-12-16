@@ -67,6 +67,11 @@ describe('CatalogService artist artwork resolution & DTO delivery', () => {
     const audioFile = path.join(audioDir, 'Track One.mp3');
     await fs.writeFile(audioFile, Buffer.from('audio'));
 
+    const unverifiedAudioDir = path.join(libPath, 'Unverified Artist', 'No Art Album');
+    await fs.mkdir(unverifiedAudioDir, { recursive: true });
+    const unverifiedAudioFile = path.join(unverifiedAudioDir, 'Track Two.mp3');
+    await fs.writeFile(unverifiedAudioFile, Buffer.from('audio'));
+
     const lib = await repo.createLibrary('Music', libPath);
     const verifiedArtist = await repo.getOrCreateArtist('Verified Artist');
     await repo.updateArtistMetadata(verifiedArtist.id, {
@@ -114,7 +119,7 @@ describe('CatalogService artist artwork resolution & DTO delivery', () => {
       albumId: unverifiedAlbum.id,
       title: 'Unverified Track',
       normalizedTitle: 'unverified track',
-      audioPath: audioFile,
+      audioPath: unverifiedAudioFile,
       duration: 185,
       fileSize: 1024,
       format: 'mp3',
