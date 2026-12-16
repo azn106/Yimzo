@@ -1914,6 +1914,7 @@ export class InMemoryPipelineRepository implements PipelineRepositoryPort {
       const siblings = this.store.data.downloadTrackJobs.filter((item) => item.downloadJobId === job.id);
       job.completedTracks = siblings.filter((item) => item.status === 'ready').length;
       job.failedTracks = siblings.filter((item) => item.status === 'failed').length;
+      job.error = null;
       if (siblings.some((item) => item.status === 'cancelling')) job.status = 'cancelling';
       else if (siblings.some((item) => item.status === 'processing')) job.status = 'processing';
       else if (siblings.some((item) => item.status === 'downloading')) job.status = 'downloading';
