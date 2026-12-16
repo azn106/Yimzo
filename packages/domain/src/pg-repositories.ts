@@ -2896,6 +2896,24 @@ export class PgPipelineRepository implements PipelineRepositoryPort {
     }));
   }
 
+  async listDownloadJobsForQueueManagement(userId?: number): Promise<
+    Array<{ job: DownloadJobRecord; tracks: DownloadTrackJobRecord[] }>
+  > {
+    const jobs = userId === undefined
+      ? await this.db.query('SELECT * FROM download_jobs ORDER BY created_at DESC')
+      : await this.db.query('SELECT * FROM download_jobs WHERE user_id = $1 ORDER BY created_at DESC', [userId]);
+    const tracks = userId === undefined
+      ? await this.db.query('SELECT * FROM download_track_jobs')
+      : await this.db.query(
+          'SELECT dtj.* FROM download_track_jobs dtj INNER JOIN download_jobs dj ON dj.id = dtj.download_job_id WHERE dj.user_id = $1',
+          [userId],
+        );
+    return jobs.rows.map((job) => ({
+      job: this.mapJob(job),
+      tracks: tracks.rows.filter((track) => track.download_job_id === job.id).map((track) => this.mapTrack(track)),
+    }));
+  }
+
   async findDownloadJobForUser(jobId: string, userId: number) {
     const jobRes = await this.db.query(
       'SELECT * FROM download_jobs WHERE id = $1 AND user_id = $2 LIMIT 1',
@@ -3259,6 +3277,16 @@ export class PgPipelineRepository implements PipelineRepositoryPort {
       await client.query(`DELETE FROM download_track_jobs WHERE download_job_id = $1`, [jobId]);
       await client.query(`DELETE FROM download_jobs WHERE id = $1`, [jobId]);
     });
+  }
+
+  async clearCompletedDownloadHistory(userId?: number): Promise<number> {
+    const res = userId === undefined
+      ? await this.db.query("DELETE FROM download_jobs WHERE status = 'ready' RETURNING id")
+      : await this.db.query(
+          "DELETE FROM download_jobs WHERE user_id = $1 AND status = 'ready' RETURNING id",
+          [userId],
+        );
+    return res.rowCount ?? res.rows.length;
   }
 
   async clearTerminalDownloadHistory(): Promise<number> {
