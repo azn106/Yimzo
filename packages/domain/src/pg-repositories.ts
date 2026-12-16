@@ -3016,6 +3016,89 @@ export class PgPipelineRepository implements PipelineRepositoryPort {
     });
   }
 
+  async retryDownloadTrack(trackJobId: string, userId?: number): Promise<DownloadTrackJobRecord | null> {
+    return this.db.withTransaction(async (_tx, client) => {
+      // Lock the parent first, matching cancellation and worker finalisation lock order.
+      const parentRes = await client.query<{ id: string; status: DownloadJobRecord['status'] }>(
+        `SELECT dj.id, dj.status
+         FROM download_jobs dj
+         INNER JOIN download_track_jobs dtj ON dtj.download_job_id = dj.id
+         WHERE dtj.id = $1 AND ($2::int IS NULL OR dj.user_id = $2)
+         FOR UPDATE OF dj`,
+        [trackJobId, userId ?? null],
+      );
+      const parent = parentRes.rows[0];
+      if (!parent || parent.status === 'cancelling' || parent.status === 'cancelled') return null;
+
+      const trackRes = await client.query<{ status: DownloadTrackJobRecord['status'] }>(
+        'SELECT status FROM download_track_jobs WHERE id = $1 FOR UPDATE',
+        [trackJobId],
+      );
+      if (trackRes.rows[0]?.status !== 'failed') return null;
+
+      const updated = await client.query(
+        `UPDATE download_track_jobs
+         SET status = 'queued',
+             progress = 0,
+             error = NULL,
+             aggregate_version = aggregate_version + 1,
+             updated_at = NOW()
+         WHERE id = $1 AND status = 'failed'
+         RETURNING *`,
+        [trackJobId],
+      );
+      if (!updated.rows[0]) return null;
+      const track = this.mapTrack(updated.rows[0]);
+
+      await this.outboxStore.appendOutboxEvent(createOutboxEnvelope({
+        eventId: crypto.randomUUID(),
+        eventType: 'download.track.queued',
+        aggregateType: 'download_track',
+        aggregateId: track.id,
+        aggregateVersion: track.aggregateVersion,
+        traceId: parent.id,
+        payload: {
+          downloadJobId: parent.id,
+          trackJobId: track.id,
+          sessionId: track.sessionId,
+          queueItemId: track.queueItemId,
+          status: 'queued',
+          retry: true,
+        },
+      }), client);
+
+      await client.query(
+        `UPDATE download_jobs dj
+         SET completed_tracks = agg.completed_tracks,
+             failed_tracks = agg.failed_tracks,
+             status = CASE
+               WHEN agg.has_cancelling THEN 'cancelling'
+               WHEN agg.has_processing THEN 'processing'
+               WHEN agg.has_downloading THEN 'downloading'
+               WHEN agg.has_queued THEN 'queued'
+               WHEN agg.completed_tracks > 0 THEN 'ready'
+               WHEN agg.failed_tracks > 0 THEN 'failed'
+               ELSE 'cancelled'
+             END,
+             updated_at = NOW()
+         FROM (
+           SELECT
+             COUNT(*) FILTER (WHERE status = 'ready')::int AS completed_tracks,
+             COUNT(*) FILTER (WHERE status = 'failed')::int AS failed_tracks,
+             COALESCE(BOOL_OR(status = 'cancelling'), FALSE) AS has_cancelling,
+             COALESCE(BOOL_OR(status = 'processing'), FALSE) AS has_processing,
+             COALESCE(BOOL_OR(status = 'downloading'), FALSE) AS has_downloading,
+             COALESCE(BOOL_OR(status = 'queued'), FALSE) AS has_queued
+           FROM download_track_jobs
+           WHERE download_job_id = $1
+         ) agg
+         WHERE dj.id = $1`,
+        [parent.id],
+      );
+      return track;
+    });
+  }
+
   async cancelDownloadJob(jobId: string): Promise<boolean> {
     return this.cancelDownloadJobInternal(jobId);
   }
