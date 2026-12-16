@@ -3058,6 +3058,7 @@ export class PgPipelineRepository implements PipelineRepositoryPort {
         `UPDATE download_track_jobs
          SET status = 'queued',
              progress = 0,
+             retry_count = retry_count + 1,
              error = NULL,
              aggregate_version = aggregate_version + 1,
              updated_at = NOW()
@@ -3861,6 +3862,7 @@ export class PgPipelineRepository implements PipelineRepositoryPort {
       queueItemId: r.queue_item_id,
       position: Number(r.position ?? 0),
       progress: Number.isFinite(Number(r.progress)) ? Math.max(0, Math.min(100, Number(r.progress))) : 0,
+      retryCount: Number.isFinite(Number(r.retry_count)) ? Math.max(0, Number(r.retry_count)) : 0,
       error: r.error,
       aggregateVersion: r.aggregate_version,
       createdAt: new Date(r.created_at),
