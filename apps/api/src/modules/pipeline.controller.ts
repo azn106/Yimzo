@@ -143,6 +143,55 @@ export class PipelineController {
     return result;
   }
 
+  @Delete('downloader/queue/completed')
+  async clearCompletedDownloadQueue(@Req() req: Request) {
+    const user = await requireUser(this.ctx, req);
+    if (!this.ctx.pipelineRepo.clearCompletedDownloadHistory) {
+      throw new ServiceUnavailableException('Clear-completed queue operation is unavailable');
+    }
+    const deletedJobs = await this.ctx.pipelineRepo.clearCompletedDownloadHistory(
+      user.role === 'admin' ? undefined : user.sub,
+    );
+    return { ok: true, deletedJobs };
+  }
+
+  @Delete('downloader/queue')
+  async clearDownloadQueue(@Req() req: Request) {
+    const user = await requireUser(this.ctx, req);
+    if (!this.ctx.pipelineRepo.listDownloadJobsForQueueManagement) {
+      throw new ServiceUnavailableException('Queue management listing is unavailable');
+    }
+    const entries = await this.ctx.pipelineRepo.listDownloadJobsForQueueManagement(
+      user.role === 'admin' ? undefined : user.sub,
+    );
+    const trackIds: string[] = [];
+    let cancellationRequestedJobs = 0;
+    for (const entry of entries) {
+      trackIds.push(...entry.tracks.map((track) => track.id));
+      if (['ready', 'failed', 'cancelled'].includes(entry.job.status)) continue;
+      const cancelled = user.role === 'admin'
+        ? await this.ctx.pipelineRepo.cancelDownloadJob(entry.job.id)
+        : this.ctx.pipelineRepo.cancelDownloadJobForUser
+          ? await this.ctx.pipelineRepo.cancelDownloadJobForUser(entry.job.id, user.sub)
+          : false;
+      if (cancelled) cancellationRequestedJobs += 1;
+    }
+    // Queued BullMQ jobs are removed; active jobs are left for the worker's
+    // persisted cancellation poll and safe finalisation path.
+    await removeQueuedPipelineJobs(this.ctx, trackIds);
+    const deletedJobs = user.role === 'admin'
+      ? await this.ctx.pipelineRepo.clearTerminalDownloadHistory()
+      : this.ctx.pipelineRepo.clearTerminalDownloadHistoryForUser
+        ? await this.ctx.pipelineRepo.clearTerminalDownloadHistoryForUser(user.sub)
+        : 0;
+    return {
+      ok: true,
+      cancellationRequestedJobs,
+      deletedJobs,
+      activeWorkFinishing: cancellationRequestedJobs > 0,
+    };
+  }
+
   @Delete('downloader/jobs/history')
   async clearDownloadHistory(@Req() req: Request) {
     const user = await requireUser(this.ctx, req);
