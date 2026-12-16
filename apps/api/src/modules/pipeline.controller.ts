@@ -15,6 +15,7 @@ import {
   ParseIntPipe,
   Post,
   Req,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import type { Request } from 'express';
 import {
@@ -96,6 +97,36 @@ export class PipelineController {
       };
     });
     return { jobs };
+  }
+
+  @Get('downloader/queue/state')
+  async getDownloadQueueState(@Req() req: Request) {
+    await requireUser(this.ctx, req);
+    if (!this.ctx.downloadQueue) {
+      throw new ServiceUnavailableException('Download queue is unavailable');
+    }
+    return { state: (await this.ctx.downloadQueue.isPaused()) ? 'paused' : 'running' };
+  }
+
+  @Post('downloader/queue/pause')
+  async pauseDownloadQueue(@Req() req: Request) {
+    await requireAdmin(this.ctx, req);
+    if (!this.ctx.downloadQueue) {
+      throw new ServiceUnavailableException('Download queue is unavailable');
+    }
+    // BullMQ global pause prevents new jobs starting; active jobs finish normally.
+    await this.ctx.downloadQueue.pause();
+    return { ok: true, state: 'paused', activeJobsContinue: true };
+  }
+
+  @Post('downloader/queue/resume')
+  async resumeDownloadQueue(@Req() req: Request) {
+    await requireAdmin(this.ctx, req);
+    if (!this.ctx.downloadQueue) {
+      throw new ServiceUnavailableException('Download queue is unavailable');
+    }
+    await this.ctx.downloadQueue.resume();
+    return { ok: true, state: 'running' };
   }
 
   @Post('downloader/jobs')
