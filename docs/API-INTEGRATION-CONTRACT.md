@@ -41,18 +41,19 @@ The clients must map their own view models to these contracts. For example, Andr
 - Existing typed events include room state/playback, pipeline job updates and song separation updates. Extend the existing realtime contracts for new client events; do not add a parallel raw WebSocket server.
 - Personal listening history is not the same thing as karaoke-room playback. A personal activity API is a separate product decision and is not assumed by this contract.
 
-## Queue parity: known backend gaps
+## Queue parity: API implementation status
 
-The current download-job API is not yet a complete equivalent of the Downtify Queue manager. The following must be designed against the existing download job/track records and worker lifecycle before UI controls are wired:
+The queue API is being completed against the existing `download_jobs` and `download_track_jobs` records and the current BullMQ worker lifecycle. No second queue table or compatibility backend is introduced.
 
-1. A queue read model with stable track-level identifiers, status, ordering, source, parent job and song association.
-2. Individual track retry and cancellation/removal, including safe handling of queued versus actively executing BullMQ work.
-3. Separate clear-completed and clear-all semantics. Clear-all must explicitly define whether active work is cancelled; it must never silently delete active work.
-4. Global pause/resume with an observable state machine and safe worker coordination. The API context already owns a BullMQ Queue for the same Redis queue consumed by the worker, so evaluate BullMQ's global pause/resume and paused-state inspection before introducing any new persisted flag. Pausing should stop new work, not interrupt an already active track.
-5. Genuine per-track transfer progress. The database already has a `download_track_jobs.progress` column, but the shared `DownloadTrackJobRecord` and PostgreSQL mapper do not expose it. The yt-dlp executor currently captures stdout/stderr only after process exit; it has no streaming progress callback. Its download arguments do not disable progress, so the next implementation can stream and parse yt-dlp progress output (with newline output enabled), persist track progress, and emit a typed update. Parent-job percentage represents terminal batch completion, not bytes transferred.
-6. Missing-download views and the data needed to explain why an item is missing.
+- Implemented: `GET /api/downloader/queue` provides a flattened, ordered track read model, queue positions, status counts, submitted-source statistics, and parent batch progress. `GET /api/downloader/jobs` remains available.
+- Implemented: individual track cancellation and retry. Retry is restricted to failed tracks, resets transfer state, emits a versioned queued event, safely clears retained terminal BullMQ records, and redispatches with the stable track ID. A bulk retry-failed action is also available.
+- Implemented: clear-completed removes ready track rows without deleting failed siblings; clear-all requests cancellation for queued/active work, removes only unstarted BullMQ entries, and deletes terminal history while active workers complete their cancellation path.
+- Implemented: authenticated queue state plus admin-only global pause/resume using BullMQ. Pause prevents new jobs starting; active tracks continue.
+- Implemented: yt-dlp newline progress is parsed by the worker, persisted monotonically to the existing `progress` column in meaningful increments, and exposed by the queue read model. Clients can poll the queue read model every three seconds; status transitions continue through the existing outbox/realtime path.
+- Implemented: failed-by-source and source statistics are grouped by the submitted URL type (`spotify`, `youtube`, or metadata-only). They are not presented as provider-attempt telemetry because per-provider attempt records are not persisted by the current pipeline.
+- Dependency outstanding: a true `Missing` list requires persisted playlist-monitor membership and per-item missing state. Those entities and monitoring APIs are not present in the current schema; generic failed tracks must not be misrepresented as missing. Complete this when Phase 5 monitoring persistence is implemented.
 
-Existing whole-job cancellation and terminal-history cleanup are not substitutes for these operations. The existing cancellation helper removes only BullMQ jobs that have not started; active jobs retain the database/audio-engine cancellation path. Cancellation finalisation now emits `download.track.cancelled` through the transactional outbox in both PostgreSQL and in-memory repository modes. Individual track actions must preserve that distinction. The karaoke `queue_items` table is a room queue, not the download queue.
+Existing whole-job cancellation and terminal-history cleanup remain available. The cancellation helper removes only BullMQ jobs that have not started; active jobs retain the database/audio-engine cancellation path. The karaoke `queue_items` table is a room queue, not the download queue.
 
 ## Monitoring and policy gaps
 
