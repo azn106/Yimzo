@@ -3396,6 +3396,23 @@ export class PgPipelineRepository implements PipelineRepositoryPort {
     });
   }
 
+  async updateDownloadTrackProgress(trackJobId: string, progress: number): Promise<number | null> {
+    const boundedProgress = Math.min(99, Math.max(0, Math.floor(progress)));
+    const res = await this.db.query<{ progress: number }>(
+      `UPDATE download_track_jobs
+       SET progress = GREATEST(COALESCE(progress, 0), $2), updated_at = NOW()
+       WHERE id = $1 AND status = 'downloading'
+         AND EXISTS (
+           SELECT 1 FROM download_jobs dj
+           WHERE dj.id = download_track_jobs.download_job_id
+             AND dj.status NOT IN ('cancelling', 'cancelled')
+         )
+       RETURNING progress`,
+      [trackJobId, boundedProgress],
+    );
+    return res.rows[0] ? Number(res.rows[0].progress) : null;
+  }
+
   async listQueuedDownloadTracks(): Promise<DownloadTrackJobRecord[]> {
     const res = await this.db.query(
       `SELECT t.*
