@@ -49,7 +49,7 @@ The current download-job API is not yet a complete equivalent of the Downtify Qu
 2. Individual track retry and cancellation/removal, including safe handling of queued versus actively executing BullMQ work.
 3. Separate clear-completed and clear-all semantics. Clear-all must explicitly define whether active work is cancelled; it must never silently delete active work.
 4. Global pause/resume with an observable state machine and safe worker coordination.
-5. Genuine per-track transfer progress. Parent-job percentage currently represents terminal batch completion, not bytes transferred.
+5. Genuine per-track transfer progress. The database already has a `download_track_jobs.progress` column, but the shared `DownloadTrackJobRecord` and PostgreSQL mapper do not expose it, and the yt-dlp executor currently runs without a progress callback. Parent-job percentage represents terminal batch completion, not bytes transferred.
 6. Missing-download views and the data needed to explain why an item is missing.
 
 Existing whole-job cancellation and terminal-history cleanup are not substitutes for these operations. The karaoke `queue_items` table is a room queue, not the download queue.
