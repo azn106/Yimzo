@@ -90,6 +90,7 @@ export interface PipelineRepositoryPort {
   cancelDownloadJob(jobId: string): Promise<boolean>;
   cancelDownloadJobForUser?(jobId: string, userId: number): Promise<boolean>;
   cancelDownloadTrack?(trackJobId: string, userId?: number): Promise<boolean>;
+  retryDownloadTrack?(trackJobId: string, userId?: number): Promise<DownloadTrackJobRecord | null>;
   finalizeCancelledDownloadTrack(trackJobId: string): Promise<void>;
   deleteDownloadJobArtifacts(jobId: string): Promise<void>;
   clearTerminalDownloadHistory(): Promise<number>;
