@@ -3294,6 +3294,7 @@ export class PgPipelineRepository implements PipelineRepositoryPort {
              SELECT 1 FROM download_track_jobs t
              WHERE t.download_job_id = j.id AND t.status = 'ready'
            )
+         ORDER BY j.id
          FOR UPDATE OF j`,
         [userId ?? null],
       );
