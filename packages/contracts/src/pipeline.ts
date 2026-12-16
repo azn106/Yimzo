@@ -131,3 +131,91 @@ export const DownloaderSettingsSchema = z.object({
   audioBitrateKbps: z.number().int().min(128).max(320).default(320),
 });
 export type DownloaderSettings = z.infer<typeof DownloaderSettingsSchema>;
+export const DownloadQueueSourceSchema = z.enum(['youtube', 'spotify', 'metadata']);
+export const DownloadQueueTrackStatusSchema = z.enum([
+  'queued', 'downloading', 'processing', 'cancelling', 'ready', 'failed', 'cancelled',
+]);
+export const DownloadQueueItemSchema = z.object({
+  id: z.string(),
+  downloadJobId: z.string(),
+  title: z.string(),
+  artist: z.string(),
+  album: z.string().nullable(),
+  status: DownloadQueueTrackStatusSchema,
+  progress: z.number().int().min(0).max(100),
+  error: z.string().nullable(),
+  songId: z.number().int().nullable(),
+  source: DownloadQueueSourceSchema,
+  sourceUrl: z.string().nullable(),
+  position: z.number().int().nonnegative(),
+  createdAt: z.string().datetime(),
+  updatedAt: z.string().datetime(),
+  sessionId: z.string().nullable(),
+  queueItemId: z.number().int().nullable(),
+  queuePosition: z.number().int().positive().nullable(),
+});
+export type DownloadQueueItem = z.infer<typeof DownloadQueueItemSchema>;
+
+export const DownloadQueueCountsSchema = z.object({
+  active: z.number().int().nonnegative(),
+  queued: z.number().int().nonnegative(),
+  done: z.number().int().nonnegative(),
+  failed: z.number().int().nonnegative(),
+  cancelled: z.number().int().nonnegative(),
+  all: z.number().int().nonnegative(),
+});
+
+export const DownloadQueueSourceStatsSchema = z.object({
+  source: DownloadQueueSourceSchema,
+  total: z.number().int().nonnegative(),
+  failed: z.number().int().nonnegative(),
+});
+
+export const DownloadQueueJobSummarySchema = z.object({
+  id: z.string(),
+  query: z.string(),
+  status: z.enum(['queued', 'downloading', 'processing', 'cancelling', 'completed', 'failed', 'cancelled']),
+  progress: z.number().int().min(0).max(100),
+  totalTracks: z.number().int().nonnegative(),
+  completedTracks: z.number().int().nonnegative(),
+  failedTracks: z.number().int().nonnegative(),
+  createdAt: z.string().datetime(),
+});
+
+export const DownloadQueueResponseSchema = z.object({
+  state: z.enum(['running', 'paused', 'unavailable']),
+  counts: DownloadQueueCountsSchema,
+  sourceStats: z.array(DownloadQueueSourceStatsSchema),
+  jobs: z.array(DownloadQueueJobSummarySchema),
+  items: z.array(DownloadQueueItemSchema),
+});
+export type DownloadQueueResponse = z.infer<typeof DownloadQueueResponseSchema>;
+
+export const FailedDownloadsBySourceResponseSchema = z.object({
+  sourceBasis: z.literal('submitted_source_url'),
+  sources: z.array(DownloadQueueSourceStatsSchema.extend({
+    items: z.array(DownloadQueueItemSchema),
+  })),
+});
+
+export const MissingDownloadItemSchema = z.object({
+  trackJobId: z.string(),
+  downloadJobId: z.string(),
+  title: z.string(),
+  artist: z.string(),
+  album: z.string().nullable(),
+  source: DownloadQueueSourceSchema,
+  error: z.string().nullable(),
+  failedAt: z.string().datetime(),
+  retrying: z.boolean(),
+  retryable: z.boolean(),
+  origin: z.literal('download_queue'),
+});
+export const MissingDownloadsResponseSchema = z.object({
+  items: z.array(MissingDownloadItemSchema),
+  count: z.number().int().nonnegative(),
+  monitoringItemsAvailable: z.boolean(),
+});
+export const DownloadQueueStateResponseSchema = z.object({
+  state: z.enum(['running', 'paused']),
+});
