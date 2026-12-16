@@ -99,6 +99,90 @@ export class PipelineController {
     return { jobs };
   }
 
+  @Get('downloader/queue')
+  async getDownloadQueue(@Req() req: Request) {
+    const user = await requireUser(this.ctx, req);
+    if (!this.ctx.pipelineRepo.listDownloadJobsForQueueManagement) {
+      throw new ServiceUnavailableException('Download queue read model is unavailable');
+    }
+    const entries = await this.ctx.pipelineRepo.listDownloadJobsForQueueManagement(
+      user.role === 'admin' ? undefined : user.sub,
+    );
+    const jobs = entries.map(({ job, tracks }) => {
+      const done = tracks.filter((track) => track.status === 'ready').length;
+      const failed = tracks.filter((track) => track.status === 'failed').length;
+      const total = tracks.length;
+      return {
+        id: job.id,
+        query: job.sourceUrlOrQuery,
+        status: job.status === 'ready' ? 'completed' : job.status,
+        progress: total > 0 ? Math.min(100, Math.round(((done + failed) / total) * 100)) : 0,
+        totalTracks: total,
+        completedTracks: done,
+        failedTracks: failed,
+        createdAt: job.createdAt.toISOString(),
+      };
+    });
+    const rawItems = entries.flatMap(({ job, tracks }) => tracks.map((track) => ({
+      id: track.id,
+      downloadJobId: job.id,
+      title: track.title,
+      artist: track.artist,
+      album: track.album,
+      status: track.status,
+      progress: track.progress ?? 0,
+      error: track.error,
+      songId: track.songId,
+      source: track.youtubeUrl ? 'youtube' : track.spotifyUrl ? 'spotify' : 'metadata',
+      sourceUrl: track.youtubeUrl ?? track.spotifyUrl,
+      position: track.position ?? 0,
+      createdAt: track.createdAt.toISOString(),
+      updatedAt: track.updatedAt.toISOString(),
+      sessionId: track.sessionId,
+      queueItemId: track.queueItemId,
+    })));
+    rawItems.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.position - b.position || a.id.localeCompare(b.id));
+    let queuedPosition = 0;
+    const items = rawItems.map((item) => ({
+      ...item,
+      queuePosition: item.status === 'queued' ? ++queuedPosition : null,
+    }));
+    const counts = {
+      active: items.filter((item) => ['downloading', 'processing', 'cancelling'].includes(item.status)).length,
+      queued: items.filter((item) => item.status === 'queued').length,
+      done: items.filter((item) => item.status === 'ready').length,
+      failed: items.filter((item) => item.status === 'failed').length,
+      cancelled: items.filter((item) => item.status === 'cancelled').length,
+      all: items.length,
+    };
+    const sourceStats = ['youtube', 'spotify', 'metadata'].map((source) => ({
+      source,
+      total: items.filter((item) => item.source === source).length,
+      failed: items.filter((item) => item.source === source && item.status === 'failed').length,
+    }));
+    return {
+      state: this.ctx.downloadQueue
+        ? ((await this.ctx.downloadQueue.isPaused()) ? 'paused' : 'running')
+        : 'unavailable',
+      counts,
+      sourceStats,
+      jobs,
+      items,
+    };
+  }
+
+  @Get('downloader/queue/failed-by-source')
+  async getFailedDownloadsBySource(@Req() req: Request) {
+    const queue = await this.getDownloadQueue(req);
+    return {
+      sourceBasis: 'submitted_source_url',
+      sources: queue.sourceStats.map((source) => ({
+        ...source,
+        items: queue.items.filter((item) => item.status === 'failed' && item.source === source.source),
+      })).filter((source) => source.items.length > 0),
+    };
+  }
+
   @Get('downloader/queue/state')
   async getDownloadQueueState(@Req() req: Request) {
     await requireUser(this.ctx, req);
@@ -149,10 +233,10 @@ export class PipelineController {
     if (!this.ctx.pipelineRepo.clearCompletedDownloadHistory) {
       throw new ServiceUnavailableException('Clear-completed queue operation is unavailable');
     }
-    const deletedJobs = await this.ctx.pipelineRepo.clearCompletedDownloadHistory(
+    const deletedTracks = await this.ctx.pipelineRepo.clearCompletedDownloadHistory(
       user.role === 'admin' ? undefined : user.sub,
     );
-    return { ok: true, deletedJobs };
+    return { ok: true, deletedTracks };
   }
 
   @Delete('downloader/queue')
