@@ -250,8 +250,10 @@ export class PipelineController {
     );
     const trackIds: string[] = [];
     let cancellationRequestedJobs = 0;
+    let activeTracksStopping = 0;
     for (const entry of entries) {
       trackIds.push(...entry.tracks.map((track) => track.id));
+      activeTracksStopping += entry.tracks.filter((track) => ['downloading', 'processing', 'cancelling'].includes(track.status)).length;
       if (['ready', 'failed', 'cancelled'].includes(entry.job.status)) continue;
       const cancelled = user.role === 'admin'
         ? await this.ctx.pipelineRepo.cancelDownloadJob(entry.job.id)
@@ -272,7 +274,8 @@ export class PipelineController {
       ok: true,
       cancellationRequestedJobs,
       deletedJobs,
-      activeWorkFinishing: cancellationRequestedJobs > 0,
+      activeWorkFinishing: activeTracksStopping > 0,
+      activeTracksStopping,
     };
   }
 
@@ -286,6 +289,52 @@ export class PipelineController {
           ? await this.ctx.pipelineRepo.clearTerminalDownloadHistoryForUser(user.sub)
           : (() => { throw new InternalServerErrorException('User-scoped downloader history is unavailable'); })();
     return { ok: true, deletedJobs };
+  }
+
+  @Post('downloader/queue/retry-failed')
+  async retryAllFailedDownloads(@Req() req: Request) {
+    const user = await requireUser(this.ctx, req);
+    if (!this.ctx.downloadQueue) throw new ServiceUnavailableException('Download queue is unavailable');
+    if (!this.ctx.pipelineRepo.retryDownloadTrack || !this.ctx.pipelineRepo.listDownloadJobsForQueueManagement) {
+      throw new ServiceUnavailableException('Bulk download retry is unavailable');
+    }
+    const entries = await this.ctx.pipelineRepo.listDownloadJobsForQueueManagement(
+      user.role === 'admin' ? undefined : user.sub,
+    );
+    const retriedTracks = [];
+    const skippedTrackIds: string[] = [];
+    for (const entry of entries) {
+      for (const track of entry.tracks) {
+        if (track.status !== 'failed') continue;
+        const queueJob = await this.ctx.downloadQueue.getJob(track.id);
+        if (queueJob) {
+          const state = await queueJob.getState();
+          if (state !== 'completed' && state !== 'failed') {
+            skippedTrackIds.push(track.id);
+            continue;
+          }
+          try {
+            await queueJob.remove();
+          } catch {
+            skippedTrackIds.push(track.id);
+            continue;
+          }
+        }
+        const retried = await this.ctx.pipelineRepo.retryDownloadTrack(
+          track.id,
+          user.role === 'admin' ? undefined : user.sub,
+        );
+        if (retried) retriedTracks.push(retried);
+      }
+    }
+    const dispatch = await this.ctx.pipelineService.dispatchDownloadTracks(retriedTracks);
+    return {
+      ok: true,
+      retried: retriedTracks.length,
+      dispatched: dispatch.dispatchedTrackIds.length,
+      dispatchFailures: dispatch.failedTracks,
+      skippedTrackIds,
+    };
   }
 
   @Post('downloader/tracks/:trackJobId/retry')
