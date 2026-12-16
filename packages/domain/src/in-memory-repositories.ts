@@ -1891,7 +1891,21 @@ export class InMemoryPipelineRepository implements PipelineRepositoryPort {
         if (t.downloadJobId !== jobId) continue;
         if (t.status === 'queued') {
           t.status = 'cancelled';
+          t.aggregateVersion += 1;
           t.updatedAt = now;
+          await this.store.appendOutboxEvent(createOutboxEnvelope({
+            eventId: crypto.randomUUID(),
+            eventType: 'download.track.cancelled',
+            aggregateType: 'download_track',
+            aggregateId: t.id,
+            aggregateVersion: t.aggregateVersion,
+            traceId: jobId,
+            payload: {
+              downloadJobId: jobId,
+              trackJobId: t.id,
+              status: 'cancelled',
+            },
+          }));
         } else if (t.status === 'downloading' || t.status === 'processing') {
           hasCancelling = true;
           t.status = 'cancelling';
