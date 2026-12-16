@@ -155,6 +155,30 @@ export class PipelineController {
     return { ok: true, deletedJobs };
   }
 
+  @Delete('downloader/tracks/:trackJobId')
+  async cancelDownloadTrack(@Req() req: Request, @Param('trackJobId') trackJobId: string) {
+    const user = await requireUser(this.ctx, req);
+    if (!this.ctx.pipelineRepo.cancelDownloadTrack) {
+      throw new ServiceUnavailableException('Individual download-track cancellation is unavailable');
+    }
+    const ok = await this.ctx.pipelineRepo.cancelDownloadTrack(
+      trackJobId,
+      user.role === 'admin' ? undefined : user.sub,
+    );
+    if (!ok) {
+      if (user.role === 'admin') {
+        const existing = await this.ctx.pipelineRepo.findDownloadTrackJob?.(trackJobId);
+        if (existing) {
+          throw new ConflictException(`Download track ${trackJobId} is already ${existing.track.status}`);
+        }
+      }
+      // Non-admin callers receive the same response for missing and unowned tracks.
+      throw new NotFoundException(`Download track ${trackJobId} not found`);
+    }
+    await removeQueuedPipelineJobs(this.ctx, [trackJobId]);
+    return { ok: true, trackJobId, cancellationRequested: true };
+  }
+
   @Delete('downloader/jobs/:id')
   async cancelJob(@Req() req: Request, @Param('id') id: string) {
     const user = await requireUser(this.ctx, req);
