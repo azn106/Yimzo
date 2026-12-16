@@ -273,6 +273,8 @@ export interface DownloadTrackJobRecord {
   position?: number;
   /** yt-dlp transfer percentage (0-100); distinct from parent batch completion. */
   progress?: number;
+  /** Number of manual retries requested for this track. */
+  retryCount?: number;
   error: string | null;
   aggregateVersion: number;
   createdAt: Date;
