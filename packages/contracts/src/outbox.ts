@@ -16,6 +16,7 @@ export const OutboxEventTypeSchema = z.enum([
   'download.track.processing',
   'media.track.ready',
   'download.track.failed',
+  'download.track.cancelled',
   'song.indexed',
   'song.separation.updated',
   'song.lyrics.updated',
