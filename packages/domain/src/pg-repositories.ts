@@ -3280,13 +3280,60 @@ export class PgPipelineRepository implements PipelineRepositoryPort {
   }
 
   async clearCompletedDownloadHistory(userId?: number): Promise<number> {
-    const res = userId === undefined
-      ? await this.db.query("DELETE FROM download_jobs WHERE status = 'ready' RETURNING id")
-      : await this.db.query(
-          "DELETE FROM download_jobs WHERE user_id = $1 AND status = 'ready' RETURNING id",
-          [userId],
-        );
-    return res.rowCount ?? res.rows.length;
+    return this.db.withTransaction(async (_tx, client) => {
+      const deleted = await client.query<{ download_job_id: string }>(
+        `DELETE FROM download_track_jobs t
+         USING download_jobs j
+         WHERE j.id = t.download_job_id
+           AND t.status = 'ready'
+           AND ($1::int IS NULL OR j.user_id = $1)
+         RETURNING t.download_job_id`,
+        [userId ?? null],
+      );
+      const affectedJobIds = [...new Set(deleted.rows.map((row) => row.download_job_id))];
+      if (affectedJobIds.length === 0) return 0;
+
+      await client.query(
+        `UPDATE download_jobs dj
+         SET total_tracks = agg.total_tracks,
+             completed_tracks = agg.completed_tracks,
+             failed_tracks = agg.failed_tracks,
+             status = CASE
+               WHEN agg.has_cancelling THEN 'cancelling'
+               WHEN agg.has_processing THEN 'processing'
+               WHEN agg.has_downloading THEN 'downloading'
+               WHEN agg.has_queued THEN 'queued'
+               WHEN agg.completed_tracks > 0 THEN 'ready'
+               WHEN agg.failed_tracks > 0 THEN 'failed'
+               WHEN agg.has_cancelled THEN 'cancelled'
+               ELSE 'failed'
+             END,
+             updated_at = NOW()
+         FROM (
+           SELECT download_job_id,
+             COUNT(*)::int AS total_tracks,
+             COUNT(*) FILTER (WHERE status = 'ready')::int AS completed_tracks,
+             COUNT(*) FILTER (WHERE status = 'failed')::int AS failed_tracks,
+             COALESCE(BOOL_OR(status = 'cancelling'), FALSE) AS has_cancelling,
+             COALESCE(BOOL_OR(status = 'processing'), FALSE) AS has_processing,
+             COALESCE(BOOL_OR(status = 'downloading'), FALSE) AS has_downloading,
+             COALESCE(BOOL_OR(status = 'queued'), FALSE) AS has_queued,
+             COALESCE(BOOL_OR(status = 'cancelled'), FALSE) AS has_cancelled
+           FROM download_track_jobs
+           WHERE download_job_id = ANY($1::text[])
+           GROUP BY download_job_id
+         ) agg
+         WHERE dj.id = agg.download_job_id`,
+        [affectedJobIds],
+      );
+      await client.query(
+        `DELETE FROM download_jobs j
+         WHERE j.id = ANY($1::text[])
+           AND NOT EXISTS (SELECT 1 FROM download_track_jobs t WHERE t.download_job_id = j.id)`,
+        [affectedJobIds],
+      );
+      return deleted.rowCount ?? deleted.rows.length;
+    });
   }
 
   async clearTerminalDownloadHistory(): Promise<number> {
