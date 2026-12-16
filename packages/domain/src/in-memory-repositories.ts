@@ -1921,7 +1921,21 @@ export class InMemoryPipelineRepository implements PipelineRepositoryPort {
         track.status === 'cancelling'
       ) {
         track.status = 'cancelled';
+        track.aggregateVersion += 1;
         track.updatedAt = now;
+        await this.store.appendOutboxEvent(createOutboxEnvelope({
+          eventId: crypto.randomUUID(),
+          eventType: 'download.track.cancelled',
+          aggregateType: 'download_track',
+          aggregateId: trackJobId,
+          aggregateVersion: track.aggregateVersion,
+          traceId: job.id,
+          payload: {
+            downloadJobId: job.id,
+            trackJobId,
+            status: 'cancelled',
+          },
+        }));
       }
 
       if (job.status === 'ready' || job.status === 'failed' || job.status === 'cancelled') {
