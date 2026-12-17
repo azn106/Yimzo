@@ -87,6 +87,7 @@ export interface PipelineRepositoryPort {
   findDownloadJob(jobId: string): Promise<{ job: DownloadJobRecord; tracks: DownloadTrackJobRecord[] } | null>;
   findDownloadJobForUser?(jobId: string, userId: number): Promise<{ job: DownloadJobRecord; tracks: DownloadTrackJobRecord[] } | null>;
   findDownloadTrackJob?(trackJobId: string): Promise<{ job: DownloadJobRecord; track: DownloadTrackJobRecord } | null>;
+  updateDownloadTrackMetadata?(trackJobId: string, patch: Record<string, unknown>): Promise<DownloadTrackJobRecord | null>;
   retryDownloadTracks?(params: {
     jobId?: string;
     trackId?: string;
