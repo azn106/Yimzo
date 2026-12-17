@@ -2195,6 +2195,14 @@ export class InMemoryPipelineRepository implements PipelineRepositoryPort {
     return { job, track };
   }
 
+  async updateDownloadTrackMetadata(trackJobId: string, patch: Record<string, unknown>) {
+    const track = this.store.data.downloadTrackJobs.find((t) => t.id === trackJobId);
+    if (!track) return null;
+    track.metadata = { ...(track.metadata ?? {}), ...structuredClone(patch) };
+    track.updatedAt = new Date();
+    return structuredClone(track);
+  }
+
   async retryDownloadTracks(params: {
     jobId?: string;
     trackId?: string;
