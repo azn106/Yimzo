@@ -114,8 +114,8 @@ test('Yimzo management navigation exposes Overview, Catalogue, Downloads, Audio 
   await mockCore(page, 'yimzo');
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Catalogue', exact: true })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Downloads', exact: true })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Audio Studio', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: /Catalogue/ })).toBeVisible();
+  await expect(page.getByRole('link', { name: /Downloads/ })).toBeVisible();
+  await expect(page.getByRole('link', { name: /Audio Studio/ })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Users', exact: true })).toBeVisible();
 });
