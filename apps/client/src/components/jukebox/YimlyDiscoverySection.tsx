@@ -71,9 +71,6 @@ export default function YimlyDiscoverySection({
 
   if (trimmedQuery) {
     const warnings = searchData?.providerWarnings ?? [];
-    const localSongs = searchData?.localSongs ?? [];
-    const localArtists = searchData?.localArtists ?? [];
-    const localAlbums = searchData?.localAlbums ?? [];
     const catalogueSongs = searchData?.catalogueSongs ?? [];
     const catalogueAlbums = searchData?.catalogueAlbums ?? [];
     const catalogueArtists = searchData?.catalogueArtists ?? [];
@@ -87,7 +84,7 @@ export default function YimlyDiscoverySection({
               Results for &ldquo;{trimmedQuery}&rdquo;
             </h2>
             <p className="mt-0.5 text-xs text-zinc-400">
-              Matched across your local collection and external music providers.
+              Search results from external music providers.
             </p>
           </div>
           {searchLoading && (
@@ -103,103 +100,6 @@ export default function YimlyDiscoverySection({
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
             <div>{warnings.join(' ')}</div>
           </div>
-        )}
-
-        {(localSongs.length > 0 || localArtists.length > 0 || localAlbums.length > 0) && (
-          <section className="space-y-4">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--accent)]">
-              In Your Library
-            </h3>
-
-            {(localArtists.length > 0 || localAlbums.length > 0) && (
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
-                {localArtists.map((artist) => (
-                  <button
-                    key={`la-${artist.id}`}
-                    type="button"
-                    onClick={() => onOpenEntity('artist', 'local', String(artist.id))}
-                    className="group flex flex-col items-center rounded-xl border border-white/5 bg-[#141622] p-3 text-center transition hover:border-white/20 hover:bg-[#1A1C2C]"
-                  >
-                    <SafeArtwork
-                      src={artist.artistArtworkUrl ?? artist.artworkUrl}
-                      kind="artist"
-                      className="mb-2.5 aspect-square w-20 rounded-full border border-white/10"
-                      iconClassName="h-6 w-6 text-zinc-500"
-                    />
-                    <span className="w-full truncate text-sm font-semibold text-white group-hover:text-[var(--accent)]">
-                      {artist.name}
-                    </span>
-                    <span className="mt-0.5 text-[11px] text-zinc-400">
-                      Artist • {artist.songCount} tracks
-                    </span>
-                  </button>
-                ))}
-                {localAlbums.map((album) => (
-                  <button
-                    key={`lalb-${album.id}`}
-                    type="button"
-                    onClick={() => onOpenEntity('album', 'local', String(album.id))}
-                    className="group flex flex-col rounded-xl border border-white/5 bg-[#141622] p-3 text-left transition hover:border-white/20 hover:bg-[#1A1C2C]"
-                  >
-                    <SafeArtwork
-                      src={album.artworkUrl}
-                      kind="album"
-                      className="mb-2.5 aspect-square w-full rounded-lg border border-white/10"
-                      iconClassName="h-8 w-8 text-zinc-500"
-                    />
-                    <span className="w-full truncate text-sm font-semibold text-white group-hover:text-[var(--accent)]">
-                      {album.title}
-                    </span>
-                    <span className="w-full truncate text-xs text-zinc-400">{album.artistName}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-
-            {localSongs.length > 0 && (
-              <div className="divide-y divide-white/5 rounded-2xl border border-white/10 bg-[#12131C]">
-                {localSongs.map((song) => (
-                  <div
-                    key={`ls-${song.id}`}
-                    className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-white/[0.02]"
-                  >
-                    <div className="flex min-w-0 items-center gap-3">
-                      <button
-                        type="button"
-                        onClick={() => onPlayLocalSong(song.id, localSongs.map((s) => s.id))}
-                        className="group relative h-10 w-10 shrink-0 overflow-hidden rounded-lg border border-white/10"
-                        aria-label={`Play ${song.title}`}
-                      >
-                        <SafeArtwork src={song.artworkUrl} kind="song" iconClassName="h-4 w-4 text-zinc-500" />
-                        <span className="absolute inset-0 flex items-center justify-center bg-black/55 opacity-0 transition group-hover:opacity-100">
-                          <Play className="h-4 w-4 fill-current text-white" />
-                        </span>
-                      </button>
-                      <div className="min-w-0">
-                        <button
-                          type="button"
-                          onClick={() => onOpenEntity('song', 'local', String(song.id))}
-                          className="block max-w-full truncate text-left text-sm font-semibold text-white hover:underline"
-                        >
-                          {song.title}
-                        </button>
-                        <p className="truncate text-xs text-zinc-400">
-                          {song.artist}
-                          {song.album ? ` · ${song.album}` : ''}
-                        </p>
-                      </div>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-4 text-xs">
-                      <span className="hidden text-emerald-400 sm:inline">
-                        {song.hasInstrumental ? 'Ready (Stems)' : 'Local'}
-                      </span>
-                      <span className="font-mono text-zinc-500">{formatDurationSeconds(song.duration)}</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
         )}
 
         {catalogueSongs.length > 0 && (
