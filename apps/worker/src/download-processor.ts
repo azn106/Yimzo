@@ -4122,10 +4122,18 @@ export class TrackPipelineProcessor {
       };
     }
 
-    if (status === 'ready' && songId && track.metadata && typeof track.metadata === 'object') {
-      const targetPlaylistId = Number((track.metadata as Record<string, unknown>).targetPlaylistId);
+    if (status === 'ready' && songId) {
+      const latestTrackState = this.deps.pipelineRepo.findDownloadTrackJob
+        ? await this.deps.pipelineRepo.findDownloadTrackJob(track.id).catch(() => null)
+        : null;
+      const trackMetadata = latestTrackState?.track.metadata ?? track.metadata;
+      const targetPlaylistId = trackMetadata && typeof trackMetadata === 'object'
+        ? Number((trackMetadata as Record<string, unknown>).targetPlaylistId)
+        : 0;
       if (Number.isInteger(targetPlaylistId) && targetPlaylistId > 0) {
-        const download = await this.deps.pipelineRepo.findDownloadJob(track.downloadJobId).catch(() => null);
+        const download = latestTrackState ?? await this.deps.pipelineRepo.findDownloadJob(track.downloadJobId).then(
+          (job) => job ? { job: job.job } : null,
+        ).catch(() => null);
         const userId = download?.job.userId;
         if (userId) {
           try {
