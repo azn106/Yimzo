@@ -14,7 +14,7 @@ describe('listening history submission', () => {
     expect(state).toEqual({ recorded: false, recording: false });
 
     await expect(submitListeningHistory(state, payload, fetcher)).resolves.toBeUndefined();
-    expect(state).toEqual({ recorded: true, recording: true });
+    expect(state).toEqual({ recorded: true, recording: false });
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
 
@@ -34,7 +34,7 @@ describe('listening history submission', () => {
   it('does not send duplicate requests while one submission is in flight', async () => {
     const state = { recorded: false, recording: false };
     let resolveRequest!: (response: Response) => void;
-    const fetcher = vi.fn(() => new Promise<Response>((resolve) => { resolveRequest = resolve; }));
+    const fetcher = vi.fn((_input: RequestInfo | URL, _init?: RequestInit) => new Promise<Response>((resolve) => { resolveRequest = resolve; }));
 
     const first = submitListeningHistory(state, payload, fetcher);
     await expect(submitListeningHistory(state, payload, fetcher)).resolves.toBeUndefined();
@@ -43,6 +43,6 @@ describe('listening history submission', () => {
 
     resolveRequest({ ok: true, status: 200 } as Response);
     await first;
-    expect(state).toEqual({ recorded: true, recording: true });
+    expect(state).toEqual({ recorded: true, recording: false });
   });
-}
+});
