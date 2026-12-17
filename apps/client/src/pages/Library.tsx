@@ -56,6 +56,8 @@ export default function Library() {
   const [discoveryHome, setDiscoveryHome] = useState<DiscoveryHomeData | null>(null);
   const [recommendedArtists, setRecommendedArtists] = useState<DiscoveryItemDto[]>([]);
   const [recommendedArtistsLoading, setRecommendedArtistsLoading] = useState(false);
+  const [latestAlbums, setLatestAlbums] = useState<DiscoveryItemDto[]>([]);
+  const [latestAlbumsLoading, setLatestAlbumsLoading] = useState(false);
   const [discoveryLoading, setDiscoveryLoading] = useState(false);
   const [discoverySearch, setDiscoverySearch] = useState<DiscoverySearchData | null>(null);
   const [discoverySearchLoading, setDiscoverySearchLoading] = useState(false);
@@ -596,6 +598,21 @@ export default function Library() {
     }
   };
 
+  const loadLatestAlbums = async () => {
+    setLatestAlbumsLoading(true);
+    try {
+      const res = await fetch('/api/discovery/latest-albums?limit=48', { credentials: 'same-origin' });
+      if (!res.ok) throw new Error('Unable to load latest albums');
+      const payload = await res.json();
+      setLatestAlbums(Array.isArray(payload?.albums) ? payload.albums : []);
+    } catch (err) {
+      console.error('Latest album discovery failed:', err);
+      setLatestAlbums([]);
+    } finally {
+      setLatestAlbumsLoading(false);
+    }
+  };
+
   const loadLibraryEntries = async () => {
     try {
       const res = await fetch('/api/library/entries', { credentials: 'same-origin' });
@@ -796,6 +813,26 @@ export default function Library() {
         await Promise.all([loadDiscoveryHome(), loadRecommendedArtists()]);
         setLoading(false);
         return;
+      }
+
+      if (tab === 'albums') {
+        setAlbums([]);
+        setHasMoreAlbums(false);
+        await loadLatestAlbums();
+        setLoading(false);
+        return;
+      }
+
+      if (tab === 'songs') {
+        setSongs([]);
+        setHasMoreSongs(false);
+        await loadDiscoveryHome();
+        setLoading(false);
+        return;
+      }
+
+      if (tab === 'playlists') {
+        void loadDiscoveryHome();
       }
 
       if (tab === 'home') {
