@@ -74,7 +74,6 @@ export default function YimlyDiscoverySection({
     const catalogueSongs = searchData?.catalogueSongs ?? [];
     const catalogueAlbums = searchData?.catalogueAlbums ?? [];
     const catalogueArtists = searchData?.catalogueArtists ?? [];
-    const cataloguePlaylists = searchData?.cataloguePlaylists ?? [];
 
     return (
       <div className="space-y-8">
@@ -255,40 +254,12 @@ export default function YimlyDiscoverySection({
           </section>
         )}
 
-        {cataloguePlaylists.length > 0 && (
-          <section className="space-y-3">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-400">Playlists</h3>
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-              {cataloguePlaylists.map((playlist) => (
-                <button
-                  key={playlist.id}
-                  type="button"
-                  onClick={() => onOpenEntity('playlist', playlist.provider, playlist.externalId)}
-                  className="group flex flex-col rounded-xl border border-white/5 bg-[#141622] p-3 text-left transition hover:border-white/20 hover:bg-[#1A1C2C]"
-                >
-                  <SafeArtwork
-                    src={playlist.artworkUrl}
-                    kind="playlist"
-                    className="mb-2.5 aspect-square w-full rounded-lg border border-white/10"
-                    iconClassName="h-8 w-8 text-zinc-500"
-                  />
-                  <span className="w-full truncate text-sm font-semibold text-white group-hover:text-[var(--accent)]">
-                    {playlist.title}
-                  </span>
-                  <span className="w-full truncate text-xs text-zinc-400">{playlist.subtitle}</span>
-                </button>
-              ))}
-            </div>
-          </section>
-        )}
-
         {!searchLoading &&
           catalogueSongs.length === 0 &&
           catalogueAlbums.length === 0 &&
-          catalogueArtists.length === 0 &&
-          cataloguePlaylists.length === 0 && (
+          catalogueArtists.length === 0 && (
             <div className="rounded-2xl border border-dashed border-white/10 py-16 text-center text-sm text-zinc-500">
-              No matching tracks, albums, artists, or playlists were found.
+              No matching songs, albums, or artists were found.
             </div>
           )}
       </div>
