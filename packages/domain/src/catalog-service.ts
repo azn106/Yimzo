@@ -25,6 +25,7 @@ import type {
   AlbumRecord,
   ArtistRecord,
   BlockedArtistRecord,
+  ExternalFavoriteRecord,
   LibraryEntryRecord,
   LibraryRecord,
   ListenEventRecord,
@@ -277,6 +278,9 @@ export interface CatalogRepositoryPort {
   removeFavorite(userId: number, songId: number): Promise<void>;
   clearFavorites(userId: number): Promise<number>;
   listFavoriteSongIds(userId: number): Promise<number[]>;
+  listExternalFavorites(userId: number): Promise<ExternalFavoriteRecord[]>;
+  upsertExternalFavorite(params: Omit<ExternalFavoriteRecord, 'id' | 'createdAt' | 'updatedAt'>): Promise<ExternalFavoriteRecord>;
+  removeExternalFavorite(userId: number, provider: string, externalId: string): Promise<boolean>;
 
   listLibraryEntries?(userId: number): Promise<LibraryEntryRecord[]>;
   findLibraryEntryById?(id: number, userId: number): Promise<LibraryEntryRecord | null>;
