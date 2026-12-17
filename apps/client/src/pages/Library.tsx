@@ -1333,14 +1333,6 @@ export default function Library() {
   }, [search]);
 
 
-  const visibleSearchResults = searchResults.filter((item: any) => {
-    if (tab === 'home') return ['playlist', 'artist', 'album', 'song'].includes(item.type);
-    if (tab === 'playlists') return ['playlist', 'song'].includes(item.type);
-    if (tab === 'artists') return ['artist', 'song'].includes(item.type);
-    if (tab === 'albums') return ['album', 'song'].includes(item.type);
-    return item.type === 'song';
-  });
-
   const triggerScan = async () => {
     try {
       setScanning(true);
