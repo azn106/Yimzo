@@ -145,7 +145,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
   const handleTrackEndedRef = useRef<() => void>(() => {});
   // Storage write throttle timestamp to prevent synchronous I/O blocking during background playback
   const lastPersistTimeRef = useRef<number>(0);
-  const listenTrackingRef = useRef<{ song: PlaybackSong; playId: string; listenedSeconds: number; lastPosition: number; recorded: boolean }>({ song: { id: 0, title: '', artist: '' }, playId: '', listenedSeconds: 0, lastPosition: 0, recorded: false });
+  const listenTrackingRef = useRef<{ song: PlaybackSong; playId: string; listenedSeconds: number; lastPosition: number; recorded: boolean; recording: boolean }>({ song: { id: 0, title: '', artist: '' }, playId: '', listenedSeconds: 0, lastPosition: 0, recorded: false, recording: false });
 
   // Ref to track latest state for BroadcastChannel handlers without stale closures
   const stateRef = useRef({
@@ -419,8 +419,10 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
           tracking.lastPosition = time;
           const trackDuration = audio.duration || tracking.song.duration || 0;
           const threshold = trackDuration >= 30 ? Math.min(30, trackDuration / 2) : Number.POSITIVE_INFINITY;
-          if (tracking.listenedSeconds >= threshold) {
-            tracking.recorded = true;
+          if (tracking.listenedSeconds >= threshold && !tracking.recorded && !tracking.recording) {
+            // Keep the submission in flight from being duplicated by subsequent timeupdate events.
+            // Mark it recorded only after the API confirms success so transient failures can retry.
+            tracking.recording = true;
             void fetch('/api/stats/listens', {
               method: 'POST',
               credentials: 'same-origin',
@@ -435,8 +437,14 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
                 durationSeconds: Math.round(tracking.listenedSeconds),
                 playedAt: new Date().toISOString(),
               }),
+            }).then((response) => {
+              if (!response.ok) {
+                throw new Error(`Listening history request failed (${response.status})`);
+              }
+              tracking.recorded = true;
             }).catch((error) => {
-              console.warn('[PlaybackContext] Could not record listening history:', error);
+              tracking.recording = false;
+              console.warn('[PlaybackContext] Could not record listening history; it will retry during playback:', error);
             });
           }
         } else if (tracking.playId) {
@@ -751,6 +759,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       listenedSeconds: 0,
       lastPosition: 0,
       recorded: false,
+      recording: false,
     };
     setPlaybackError(null);
     setCurrentTime(0);
