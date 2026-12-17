@@ -11,7 +11,6 @@ import AddSongsModal from '../components/playlist/AddSongsModal';
 import PlaylistsGrid from '../components/playlist/PlaylistsGrid';
 import PlaylistDetailView from '../components/playlist/PlaylistDetailView';
 import JukeboxSongCard from '../components/jukebox/JukeboxSongCard';
-import JukeboxArtistCard from '../components/jukebox/JukeboxArtistCard';
 import JukeboxAlbumCard from '../components/jukebox/JukeboxAlbumCard';
 import JukeboxPlaylistCard from '../components/jukebox/JukeboxPlaylistCard';
 import SafeArtwork from '../components/jukebox/SafeArtwork';
@@ -79,7 +78,6 @@ export default function Library() {
   const albumsNextCursorRef = useRef<string | null>(null);
   const loadingMoreAlbumsRef = useRef(false);
   const ALBUMS_PAGE_SIZE = 40;
-  const [activeJumpLetter, setActiveJumpLetter] = useState('#');
   const [entityCardLayout, setEntityCardLayout] = useState<'grid' | 'list'>('grid');
   const [songs, setSongs] = useState<any[]>([]);
   const [songsSort, setSongsSort] = useState<'artist' | 'title' | 'album' | 'recent' | 'oldest' | 'duration'>(() => {
@@ -1074,58 +1072,6 @@ export default function Library() {
     observer.observe(target);
     return () => observer.disconnect();
   }, [tab, hasMoreAlbums, loading, loadingMoreAlbums, albums.length]);
-
-  const jumpKey = (name: string) => {
-    const first = name.trim().charAt(0).toLocaleUpperCase();
-    return /^[A-Z]$/.test(first) ? first : '#';
-  };
-  const jumpItems = tab === 'artists' ? artists : albums;
-  const jumpGroups = new Set(jumpItems.map(item => jumpKey(tab === 'artists' ? item.name : item.title)));
-  const jumpToLetter = async (letter: string) => {
-    setActiveJumpLetter(letter);
-    const getKey = (item: any) => jumpKey(tab === 'artists' ? item.name : item.title);
-    let availableItems = tab === 'artists' ? artists : albums;
-    let cursor = tab === 'artists' ? artistsNextCursorRef.current : albumsNextCursorRef.current;
-    while (cursor && !availableItems.some(item => getKey(item) >= letter)) {
-      const endpoint = tab === 'artists'
-        ? `/api/artists?limit=${ARTISTS_PAGE_SIZE}&cursor=${encodeURIComponent(cursor)}`
-        : `/api/albums?limit=${ALBUMS_PAGE_SIZE}&cursor=${encodeURIComponent(cursor)}`;
-      try {
-        const response = await fetch(endpoint, { credentials: 'same-origin' });
-        if (!response.ok) break;
-        const payload = await response.json();
-        const rawPage = Array.isArray(payload)
-          ? payload
-          : (Array.isArray(payload?.items) ? payload.items : (Array.isArray(payload?.artists) ? payload.artists : Array.isArray(payload?.albums) ? payload.albums : []));
-        if (!rawPage.length) break;
-        cursor = typeof payload?.nextCursor === 'string' ? payload.nextCursor : null;
-        if (tab === 'artists') {
-          const mapped = rawPage.map((artist: any) => ({ ...artist, hasArtwork: Boolean(artist.artistArtworkUrl ?? artist.artworkUrl) }));
-          setArtists(previous => {
-            const ids = new Set(previous.map(item => item.id));
-            return [...previous, ...mapped.filter((item: any) => !ids.has(item.id))];
-          });
-          artistsNextCursorRef.current = cursor;
-          setHasMoreArtists(Boolean(cursor));
-          availableItems = [...availableItems, ...mapped];
-        } else {
-          const mapped = rawPage.map((album: any) => ({ ...album, artist: album.artistName, hasArtwork: Boolean(album.artworkPath || album.artworkUrl) }));
-          setAlbums(previous => {
-            const ids = new Set(previous.map(item => item.id));
-            return [...previous, ...mapped.filter((item: any) => !ids.has(item.id))];
-          });
-          albumsNextCursorRef.current = cursor;
-          setHasMoreAlbums(Boolean(cursor));
-          availableItems = [...availableItems, ...mapped];
-        }
-      } catch (error) {
-        console.error('Failed to jump to catalogue letter:', error);
-        break;
-      }
-    }
-    const item = availableItems.find(entry => getKey(entry) >= letter);
-    if (item) requestAnimationFrame(() => document.getElementById(`library-card-${tab}-${item.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
-  };
 
   const handleDeleteSong = async (song: any) => {
     const songTitle = song.title || 'this song';
@@ -2591,16 +2537,7 @@ export default function Library() {
           {tab === 'albums' && hasMoreAlbums && <div ref={albumsLoadMoreRef} className="flex min-h-16 items-center justify-center py-5 text-sm text-zinc-500" aria-live="polite">{loadingMoreAlbums ? 'Loading more albums…' : 'Scroll for more albums'}</div>}
           {tab === 'albums' && !hasMoreAlbums && albums.length > 0 && <div className="py-5 text-center text-xs text-zinc-600">All albums loaded</div>}
 
-          {tab === 'albums' && (
-            <nav aria-label="Jump to album letter" className="fixed right-1 top-[46%] z-30 flex max-h-[90vh] -translate-y-1/2 flex-col items-center overflow-y-auto rounded-full border border-white/10 bg-[#11121c]/90 px-1 py-1.5 shadow-lg backdrop-blur sm:right-3 sm:px-1.5 xl:right-[354px]">
-              {['#', ...["A","B","C","D","E","F","G","H","I","J","K","L","M","N","O","P","Q","R","S","T","U","V","W","X","Y","Z"]].map(letter => (
-                <button key={letter} type="button" onClick={() => jumpToLetter(letter)}
-                  disabled={!jumpGroups.has(letter) && !(tab === 'artists' ? hasMoreArtists : hasMoreAlbums)}
-                  className={`flex h-[clamp(14px,1.85vh,20px)] w-5 items-center justify-center rounded-full text-[10px] font-semibold transition-colors sm:w-6 sm:text-[11px] ${activeJumpLetter === letter ? 'bg-[var(--accent)] text-white' : jumpGroups.has(letter) ? 'text-zinc-300 hover:bg-white/10 hover:text-white' : 'cursor-default text-zinc-700'}`}
-                  aria-label={`Jump to ${letter === '#' ? 'numbers and symbols' : letter}`}>{letter}</button>
-              ))}
-            </nav>
-          )}
+}
 
           {/* External chart songs */}
           {tab === 'songs' && (
