@@ -242,7 +242,10 @@ describe('CatalogueDiscoveryService provider integration, caching, match overrid
     expect(result.artists.every((artist) => artist.provider === 'deezer' && artist.type === 'artist')).toBe(true);
 
     const callsAfterFirst = fetcher.mock.calls.length;
-    const second = await fx.discovery.getRecommendedArtists(user.id, { limit: 12 });
+    const second = await fx.discovery.getRecommendedArtists(user.id, {
+      blockedArtists: new Set(['blocked discovery artist']),
+      limit: 12,
+    });
     expect(second.artists.map((artist) => artist.externalId)).toEqual(
       result.artists.map((artist) => artist.externalId),
     );
