@@ -435,33 +435,19 @@ export async function createYimstaContext(
       await runInitialSqlMigration(dbHandle.pool);
     } catch (err) {
       const pgCode = (err as { code?: string } | null)?.code;
-      if (config.previewMode || options.redisUnavailable || process.env.NODE_ENV !== 'production') {
-        logger.warn(
-          { err, pgCode },
-          'PostgreSQL connection refused or unavailable; falling back to in-memory mode for development/preview.',
-        );
-        await dbHandle?.close().catch(() => {});
-        dbHandle = null;
-        // Switch active mode to memory
-        // @ts-ignore
-        options.mode = 'memory';
-      } else {
-        logger.error(
-          { err, pgCode },
-          pgCode === '28P01'
-            ? 'PostgreSQL password authentication failed (28P01). Ensure POSTGRES_PASSWORD in .env matches the password stored in the PostgreSQL pgdata volume (note: local/127.0.0.1 psql inside the postgres container uses trust auth and does not verify passwords).'
-            : 'PostgreSQL connection or migration failed — refusing to start without PostgreSQL',
-        );
-        await dbHandle?.close().catch(() => {});
-        dbHandle = null;
-        throw err;
-      }
+      logger.error(
+        { err, pgCode },
+        pgCode === '28P01'
+          ? 'PostgreSQL password authentication failed (28P01). Ensure POSTGRES_PASSWORD in .env matches the password stored in the PostgreSQL pgdata volume (note: local/127.0.0.1 psql inside the postgres container uses trust auth and does not verify passwords).'
+          : 'PostgreSQL connection or migration failed — refusing to start without PostgreSQL',
+      );
+      await dbHandle?.close().catch(() => {});
+      dbHandle = null;
+      throw err;
     }
   }
 
-  const resolvedActiveMode: 'memory' | 'postgres' = dbHandle ? 'postgres' : 'memory';
-
-  if (resolvedActiveMode === 'memory') {
+  if (activeMode === 'memory') {
     memoryStore = options.memoryStore ?? (memoryStore ?? new InMemoryYimstaStore());
   } else {
     if (!options.redisUnavailable) {
