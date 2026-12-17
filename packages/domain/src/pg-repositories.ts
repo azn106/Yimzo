@@ -2505,7 +2505,7 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
       [playlistId],
     );
     const sharesRes = await this.db.query(
-      'SELECT user_id FROM playlist_shares WHERE playlist_id = $1',
+      'SELECT user_id, permission FROM playlist_shares WHERE playlist_id = $1',
       [playlistId],
     );
     return {
@@ -2521,7 +2521,11 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
       },
       songIds: songsRes.rows.map((r) => r.song_id),
       songOccurrences: songsRes.rows.map((r) => ({ id: r.id, songId: r.song_id, position: r.position })),
-      sharedUserIds: sharesRes.rows.map((r) => r.user_id),
+      sharedUserIds: sharesRes.rows.map((r) => Number(r.user_id)),
+      sharedUsers: sharesRes.rows.map((r) => ({
+        userId: Number(r.user_id),
+        permission: r.permission === 'edit' ? 'edit' as const : 'view' as const,
+      })),
     };
   }
 
@@ -2643,7 +2647,13 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
 
   async addSongsToPlaylist(playlistId: number, userId: number, songIds: number[]): Promise<void> {
     const own = await this.db.query(
-      'SELECT 1 FROM playlists WHERE id = $1 AND user_id = $2 LIMIT 1',
+      'SELECT 1 FROM playlists p
+       WHERE p.id = $1 AND (
+         p.user_id = $2 OR EXISTS (
+           SELECT 1 FROM playlist_shares sh
+           WHERE sh.playlist_id = p.id AND sh.user_id = $2 AND sh.permission = 'edit'
+         )
+       ) FOR UPDATE',
       [playlistId, userId],
     );
     if (!own.rows[0]) throw new Error('Playlist not found or access denied');
@@ -2686,7 +2696,13 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
 
   async removeSongFromPlaylist(playlistId: number, userId: number, songId: number): Promise<void> {
     const own = await this.db.query(
-      'SELECT 1 FROM playlists WHERE id = $1 AND user_id = $2 LIMIT 1',
+      'SELECT 1 FROM playlists p
+       WHERE p.id = $1 AND (
+         p.user_id = $2 OR EXISTS (
+           SELECT 1 FROM playlist_shares sh
+           WHERE sh.playlist_id = p.id AND sh.user_id = $2 AND sh.permission = 'edit'
+         )
+       ) FOR UPDATE',
       [playlistId, userId],
     );
     if (!own.rows[0]) throw new Error('Playlist not found or access denied');
@@ -2698,7 +2714,13 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
 
   async removePlaylistOccurrence(playlistId: number, userId: number, occurrenceId: number): Promise<void> {
     const own = await this.db.query(
-      'SELECT 1 FROM playlists WHERE id = $1 AND user_id = $2 LIMIT 1',
+      'SELECT 1 FROM playlists p
+       WHERE p.id = $1 AND (
+         p.user_id = $2 OR EXISTS (
+           SELECT 1 FROM playlist_shares sh
+           WHERE sh.playlist_id = p.id AND sh.user_id = $2 AND sh.permission = 'edit'
+         )
+       ) FOR UPDATE',
       [playlistId, userId],
     );
     if (!own.rows[0]) throw new Error('Playlist not found or access denied');
@@ -2712,7 +2734,13 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
   ): Promise<void> {
     await this.db.withTransaction(async (_tx, client) => {
       const own = await client.query(
-        'SELECT 1 FROM playlists WHERE id = $1 AND user_id = $2 FOR UPDATE',
+        'SELECT 1 FROM playlists p
+       WHERE p.id = $1 AND (
+         p.user_id = $2 OR EXISTS (
+           SELECT 1 FROM playlist_shares sh
+           WHERE sh.playlist_id = p.id AND sh.user_id = $2 AND sh.permission = 'edit'
+         )
+       ) FOR UPDATE',
         [playlistId, userId],
       );
       if (!own.rows[0]) throw new Error('Playlist not found or access denied');
@@ -2727,19 +2755,23 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
     });
   }
 
-  async sharePlaylist(playlistId: number, userId: number, targetUserIds: number[]): Promise<void> {
-    const own = await this.db.query(
-      'SELECT 1 FROM playlists WHERE id = $1 AND user_id = $2 LIMIT 1',
-      [playlistId, userId],
-    );
-    if (!own.rows[0]) throw new Error('Playlist not found or access denied');
+  async sharePlaylist(
+    playlistId: number,
+    userId: number,
+    targetUsers: Array<{ userId: number; permission: 'view' | 'edit' }>,
+  ): Promise<void> {
     await this.db.withTransaction(async (_tx, client) => {
+      const own = await client.query(
+        'SELECT id FROM playlists WHERE id = $1 AND user_id = $2 FOR UPDATE',
+        [playlistId, userId],
+      );
+      if (!own.rows[0]) throw new Error('Playlist not found or access denied');
       await client.query('DELETE FROM playlist_shares WHERE playlist_id = $1', [playlistId]);
-      for (const tid of targetUserIds) {
-        if (tid !== userId) {
+      for (const target of targetUsers) {
+        if (target.userId !== userId) {
           await client.query(
-            'INSERT INTO playlist_shares (playlist_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
-            [playlistId, tid],
+            'INSERT INTO playlist_shares (playlist_id, user_id, permission) VALUES ($1, $2, $3)',
+            [playlistId, target.userId, target.permission],
           );
         }
       }

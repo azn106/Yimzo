@@ -1572,10 +1572,13 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
       .sort((a, b) => a.position - b.position)
       .map((ps) => ({ id: ps.id ?? ps.position, songId: ps.songId, position: ps.position }));
     const songIds = songOccurrences.map((occurrence) => occurrence.songId);
-    const sharedUserIds = this.store.data.playlistShares
-      .filter((ps) => ps.playlistId === playlistId)
-      .map((ps) => ps.userId);
-    return { playlist: pl, songIds, songOccurrences, sharedUserIds };
+    const playlistShares = this.store.data.playlistShares.filter((ps) => ps.playlistId === playlistId);
+    const sharedUserIds = playlistShares.map((ps) => ps.userId);
+    const sharedUsers = playlistShares.map((ps) => ({
+      userId: ps.userId,
+      permission: ps.permission === 'edit' ? 'edit' as const : 'view' as const,
+    }));
+    return { playlist: pl, songIds, songOccurrences, sharedUserIds, sharedUsers };
   }
 
   async createPlaylist(
@@ -1666,8 +1669,14 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
   }
 
   async addSongsToPlaylist(playlistId: number, userId: number, songIds: number[]): Promise<void> {
-    const pl = this.store.data.playlists.find((p) => p.id === playlistId && p.userId === userId);
-    if (!pl) throw new Error('Playlist not found or access denied');
+    const pl = this.store.data.playlists.find((p) => p.id === playlistId);
+    const canEdit = Boolean(pl && (
+      pl.userId === userId ||
+      this.store.data.playlistShares.some((share) =>
+        share.playlistId === playlistId && share.userId === userId && share.permission === 'edit'
+      )
+    ));
+    if (!pl || !canEdit) throw new Error('Playlist not found or access denied');
     let nextPos = this.store.data.playlistSongs.filter((ps) => ps.playlistId === playlistId).length;
     let nextOccurrenceId = this.store.data.playlistSongs.reduce((max, row) => Math.max(max, row.id ?? 0), 0) + 1;
     for (const songId of songIds) {
@@ -1706,16 +1715,28 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
   }
 
   async removeSongFromPlaylist(playlistId: number, userId: number, songId: number): Promise<void> {
-    const pl = this.store.data.playlists.find((p) => p.id === playlistId && p.userId === userId);
-    if (!pl) throw new Error('Playlist not found or access denied');
+    const pl = this.store.data.playlists.find((p) => p.id === playlistId);
+    const canEdit = Boolean(pl && (
+      pl.userId === userId ||
+      this.store.data.playlistShares.some((share) =>
+        share.playlistId === playlistId && share.userId === userId && share.permission === 'edit'
+      )
+    ));
+    if (!pl || !canEdit) throw new Error('Playlist not found or access denied');
     this.store.data.playlistSongs = this.store.data.playlistSongs.filter(
       (ps) => !(ps.playlistId === playlistId && ps.songId === songId),
     );
   }
 
   async removePlaylistOccurrence(playlistId: number, userId: number, occurrenceId: number): Promise<void> {
-    const pl = this.store.data.playlists.find((p) => p.id === playlistId && p.userId === userId);
-    if (!pl) throw new Error('Playlist not found or access denied');
+    const pl = this.store.data.playlists.find((p) => p.id === playlistId);
+    const canEdit = Boolean(pl && (
+      pl.userId === userId ||
+      this.store.data.playlistShares.some((share) =>
+        share.playlistId === playlistId && share.userId === userId && share.permission === 'edit'
+      )
+    ));
+    if (!pl || !canEdit) throw new Error('Playlist not found or access denied');
     this.store.data.playlistSongs = this.store.data.playlistSongs.filter((ps) =>
       !(ps.playlistId === playlistId && (ps.id ?? ps.position) === occurrenceId),
     );
@@ -1726,8 +1747,14 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
     userId: number,
     orders: Array<{ playlistSongId: number; position: number }>,
   ): Promise<void> {
-    const playlist = this.store.data.playlists.find((entry) => entry.id === playlistId && entry.userId === userId);
-    if (!playlist) throw new Error('Playlist not found or access denied');
+    const playlist = this.store.data.playlists.find((entry) => entry.id === playlistId);
+    const canEdit = Boolean(playlist && (
+      playlist.userId === userId ||
+      this.store.data.playlistShares.some((share) =>
+        share.playlistId === playlistId && share.userId === userId && share.permission === 'edit'
+      )
+    ));
+    if (!playlist || !canEdit) throw new Error('Playlist not found or access denied');
     const rows = this.store.data.playlistSongs.filter((entry) => entry.playlistId === playlistId);
     const byOccurrence = new Map(rows.map((entry) => [entry.id ?? entry.position, entry]));
     for (const order of orders) {
@@ -1740,13 +1767,21 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
     playlist.updatedAt = new Date();
   }
 
-  async sharePlaylist(playlistId: number, userId: number, targetUserIds: number[]): Promise<void> {
+  async sharePlaylist(
+    playlistId: number,
+    userId: number,
+    targetUsers: Array<{ userId: number; permission: 'view' | 'edit' }>,
+  ): Promise<void> {
     const pl = this.store.data.playlists.find((p) => p.id === playlistId && p.userId === userId);
     if (!pl) throw new Error('Playlist not found or access denied');
     this.store.data.playlistShares = this.store.data.playlistShares.filter((ps) => ps.playlistId !== playlistId);
-    for (const targetId of targetUserIds) {
-      if (targetId !== userId) {
-        this.store.data.playlistShares.push({ playlistId, userId: targetId });
+    for (const target of targetUsers) {
+      if (target.userId !== userId) {
+        this.store.data.playlistShares.push({
+          playlistId,
+          userId: target.userId,
+          permission: target.permission,
+        });
       }
     }
   }

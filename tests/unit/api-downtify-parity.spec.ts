@@ -828,4 +828,92 @@ describe('Downtify API parity endpoints & safeguards', () => {
     });
     expect(bullPaused).toBe(false);
   });
+  it('supports collaborative playlist editors while keeping sharing and metadata owner-only', async () => {
+    const { libraryPath, handle, server, adminToken, aliceToken } = await bootTestApp();
+    const artistDir = path.join(libraryPath, 'SZA');
+    await fs.mkdir(artistDir, { recursive: true });
+    await fs.copyFile(resolveSampleMp3(), path.join(artistDir, 'SZA - Snooze.mp3'));
+    const lib = (await handle.ctx.catalogRepo.listLibraries())[0];
+    await handle.ctx.catalogService.scanLibrary(lib.id);
+    const [song] = await handle.ctx.catalogRepo.listSongs();
+
+    const createdPlaylist = await request(server)
+      .post('/api/playlists')
+      .set('Authorization', `Bearer ${aliceToken}`)
+      .send({ name: 'Shared Mix' })
+      .expect(201);
+    const playlistId = createdPlaylist.body.playlist.id as number;
+
+    const bobCreated = await request(server)
+      .post('/api/users')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ username: 'bob', password: 'password123', role: 'user' })
+      .expect(201);
+    const bobId = bobCreated.body.user.id as number;
+    const bobLogin = await request(server)
+      .post('/api/auth/login')
+      .send({ username: 'bob', password: 'password123' })
+      .expect(200);
+    const bobToken = tokenFrom(bobLogin);
+
+    await request(server)
+      .post(`/api/playlists/${playlistId}/share`)
+      .set('Authorization', `Bearer ${aliceToken}`)
+      .send({ shares: [{ userId: bobId, permission: 'edit' }] })
+      .expect(201);
+
+    const sharedDetail = await request(server)
+      .get(`/api/playlists/${playlistId}`)
+      .set('Authorization', `Bearer ${bobToken}`)
+      .expect(200);
+    expect(sharedDetail.body.playlist.isOwner).toBe(false);
+    expect(sharedDetail.body.playlist.canEdit).toBe(true);
+    expect(sharedDetail.body.playlist.permission).toBe('edit');
+    expect(sharedDetail.body.sharedUsers).toContainEqual({
+      id: bobId,
+      username: 'bob',
+      permission: 'edit',
+    });
+
+    await request(server)
+      .post(`/api/playlists/${playlistId}/songs`)
+      .set('Authorization', `Bearer ${bobToken}`)
+      .send({ songIds: [song.id] })
+      .expect(201);
+    const afterEdit = await request(server)
+      .get(`/api/playlists/${playlistId}`)
+      .set('Authorization', `Bearer ${aliceToken}`)
+      .expect(200);
+    expect(afterEdit.body.songIds).toEqual([song.id]);
+
+    await request(server)
+      .patch(`/api/playlists/${playlistId}`)
+      .set('Authorization', `Bearer ${bobToken}`)
+      .send({ name: 'Bob renamed it' })
+      .expect(404);
+    await request(server)
+      .post(`/api/playlists/${playlistId}/share`)
+      .set('Authorization', `Bearer ${bobToken}`)
+      .send({ shares: [] })
+      .expect(403);
+
+    // The legacy userIds payload remains supported and grants view-only access.
+    await request(server)
+      .post(`/api/playlists/${playlistId}/share`)
+      .set('Authorization', `Bearer ${aliceToken}`)
+      .send({ userIds: [bobId] })
+      .expect(201);
+    const viewDetail = await request(server)
+      .get(`/api/playlists/${playlistId}`)
+      .set('Authorization', `Bearer ${bobToken}`)
+      .expect(200);
+    expect(viewDetail.body.playlist.canEdit).toBe(false);
+    expect(viewDetail.body.playlist.permission).toBe('view');
+    await request(server)
+      .post(`/api/playlists/${playlistId}/songs`)
+      .set('Authorization', `Bearer ${bobToken}`)
+      .send({ songIds: [song.id] })
+      .expect(403);
+  });
+
 });

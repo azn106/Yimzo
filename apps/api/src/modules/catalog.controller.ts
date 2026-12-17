@@ -3,6 +3,7 @@ import fsSync from 'node:fs';
 import path from 'node:path';
 import {
   BadRequestException,
+  ForbiddenException,
   Body,
   Controller,
   Delete,
@@ -383,6 +384,16 @@ export class CatalogController {
     const deleted = await this.ctx.catalogRepo.deleteSong(id);
     if (!deleted) throw new NotFoundException(`Song ${id} not found`);
     return { ok: true, songId: id, mediaDeleted: false };
+  }
+
+  private async requirePlaylistEditor(playlistId: number, userId: number) {
+    const found = await this.ctx.catalogRepo.getPlaylistWithSongs(playlistId, userId);
+    if (!found) throw new NotFoundException(`Playlist ${playlistId} not found or access denied`);
+    const canEdit =
+      found.playlist.userId === userId ||
+      found.sharedUsers.some((share) => share.userId === userId && share.permission === 'edit');
+    if (!canEdit) throw new ForbiddenException('This playlist is shared as view-only');
+    return found;
   }
 
   private async withStemAvailability<T extends SongDto>(song: T): Promise<T> {
@@ -983,19 +994,23 @@ export class CatalogController {
         .map((song) => this.withStemAvailability(song)),
     );
     const sharedUsers = await Promise.all(
-      found.sharedUserIds.map(async (userId) => {
-        const sharedUser = await this.ctx.usersRepo.findById(userId);
-        return sharedUser ? { id: sharedUser.id, username: sharedUser.username } : null;
+      found.sharedUsers.map(async (share) => {
+        const sharedUser = await this.ctx.usersRepo.findById(share.userId);
+        return sharedUser
+          ? { id: sharedUser.id, username: sharedUser.username, permission: share.permission }
+          : null;
       }),
     );
     const isOwner = found.playlist.userId === user.sub;
+    const ownShare = found.sharedUsers.find((share) => share.userId === user.sub);
+    const permission = isOwner ? 'owner' : ownShare?.permission ?? 'view';
     return {
       playlist: {
         ...found.playlist,
         coverUrl: found.playlist.coverPath ? `/api/playlists/${id}/cover` : null,
         isOwner,
-        canEdit: isOwner,
-        permission: isOwner ? 'owner' : 'view',
+        canEdit: isOwner || permission === 'edit',
+        permission,
       },
       songIds: found.songIds,
       songs,
@@ -1107,6 +1122,7 @@ export class CatalogController {
   ) {
     const user = await requireUser(this.ctx, req);
     const input = AddPlaylistSongsSchema.parse(body);
+    await this.requirePlaylistEditor(id, user.sub);
     await this.ctx.catalogRepo.addSongsToPlaylist(id, user.sub, input.songIds);
     return { ok: true };
   }
@@ -1119,6 +1135,9 @@ export class CatalogController {
   ) {
     const user = await requireUser(this.ctx, req);
     const input = AddImportedPlaylistSongsSchema.parse(body);
+    const found = await this.ctx.catalogRepo.getPlaylistWithSongs(id, user.sub);
+    if (!found) throw new NotFoundException(`Playlist ${id} not found or access denied`);
+    if (found.playlist.userId !== user.sub) throw new ForbiddenException('Only the playlist owner can sync imported playlist entries');
     await this.ctx.catalogRepo.addImportedSongsToPlaylist(id, user.sub, input.items);
     return { ok: true, importedOccurrences: input.items.length };
   }
@@ -1147,6 +1166,7 @@ export class CatalogController {
       seenPositions.add(position);
       return { playlistSongId, position };
     });
+    await this.requirePlaylistEditor(id, user.sub);
     await this.ctx.catalogRepo.reorderPlaylistOccurrences(id, user.sub, orders);
     return { ok: true };
   }
@@ -1158,6 +1178,7 @@ export class CatalogController {
     @Param('songId', ParseIntPipe) songId: number,
   ) {
     const user = await requireUser(this.ctx, req);
+    await this.requirePlaylistEditor(id, user.sub);
     await this.ctx.catalogRepo.removeSongFromPlaylist(id, user.sub, songId);
     return { ok: true };
   }
@@ -1169,6 +1190,7 @@ export class CatalogController {
     @Param('occurrenceId', ParseIntPipe) occurrenceId: number,
   ) {
     const user = await requireUser(this.ctx, req);
+    await this.requirePlaylistEditor(id, user.sub);
     await this.ctx.catalogRepo.removePlaylistOccurrence(id, user.sub, occurrenceId);
     return { ok: true };
   }
@@ -1217,8 +1239,18 @@ export class CatalogController {
   ) {
     const user = await requireUser(this.ctx, req);
     const input = SharePlaylistSchema.parse(body);
-    await this.ctx.catalogRepo.sharePlaylist(id, user.sub, input.userIds);
-    return { ok: true };
+    const playlist = await this.ctx.catalogRepo.findPlaylistById(id);
+    if (!playlist) throw new NotFoundException(`Playlist ${id} not found`);
+    if (playlist.userId !== user.sub) throw new ForbiddenException('Only the playlist owner can change sharing permissions');
+    const shares = input.shares ?? (input.userIds ?? []).map((userId) => ({ userId, permission: 'view' as const }));
+    const uniqueShares = [...new Map(shares.filter((share) => share.userId !== user.sub).map((share) => [share.userId, share])).values()];
+    for (const share of uniqueShares) {
+      if (!(await this.ctx.usersRepo.findById(share.userId))) {
+        throw new NotFoundException(`User ${share.userId} not found`);
+      }
+    }
+    await this.ctx.catalogRepo.sharePlaylist(id, user.sub, uniqueShares);
+    return { ok: true, shares: uniqueShares };
   }
 
   @Get('favorites')

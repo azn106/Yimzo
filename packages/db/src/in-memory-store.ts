@@ -393,7 +393,7 @@ interface SnapshotData {
   lyricAssets: LyricAssetRecord[];
   playlists: PlaylistRecord[];
   playlistSongs: Array<{ id?: number; playlistId: number; songId: number; position: number; sourcePosition?: number | null }>;
-  playlistShares: Array<{ playlistId: number; userId: number }>;
+  playlistShares: Array<{ playlistId: number; userId: number; permission?: 'view' | 'edit' }>;
   favorites: Array<{ userId: number; songId: number }>;
   libraryEntries: LibraryEntryRecord[];
   blockedArtists: BlockedArtistRecord[];

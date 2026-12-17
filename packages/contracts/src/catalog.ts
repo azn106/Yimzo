@@ -45,7 +45,23 @@ export const AddImportedPlaylistSongsSchema = z.object({
 export type AddImportedPlaylistSongsRequest = z.infer<typeof AddImportedPlaylistSongsSchema>;
 
 export const SharePlaylistSchema = z.object({
-  userIds: z.array(z.number().int().positive()).max(100),
+  // userIds is retained for older clients; those shares remain view-only.
+  userIds: z.array(z.number().int().positive()).max(100).optional(),
+  shares: z.array(z.object({
+    userId: z.number().int().positive(),
+    permission: z.enum(['view', 'edit']).default('view'),
+  })).max(100).optional(),
+}).superRefine((value, ctx) => {
+  if (value.userIds === undefined && value.shares === undefined) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Provide userIds or shares' });
+  }
+  if (value.userIds !== undefined && value.shares !== undefined) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Use either userIds or shares, not both' });
+  }
+  const ids = value.shares?.map((share) => share.userId) ?? value.userIds ?? [];
+  if (new Set(ids).size !== ids.length) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Shared user IDs must be unique' });
+  }
 });
 export type SharePlaylistRequest = z.infer<typeof SharePlaylistSchema>;
 

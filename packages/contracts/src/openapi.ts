@@ -406,8 +406,23 @@ export function buildYimstaOpenApiDocument(baseUrl = '/api'): OpenApiDocument {
         },
         SharePlaylistRequest: {
           type: 'object',
-          required: ['userIds'],
-          properties: { userIds: { type: 'array', items: { type: 'integer', minimum: 1 } } },
+          properties: {
+            userIds: { type: 'array', maxItems: 100, items: { type: 'integer', minimum: 1 }, description: 'Legacy view-only sharing format.' },
+            shares: {
+              type: 'array',
+              maxItems: 100,
+              items: {
+                type: 'object',
+                required: ['userId'],
+                properties: {
+                  userId: { type: 'integer', minimum: 1 },
+                  permission: { type: 'string', enum: ['view', 'edit'], default: 'view' },
+                },
+              },
+              description: 'Replace the playlist share list with per-user view or edit permissions.',
+            },
+          },
+          oneOf: [{ required: ['userIds'] }, { required: ['shares'] }],
         },
         BatchFavoritesRequest: {
           type: 'object',
