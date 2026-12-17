@@ -273,7 +273,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL schema migrations', () => {
     });
   });
 
-  it('applies the complete schema (0000-0021) to an empty isolated schema and is safely repeatable', async () => {
+  it('applies the complete schema (0000-0023) to an empty isolated schema and is safely repeatable', async () => {
     await withIsolatedSchema(async (scoped) => {
       await runMigrations(scoped.pool);
 
@@ -289,6 +289,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL schema migrations', () => {
         'album_genres',
         'albums',
         'artists',
+        'blocked_artists',
         'consumer_checkpoints',
         'dead_letter_events',
         'download_job_admissions',
@@ -297,6 +298,8 @@ describe.skipIf(!databaseUrl)('PostgreSQL schema migrations', () => {
         'favorites',
         'genres',
         'libraries',
+        'library_entries',
+        'listen_events',
         'lyric_assets',
         'lyrics',
         'media_activation_journals',
@@ -324,7 +327,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL schema migrations', () => {
       const migrationCount = await scoped.query<{ count: string }>(
         'SELECT COUNT(*)::text AS count FROM schema_migrations',
       );
-      expect(migrationCount.rows[0]?.count).toBe('22');
+      expect(migrationCount.rows[0]?.count).toBe('24');
 
       const replacementIndex = await scoped.query<{ indexname: string }>(
         `SELECT indexname FROM pg_indexes
@@ -592,7 +595,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL schema migrations', () => {
       const repeatedCount = await scoped.query<{ count: string }>(
         'SELECT COUNT(*)::text AS count FROM schema_migrations',
       );
-      expect(repeatedCount.rows[0]?.count).toBe('22');
+      expect(repeatedCount.rows[0]?.count).toBe('24');
     });
   });
 
@@ -620,7 +623,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL schema migrations', () => {
       const migrationCount = await scoped.query<{ count: string }>(
         'SELECT COUNT(*)::text AS count FROM schema_migrations',
       );
-      expect(migrationCount.rows[0]?.count).toBe('22');
+      expect(migrationCount.rows[0]?.count).toBe('24');
     });
   });
 
@@ -1054,7 +1057,33 @@ describe.skipIf(!databaseUrl)('PostgreSQL schema migrations', () => {
         [qiId],
       );
 
-      // Run actual runMigrations(): 0000-0005 must be skipped cleanly; 0006 must be applied
+      // Seed legacy settings rows for 0023 backfill verification
+      await scoped.query(
+        `INSERT INTO settings (key, value) VALUES
+          ($1, $2::jsonb),
+          ($3, $4::jsonb)`,
+        [
+          `discover:blocked:${userId}`,
+          JSON.stringify([
+            { artist: 'Legacy Blocked Artist', normalized: 'legacy blocked artist', blockedAt: '2026-01-01T00:00:00.000Z' },
+          ]),
+          `stats:listens:${userId}`,
+          JSON.stringify([
+            {
+              id: 'legacy-play-1',
+              songId,
+              title: 'Legacy Song',
+              artist: 'Legacy Artist',
+              album: null,
+              genre: 'Pop',
+              durationSeconds: 185,
+              playedAt: '2026-01-02T12:00:00.000Z',
+            },
+          ]),
+        ],
+      );
+
+      // Run actual runMigrations(): 0000-0005 must be skipped cleanly; 0006-0023 must be applied
       await runMigrations(scoped.pool);
 
       const appliedRows = await scoped.query<{ version: string; checksum: string }>(
@@ -1078,7 +1107,30 @@ describe.skipIf(!databaseUrl)('PostgreSQL schema migrations', () => {
         '0019_imported_playlist_identity.sql',
         '0020_preserve_imported_playlist_occurrences.sql',
         '0021_vocal_assets_and_async_separation.sql',
+        '0022_catalogue_library_entries.sql',
+        '0023_blocked_artists_and_listen_events.sql',
       ]);
+
+      const backfilledBlocked = await scoped.query<{ artist_name: string; normalized_name: string }>(
+        'SELECT artist_name, normalized_name FROM blocked_artists WHERE user_id = $1',
+        [userId],
+      );
+      expect(backfilledBlocked.rows).toEqual([
+        { artist_name: 'Legacy Blocked Artist', normalized_name: 'legacy blocked artist' },
+      ]);
+
+      const backfilledListens = await scoped.query<{ id: string; song_id: number | null; title: string }>(
+        'SELECT id, song_id, title FROM listen_events WHERE user_id = $1',
+        [userId],
+      );
+      expect(backfilledListens.rows).toEqual([
+        { id: 'legacy-play-1', song_id: songId, title: 'Legacy Song' },
+      ]);
+
+      const leftoverSettings = await scoped.query<{ key: string }>(
+        `SELECT key FROM settings WHERE key LIKE 'discover:blocked:%' OR key LIKE 'stats:listens:%'`,
+      );
+      expect(leftoverSettings.rows).toHaveLength(0);
       const checksumByVersion = new Map(appliedRows.rows.map((r) => [r.version, r.checksum]));
       for (const file of priorFiles) {
         expect(checksumByVersion.get(file)).toBe(recordedChecksums.get(file));

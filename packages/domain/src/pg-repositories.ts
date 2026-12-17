@@ -10,10 +10,12 @@ import {
   createOutboxEnvelope,
   type AlbumRecord,
   ArtistRecord,
+  BlockedArtistRecord,
   DbHandle,
   DownloadJobRecord,
   DownloadTrackJobRecord,
   LibraryRecord,
+  ListenEventRecord,
   LyricAssetRecord,
   LyricRecord,
   MediaActivationJournalRecord,
@@ -47,6 +49,7 @@ import {
   DEFAULT_DOWNLOAD_ADMISSION_LIMITS,
   DEFAULT_RUNTIME_PIPELINE_SETTINGS,
   getAllowedDownloadTrackSourceStatuses,
+  type DownloadAdmissionLimits,
   type PipelineRepositoryPort,
   type RuntimePipelineSettings,
 } from './pipeline-service.js';
@@ -152,6 +155,14 @@ export class PgUserRepository implements UserRepositoryPort {
     return res.rows[0] ? this.mapUserSession(res.rows[0]) : null;
   }
 
+  async listUserSessions(userId: number): Promise<UserSessionRecord[]> {
+    const res = await this.db.query(
+      'SELECT * FROM user_sessions WHERE user_id = $1 ORDER BY created_at DESC',
+      [userId],
+    );
+    return res.rows.map((r) => this.mapUserSession(r));
+  }
+
   async touchUserSession(tokenJti: string, at: Date): Promise<void> {
     await this.db.query(
       `UPDATE user_sessions
@@ -169,6 +180,22 @@ export class PgUserRepository implements UserRepositoryPort {
       [tokenJti, at],
     );
     return (res.rowCount ?? 0) > 0;
+  }
+
+  async revokeUserSessionById(
+    sessionId: string,
+    userId: number,
+    at = new Date(),
+  ): Promise<{ revoked: boolean; tokenJti?: string }> {
+    const res = await this.db.query<{ token_jti: string }>(
+      `UPDATE user_sessions
+       SET revoked_at = COALESCE(revoked_at, $3)
+       WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL
+       RETURNING token_jti`,
+      [sessionId, userId, at],
+    );
+    if (!res.rows[0]) return { revoked: false };
+    return { revoked: true, tokenJti: res.rows[0].token_jti };
   }
 
   async revokeUserSessionsByUserId(userId: number, at = new Date()): Promise<number> {
@@ -1546,6 +1573,39 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
     };
   }
 
+  async updateAlbumMetadata(
+    albumId: number,
+    patch: Partial<Pick<AlbumRecord, 'title' | 'year' | 'artworkPath'>>,
+  ): Promise<AlbumRecord | null> {
+    const res = await this.db.query(
+      `UPDATE albums SET
+         title = CASE WHEN $2::boolean THEN $3 ELSE title END,
+         year = CASE WHEN $4::boolean THEN $5 ELSE year END,
+         artwork_path = CASE WHEN $6::boolean THEN $7 ELSE artwork_path END
+       WHERE id = $1
+       RETURNING *`,
+      [
+        albumId,
+        patch.title !== undefined,
+        patch.title ?? null,
+        patch.year !== undefined,
+        patch.year ?? null,
+        patch.artworkPath !== undefined,
+        patch.artworkPath ?? null,
+      ],
+    );
+    const r = res.rows[0];
+    return r
+      ? {
+          id: r.id,
+          artistId: r.artist_id,
+          title: r.title,
+          year: r.year,
+          artworkPath: r.artwork_path,
+        }
+      : null;
+  }
+
   async listArtistsPage(filter: { limit: number; afterName?: string; afterId?: number }): Promise<{ rows: Array<ArtistRecord & { songCount: number }>; total: number }> {
     const params: unknown[] = [];
     let cursorClause = '';
@@ -2023,6 +2083,96 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
     return res.rows[0] ? this.mapSong(res.rows[0]) : null;
   }
 
+  async updateSongMetadata(
+    songId: number,
+    patch: {
+      title?: string;
+      normalizedTitle?: string;
+      artistId?: number;
+      artistIds?: number[];
+      albumId?: number | null;
+      trackNumber?: number | null;
+      discNumber?: number | null;
+      year?: number | null;
+      genre?: string | null;
+      albumArtist?: string | null;
+      releaseDate?: string | null;
+      isrc?: string | null;
+    },
+  ): Promise<SongRecord | null> {
+    return this.db.withTransaction(async (_tx, client) => {
+      const res = await client.query(
+        `UPDATE songs SET
+           title = CASE WHEN $2::boolean THEN $3 ELSE title END,
+           normalized_title = CASE WHEN $4::boolean THEN $5 ELSE normalized_title END,
+           artist_id = CASE WHEN $6::boolean THEN $7 ELSE artist_id END,
+           album_id = CASE WHEN $8::boolean THEN $9 ELSE album_id END,
+           track_number = CASE WHEN $10::boolean THEN $11 ELSE track_number END,
+           disc_number = CASE WHEN $12::boolean THEN $13 ELSE disc_number END,
+           year = CASE WHEN $14::boolean THEN $15 ELSE year END,
+           genre = CASE WHEN $16::boolean THEN $17 ELSE genre END,
+           album_artist = CASE WHEN $18::boolean THEN $19 ELSE album_artist END,
+           release_date = CASE WHEN $20::boolean THEN $21 ELSE release_date END,
+           isrc = CASE WHEN $22::boolean THEN $23 ELSE isrc END,
+           updated_at = NOW()
+         WHERE id = $1
+         RETURNING *`,
+        [
+          songId,
+          patch.title !== undefined,
+          patch.title ?? null,
+          patch.normalizedTitle !== undefined,
+          patch.normalizedTitle ?? null,
+          patch.artistId !== undefined,
+          patch.artistId ?? null,
+          patch.albumId !== undefined,
+          patch.albumId ?? null,
+          patch.trackNumber !== undefined,
+          patch.trackNumber ?? null,
+          patch.discNumber !== undefined,
+          patch.discNumber ?? null,
+          patch.year !== undefined,
+          patch.year ?? null,
+          patch.genre !== undefined,
+          patch.genre ?? null,
+          patch.albumArtist !== undefined,
+          patch.albumArtist ?? null,
+          patch.releaseDate !== undefined,
+          patch.releaseDate ?? null,
+          patch.isrc !== undefined,
+          patch.isrc ?? null,
+        ],
+      );
+      if (!res.rows[0]) return null;
+
+      if (patch.artistIds?.length) {
+        await client.query('DELETE FROM song_artists WHERE song_id = $1', [songId]);
+        for (let i = 0; i < patch.artistIds.length; i++) {
+          await client.query(
+            'INSERT INTO song_artists (song_id, artist_id, position) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
+            [songId, patch.artistIds[i], i],
+          );
+        }
+      }
+      return this.mapSong(res.rows[0]);
+    });
+  }
+
+  async setSongHidden(songId: number, isHidden: boolean): Promise<SongRecord | null> {
+    const res = await this.db.query(
+      'UPDATE songs SET is_hidden = $2, updated_at = NOW() WHERE id = $1 RETURNING *',
+      [songId, isHidden],
+    );
+    return res.rows[0] ? this.mapSong(res.rows[0]) : null;
+  }
+
+  async listHiddenSongs(): Promise<SongRecord[]> {
+    const res = await this.db.query(
+      'SELECT * FROM songs WHERE is_hidden = TRUE ORDER BY updated_at DESC, id DESC',
+    );
+    return res.rows.map((r) => this.mapSong(r));
+  }
+
   async getSongArtists(songId: number): Promise<ArtistRecord[]> {
     const res = await this.db.query(
       `SELECT a.* FROM artists a INNER JOIN song_artists sa ON sa.artist_id = a.id WHERE sa.song_id = $1 ORDER BY sa.position ASC`,
@@ -2252,6 +2402,20 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
     });
   }
 
+  async deactivateLyricAssetsByFormat(
+    songId: number,
+    format: 'lrc' | 'elrc' | 'txt',
+  ): Promise<number> {
+    return this.db.withTransaction(async (_tx, client) => {
+      await client.query('SELECT id FROM songs WHERE id = $1 FOR UPDATE', [songId]);
+      const res = await client.query(
+        'UPDATE lyric_assets SET is_active = FALSE, updated_at = NOW() WHERE song_id = $1 AND format = $2 AND is_active = TRUE',
+        [songId, format],
+      );
+      return res.rowCount ?? 0;
+    });
+  }
+
   async deactivateAllLyricAssets(songId: number): Promise<number> {
     return this.db.withTransaction(async (_tx, client) => {
       await client.query('SELECT id FROM songs WHERE id = $1 FOR UPDATE', [songId]);
@@ -2341,7 +2505,7 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
       [playlistId],
     );
     const sharesRes = await this.db.query(
-      'SELECT user_id FROM playlist_shares WHERE playlist_id = $1',
+      'SELECT user_id, permission FROM playlist_shares WHERE playlist_id = $1',
       [playlistId],
     );
     return {
@@ -2357,7 +2521,11 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
       },
       songIds: songsRes.rows.map((r) => r.song_id),
       songOccurrences: songsRes.rows.map((r) => ({ id: r.id, songId: r.song_id, position: r.position })),
-      sharedUserIds: sharesRes.rows.map((r) => r.user_id),
+      sharedUserIds: sharesRes.rows.map((r) => Number(r.user_id)),
+      sharedUsers: sharesRes.rows.map((r) => ({
+        userId: Number(r.user_id),
+        permission: r.permission === 'edit' ? 'edit' as const : 'view' as const,
+      })),
     };
   }
 
@@ -2386,6 +2554,56 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
       createdAt: new Date(p.created_at),
       updatedAt: new Date(p.updated_at),
     };
+  }
+
+  async copyPlaylist(
+    sourcePlaylistId: number,
+    userId: number,
+    newName?: string,
+  ): Promise<PlaylistRecord | null> {
+    const source = await this.getPlaylistWithSongs(sourcePlaylistId, userId);
+    if (!source) return null;
+    return this.db.withTransaction(async (_tx, client) => {
+      const copyName = newName?.trim() || `${source.playlist.name} (copy)`;
+      const ins = await client.query(
+        `INSERT INTO playlists (user_id, name, description, cover_path, is_public)
+         VALUES ($1, $2, $3, $4, FALSE)
+         RETURNING *`,
+        [
+          userId,
+          copyName,
+          source.playlist.description ?? null,
+          source.playlist.coverPath ?? null,
+        ],
+      );
+      const created = ins.rows[0];
+      const songsRes = await client.query<{ song_id: number }>(
+        `SELECT ps.song_id
+         FROM playlist_songs ps
+         INNER JOIN songs s ON s.id = ps.song_id AND s.is_hidden = FALSE
+         WHERE ps.playlist_id = $1
+         ORDER BY ps.position ASC, ps.id ASC`,
+        [sourcePlaylistId],
+      );
+      for (let i = 0; i < songsRes.rows.length; i++) {
+        await client.query(
+          `INSERT INTO playlist_songs (playlist_id, song_id, position) VALUES ($1, $2, $3)`,
+          [created.id, songsRes.rows[i].song_id, i],
+        );
+      }
+      return {
+        id: created.id,
+        userId: created.user_id,
+        name: created.name,
+        description: created.description,
+        coverPath: created.cover_path ?? null,
+        sourceType: created.source_type ?? null,
+        sourceId: created.source_id ?? null,
+        isPublic: Boolean(created.is_public),
+        createdAt: new Date(created.created_at),
+        updatedAt: new Date(created.updated_at),
+      };
+    });
   }
 
   async updatePlaylist(
@@ -2428,24 +2646,32 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
   }
 
   async addSongsToPlaylist(playlistId: number, userId: number, songIds: number[]): Promise<void> {
-    const own = await this.db.query(
-      'SELECT 1 FROM playlists WHERE id = $1 AND user_id = $2 LIMIT 1',
-      [playlistId, userId],
-    );
-    if (!own.rows[0]) throw new Error('Playlist not found or access denied');
-    for (let i = 0; i < songIds.length; i++) {
-      await this.db.query(
-        `INSERT INTO playlist_songs (playlist_id, song_id, position)
-         SELECT $1, $2, COALESCE((SELECT MAX(position) + 1 FROM playlist_songs WHERE playlist_id = $1), 0)
-         WHERE NOT EXISTS (
-           SELECT 1 FROM playlist_songs WHERE playlist_id = $1 AND song_id = $2
-         )
-         ON CONFLICT DO NOTHING`,
-        [playlistId, songIds[i]],
+    await this.db.withTransaction(async (_tx, client) => {
+      const allowed = await client.query(
+        `SELECT p.id FROM playlists p
+         WHERE p.id = $1 AND (
+           p.user_id = $2 OR EXISTS (
+             SELECT 1 FROM playlist_shares sh
+             WHERE sh.playlist_id = p.id AND sh.user_id = $2 AND sh.permission = 'edit'
+           )
+         ) FOR UPDATE`,
+        [playlistId, userId],
       );
-    }
+      if (!allowed.rows[0]) throw new Error('Playlist not found or access denied');
+      for (const songId of songIds) {
+        await client.query(
+          `INSERT INTO playlist_songs (playlist_id, song_id, position)
+           SELECT $1, $2, COALESCE((SELECT MAX(position) + 1 FROM playlist_songs WHERE playlist_id = $1), 0)
+           WHERE NOT EXISTS (
+             SELECT 1 FROM playlist_songs WHERE playlist_id = $1 AND song_id = $2
+           )
+           ON CONFLICT DO NOTHING`,
+          [playlistId, songId],
+        );
+      }
+      await client.query('UPDATE playlists SET updated_at = NOW() WHERE id = $1', [playlistId]);
+    });
   }
-
   async addImportedSongsToPlaylist(
     playlistId: number,
     userId: number,
@@ -2471,26 +2697,45 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
   }
 
   async removeSongFromPlaylist(playlistId: number, userId: number, songId: number): Promise<void> {
-    const own = await this.db.query(
-      'SELECT 1 FROM playlists WHERE id = $1 AND user_id = $2 LIMIT 1',
-      [playlistId, userId],
-    );
-    if (!own.rows[0]) throw new Error('Playlist not found or access denied');
-    await this.db.query('DELETE FROM playlist_songs WHERE playlist_id = $1 AND song_id = $2', [
-      playlistId,
-      songId,
-    ]);
+    await this.db.withTransaction(async (_tx, client) => {
+      const allowed = await client.query(
+        `SELECT p.id FROM playlists p
+         WHERE p.id = $1 AND (
+           p.user_id = $2 OR EXISTS (
+             SELECT 1 FROM playlist_shares sh
+             WHERE sh.playlist_id = p.id AND sh.user_id = $2 AND sh.permission = 'edit'
+           )
+         ) FOR UPDATE`,
+        [playlistId, userId],
+      );
+      if (!allowed.rows[0]) throw new Error('Playlist not found or access denied');
+      await client.query(
+        'DELETE FROM playlist_songs WHERE playlist_id = $1 AND song_id = $2',
+        [playlistId, songId],
+      );
+      await client.query('UPDATE playlists SET updated_at = NOW() WHERE id = $1', [playlistId]);
+    });
   }
-
   async removePlaylistOccurrence(playlistId: number, userId: number, occurrenceId: number): Promise<void> {
-    const own = await this.db.query(
-      'SELECT 1 FROM playlists WHERE id = $1 AND user_id = $2 LIMIT 1',
-      [playlistId, userId],
-    );
-    if (!own.rows[0]) throw new Error('Playlist not found or access denied');
-    await this.db.query('DELETE FROM playlist_songs WHERE playlist_id = $1 AND id = $2', [playlistId, occurrenceId]);
+    await this.db.withTransaction(async (_tx, client) => {
+      const allowed = await client.query(
+        `SELECT p.id FROM playlists p
+         WHERE p.id = $1 AND (
+           p.user_id = $2 OR EXISTS (
+             SELECT 1 FROM playlist_shares sh
+             WHERE sh.playlist_id = p.id AND sh.user_id = $2 AND sh.permission = 'edit'
+           )
+         ) FOR UPDATE`,
+        [playlistId, userId],
+      );
+      if (!allowed.rows[0]) throw new Error('Playlist not found or access denied');
+      await client.query(
+        'DELETE FROM playlist_songs WHERE playlist_id = $1 AND id = $2',
+        [playlistId, occurrenceId],
+      );
+      await client.query('UPDATE playlists SET updated_at = NOW() WHERE id = $1', [playlistId]);
+    });
   }
-
   async reorderPlaylistOccurrences(
     playlistId: number,
     userId: number,
@@ -2498,7 +2743,13 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
   ): Promise<void> {
     await this.db.withTransaction(async (_tx, client) => {
       const own = await client.query(
-        'SELECT 1 FROM playlists WHERE id = $1 AND user_id = $2 FOR UPDATE',
+        `SELECT p.id FROM playlists p
+         WHERE p.id = $1 AND (
+           p.user_id = $2 OR EXISTS (
+             SELECT 1 FROM playlist_shares sh
+             WHERE sh.playlist_id = p.id AND sh.user_id = $2 AND sh.permission = 'edit'
+           )
+         ) FOR UPDATE`,
         [playlistId, userId],
       );
       if (!own.rows[0]) throw new Error('Playlist not found or access denied');
@@ -2513,19 +2764,23 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
     });
   }
 
-  async sharePlaylist(playlistId: number, userId: number, targetUserIds: number[]): Promise<void> {
-    const own = await this.db.query(
-      'SELECT 1 FROM playlists WHERE id = $1 AND user_id = $2 LIMIT 1',
-      [playlistId, userId],
-    );
-    if (!own.rows[0]) throw new Error('Playlist not found or access denied');
+  async sharePlaylist(
+    playlistId: number,
+    userId: number,
+    targetUsers: Array<{ userId: number; permission: 'view' | 'edit' }>,
+  ): Promise<void> {
     await this.db.withTransaction(async (_tx, client) => {
+      const own = await client.query(
+        'SELECT id FROM playlists WHERE id = $1 AND user_id = $2 FOR UPDATE',
+        [playlistId, userId],
+      );
+      if (!own.rows[0]) throw new Error('Playlist not found or access denied');
       await client.query('DELETE FROM playlist_shares WHERE playlist_id = $1', [playlistId]);
-      for (const tid of targetUserIds) {
-        if (tid !== userId) {
+      for (const target of targetUsers) {
+        if (target.userId !== userId) {
           await client.query(
-            'INSERT INTO playlist_shares (playlist_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
-            [playlistId, tid],
+            'INSERT INTO playlist_shares (playlist_id, user_id, permission) VALUES ($1, $2, $3)',
+            [playlistId, target.userId, target.permission],
           );
         }
       }
@@ -2544,6 +2799,11 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
       userId,
       songId,
     ]);
+  }
+
+  async clearFavorites(userId: number): Promise<number> {
+    const res = await this.db.query('DELETE FROM favorites WHERE user_id = $1', [userId]);
+    return res.rowCount ?? 0;
   }
 
   async listFavoriteSongIds(userId: number): Promise<number[]> {
@@ -2697,6 +2957,153 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
       [entryId, userId, songId, matchConfidence ?? (songId !== null ? 100 : null)],
     );
     return res.rows[0] ? this.mapLibraryEntry(res.rows[0]) : null;
+  }
+
+  private mapBlockedArtist(r: any): BlockedArtistRecord {
+    return {
+      id: Number(r.id),
+      userId: Number(r.user_id),
+      artistName: String(r.artist_name),
+      normalizedName: String(r.normalized_name),
+      blockedAt: new Date(r.blocked_at),
+    };
+  }
+
+  private mapListenEvent(r: any): ListenEventRecord {
+    return {
+      id: String(r.id),
+      userId: Number(r.user_id),
+      songId: r.song_id !== null && r.song_id !== undefined ? Number(r.song_id) : null,
+      title: String(r.title),
+      artist: String(r.artist),
+      album: r.album ?? null,
+      genre: r.genre ?? null,
+      durationSeconds: Number(r.duration_seconds ?? 0),
+      playedAt: new Date(r.played_at),
+      createdAt: new Date(r.created_at),
+    };
+  }
+
+  async listBlockedArtists(userId: number): Promise<BlockedArtistRecord[]> {
+    const res = await this.db.query(
+      'SELECT * FROM blocked_artists WHERE user_id = $1 ORDER BY LOWER(artist_name) ASC, id ASC',
+      [userId],
+    );
+    return res.rows.map((r) => this.mapBlockedArtist(r));
+  }
+
+  async addBlockedArtist(params: {
+    userId: number;
+    artistName: string;
+    normalizedName: string;
+  }): Promise<BlockedArtistRecord[]> {
+    await this.db.query(
+      `INSERT INTO blocked_artists (user_id, artist_name, normalized_name)
+       VALUES ($1, $2, $3)
+       ON CONFLICT (user_id, normalized_name) DO NOTHING`,
+      [params.userId, params.artistName, params.normalizedName],
+    );
+    return this.listBlockedArtists(params.userId);
+  }
+
+  async removeBlockedArtist(userId: number, normalizedName: string): Promise<BlockedArtistRecord[]> {
+    await this.db.query(
+      'DELETE FROM blocked_artists WHERE user_id = $1 AND normalized_name = $2',
+      [userId, normalizedName],
+    );
+    return this.listBlockedArtists(userId);
+  }
+
+  async recordListenEvent(params: {
+    id: string;
+    userId: number;
+    songId: number | null;
+    title: string;
+    artist: string;
+    album: string | null;
+    genre: string | null;
+    durationSeconds: number;
+    playedAt: Date;
+  }): Promise<{ entry: ListenEventRecord; duplicate: boolean; totalRecorded: number }> {
+    return this.db.withTransaction(async (_tx, client) => {
+      const ins = await client.query(
+        `INSERT INTO listen_events (
+           id, user_id, song_id, title, artist, album, genre, duration_seconds, played_at
+         )
+         VALUES (
+           $1,
+           $2,
+           CASE WHEN $3::int IS NOT NULL AND EXISTS (SELECT 1 FROM songs WHERE id = $3::int)
+             THEN $3::int ELSE NULL END,
+           $4,
+           $5,
+           $6,
+           $7,
+           $8,
+           $9
+         )
+         ON CONFLICT (user_id, id) DO NOTHING
+         RETURNING *`,
+        [
+          params.id,
+          params.userId,
+          params.songId ?? null,
+          params.title,
+          params.artist,
+          params.album ?? null,
+          params.genre ?? null,
+          Math.max(0, Math.round(params.durationSeconds ?? 0)),
+          params.playedAt,
+        ],
+      );
+
+      let duplicate = false;
+      let row = ins.rows[0];
+      if (!row) {
+        duplicate = true;
+        const existingRes = await client.query(
+          'SELECT * FROM listen_events WHERE user_id = $1 AND id = $2 LIMIT 1',
+          [params.userId, params.id],
+        );
+        row = existingRes.rows[0];
+      }
+
+      const countRes = await client.query<{ cnt: number }>(
+        'SELECT COUNT(*)::int AS cnt FROM listen_events WHERE user_id = $1',
+        [params.userId],
+      );
+      return {
+        entry: this.mapListenEvent(row),
+        duplicate,
+        totalRecorded: Number(countRes.rows[0]?.cnt ?? 0),
+      };
+    });
+  }
+
+  async listListenEvents(
+    userId: number,
+    opts?: { since?: Date; until?: Date },
+  ): Promise<ListenEventRecord[]> {
+    const clauses = ['user_id = $1'];
+    const params: unknown[] = [userId];
+    if (opts?.since) {
+      params.push(opts.since);
+      clauses.push(`played_at >= $${params.length}`);
+    }
+    if (opts?.until) {
+      params.push(opts.until);
+      clauses.push(`played_at < $${params.length}`);
+    }
+    const res = await this.db.query(
+      `SELECT * FROM listen_events WHERE ${clauses.join(' AND ')} ORDER BY played_at ASC, created_at ASC`,
+      params,
+    );
+    return res.rows.map((r) => this.mapListenEvent(r));
+  }
+
+  async clearListenEvents(userId: number): Promise<number> {
+    const res = await this.db.query('DELETE FROM listen_events WHERE user_id = $1', [userId]);
+    return res.rowCount ?? 0;
   }
 
   private mapSong(r: any): SongRecord {
@@ -2932,6 +3339,179 @@ export class PgPipelineRepository implements PipelineRepositoryPort {
     ]);
     if (!jobRes.rows[0]) return null;
     return { job: this.mapJob(jobRes.rows[0]), track: this.mapTrack(trackRow) };
+  }
+
+  async retryDownloadTracks(params: {
+    jobId?: string;
+    trackId?: string;
+    userId?: number;
+    includeCancelled?: boolean;
+    admissionLimits?: DownloadAdmissionLimits;
+  }): Promise<{ job: DownloadJobRecord; retriedTracks: DownloadTrackJobRecord[] } | null> {
+    const limits = params.admissionLimits ?? DEFAULT_DOWNLOAD_ADMISSION_LIMITS;
+    return this.db.withTransaction(async (_tx, client) => {
+      let targetJobId = params.jobId;
+      if (!targetJobId && params.trackId) {
+        const trackRes = await client.query<{ download_job_id: string }>(
+          'SELECT download_job_id FROM download_track_jobs WHERE id = $1 LIMIT 1',
+          [params.trackId],
+        );
+        targetJobId = trackRes.rows[0]?.download_job_id;
+      }
+      if (!targetJobId) return null;
+
+      const jobRes = await client.query(
+        `SELECT * FROM download_jobs WHERE id = $1${params.userId === undefined ? '' : ' AND user_id = $2'} FOR UPDATE`,
+        params.userId === undefined ? [targetJobId] : [targetJobId, params.userId],
+      );
+      if (!jobRes.rows[0]) return null;
+      const parent = this.mapJob(jobRes.rows[0]);
+      if (parent.status === 'cancelling') {
+        throw new PipelineValidationError(
+          409,
+          'JOB_CANCELLING',
+          'Wait for active cancellation to finish before retrying',
+        );
+      }
+
+      if (parent.admissionKey) {
+        await acquirePgAdvisoryXactLock(client, `download-admission:${parent.admissionKey}`);
+      }
+
+      const retryableStatuses = params.includeCancelled ? ['failed', 'cancelled'] : ['failed'];
+      const candRes = await client.query(
+        `SELECT * FROM download_track_jobs
+         WHERE download_job_id = $1
+           AND ($2::text IS NULL OR id = $2)
+           AND status = ANY($3::text[])
+         ORDER BY position ASC, created_at ASC
+         FOR UPDATE`,
+        [parent.id, params.trackId ?? null, retryableStatuses],
+      );
+
+      if (candRes.rows.length === 0) {
+        return { job: parent, retriedTracks: [] };
+      }
+
+      if (parent.admissionKey) {
+        const activeJobRes = await client.query<{ cnt: number }>(
+          `SELECT COUNT(*)::int AS cnt FROM download_jobs
+           WHERE admission_key = $1
+             AND id <> $2
+             AND status IN ('queued', 'downloading', 'processing', 'cancelling')`,
+          [parent.admissionKey, parent.id],
+        );
+        const otherActiveJobs = Number(activeJobRes.rows[0]?.cnt ?? 0);
+        const parentWasActive = ['queued', 'downloading', 'processing', 'cancelling'].includes(parent.status);
+        if (!parentWasActive && otherActiveJobs >= limits.maxActiveJobsPerUser) {
+          throw new DownloadAdmissionLimitError(
+            'DOWNLOAD_ACTIVE_JOB_LIMIT',
+            `You may have at most ${limits.maxActiveJobsPerUser} active download jobs`,
+          );
+        }
+        const activeTrackRes = await client.query<{ cnt: number }>(
+          `SELECT COUNT(*)::int AS cnt
+           FROM download_track_jobs dtj
+           INNER JOIN download_jobs dj ON dj.id = dtj.download_job_id
+           WHERE dj.admission_key = $1
+             AND dj.status IN ('queued', 'downloading', 'processing', 'cancelling')
+             AND dtj.status IN ('queued', 'downloading', 'processing', 'cancelling')`,
+          [parent.admissionKey],
+        );
+        const activeTracks = Number(activeTrackRes.rows[0]?.cnt ?? 0);
+        if (activeTracks + candRes.rows.length > limits.maxActiveTracksPerUser) {
+          throw new DownloadAdmissionLimitError(
+            'DOWNLOAD_ACTIVE_TRACK_LIMIT',
+            `You may have at most ${limits.maxActiveTracksPerUser} queued or processing tracks`,
+          );
+        }
+      }
+
+      const retriedTracks: DownloadTrackJobRecord[] = [];
+      for (const row of candRes.rows) {
+        const upd = await client.query(
+          `UPDATE download_track_jobs
+           SET status = 'queued',
+               error = NULL,
+               aggregate_version = aggregate_version + 1,
+               updated_at = NOW()
+           WHERE id = $1
+           RETURNING *`,
+          [row.id],
+        );
+        const track = this.mapTrack(upd.rows[0]);
+        retriedTracks.push(track);
+
+        await this.outboxStore.appendOutboxEvent(
+          createOutboxEnvelope({
+            eventId: crypto.randomUUID(),
+            eventType: 'download.track.queued',
+            aggregateType: 'download_track',
+            aggregateId: track.id,
+            aggregateVersion: track.aggregateVersion,
+            traceId: parent.id,
+            payload: {
+              downloadJobId: parent.id,
+              trackJobId: track.id,
+              sessionId: track.sessionId ?? null,
+              queueItemId: track.queueItemId ?? null,
+              status: 'queued',
+            },
+          }),
+          client,
+        );
+      }
+
+      const updatedJobRes = await client.query(
+        `UPDATE download_jobs dj
+         SET completed_tracks = agg.completed_tracks,
+             failed_tracks = agg.failed_tracks,
+             error = NULL,
+             status = CASE
+               WHEN agg.has_processing THEN 'processing'
+               WHEN agg.has_downloading THEN 'downloading'
+               ELSE 'queued'
+             END,
+             updated_at = NOW()
+         FROM (
+           SELECT
+             COUNT(*) FILTER (WHERE status = 'ready')::int AS completed_tracks,
+             COUNT(*) FILTER (WHERE status = 'failed')::int AS failed_tracks,
+             COALESCE(BOOL_OR(status = 'processing'), FALSE) AS has_processing,
+             COALESCE(BOOL_OR(status = 'downloading'), FALSE) AS has_downloading
+           FROM download_track_jobs
+           WHERE download_job_id = $1
+         ) agg
+         WHERE dj.id = $1
+         RETURNING *`,
+        [parent.id],
+      );
+
+      return {
+        job: this.mapJob(updatedJobRes.rows[0]),
+        retriedTracks,
+      };
+    });
+  }
+
+  async listMissingDownloadTracks(
+    userId?: number,
+  ): Promise<Array<{ job: DownloadJobRecord; track: DownloadTrackJobRecord }>> {
+    const res = await this.db.query(
+      `SELECT dtj.*, row_to_json(dj.*) AS parent_job
+       FROM download_track_jobs dtj
+       INNER JOIN download_jobs dj ON dj.id = dtj.download_job_id
+       WHERE dtj.status IN ('failed', 'cancelled')
+         AND dtj.song_id IS NULL
+         AND ($1::int IS NULL OR dj.user_id = $1)
+       ORDER BY dtj.updated_at DESC
+       LIMIT 200`,
+      [userId ?? null],
+    );
+    return res.rows.map((row) => ({
+      job: this.mapJob(row.parent_job),
+      track: this.mapTrack(row),
+    }));
   }
 
   async cancelDownloadJob(jobId: string): Promise<boolean> {
@@ -3471,6 +4051,21 @@ export class PgPipelineRepository implements PipelineRepositoryPort {
       await this.outboxStore.appendOutboxEvent(envelope, client);
       return envelope as unknown as OutboxEventEnvelope<SongSeparationUpdatedPayload>;
     });
+  }
+
+  async isDownloadQueuePaused(): Promise<boolean> {
+    const res = await this.db.query<{ value: unknown }>(
+      "SELECT value FROM settings WHERE key = 'downloadQueuePaused' LIMIT 1",
+    );
+    const raw = res.rows[0]?.value;
+    if (typeof raw === 'string') {
+      try {
+        return JSON.parse(raw) === true;
+      } catch {
+        return raw === 'true';
+      }
+    }
+    return raw === true;
   }
 
   async getRuntimePipelineSettings(): Promise<RuntimePipelineSettings> {

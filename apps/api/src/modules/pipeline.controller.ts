@@ -6,6 +6,7 @@ import {
   Controller,
   Delete,
   Get,
+  HttpCode,
   HttpException,
   HttpStatus,
   InternalServerErrorException,
@@ -23,6 +24,7 @@ import {
   ReplaceAudioRequestSchema,
   ReplaceInstrumentalRequestSchema,
   ResolveQuerySchema,
+  RetryDownloadJobSchema,
 } from '@yimsta/contracts';
 import { extractGuestToken, requireAdmin, requireUser, tryOptionalUser } from '../runtime/auth-guards.js';
 import { YIMSTA_CONTEXT, type YimstaContext } from '../runtime/yimsta-context.js';
@@ -112,6 +114,81 @@ export class PipelineController {
     return result;
   }
 
+  @Get('downloader/queue/state')
+  async getQueueState(@Req() req: Request) {
+    const user = await requireUser(this.ctx, req);
+    const paused = await this.ctx.settingsStore.isDownloadQueuePaused();
+    const entries =
+      user.role === 'admin'
+        ? await this.ctx.pipelineRepo.listDownloadJobs()
+        : this.ctx.pipelineRepo.listDownloadJobsForUser
+          ? await this.ctx.pipelineRepo.listDownloadJobsForUser(user.sub)
+          : [];
+    const counts = {
+      queued: 0,
+      downloading: 0,
+      processing: 0,
+      failed: 0,
+      cancelled: 0,
+      ready: 0,
+    };
+    for (const entry of entries) {
+      for (const track of entry.tracks) {
+        if (track.status in counts) {
+          counts[track.status as keyof typeof counts] += 1;
+        }
+      }
+    }
+    const bullmq = this.ctx.downloadQueue
+      ? await this.ctx.downloadQueue.getJobCounts().catch(() => null)
+      : null;
+    return { paused, counts, bullmq };
+  }
+
+  @Post('downloader/queue/pause')
+  @HttpCode(200)
+  async pauseDownloadQueue(@Req() req: Request) {
+    await requireAdmin(this.ctx, req);
+    await this.ctx.settingsStore.setDownloadQueuePaused(true);
+    if (this.ctx.downloadQueue) {
+      await this.ctx.downloadQueue.pause().catch(() => {});
+    }
+    return { ok: true, paused: true };
+  }
+
+  @Post('downloader/queue/resume')
+  @HttpCode(200)
+  async resumeDownloadQueue(@Req() req: Request) {
+    await requireAdmin(this.ctx, req);
+    await this.ctx.settingsStore.setDownloadQueuePaused(false);
+    if (this.ctx.downloadQueue) {
+      await this.ctx.downloadQueue.resume().catch(() => {});
+    }
+    return { ok: true, paused: false };
+  }
+
+  @Get('downloader/queue/missing')
+  async listMissingDownloads(@Req() req: Request) {
+    const user = await requireUser(this.ctx, req);
+    const entries = await this.ctx.pipelineService.listMissingDownloadTracks(
+      user.role === 'admin' ? undefined : user.sub,
+    );
+    return {
+      items: entries.map(({ job, track }) => ({
+        jobId: job.id,
+        trackId: track.id,
+        title: track.title,
+        artist: track.artist,
+        status: track.status,
+        error: track.error,
+        libraryId: job.libraryId,
+        createdAt: track.createdAt instanceof Date ? track.createdAt.toISOString() : String(track.createdAt),
+        updatedAt: track.updatedAt instanceof Date ? track.updatedAt.toISOString() : String(track.updatedAt),
+        track,
+      })),
+    };
+  }
+
   @Delete('downloader/jobs/history')
   async clearDownloadHistory(@Req() req: Request) {
     const user = await requireUser(this.ctx, req);
@@ -122,6 +199,84 @@ export class PipelineController {
           ? await this.ctx.pipelineRepo.clearTerminalDownloadHistoryForUser(user.sub)
           : (() => { throw new InternalServerErrorException('User-scoped downloader history is unavailable'); })();
     return { ok: true, deletedJobs };
+  }
+
+  @Get('downloader/jobs/:id')
+  async getJob(@Req() req: Request, @Param('id') id: string) {
+    const user = await requireUser(this.ctx, req);
+    const isAdmin = user.role === 'admin';
+    const found = isAdmin
+      ? await this.ctx.pipelineRepo.findDownloadJob(id)
+      : this.ctx.pipelineRepo.findDownloadJobForUser
+        ? await this.ctx.pipelineRepo.findDownloadJobForUser(id, user.sub)
+        : (() => { throw new InternalServerErrorException('User-scoped downloader lookup is unavailable'); })();
+    if (!found) {
+      throw new NotFoundException(`Download job ${id} not found`);
+    }
+    const done = found.job.completedTracks + found.job.failedTracks;
+    const total = found.job.totalTracks;
+    const mappedStatus = found.job.status === 'ready' ? 'completed' : found.job.status;
+    const progress =
+      total > 0
+        ? Math.min(100, Math.round((done / total) * 100))
+        : mappedStatus === 'completed'
+          ? 100
+          : 0;
+    return {
+      id: found.job.id,
+      query: found.job.sourceUrlOrQuery,
+      status: mappedStatus,
+      progress,
+      errorMessage: found.job.error,
+      createdAt:
+        found.job.createdAt instanceof Date
+          ? found.job.createdAt.toISOString()
+          : String(found.job.createdAt),
+      job: found.job,
+      tracks: found.tracks,
+    };
+  }
+
+  @Post('downloader/jobs/:id/retry')
+  @HttpCode(200)
+  async retryJob(@Req() req: Request, @Param('id') id: string, @Body() body: unknown) {
+    const user = await requireUser(this.ctx, req);
+    const input = RetryDownloadJobSchema.parse(body ?? {});
+    const res = await this.ctx.pipelineService.retryDownloadJob({
+      jobId: id,
+      userId: user.role === 'admin' ? undefined : user.sub,
+      includeCancelled: input.includeCancelled,
+    });
+    if (!res) {
+      throw new NotFoundException(`Download job ${id} not found`);
+    }
+    return {
+      ok: true,
+      job: res.job,
+      retriedCount: res.retriedTracks.length,
+      retriedTracks: res.retriedTracks,
+    };
+  }
+
+  @Post('downloader/tracks/:trackId/retry')
+  @HttpCode(200)
+  async retryTrack(@Req() req: Request, @Param('trackId') trackId: string, @Body() body: unknown) {
+    const user = await requireUser(this.ctx, req);
+    const input = RetryDownloadJobSchema.parse(body ?? {});
+    const res = await this.ctx.pipelineService.retryDownloadTrack({
+      trackId,
+      userId: user.role === 'admin' ? undefined : user.sub,
+      includeCancelled: input.includeCancelled,
+    });
+    if (!res) {
+      throw new NotFoundException(`Download track ${trackId} not found`);
+    }
+    return {
+      ok: true,
+      job: res.job,
+      retriedCount: res.retriedTracks.length,
+      retriedTracks: res.retriedTracks,
+    };
   }
 
   @Delete('downloader/jobs/:id')

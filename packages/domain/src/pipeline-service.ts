@@ -87,6 +87,14 @@ export interface PipelineRepositoryPort {
   findDownloadJob(jobId: string): Promise<{ job: DownloadJobRecord; tracks: DownloadTrackJobRecord[] } | null>;
   findDownloadJobForUser?(jobId: string, userId: number): Promise<{ job: DownloadJobRecord; tracks: DownloadTrackJobRecord[] } | null>;
   findDownloadTrackJob?(trackJobId: string): Promise<{ job: DownloadJobRecord; track: DownloadTrackJobRecord } | null>;
+  retryDownloadTracks?(params: {
+    jobId?: string;
+    trackId?: string;
+    userId?: number;
+    includeCancelled?: boolean;
+    admissionLimits?: DownloadAdmissionLimits;
+  }): Promise<{ job: DownloadJobRecord; retriedTracks: DownloadTrackJobRecord[] } | null>;
+  listMissingDownloadTracks?(userId?: number): Promise<Array<{ job: DownloadJobRecord; track: DownloadTrackJobRecord }>>;
   cancelDownloadJob(jobId: string): Promise<boolean>;
   cancelDownloadJobForUser?(jobId: string, userId: number): Promise<boolean>;
   finalizeCancelledDownloadTrack(trackJobId: string): Promise<void>;
@@ -134,6 +142,7 @@ export interface PipelineRepositoryPort {
     payload: SongSeparationUpdatedPayload,
     traceId?: string,
   ): Promise<OutboxEventEnvelope<SongSeparationUpdatedPayload>>;
+  isDownloadQueuePaused?(): Promise<boolean>;
   getRuntimePipelineSettings(): Promise<RuntimePipelineSettings>;
 }
 
@@ -161,6 +170,7 @@ export interface ExternalResolverPort {
 export interface JobQueueEnqueuePort {
   enqueueDownloadTrack(trackJobId: string, priority?: number): Promise<void>;
   hasDownloadTrackJob?(trackJobId: string): Promise<boolean>;
+  removeDownloadTrackJob?(trackJobId: string): Promise<void>;
   enqueueReplacement(replacementJobId: string, type?: ReplacementJobType): Promise<void>;
 }
 
@@ -561,6 +571,63 @@ export class PipelineService {
 
   async abortUnqueuedDownloadJob(jobId: string): Promise<void> {
     await this.repo.deleteDownloadJobArtifacts(jobId);
+  }
+
+  async retryDownloadJob(params: {
+    jobId: string;
+    userId?: number;
+    includeCancelled?: boolean;
+  }): Promise<{ job: DownloadJobRecord; retriedTracks: DownloadTrackJobRecord[] } | null> {
+    if (!this.repo.retryDownloadTracks) {
+      throw new PipelineValidationError(501, 'RETRY_UNSUPPORTED', 'Download retry is not supported');
+    }
+    const res = await this.repo.retryDownloadTracks({
+      jobId: params.jobId,
+      userId: params.userId,
+      includeCancelled: params.includeCancelled,
+      admissionLimits: this.admissionLimits,
+    });
+    if (!res) return null;
+    if (this.queuePort && res.retriedTracks.length > 0) {
+      for (const t of res.retriedTracks) {
+        if (this.queuePort.removeDownloadTrackJob) {
+          await this.queuePort.removeDownloadTrackJob(t.id);
+        }
+      }
+      await this.dispatchDownloadTracks(res.retriedTracks);
+    }
+    return res;
+  }
+
+  async retryDownloadTrack(params: {
+    trackId: string;
+    userId?: number;
+    includeCancelled?: boolean;
+  }): Promise<{ job: DownloadJobRecord; retriedTracks: DownloadTrackJobRecord[] } | null> {
+    if (!this.repo.retryDownloadTracks) {
+      throw new PipelineValidationError(501, 'RETRY_UNSUPPORTED', 'Download retry is not supported');
+    }
+    const res = await this.repo.retryDownloadTracks({
+      trackId: params.trackId,
+      userId: params.userId,
+      includeCancelled: params.includeCancelled ?? true,
+      admissionLimits: this.admissionLimits,
+    });
+    if (!res) return null;
+    if (this.queuePort && res.retriedTracks.length > 0) {
+      for (const t of res.retriedTracks) {
+        if (this.queuePort.removeDownloadTrackJob) {
+          await this.queuePort.removeDownloadTrackJob(t.id);
+        }
+      }
+      await this.dispatchDownloadTracks(res.retriedTracks);
+    }
+    return res;
+  }
+
+  async listMissingDownloadTracks(userId?: number) {
+    if (!this.repo.listMissingDownloadTracks) return [];
+    return this.repo.listMissingDownloadTracks(userId);
   }
 
   async scheduleReplacement(songId: number, req: ReplaceAudioRequest): Promise<ReplacementJobRecord> {

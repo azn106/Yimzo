@@ -125,8 +125,14 @@ export interface UserRepositoryPort {
     ipHash?: string | null;
   }): Promise<UserSessionRecord>;
   findUserSessionByJti(tokenJti: string): Promise<UserSessionRecord | null>;
+  listUserSessions(userId: number): Promise<UserSessionRecord[]>;
   touchUserSession(tokenJti: string, at: Date): Promise<void>;
   revokeUserSessionByJti(tokenJti: string, at?: Date): Promise<boolean>;
+  revokeUserSessionById(
+    sessionId: string,
+    userId: number,
+    at?: Date,
+  ): Promise<{ revoked: boolean; tokenJti?: string }>;
   revokeUserSessionsByUserId(userId: number, at?: Date): Promise<number>;
   withLock?<T>(lockKey: string, fn: () => Promise<T>): Promise<T>;
 }
@@ -394,6 +400,66 @@ export class AuthService {
     const revoked = await this.usersRepo.revokeUserSessionByJti(claims.jti);
     await this.onUserSessionRevoked?.({ userId: claims.sub, tokenJti: claims.jti });
     return { revoked };
+  }
+
+  async logoutAll(userId: number): Promise<{ revokedCount: number }> {
+    const revokedCount = await this.usersRepo.revokeUserSessionsByUserId(userId);
+    if (revokedCount > 0) {
+      await this.onUserSessionRevoked?.({ userId });
+    }
+    return { revokedCount };
+  }
+
+  async listSessions(userId: number): Promise<UserSessionRecord[]> {
+    return this.usersRepo.listUserSessions(userId);
+  }
+
+  async revokeSessionById(
+    userId: number,
+    sessionId: string,
+  ): Promise<{ revoked: boolean }> {
+    const res = await this.usersRepo.revokeUserSessionById(sessionId, userId);
+    if (!res.revoked) {
+      throw new DomainAuthError(404, 'SESSION_NOT_FOUND', 'Session not found or already revoked');
+    }
+    await this.onUserSessionRevoked?.({ userId, tokenJti: res.tokenJti });
+    return { revoked: true };
+  }
+
+  async changePassword(params: {
+    userId: number;
+    currentPassword: string;
+    newPassword: string;
+    currentTokenJti?: string;
+    revokeOtherSessions?: boolean;
+  }): Promise<{ changed: boolean; revokedOtherSessions: number }> {
+    const user = await this.usersRepo.findById(params.userId);
+    if (!user) {
+      throw new DomainAuthError(404, 'USER_NOT_FOUND', 'User account not found');
+    }
+    const matches = await bcrypt.compare(params.currentPassword, user.passwordHash);
+    if (!matches) {
+      throw new DomainAuthError(403, 'INVALID_CURRENT_PASSWORD', 'Current password is incorrect');
+    }
+    const newHash = await bcrypt.hash(params.newPassword, 10);
+    await this.usersRepo.updateUser(params.userId, { passwordHash: newHash });
+
+    let revokedOtherSessions = 0;
+    if (params.revokeOtherSessions !== false) {
+      const sessions = await this.usersRepo.listUserSessions(params.userId);
+      const now = new Date();
+      for (const s of sessions) {
+        if (s.revokedAt !== null) continue;
+        if (params.currentTokenJti && s.tokenJti === params.currentTokenJti) continue;
+        const ok = await this.usersRepo.revokeUserSessionByJti(s.tokenJti, now);
+        if (ok) {
+          revokedOtherSessions += 1;
+          await this.onUserSessionRevoked?.({ userId: params.userId, tokenJti: s.tokenJti });
+        }
+      }
+    }
+
+    return { changed: true, revokedOtherSessions };
   }
 
   issueGuestToken(params: {

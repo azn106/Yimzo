@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import fsSync from 'node:fs';
-import { Queue, QueueEvents, Worker } from 'bullmq';
+import { DelayedError, Queue, QueueEvents, Worker } from 'bullmq';
 import { Redis } from 'ioredis';
 import { assertPreviewModeSafety, createLogger, loadConfig } from '@yimsta/config';
 import { OUTBOX_REDIS_CHANNEL } from '@yimsta/contracts';
@@ -25,7 +25,7 @@ import {
 import { ArtistArtworkProviders } from './artist-artwork-providers.js';
 import { processArtistArtworkJob, shouldEnqueueArtistArtwork } from './artist-artwork-worker.js';
 import { AudioEngineClient, CancellationNotConfirmedError } from './audio-engine-client.js';
-import { TrackPipelineProcessor, YtDlpTrackExecutor } from './download-processor.js';
+import { DownloadQueuePausedError, TrackPipelineProcessor, YtDlpTrackExecutor } from './download-processor.js';
 import { GPU_SEPARATION_LOCK_KEY, withGlobalGpuLock } from './gpu-lock.js';
 import { LibraryWatcher } from './library-watcher.js';
 import { BullMqSeparationQueue } from './separation-queue.js';
@@ -39,13 +39,34 @@ import {
   runWithTimeout,
 } from './startup-health.js';
 
+export async function syncDownloadQueuePauseState(params: {
+  pipelineRepo: Pick<PipelineRepositoryPort, 'isDownloadQueuePaused'>;
+  downloadQueue: Pick<Queue, 'isPaused' | 'pause' | 'resume'>;
+  logger?: { info: (obj: unknown, msg: string) => void; warn?: (obj: unknown, msg: string) => void };
+}): Promise<boolean> {
+  const shouldPause = Boolean(await params.pipelineRepo.isDownloadQueuePaused?.());
+  const currentlyPaused = await params.downloadQueue.isPaused();
+  if (shouldPause && !currentlyPaused) {
+    await params.downloadQueue.pause();
+    params.logger?.info({ paused: true }, 'Paused BullMQ download queue to match persisted queue state');
+  } else if (!shouldPause && currentlyPaused) {
+    await params.downloadQueue.resume();
+    params.logger?.info({ paused: false }, 'Resumed BullMQ download queue to match persisted queue state');
+  }
+  return shouldPause;
+}
+
 export async function dispatchDownloadWorkerJob(
   processor: Pick<
     TrackPipelineProcessor,
     'processTrackJob' | 'processReplaceAudioJob' | 'processReplaceInstrumentalJob'
   >,
   job: { name: string; data: Record<string, unknown>; attemptsMade?: number },
-  opts?: { signal?: AbortSignal },
+  opts?: {
+    signal?: AbortSignal;
+    pipelineRepo?: Pick<PipelineRepositoryPort, 'isDownloadQueuePaused'>;
+    delayPausedJob?: () => Promise<void> | void;
+  },
 ): Promise<void> {
   const attemptNumber = (job.attemptsMade ?? 0) + 1;
   const passOpts = { signal: opts?.signal, attemptNumber };
@@ -59,7 +80,22 @@ export async function dispatchDownloadWorkerJob(
     return;
   }
   if (job.name === 'process-track' || job.data.trackJobId) {
-    await processor.processTrackJob(String(job.data.trackJobId), passOpts);
+    if (opts?.delayPausedJob && (await opts.pipelineRepo?.isDownloadQueuePaused?.())) {
+      await opts.delayPausedJob();
+      return;
+    }
+    try {
+      await processor.processTrackJob(String(job.data.trackJobId), {
+        ...passOpts,
+        throwOnQueuePaused: Boolean(opts?.delayPausedJob),
+      });
+    } catch (err) {
+      if (err instanceof DownloadQueuePausedError && opts?.delayPausedJob) {
+        await opts.delayPausedJob();
+        return;
+      }
+      throw err;
+    }
     return;
   }
   throw new Error(`Unsupported download queue job type: ${job.name}`);
@@ -771,6 +807,7 @@ async function bootstrap(): Promise<void> {
       redisStartupTimeoutMs,
       'Download queue initialization',
     );
+    await syncDownloadQueuePauseState({ pipelineRepo, downloadQueue, logger });
     await reEnqueueQueuedJobs({ pipelineRepo, downloadQueue, logger });
     await reEnqueuePendingSeparations({
       catalogRepo,
@@ -786,6 +823,7 @@ async function bootstrap(): Promise<void> {
       if (recoveryRunning) return;
       recoveryRunning = true;
       try {
+        await syncDownloadQueuePauseState({ pipelineRepo, downloadQueue: downloadQueue!, logger });
         await reEnqueueQueuedJobs({ pipelineRepo, downloadQueue: downloadQueue!, logger });
         await reEnqueuePendingSeparations({
           catalogRepo,
@@ -805,7 +843,7 @@ async function bootstrap(): Promise<void> {
     // Strict BullMQ workers — sequential download/replacement processing (concurrency: 1)
     downloadWorker = new Worker(
       'yimsta-download',
-      async (job) => {
+      async (job, token) => {
         await dispatchDownloadWorkerJob(
           trackProcessor,
           {
@@ -813,7 +851,15 @@ async function bootstrap(): Promise<void> {
             data: (job.data ?? {}) as Record<string, unknown>,
             attemptsMade: job.attemptsMade,
           },
-          { signal: workerShutdownController.signal },
+          {
+            signal: workerShutdownController.signal,
+            pipelineRepo,
+            delayPausedJob: async () => {
+              await downloadQueue?.pause().catch(() => {});
+              await job.moveToDelayed(Date.now() + 5_000, token);
+              throw new DelayedError();
+            },
+          },
         );
       },
       { connection: redis, concurrency: config.downloadWorkerConcurrency },

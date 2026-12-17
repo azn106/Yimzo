@@ -11,12 +11,14 @@ import {
   ParseIntPipe,
   Patch,
   Post,
+  Put,
   Query,
   Req,
   Res,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import {
+  ChangePasswordRequestSchema,
   CreateUserRequestSchema,
   LoginRequestSchema,
   SetupRequestSchema,
@@ -210,6 +212,55 @@ export class AuthController {
       throw new HttpException({ error: 'User not found', code: 'UNAUTHORIZED' }, 401);
     }
     return { user: this.ctx.authService.toSummary(user) };
+  }
+
+  @Put('auth/password')
+  @HttpCode(200)
+  async changePassword(@Req() req: Request, @Body() body: unknown) {
+    const claims = await requireUser(this.ctx, req);
+    const input = ChangePasswordRequestSchema.parse(body);
+    const result = await this.ctx.authService.changePassword({
+      userId: claims.sub,
+      currentPassword: input.currentPassword,
+      newPassword: input.newPassword,
+      currentTokenJti: claims.jti,
+      revokeOtherSessions: input.revokeOtherSessions,
+    });
+    return { ok: result.changed, revokedOtherSessions: result.revokedOtherSessions };
+  }
+
+  @Get('auth/sessions')
+  async listSessions(@Req() req: Request) {
+    const claims = await requireUser(this.ctx, req);
+    const rows = await this.ctx.authService.listSessions(claims.sub);
+    return {
+      sessions: rows.map((session) => ({
+        id: session.id,
+        createdAt: session.createdAt.toISOString(),
+        expiresAt: session.expiresAt.toISOString(),
+        lastUsedAt: session.lastUsedAt ? session.lastUsedAt.toISOString() : null,
+        revokedAt: session.revokedAt ? session.revokedAt.toISOString() : null,
+        userAgent: session.userAgent ?? null,
+        isCurrent: session.tokenJti === claims.jti,
+      })),
+    };
+  }
+
+  @Delete('auth/sessions/:id')
+  @HttpCode(200)
+  async revokeSession(@Req() req: Request, @Param('id') id: string) {
+    const claims = await requireUser(this.ctx, req);
+    await this.ctx.authService.revokeSessionById(claims.sub, id);
+    return { ok: true, id };
+  }
+
+  @Post('auth/logout-all')
+  @HttpCode(200)
+  async logoutAll(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    const claims = await requireUser(this.ctx, req);
+    const { revokedCount } = await this.ctx.authService.logoutAll(claims.sub);
+    clearAuthCookie(res, req, this.ctx);
+    return { ok: true, revokedCount };
   }
 
   @Get('users')

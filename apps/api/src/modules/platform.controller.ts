@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import path from 'node:path';
@@ -12,6 +13,7 @@ import {
   Param,
   Post,
   Put,
+  Query,
   Req,
   Res,
   UploadedFile,
@@ -25,10 +27,23 @@ import {
   DownloaderSettingsSchema,
   KaraokeDefaultsSettingsPayloadSchema,
   LyricsAppearancePayloadSchema,
+  RecordListenSchema,
 } from '@yimsta/contracts';
 import { YouTubeCookieRefreshService, YouTubeCookieStore, YOUTUBE_COOKIE_MAX_BYTES } from '@yimsta/domain';
+import { normalizeSearchText } from '@yimsta/shared';
 import { requireAdmin, requireUser } from '../runtime/auth-guards.js';
 import { YIMSTA_CONTEXT, type YimstaContext } from '../runtime/yimsta-context.js';
+
+interface RecordedListenEntry {
+  id: string;
+  songId: number | null;
+  title: string;
+  artist: string;
+  album: string | null;
+  genre: string | null;
+  durationSeconds: number;
+  playedAt: string;
+}
 
 function validateFontMagicBytes(buf: Buffer): { valid: boolean; ext: string; mime: string } {
   if (buf.length < 4) return { valid: false, ext: '', mime: '' };
@@ -338,5 +353,283 @@ export class PlatformController {
     }
     await fs.rm(full, { force: true });
     return { ok: true };
+  }
+
+  private async readListenHistory(
+    userId: number,
+    opts?: { since?: Date; until?: Date },
+  ): Promise<RecordedListenEntry[]> {
+    if (typeof this.ctx.catalogRepo.listListenEvents === 'function') {
+      const rows = await this.ctx.catalogRepo.listListenEvents(userId, opts);
+      return rows.map((row) => ({
+        id: row.id,
+        songId: row.songId,
+        title: row.title,
+        artist: row.artist,
+        album: row.album,
+        genre: row.genre,
+        durationSeconds: row.durationSeconds,
+        playedAt: row.playedAt.toISOString(),
+      }));
+    }
+    return [];
+  }
+
+  private async buildListenAggregates(entries: RecordedListenEntry[], limit: number) {
+    const allSongs = await this.ctx.catalogRepo.listSongs();
+    const visibleSongs = allSongs.filter((s) => !s.isHidden);
+    const songDtos = await this.ctx.catalogService.toSongDtos(visibleSongs);
+    const songById = new Map(songDtos.map((s) => [s.id, s]));
+    const songByKey = new Map(
+      songDtos.map((s) => [`${normalizeSearchText(s.artist)}::${normalizeSearchText(s.title)}`, s]),
+    );
+
+    const trackMap = new Map<
+      string,
+      {
+        title: string;
+        artist: string;
+        album: string | null;
+        songId: number | null;
+        artworkUrl: string | null;
+        plays: number;
+        totalSeconds: number;
+        lastPlayedAt: string;
+      }
+    >();
+    const artistMap = new Map<string, { artist: string; plays: number; totalSeconds: number }>();
+    const genreMap = new Map<string, { genre: string; plays: number; totalSeconds: number }>();
+    const byDayMap = new Map<string, { date: string; plays: number; totalSeconds: number }>();
+
+    let totalListeningSeconds = 0;
+
+    for (const entry of entries) {
+      totalListeningSeconds += entry.durationSeconds || 0;
+      const localMatch =
+        (entry.songId ? songById.get(entry.songId) : undefined) ??
+        songByKey.get(`${normalizeSearchText(entry.artist)}::${normalizeSearchText(entry.title)}`);
+
+      const trackKey = `${normalizeSearchText(entry.artist)}::${normalizeSearchText(entry.title)}`;
+      const existingTrack = trackMap.get(trackKey);
+      if (existingTrack) {
+        existingTrack.plays += 1;
+        existingTrack.totalSeconds += entry.durationSeconds || 0;
+        if (entry.playedAt > existingTrack.lastPlayedAt) existingTrack.lastPlayedAt = entry.playedAt;
+      } else {
+        trackMap.set(trackKey, {
+          title: entry.title,
+          artist: entry.artist,
+          album: entry.album ?? localMatch?.album ?? null,
+          songId: localMatch?.id ?? entry.songId ?? null,
+          artworkUrl: localMatch?.artworkUrl ?? null,
+          plays: 1,
+          totalSeconds: entry.durationSeconds || 0,
+          lastPlayedAt: entry.playedAt,
+        });
+      }
+
+      const artistKey = normalizeSearchText(entry.artist) || entry.artist.toLowerCase();
+      const existingArtist = artistMap.get(artistKey);
+      if (existingArtist) {
+        existingArtist.plays += 1;
+        existingArtist.totalSeconds += entry.durationSeconds || 0;
+      } else {
+        artistMap.set(artistKey, {
+          artist: entry.artist,
+          plays: 1,
+          totalSeconds: entry.durationSeconds || 0,
+        });
+      }
+
+      const resolvedGenre = entry.genre || localMatch?.genre || null;
+      if (resolvedGenre) {
+        const gKey = resolvedGenre.trim().toLowerCase();
+        const existingGenre = genreMap.get(gKey);
+        if (existingGenre) {
+          existingGenre.plays += 1;
+          existingGenre.totalSeconds += entry.durationSeconds || 0;
+        } else {
+          genreMap.set(gKey, {
+            genre: resolvedGenre.trim(),
+            plays: 1,
+            totalSeconds: entry.durationSeconds || 0,
+          });
+        }
+      }
+
+      const dayKey = entry.playedAt.slice(0, 10);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(dayKey)) {
+        const existingDay = byDayMap.get(dayKey);
+        if (existingDay) {
+          existingDay.plays += 1;
+          existingDay.totalSeconds += entry.durationSeconds || 0;
+        } else {
+          byDayMap.set(dayKey, {
+            date: dayKey,
+            plays: 1,
+            totalSeconds: entry.durationSeconds || 0,
+          });
+        }
+      }
+    }
+
+    const topTracks = [...trackMap.values()]
+      .sort((a, b) => b.plays - a.plays || b.totalSeconds - a.totalSeconds)
+      .slice(0, limit);
+    const topArtists = [...artistMap.values()]
+      .sort((a, b) => b.plays - a.plays || b.totalSeconds - a.totalSeconds)
+      .slice(0, limit);
+    const topGenres = [...genreMap.values()]
+      .sort((a, b) => b.plays - a.plays || b.totalSeconds - a.totalSeconds)
+      .slice(0, limit);
+    const byDay = [...byDayMap.values()].sort((a, b) => a.date.localeCompare(b.date));
+
+    return {
+      totalPlays: entries.length,
+      totalListeningSeconds,
+      uniqueArtists: artistMap.size,
+      uniqueTracks: trackMap.size,
+      activeDays: byDay.length,
+      topTracks,
+      topArtists,
+      topGenres,
+      byDay,
+    };
+  }
+
+  @Post('stats/listens')
+  async recordListen(@Req() req: Request, @Body() body: unknown) {
+    const user = await requireUser(this.ctx, req);
+    const input = RecordListenSchema.parse(body);
+    const entryId = input.playId?.trim() || crypto.randomUUID();
+    const playedAtDate = input.playedAt ? new Date(input.playedAt) : new Date();
+
+    if (typeof this.ctx.catalogRepo.recordListenEvent === 'function') {
+      const result = await this.ctx.catalogRepo.recordListenEvent({
+        id: entryId,
+        userId: user.sub,
+        songId: input.songId ?? null,
+        title: input.title,
+        artist: input.artist,
+        album: input.album ?? null,
+        genre: input.genre ?? null,
+        durationSeconds: input.durationSeconds ?? 0,
+        playedAt: playedAtDate,
+      });
+      return {
+        ok: true,
+        duplicate: result.duplicate,
+        entry: {
+          id: result.entry.id,
+          songId: result.entry.songId,
+          title: result.entry.title,
+          artist: result.entry.artist,
+          album: result.entry.album,
+          genre: result.entry.genre,
+          durationSeconds: result.entry.durationSeconds,
+          playedAt: result.entry.playedAt.toISOString(),
+        },
+        totalRecorded: result.totalRecorded,
+      };
+    }
+
+    return {
+      ok: true,
+      duplicate: false,
+      entry: {
+        id: entryId,
+        songId: input.songId ?? null,
+        title: input.title,
+        artist: input.artist,
+        album: input.album ?? null,
+        genre: input.genre ?? null,
+        durationSeconds: input.durationSeconds ?? 0,
+        playedAt: playedAtDate.toISOString(),
+      },
+      totalRecorded: 0,
+    };
+  }
+
+  @Delete('stats/listens')
+  @HttpCode(200)
+  async clearListens(@Req() req: Request) {
+    const user = await requireUser(this.ctx, req);
+    const cleared =
+      typeof this.ctx.catalogRepo.clearListenEvents === 'function'
+        ? await this.ctx.catalogRepo.clearListenEvents(user.sub)
+        : 0;
+    return { ok: true, cleared };
+  }
+
+  @Get('stats')
+  async getStats(
+    @Req() req: Request,
+    @Query('days') daysRaw?: string,
+    @Query('limit') limitRaw?: string,
+  ) {
+    const user = await requireUser(this.ctx, req);
+    const parsedDays = daysRaw ? Number.parseInt(daysRaw, 10) : undefined;
+    const parsedLimit = limitRaw ? Number.parseInt(limitRaw, 10) : 10;
+    const limit = Number.isFinite(parsedLimit) ? Math.max(1, Math.min(parsedLimit, 50)) : 10;
+
+    const since =
+      Number.isFinite(parsedDays) && parsedDays! > 0
+        ? new Date(Date.now() - parsedDays! * 24 * 60 * 60 * 1000)
+        : undefined;
+    const entries = await this.readListenHistory(user.sub, since ? { since } : undefined);
+
+    const aggregates = await this.buildListenAggregates(entries, limit);
+    const recentListens = [...entries]
+      .sort((a, b) => b.playedAt.localeCompare(a.playedAt))
+      .slice(0, limit);
+
+    return {
+      days: Number.isFinite(parsedDays) && parsedDays! > 0 ? parsedDays : null,
+      ...aggregates,
+      recentListens,
+    };
+  }
+
+  @Get('stats/year')
+  async getYearInReview(
+    @Req() req: Request,
+    @Query('year') yearRaw?: string,
+    @Query('limit') limitRaw?: string,
+  ) {
+    const user = await requireUser(this.ctx, req);
+    const currentYear = new Date().getUTCFullYear();
+    const parsedYear = yearRaw ? Number.parseInt(yearRaw, 10) : currentYear;
+    const year =
+      Number.isFinite(parsedYear) && parsedYear >= 1970 && parsedYear <= currentYear + 1
+        ? parsedYear
+        : currentYear;
+    const parsedLimit = limitRaw ? Number.parseInt(limitRaw, 10) : 10;
+    const limit = Number.isFinite(parsedLimit) ? Math.max(1, Math.min(parsedLimit, 50)) : 10;
+
+    const since = new Date(Date.UTC(year, 0, 1, 0, 0, 0, 0));
+    const until = new Date(Date.UTC(year + 1, 0, 1, 0, 0, 0, 0));
+    const entries = await this.readListenHistory(user.sub, { since, until });
+    const aggregates = await this.buildListenAggregates(entries, limit);
+
+    const monthCounts = Array.from({ length: 12 }, (_, idx) => ({
+      month: idx + 1,
+      plays: 0,
+      totalSeconds: 0,
+    }));
+    for (const entry of entries) {
+      const month = new Date(entry.playedAt).getUTCMonth() + 1;
+      if (month >= 1 && month <= 12) {
+        monthCounts[month - 1].plays += 1;
+        monthCounts[month - 1].totalSeconds += entry.durationSeconds || 0;
+      }
+    }
+    const topMonth = [...monthCounts].sort((a, b) => b.plays - a.plays)[0] ?? null;
+
+    return {
+      year,
+      ...aggregates,
+      topMonth: topMonth && topMonth.plays > 0 ? topMonth : null,
+      byMonth: monthCounts,
+    };
   }
 }
