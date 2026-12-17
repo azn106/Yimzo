@@ -100,7 +100,7 @@ export default function Library() {
   const loadingMoreSongsRef = useRef(false);
   const SONGS_PAGE_SIZE = 50;
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
-  const [searchResults, setSearchResults] = useState<any[]>([]);
+  const [, setSearchResults] = useState<any[]>([]);
 
   // Detailed view states
   const [selectedArtist, setSelectedArtist] = useState<any | null>(null);
