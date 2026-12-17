@@ -537,7 +537,7 @@ export class CatalogueDiscoveryService {
 
     const seeds = [...seedScores.entries()]
       .sort((a, b) => b[1].score - a[1].score || b[1].playedAt - a[1].playedAt)
-      .slice(0, 8);
+      .slice(0, 15);
     const excluded = new Set(seedScores.keys());
     const relatedBySeed: Array<{ seedKey: string; weight: number; items: DiscoveryItemDto[] }> = [];
 
@@ -575,23 +575,25 @@ export class CatalogueDiscoveryService {
       }
     }
 
-    const ranked = new Map<string, { item: DiscoveryItemDto; score: number; appearances: number }>();
+    const ranked = new Map<string, { item: DiscoveryItemDto; score: number; appearances: number; popularity: number }>();
     for (const group of relatedBySeed) {
       for (const item of group.items) {
         const key = normalizeSearchText(item.title);
         if (!key || excluded.has(key) || this.isArtistBlocked(item.title, options?.blockedArtists)) continue;
+        const popularity = Number(String(item.subtitle ?? '').replace(/[^0-9]/g, '')) || 0;
         const current = ranked.get(item.externalId);
         if (current) {
           current.score += group.weight;
           current.appearances += 1;
+          current.popularity = Math.max(current.popularity, popularity);
         } else {
-          ranked.set(item.externalId, { item, score: group.weight, appearances: 1 });
+          ranked.set(item.externalId, { item, score: group.weight, appearances: 1, popularity });
         }
       }
     }
 
     const artists = [...ranked.values()]
-      .sort((a, b) => b.score - a.score || b.appearances - a.appearances || a.item.title.localeCompare(b.item.title))
+      .sort((a, b) => b.score - a.score || b.appearances - a.appearances || b.popularity - a.popularity || a.item.title.localeCompare(b.item.title))
       .slice(0, limit)
       .map(({ item }) => item);
     return { artists, basedOn: recent.length, cachedAt: new Date().toISOString() };
