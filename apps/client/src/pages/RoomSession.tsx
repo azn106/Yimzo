@@ -2980,7 +2980,7 @@ export default function RoomSession() {
                       {itemState === 'queued' && <span className="text-zinc-400 font-semibold shrink-0">• Queued</span>}
                       {itemState === 'preparing' && <span className="text-zinc-400 font-semibold shrink-0">• Preparing</span>}
                       {itemState === 'downloading' && <span className="text-amber-400 font-semibold shrink-0">• Downloading</span>}
-                      {itemState === 'processing' && <span className="text-purple-400 font-semibold shrink-0">• Processing</span>}
+                      {itemState === 'processing' && <span className="text-[#F472B6] font-semibold shrink-0">• Processing</span>}
                       {itemState === 'ready' && <span className="text-emerald-400 font-semibold shrink-0">• Ready</span>}
                       {itemState === 'failed' && <span className="text-red-400 font-semibold shrink-0">• Failed</span>}
                     </div>
@@ -3002,11 +3002,11 @@ export default function RoomSession() {
           <button data-tv-id="lyrics-format-toggle" onClick={handleToggleLyricsFormat} disabled={!currentSong || !currentSongDetails?.hasElrc}
             className={`px-2 sm:px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all border backdrop-blur-md focus:outline-none focus:ring-4 focus:ring-[#F472B6] ${
               !currentSong || !currentSongDetails?.hasElrc ? 'opacity-50 cursor-not-allowed bg-white/5 text-zinc-500 border-white/5' :
-              lyricsFormat === 'elrc' ? 'bg-cyan-500 text-white border-cyan-500 shadow-lg shadow-cyan-500/25' :
+              lyricsFormat === 'elrc' ? 'bg-[#F472B6] text-white border-[#F472B6] shadow-lg shadow-[#F472B6]/25' :
               'bg-white/5 text-zinc-300 border-white/10 hover:bg-white/15 hover:border-white/25'
             }`}
             title={!currentSong ? 'Available when a song is playing' : !currentSongDetails?.hasElrc ? 'Enhanced LRC (eLRC) not available for this song (LRC mode active)' : `Switch lyric format (Current: ${lyricsFormat.toUpperCase()})`}>
-            <Clock className="w-3.5 h-3.5 text-cyan-400" /><span className="hidden xs:inline">Lyrics:</span> {lyricsFormat.toUpperCase()}
+            <Clock className="w-3.5 h-3.5 text-[#F472B6]" /><span className="hidden xs:inline">Lyrics:</span> {lyricsFormat.toUpperCase()}
           </button>
 
           {isHeaderExpanded && (
@@ -3399,7 +3399,7 @@ export default function RoomSession() {
             </>
           ) : null}
 
-          {/* Living purple-pink gradient that drifts and swells with the music */}
+          {/* Living pink gradient that drifts and swells with the music */}
           <div
             ref={artworkGradientRef}
             className="absolute inset-0 z-0 pointer-events-none"
@@ -3486,7 +3486,7 @@ export default function RoomSession() {
                         <div className="min-w-0">
                           <div className="flex items-center gap-2">
                             <h3 className="text-sm font-bold text-white truncate">Tap-to-Calibrate Sync</h3>
-                            <span className="px-1.5 py-0.5 rounded bg-white/10 text-[10px] font-mono font-bold text-cyan-300">
+                            <span className="px-1.5 py-0.5 rounded bg-white/10 text-[10px] font-mono font-bold text-[#F472B6]">
                               {lyricsFormat.toUpperCase()}
                             </span>
                           </div>
