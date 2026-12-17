@@ -458,6 +458,48 @@ export class CatalogueDiscoveryService {
     });
   }
 
+  async getLatestAlbums(
+    userId: number,
+    options?: { blockedArtists?: Set<string>; limit?: number },
+  ): Promise<{ albums: DiscoveryItemDto[]; providerWarnings: string[]; cachedAt: string }> {
+    const limit = Math.max(1, Math.min(options?.limit ?? 48, 60));
+    const overlay = await this.getUserOverlayData(userId);
+    const cacheKey = 'discovery:latest-albums:v1';
+    let cached = this.getCached<{ albums: DiscoveryItemDto[]; providerWarnings: string[]; cachedAt: string }>(cacheKey);
+    if (!cached) {
+      const providerWarnings: string[] = [];
+      let rawAlbums: DiscoveryItemDto[] = [];
+      try {
+        const releases = await this.fetchJson('https://api.deezer.com/editorial/0/releases?limit=' + limit);
+        rawAlbums = (Array.isArray(releases?.data) ? releases.data : [])
+          .map((row: any) => this.mapDeezerAlbum(row))
+          .filter((item: DiscoveryItemDto | null): item is DiscoveryItemDto => Boolean(item));
+      } catch {
+        providerWarnings.push('Deezer latest releases are temporarily unavailable.');
+      }
+      if (rawAlbums.length === 0) {
+        try {
+          const chart = await this.fetchJson('https://api.deezer.com/chart/0/albums?limit=' + limit);
+          rawAlbums = (Array.isArray(chart?.data) ? chart.data : [])
+            .map((row: any) => this.mapDeezerAlbum(row))
+            .filter((item: DiscoveryItemDto | null): item is DiscoveryItemDto => Boolean(item));
+          if (rawAlbums.length > 0) providerWarnings.push('Showing popular albums while latest releases are unavailable.');
+        } catch {
+          providerWarnings.push('No external album catalogue is available right now.');
+        }
+      }
+      cached = { albums: rawAlbums, providerWarnings, cachedAt: new Date().toISOString() };
+      if (rawAlbums.length > 0) this.setCached(cacheKey, cached, 60 * 60 * 1000);
+    }
+    return {
+      albums: this.filterBlockedEntities(cached.albums, options?.blockedArtists)
+        .slice(0, limit)
+        .map((item) => this.annotateEntityItem(item, overlay)),
+      providerWarnings: cached.providerWarnings,
+      cachedAt: cached.cachedAt,
+    };
+  }
+
   async getRecommendedArtists(
     userId: number,
     options?: { blockedArtists?: Set<string>; limit?: number },
