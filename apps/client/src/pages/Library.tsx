@@ -723,7 +723,7 @@ export default function Library() {
     }
   };
 
-  const handleDownloadDiscoveryItem = async (item: DiscoveryItemDto) => {
+  const handleDownloadDiscoveryItem = async (item: DiscoveryItemDto, targetPlaylistId?: number) => {
     const key = `${item.provider}:${item.externalId}`;
     setBusyDiscoveryKeys(prev => new Set(prev).add(key));
     try {
@@ -739,6 +739,7 @@ export default function Library() {
           artist: item.artist ?? item.subtitle ?? '',
           artworkUrl: item.artworkUrl ?? null,
           saveCollectionToLibrary: true,
+          ...(targetPlaylistId ? { targetPlaylistId } : {}),
           tracks: [{
             provider: item.provider,
             externalId: item.externalId,
@@ -760,6 +761,8 @@ export default function Library() {
       const queued = Number(payload.queuedCount ?? 0);
       if (queued === 0 && reused > 0) {
         showToast(`"${item.title}" already exists locally and was linked cleanly.`, 'success');
+      } else if (targetPlaylistId && queued > 0) {
+        showToast(`Queued "${item.title}". It will be added to the selected playlist when the download is ready.`, 'success');
       } else {
         showToast(`Queued "${item.title}" for download.`, 'success');
       }
@@ -2282,6 +2285,8 @@ export default function Library() {
           onPlayLocalSong={handlePlayLocalSongById}
           onSaveToLibrary={handleSaveDiscoveryEntry}
           onDownloadItem={handleDownloadDiscoveryItem}
+          availablePlaylists={playlists.map((playlist) => ({ id: playlist.id, name: playlist.name }))}
+          onAddToPlaylist={(item, playlistId) => handleDownloadDiscoveryItem(item, playlistId)}
           externalFavoriteKeys={externalFavoriteKeys}
           onToggleExternalFavorite={handleToggleExternalFavorite}
         />
@@ -2313,6 +2318,8 @@ export default function Library() {
                     onPlayLocalSong={handlePlayLocalSongById}
                     onSaveToLibrary={handleSaveDiscoveryEntry}
                     onDownloadItem={handleDownloadDiscoveryItem}
+          availablePlaylists={playlists.map((playlist) => ({ id: playlist.id, name: playlist.name }))}
+          onAddToPlaylist={(item, playlistId) => handleDownloadDiscoveryItem(item, playlistId)}
           externalFavoriteKeys={externalFavoriteKeys}
           onToggleExternalFavorite={handleToggleExternalFavorite}
                   />
