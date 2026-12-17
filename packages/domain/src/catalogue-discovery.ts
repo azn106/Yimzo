@@ -1511,6 +1511,11 @@ export class CatalogueDiscoveryService {
     const overlay = await this.getUserOverlayData(params.userId);
     const { input } = params;
 
+    if (input.targetPlaylistId) {
+      const target = await this.catalogRepo.getPlaylistWithSongs(input.targetPlaylistId, params.userId);
+      if (!target) throw new Error('Target playlist not found or access denied');
+    }
+
     if (input.saveCollectionToLibrary && this.catalogRepo.upsertLibraryEntry) {
       await this.catalogRepo.upsertLibraryEntry({
         userId: params.userId,
@@ -1545,6 +1550,7 @@ export class CatalogueDiscoveryService {
       spotifyUrl?: string;
       youtubeUrl?: string;
       provenance?: string;
+      metadata?: Record<string, unknown>;
     }> = [];
 
     for (const track of input.tracks) {
@@ -1619,12 +1625,27 @@ export class CatalogueDiscoveryService {
         spotifyUrl: track.spotifyUrl ?? undefined,
         youtubeUrl: track.youtubeUrl ?? undefined,
         provenance: track.provider ?? input.provider,
+        metadata: input.targetPlaylistId
+          ? {
+              targetPlaylistId: input.targetPlaylistId,
+              externalProvider: track.provider ?? input.provider,
+              externalId: track.externalId ?? null,
+            }
+          : undefined,
       });
       trackActions.push({
         title: track.title,
         artist: track.artist,
         action: 'queued',
       });
+    }
+
+    if (input.targetPlaylistId && reusedLocalSongIds.length > 0) {
+      await this.catalogRepo.addSongsToPlaylist(
+        input.targetPlaylistId,
+        params.userId,
+        [...new Set(reusedLocalSongIds)],
+      );
     }
 
     let localPlaylistId: number | null = null;
