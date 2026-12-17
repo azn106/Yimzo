@@ -134,9 +134,9 @@ export default function YimzoShell({ user, onLogout, installPromptEvent, onInsta
       data-yimzo-shell
       className="flex h-[100dvh] min-h-0 overflow-hidden bg-[#0b0c0e] text-zinc-100"
       style={{
-        '--yimzo-accent': '#27C99A',
-        '--yimzo-accent-soft': 'rgba(39,201,154,.11)',
-        '--yimzo-accent-border': 'rgba(39,201,154,.25)',
+        '--yimzo-accent': '#F472B6',
+        '--yimzo-accent-soft': 'rgba(244,114,182,.11)',
+        '--yimzo-accent-border': 'rgba(244,114,182,.25)',
       } as CSSProperties}
     >
       <aside className="hidden w-[248px] shrink-0 border-r border-white/[0.07] bg-[#0f1012] md:block">
