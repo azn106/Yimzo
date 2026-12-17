@@ -2645,8 +2645,8 @@ export default function Library() {
           {tab === 'albums' && hasMoreAlbums && <div ref={albumsLoadMoreRef} className="flex min-h-16 items-center justify-center py-5 text-sm text-zinc-500" aria-live="polite">{loadingMoreAlbums ? 'Loading more albums…' : 'Scroll for more albums'}</div>}
           {tab === 'albums' && !hasMoreAlbums && albums.length > 0 && <div className="py-5 text-center text-xs text-zinc-600">All albums loaded</div>}
 
-          {(tab === 'artists' || tab === 'albums') && (
-            <nav aria-label="Jump to artist or album letter" className="fixed right-1 top-[46%] z-30 flex max-h-[90vh] -translate-y-1/2 flex-col items-center overflow-y-auto rounded-full border border-white/10 bg-[#11121c]/90 px-1 py-1.5 shadow-lg backdrop-blur sm:right-3 sm:px-1.5 xl:right-[354px]">
+          {tab === 'albums' && (
+            <nav aria-label="Jump to album letter" className="fixed right-1 top-[46%] z-30 flex max-h-[90vh] -translate-y-1/2 flex-col items-center overflow-y-auto rounded-full border border-white/10 bg-[#11121c]/90 px-1 py-1.5 shadow-lg backdrop-blur sm:right-3 sm:px-1.5 xl:right-[354px]">
               {['#', ...["A","B","C","D","E","F","G","H","I","J","K","L","M","N","O","P","Q","R","S","T","U","V","W","X","Y","Z"]].map(letter => (
                 <button key={letter} type="button" onClick={() => jumpToLetter(letter)}
                   disabled={!jumpGroups.has(letter) && !(tab === 'artists' ? hasMoreArtists : hasMoreAlbums)}
