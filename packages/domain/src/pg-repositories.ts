@@ -3383,16 +3383,24 @@ export class PgPipelineRepository implements PipelineRepositoryPort {
   }
 
   async findDownloadTrackJob(trackJobId: string) {
-    const tRes = await this.db.query('SELECT * FROM download_track_jobs WHERE id = $1 LIMIT 1', [
-      trackJobId,
-    ]);
+    const tRes = await this.db.query('SELECT * FROM download_track_jobs WHERE id = $1 LIMIT 1', [trackJobId]);
     const trackRow = tRes.rows[0];
     if (!trackRow) return null;
-    const jobRes = await this.db.query('SELECT * FROM download_jobs WHERE id = $1 LIMIT 1', [
-      trackRow.download_job_id,
-    ]);
+    const jobRes = await this.db.query('SELECT * FROM download_jobs WHERE id = $1 LIMIT 1', [trackRow.download_job_id]);
     if (!jobRes.rows[0]) return null;
     return { job: this.mapJob(jobRes.rows[0]), track: this.mapTrack(trackRow) };
+  }
+
+  async updateDownloadTrackMetadata(trackJobId: string, patch: Record<string, unknown>): Promise<DownloadTrackJobRecord | null> {
+    const res = await this.db.query(
+      `UPDATE download_track_jobs
+       SET metadata = COALESCE(metadata, '{}'::jsonb) || $2::jsonb,
+           updated_at = NOW()
+       WHERE id = $1
+       RETURNING *`,
+      [trackJobId, JSON.stringify(patch)],
+    );
+    return res.rows[0] ? this.mapTrack(res.rows[0]) : null;
   }
 
   async retryDownloadTracks(params: {
