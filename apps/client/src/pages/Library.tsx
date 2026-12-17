@@ -875,13 +875,7 @@ export default function Library() {
           void loadDiscoveryHome();
         }
       } else {
-        const endpoint =
-          tab === 'artists' ? `/api/artists?limit=${ARTISTS_PAGE_SIZE}` :
-          tab === 'albums' ? `/api/albums?limit=${ALBUMS_PAGE_SIZE}` :
-          tab === 'songs' ? `/api/songs?limit=${SONGS_PAGE_SIZE}&offset=0&${songsSortQuery}` :
-          '/api/playlists';
-
-        const dataRes = await fetchWithRetry(endpoint, 2, 500);
+        const dataRes = await fetchWithRetry('/api/playlists', 2, 500);
         if (!dataRes.ok) {
           if (dataRes.status === 401) {
             clearAuthToken();
@@ -894,53 +888,15 @@ export default function Library() {
             const errJson = await dataRes.json().catch(() => ({}));
             serverError = errJson.error || errJson.message || '';
           }
-          throw new Error(serverError || `Failed to fetch ${tab} catalog (${dataRes.status})`);
+          throw new Error(serverError || 'Failed to fetch playlists (' + dataRes.status + ')');
         }
 
         if (!dataRes.headers.get('content-type')?.includes('application/json')) {
-          throw new Error(`Invalid response format received for ${tab}`);
+          throw new Error('Invalid response format received for playlists');
         }
 
         const data = await dataRes.json();
-
-        if (tab === 'artists') {
-          const rawItems = Array.isArray(data)
-            ? data
-            : (Array.isArray(data?.items) ? data.items : (Array.isArray(data?.artists) ? data.artists : []));
-          const firstPage = rawItems.map((artist: any) => ({
-            ...artist,
-            hasArtwork: Boolean(artist.artistArtworkUrl ?? artist.artworkUrl),
-          }));
-          setArtists(firstPage);
-          artistsNextCursorRef.current = typeof data?.nextCursor === 'string' ? data.nextCursor : null;
-          setHasMoreArtists(Boolean(data?.nextCursor ?? data?.hasMore));
-        } else if (tab === 'albums') {
-          const rawItems = Array.isArray(data)
-            ? data
-            : (Array.isArray(data?.items) ? data.items : (Array.isArray(data?.albums) ? data.albums : []));
-          const firstPage = rawItems.map((album: any) => ({
-            ...album,
-            artist: album.artistName,
-            hasArtwork: Boolean(album.artworkPath || album.artworkUrl),
-          }));
-          setAlbums(firstPage);
-          albumsNextCursorRef.current = typeof data?.nextCursor === 'string' ? data.nextCursor : null;
-          setHasMoreAlbums(Boolean(data?.nextCursor ?? data?.hasMore));
-        } else if (tab === 'songs') {
-          const firstPage = Array.isArray(data?.items) ? data.items : [];
-          setSongs(firstPage);
-          setHasMoreSongs(Number(data?.total) > firstPage.length);
-          songsRequestOffsetRef.current = firstPage.length;
-          try {
-            const favsRes = await fetchWithRetry('/api/favorites', 1, 300);
-            if (favsRes.ok) {
-              const favs = await favsRes.json().catch(() => ({}));
-              if (Array.isArray(favs?.songIds)) setFavoriteIds(new Set(favs.songIds));
-            }
-          } catch {}
-        } else if (tab === 'playlists') {
-          setPlaylists(Array.isArray(data?.playlists) ? data.playlists : []);
-        }
+        setPlaylists(Array.isArray(data?.playlists) ? data.playlists : []);
       }
 
       setLoading(false);
