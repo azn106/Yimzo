@@ -408,6 +408,46 @@ describe('CatalogueDiscoveryService provider integration, caching, match overrid
     expect(await fx.catalogRepo.removeExternalFavorite(firstUser.id, 'deezer', 'external-track-42')).toBe(false);
   });
 
+
+  it('persists the selected playlist target on external tracks queued for download', async () => {
+    const fx = createHarness(vi.fn(async () => ({})));
+    const user = await storeUser(fx);
+    const library = await fx.catalogRepo.createLibrary('Music', '/tmp/music-playlist-target');
+    const playlist = await fx.catalogRepo.createPlaylist(user.id, 'Road Trip');
+
+    const result = await fx.discovery.downloadMissingCollectionTracks({
+      userId: user.id,
+      defaultLibraryId: library.id,
+      input: {
+        collectionType: 'song',
+        provider: 'deezer',
+        externalId: 'external-road-track',
+        title: 'Road Track',
+        artist: 'Road Artist',
+        saveCollectionToLibrary: true,
+        createLocalPlaylist: false,
+        targetPlaylistId: playlist.id,
+        tracks: [{
+          provider: 'deezer',
+          externalId: 'external-road-track',
+          title: 'Road Track',
+          artist: 'Road Artist',
+          duration: 190,
+        }],
+      },
+    });
+
+    expect(result.queuedCount).toBe(1);
+    expect(result.jobId).toBeTruthy();
+    const job = await fx.pipelineRepo.findDownloadJob(result.jobId!);
+    expect(job?.tracks).toHaveLength(1);
+    expect(job?.tracks[0].metadata).toMatchObject({
+      targetPlaylistId: playlist.id,
+      externalProvider: 'deezer',
+      externalId: 'external-road-track',
+    });
+  });
+
 });
 
 async function storeUser(fx: { store: InMemoryYimstaStore }) {
