@@ -507,7 +507,7 @@ function NavigationSections({
       {!isMobile && (
         <div className="px-3 pb-2 text-[11px] font-semibold text-zinc-500 uppercase tracking-wider">Discover & Play</div>
       )}
-      <NavItem to="/" icon={<Compass className={iconSize} />} label="Home & Discover" onNavigate={onNavigate} experience={experience} />
+      <NavItem to="/" icon={<Compass className={iconSize} />} label="Discover" onNavigate={onNavigate} experience={experience} />
 
       <div className="space-y-1">
         <div
