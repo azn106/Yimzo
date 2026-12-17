@@ -2818,7 +2818,7 @@ export default function RoomSession() {
             data-tv-id="start-session-button"
             onClick={handleStartNewSession}
             disabled={isRestartingSession}
-            className="w-full py-4 bg-[#A12BFF] hover:bg-[#8520D9] text-white font-bold text-base rounded-xl transition-all shadow-lg shadow-[#A12BFF]/25 flex items-center justify-center gap-2 active:scale-95 disabled:opacity-50 focus:outline-none focus:ring-4 focus:ring-[#A12BFF] focus:ring-offset-2 focus:ring-offset-[#08090E]"
+            className="w-full py-4 bg-[#F472B6] hover:bg-[#DB2777] text-white font-bold text-base rounded-xl transition-all shadow-lg shadow-[#F472B6]/25 flex items-center justify-center gap-2 active:scale-95 disabled:opacity-50 focus:outline-none focus:ring-4 focus:ring-[#F472B6] focus:ring-offset-2 focus:ring-offset-[#08090E]"
           >
             <RefreshCw className={`w-5 h-5 ${isRestartingSession ? 'animate-spin' : ''}`} />
             <span>{isRestartingSession ? 'Creating Session...' : 'Start New Session'}</span>
@@ -3403,7 +3403,7 @@ export default function RoomSession() {
           <div
             ref={artworkGradientRef}
             className="absolute inset-0 z-0 pointer-events-none"
-            style={{ backgroundImage: 'radial-gradient(ellipse at 18% 18%, rgba(244,114,182,0.30), transparent 48%), radial-gradient(ellipse at 82% 76%, rgba(139,92,246,0.28), transparent 52%), radial-gradient(ellipse at 70% 12%, rgba(255,79,163,0.14), transparent 42%), linear-gradient(135deg, rgba(13,10,20,0.76), rgba(28,13,31,0.72) 48%, rgba(8,10,18,0.84))', backgroundSize: '210% 210%', backgroundPosition: '50% 50%', backdropFilter: 'blur(2px)', transition: 'opacity 260ms ease-out' }}
+            style={{ backgroundImage: 'radial-gradient(ellipse at 18% 18%, rgba(244,114,182,0.30), transparent 48%), radial-gradient(ellipse at 82% 76%, rgba(244,114,182,0.28), transparent 52%), radial-gradient(ellipse at 70% 12%, rgba(255,79,163,0.14), transparent 42%), linear-gradient(135deg, rgba(13,10,20,0.76), rgba(28,13,31,0.72) 48%, rgba(8,10,18,0.84))', backgroundSize: '210% 210%', backgroundPosition: '50% 50%', backdropFilter: 'blur(2px)', transition: 'opacity 260ms ease-out' }}
           />
           {/* Keep the lower readability shade steady while the colour layer moves */}
           <div className="absolute inset-0 bg-gradient-to-t from-[#1A0D20]/55 via-transparent to-[#1A0D20]/20 z-0 pointer-events-none" />
