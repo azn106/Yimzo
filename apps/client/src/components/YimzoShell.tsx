@@ -19,9 +19,9 @@ type Props = {
 
 const navigation = [
   { label: 'Overview', description: 'Platform health and activity', to: '/', icon: LayoutDashboard, end: true },
-  { label: 'Catalogue', description: 'Songs, artists and playlists', to: '/library', icon: Library },
-  { label: 'Downloads', description: 'Import and download music', to: '/download', icon: Download },
-  { label: 'Audio Studio', description: 'Stems and processing jobs', to: '/pipelines', icon: AudioLines },
+  { label: 'Catalogue', description: 'Songs, artists and playlists', to: '/library', icon: Library, end: false },
+  { label: 'Downloads', description: 'Import and download music', to: '/download', icon: Download, end: false },
+  { label: 'Audio Studio', description: 'Stems and processing jobs', to: '/pipelines', icon: AudioLines, end: false },
 ];
 
 function pageTitle(pathname: string) {
