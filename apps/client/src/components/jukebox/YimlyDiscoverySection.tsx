@@ -43,6 +43,8 @@ interface Props {
   onPlayLocalSong: (songId: number, queueIds?: number[]) => void;
   onSaveToLibrary: (item: DiscoveryItemDto) => Promise<void>;
   onDownloadItem: (item: DiscoveryItemDto) => Promise<void>;
+  externalFavoriteKeys: Set<string>;
+  onToggleExternalFavorite: (item: DiscoveryItemDto) => Promise<void>;
 }
 
 function StateLine({ item }: { item: DiscoveryItemDto }) {
@@ -66,6 +68,8 @@ export default function YimlyDiscoverySection({
   onPlayLocalSong,
   onSaveToLibrary,
   onDownloadItem,
+  externalFavoriteKeys,
+  onToggleExternalFavorite,
 }: Props) {
   const trimmedQuery = searchQuery.trim();
 
@@ -160,6 +164,16 @@ export default function YimlyDiscoverySection({
                         </button>
                       ) : (
                         <>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void onToggleExternalFavorite(item)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-white/10 px-2.5 py-1.5 text-xs font-medium text-zinc-200 hover:border-white/25 disabled:opacity-50"
+                            title={externalFavoriteKeys.has(key) ? 'Remove favourite' : 'Add to favourites'}
+                          >
+                            <Heart className={`h-3.5 w-3.5 ${externalFavoriteKeys.has(key) ? 'fill-current text-pink-400' : ''}`} />
+                            <span className="hidden sm:inline">{externalFavoriteKeys.has(key) ? 'Favourited' : 'Favourite'}</span>
+                          </button>
                           <button
                             type="button"
                             disabled={busy || item.inLibrary}
@@ -340,6 +354,16 @@ export default function YimlyDiscoverySection({
                       </button>
                     ) : (
                       <>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void onToggleExternalFavorite(track)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-white/10 px-2.5 py-1.5 text-xs font-medium text-zinc-200 hover:border-white/25 disabled:opacity-50"
+                          title={externalFavoriteKeys.has(`${track.provider}:${track.externalId}`) ? 'Remove favourite' : 'Add to favourites'}
+                        >
+                          <Heart className={`h-3.5 w-3.5 ${externalFavoriteKeys.has(`${track.provider}:${track.externalId}`) ? 'fill-current text-pink-400' : ''}`} />
+                          <span className="hidden sm:inline">{externalFavoriteKeys.has(`${track.provider}:${track.externalId}`) ? 'Favourited' : 'Favourite'}</span>
+                        </button>
                         <button
                           type="button"
                           disabled={busy || track.inLibrary}
