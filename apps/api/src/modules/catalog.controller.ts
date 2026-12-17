@@ -29,6 +29,7 @@ import {
   AddPlaylistSongsSchema,
   AddImportedPlaylistSongsSchema,
   BatchFavoritesSchema,
+  ExternalFavoriteSchema,
   CopyPlaylistSchema,
   CreateLibrarySchema,
   CreatePlaylistSchema,
@@ -1251,6 +1252,43 @@ export class CatalogController {
     }
     await this.ctx.catalogRepo.sharePlaylist(id, user.sub, uniqueShares);
     return { ok: true, shares: uniqueShares };
+  }
+
+  @Get('favorites/external')
+  async listExternalFavorites(@Req() req: Request) {
+    const user = await requireUser(this.ctx, req);
+    return { favorites: await this.ctx.catalogRepo.listExternalFavorites(user.sub) };
+  }
+
+  @Put('favorites/external')
+  async upsertExternalFavorite(@Req() req: Request, @Body() body: unknown) {
+    const user = await requireUser(this.ctx, req);
+    const input = ExternalFavoriteSchema.parse(body);
+    const favorite = await this.ctx.catalogRepo.upsertExternalFavorite({
+      userId: user.sub,
+      provider: input.provider,
+      externalId: input.externalId,
+      title: input.title,
+      artist: input.artist,
+      album: input.album ?? null,
+      artworkUrl: input.artworkUrl ?? null,
+      duration: input.duration,
+      externalUrl: input.externalUrl ?? null,
+      metadataJson: input.metadataJson ?? null,
+    });
+    return { ok: true, favorite };
+  }
+
+  @Delete('favorites/external/:provider/:externalId')
+  async removeExternalFavorite(
+    @Req() req: Request,
+    @Param('provider') provider: string,
+    @Param('externalId') externalId: string,
+  ) {
+    const user = await requireUser(this.ctx, req);
+    if (!provider.trim() || !externalId.trim()) throw new BadRequestException('Provider and external ID are required');
+    const removed = await this.ctx.catalogRepo.removeExternalFavorite(user.sub, provider, externalId);
+    return { ok: true, removed };
   }
 
   @Get('favorites')
