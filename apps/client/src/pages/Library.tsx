@@ -2819,7 +2819,7 @@ export default function Library() {
                 </div>
               </section>
             </div>
-          )}}
+          )}
         </>
       )}
 
