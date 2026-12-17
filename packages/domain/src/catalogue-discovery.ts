@@ -471,6 +471,7 @@ export class CatalogueDiscoveryService {
       let rawAlbums: DiscoveryItemDto[] = [];
       try {
         const releases = await this.fetchJson('https://api.deezer.com/editorial/0/releases?limit=' + limit);
+        if (releases?.error) throw new Error('Deezer refused the latest releases request');
         rawAlbums = (Array.isArray(releases?.data) ? releases.data : [])
           .map((row: any) => this.mapDeezerAlbum(row))
           .filter((item: DiscoveryItemDto | null): item is DiscoveryItemDto => Boolean(item));
@@ -480,6 +481,7 @@ export class CatalogueDiscoveryService {
       if (rawAlbums.length === 0) {
         try {
           const chart = await this.fetchJson('https://api.deezer.com/chart/0/albums?limit=' + limit);
+          if (chart?.error) throw new Error('Deezer refused the album chart request');
           rawAlbums = (Array.isArray(chart?.data) ? chart.data : [])
             .map((row: any) => this.mapDeezerAlbum(row))
             .filter((item: DiscoveryItemDto | null): item is DiscoveryItemDto => Boolean(item));
@@ -549,6 +551,7 @@ export class CatalogueDiscoveryService {
           const search = await this.fetchJson(
             'https://api.deezer.com/search/artist?q=' + encodeURIComponent(seed.name) + '&limit=8',
           );
+          if (search?.error) throw new Error('Deezer refused the artist search request');
           const exact = (Array.isArray(search?.data) ? search.data : []).find(
             (row: any) => normalizeSearchText(String(row?.name ?? '')) === seedKey,
           );
@@ -556,6 +559,7 @@ export class CatalogueDiscoveryService {
           const related = await this.fetchJson(
             'https://api.deezer.com/artist/' + encodeURIComponent(String(exact.id)) + '/related?limit=20',
           );
+          if (related?.error) throw new Error('Deezer refused the related artists request');
           items = (Array.isArray(related?.data) ? related.data : [])
             .map((row: any) => this.mapDeezerArtist(row))
             .filter((item: DiscoveryItemDto | null): item is DiscoveryItemDto => Boolean(item));
