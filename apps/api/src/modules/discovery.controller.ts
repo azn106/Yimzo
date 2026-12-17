@@ -94,6 +94,18 @@ export class DiscoveryController {
     return this.ctx.discoveryService.getDiscoveryHome(user.sub, { blockedArtists });
   }
 
+  @Get('discovery/latest-albums')
+  async getLatestAlbums(
+    @Req() req: Request,
+    @Query('limit') limitRaw?: string,
+  ) {
+    const user = await requireUser(this.ctx, req);
+    const parsedLimit = limitRaw ? Number.parseInt(limitRaw, 10) : 48;
+    const limit = Number.isFinite(parsedLimit) ? Math.max(1, Math.min(parsedLimit, 60)) : 48;
+    const { set: blockedArtists } = await this.getBlockedArtistsState(user.sub);
+    return this.ctx.discoveryService.getLatestAlbums(user.sub, { blockedArtists, limit });
+  }
+
   @Get('discovery/recommended-artists')
   async getRecommendedArtists(
     @Req() req: Request,
