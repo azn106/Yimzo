@@ -546,8 +546,11 @@ export class CatalogueDiscoveryService {
       const batch = seeds.slice(offset, offset + 4);
       const results = await Promise.allSettled(batch.map(async ([seedKey, seed]) => {
         const cacheKey = 'discovery:related-artists:' + seedKey;
-        let items = this.getCached<DiscoveryItemDto[]>(cacheKey);
-        if (!items) {
+        const cachedItems = this.getCached<DiscoveryItemDto[]>(cacheKey);
+        let items: DiscoveryItemDto[];
+        if (cachedItems) {
+          items = cachedItems;
+        } else {
           const search = await this.fetchJson(
             'https://api.deezer.com/search/artist?q=' + encodeURIComponent(seed.name) + '&limit=8',
           );
