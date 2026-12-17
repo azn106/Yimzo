@@ -10,6 +10,7 @@ import type {
 import type {
   DownloadTrackJobRecord,
   LibraryEntryRecord,
+  ListenEventRecord,
 } from '@yimsta/db';
 import { isValidArtworkUrl, normalizeSearchText } from '@yimsta/shared';
 import type { CatalogService, CatalogRepositoryPort } from './catalog-service.js';
@@ -455,6 +456,96 @@ export class CatalogueDiscoveryService {
       }
       return !this.isArtistBlocked(item.artist ?? item.subtitle, blockedArtists);
     });
+  }
+
+  async getRecommendedArtists(
+    userId: number,
+    options?: { blockedArtists?: Set<string>; limit?: number },
+  ): Promise<{ artists: DiscoveryItemDto[]; basedOn: number; cachedAt: string }> {
+    const limit = Math.max(1, Math.min(options?.limit ?? 36, 48));
+    const listens: ListenEventRecord[] = this.catalogRepo.listListenEvents
+      ? await this.catalogRepo.listListenEvents(userId)
+      : [];
+    const recent = [...listens]
+      .sort((a, b) => b.playedAt.getTime() - a.playedAt.getTime())
+      .slice(0, 50);
+    if (recent.length === 0) {
+      return { artists: [], basedOn: 0, cachedAt: new Date().toISOString() };
+    }
+
+    const now = Date.now();
+    const seedScores = new Map<string, { name: string; score: number; playedAt: number }>();
+    for (const listen of recent) {
+      const name = String(listen.artist ?? '').trim();
+      const key = normalizeSearchText(name);
+      if (!key) continue;
+      const playedAt = listen.playedAt.getTime();
+      const ageDays = Math.max(0, (now - playedAt) / 86_400_000);
+      const weight = Math.pow(0.5, ageDays / 45);
+      const previous = seedScores.get(key);
+      if (previous) {
+        previous.score += weight;
+        previous.playedAt = Math.max(previous.playedAt, playedAt);
+      } else {
+        seedScores.set(key, { name, score: weight, playedAt });
+      }
+    }
+
+    const seeds = [...seedScores.entries()]
+      .sort((a, b) => b[1].score - a[1].score || b[1].playedAt - a[1].playedAt)
+      .slice(0, 8);
+    const excluded = new Set(seedScores.keys());
+    const relatedBySeed: Array<{ seedKey: string; weight: number; items: DiscoveryItemDto[] }> = [];
+
+    // Keep provider traffic bounded while allowing several listening-history seeds.
+    for (let offset = 0; offset < seeds.length; offset += 4) {
+      const batch = seeds.slice(offset, offset + 4);
+      const results = await Promise.allSettled(batch.map(async ([seedKey, seed]) => {
+        const cacheKey = 'discovery:related-artists:' + seedKey;
+        let items = this.getCached<DiscoveryItemDto[]>(cacheKey);
+        if (!items) {
+          const search = await this.fetchJson(
+            'https://api.deezer.com/search/artist?q=' + encodeURIComponent(seed.name) + '&limit=8',
+          );
+          const exact = (Array.isArray(search?.data) ? search.data : []).find(
+            (row: any) => normalizeSearchText(String(row?.name ?? '')) === seedKey,
+          );
+          if (!exact?.id) return { seedKey, weight: seed.score, items: [] as DiscoveryItemDto[] };
+          const related = await this.fetchJson(
+            'https://api.deezer.com/artist/' + encodeURIComponent(String(exact.id)) + '/related?limit=20',
+          );
+          items = (Array.isArray(related?.data) ? related.data : [])
+            .map((row: any) => this.mapDeezerArtist(row))
+            .filter((item: DiscoveryItemDto | null): item is DiscoveryItemDto => Boolean(item));
+          this.setCached(cacheKey, items, 7 * 24 * 60 * 60 * 1000);
+        }
+        return { seedKey, weight: seed.score, items };
+      }));
+      for (const result of results) {
+        if (result.status === 'fulfilled') relatedBySeed.push(result.value);
+      }
+    }
+
+    const ranked = new Map<string, { item: DiscoveryItemDto; score: number; appearances: number }>();
+    for (const group of relatedBySeed) {
+      for (const item of group.items) {
+        const key = normalizeSearchText(item.title);
+        if (!key || excluded.has(key) || this.isArtistBlocked(item.title, options?.blockedArtists)) continue;
+        const current = ranked.get(item.externalId);
+        if (current) {
+          current.score += group.weight;
+          current.appearances += 1;
+        } else {
+          ranked.set(item.externalId, { item, score: group.weight, appearances: 1 });
+        }
+      }
+    }
+
+    const artists = [...ranked.values()]
+      .sort((a, b) => b.score - a.score || b.appearances - a.appearances || a.item.title.localeCompare(b.item.title))
+      .slice(0, limit)
+      .map(({ item }) => item);
+    return { artists, basedOn: recent.length, cachedAt: new Date().toISOString() };
   }
 
   async getDiscoveryHome(
