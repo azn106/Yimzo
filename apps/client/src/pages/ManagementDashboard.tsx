@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Activity, Library, Users, Download, ArrowRight, CheckCircle2, AlertCircle } from 'lucide-react';
+import {
+  Activity, AlertCircle, ArrowUpRight, AudioLines, CheckCircle2,
+  Download, HardDrive, Library, Music2, Server, Users,
+} from 'lucide-react';
 
 type DashboardData = {
   apiHealthy: boolean | null;
@@ -57,56 +60,131 @@ export default function ManagementDashboard() {
     return () => { active = false; };
   }, []);
 
-  const cards = [
-    { label: 'Songs in catalogue', value: data.songs, icon: Library, href: '/library' },
-    { label: 'Media libraries', value: data.libraries, icon: Activity, href: '/library' },
-    { label: 'Managed users', value: data.users, icon: Users, href: '/users' },
-    { label: 'Active download jobs', value: data.activeJobs, icon: Download, href: '/pipelines' },
+  const stats = [
+    { label: 'Songs in catalogue', value: data.songs, icon: Music2, note: 'Available in the shared catalogue', to: '/library' },
+    { label: 'Media libraries', value: data.libraries, icon: HardDrive, note: 'Configured storage locations', to: '/library' },
+    { label: 'Active jobs', value: data.activeJobs, icon: Activity, note: 'Downloads and processing in progress', to: '/pipelines' },
+    { label: 'Managed users', value: data.users, icon: Users, note: 'Accounts on this platform', to: '/users' },
+  ];
+
+  const actions = [
+    { title: 'Import music', description: 'Search for a track or paste a Spotify or YouTube link to start a download.', icon: Download, to: '/download', label: 'Open downloads' },
+    { title: 'Manage catalogue', description: 'Browse songs, artists, albums and playlists. Edit lyrics and replace audio.', icon: Library, to: '/library', label: 'Open catalogue' },
+    { title: 'Audio Studio', description: 'Monitor stem separation and manage Demucs processing jobs.', icon: AudioLines, to: '/pipelines', label: 'Open studio' },
   ];
 
   return (
-    <div className="min-h-full bg-[#0A0B10] px-5 py-8 sm:px-8">
-      <div className="mx-auto max-w-7xl space-y-8">
-        <header>
-          <p className="text-xs font-bold uppercase tracking-[0.2em] text-[#F472B6]">Yimzo Management</p>
-          <h1 className="mt-2 text-3xl font-black text-white">Dashboard</h1>
-          <p className="mt-2 text-sm text-zinc-400">Manage the shared music library, processing and platform users.</p>
-        </header>
-
-        <div className="flex items-center gap-3 rounded-2xl border border-white/10 bg-[#141622] px-5 py-4">
-          {data.apiHealthy === null ? <Activity className="h-5 w-5 text-zinc-400" /> : data.apiHealthy ? <CheckCircle2 className="h-5 w-5 text-emerald-400" /> : <AlertCircle className="h-5 w-5 text-red-400" />}
-          <div>
-            <p className="text-sm font-bold text-white">Yimzo Core API</p>
-            <p className="text-xs text-zinc-400">{data.apiHealthy === null ? 'Checking service health…' : data.apiHealthy ? 'Healthy' : 'Health check failed'}</p>
+    <div className="space-y-8">
+      <section className="relative isolate overflow-hidden rounded-3xl border border-white/[0.08] bg-[#121518] px-6 py-7 sm:px-8 sm:py-9">
+        <div className="pointer-events-none absolute -right-16 -top-24 -z-10 h-72 w-72 rounded-full bg-emerald-400/[0.09] blur-3xl" />
+        <div className="pointer-events-none absolute -bottom-32 right-1/3 -z-10 h-56 w-56 rounded-full bg-emerald-300/[0.05] blur-3xl" />
+        <div className="flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
+          <div className="max-w-2xl">
+            <p className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.2em] text-emerald-300">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+              Yimzo control centre
+            </p>
+            <h2 className="mt-3 text-3xl font-semibold tracking-tight text-white sm:text-4xl">Your audio workspace.</h2>
+            <p className="mt-3 max-w-xl text-sm leading-6 text-zinc-400">
+              Manage your shared music catalogue, bring new music in, and keep audio processing moving.
+            </p>
           </div>
+          <Link to="/download" className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-emerald-400 px-5 py-3 text-sm font-bold text-[#07140d] transition hover:bg-emerald-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-300">
+            <Download className="h-4 w-4" />
+            Import music
+            <ArrowUpRight className="h-4 w-4" />
+          </Link>
         </div>
+      </section>
 
-        {error && <p className="rounded-xl border border-red-500/20 bg-red-500/10 p-3 text-sm text-red-300">{error}</p>}
-
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          {cards.map(({ label, value, icon: Icon, href }) => (
-            <Link key={label} to={href} className="group rounded-2xl border border-white/10 bg-[#141622] p-5 transition hover:border-[#F472B6]/40 hover:bg-[#191B29]">
+      <section aria-label="Platform overview" className="space-y-3">
+        <div className="flex items-center justify-between">
+          <div>
+            <h3 className="text-sm font-semibold text-zinc-100">Platform overview</h3>
+            <p className="mt-1 text-xs text-zinc-500">Current catalogue and workload</p>
+          </div>
+          <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-600">Live snapshot</span>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          {stats.map(({ label, value, icon: Icon, note, to }) => (
+            <Link key={label} to={to} className="group rounded-2xl border border-white/[0.07] bg-[#111417] p-5 transition duration-200 hover:-translate-y-0.5 hover:border-emerald-400/30 hover:bg-[#141a18]">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold uppercase tracking-wider text-zinc-400">{label}</span>
-                <Icon className="h-5 w-5 text-[#F472B6]" />
+                <span className="text-xs font-medium text-zinc-400">{label}</span>
+                <span className="grid h-9 w-9 place-items-center rounded-xl border border-white/[0.07] bg-white/[0.035] text-emerald-300">
+                  <Icon className="h-4 w-4" />
+                </span>
               </div>
-              <p className="mt-5 text-3xl font-black tabular-nums text-white">{value}</p>
-              <span className="mt-4 inline-flex items-center gap-1 text-xs font-semibold text-zinc-400 group-hover:text-white">Open <ArrowRight className="h-3.5 w-3.5" /></span>
+              <p className="mt-5 text-3xl font-semibold tabular-nums tracking-tight text-white">{value.toLocaleString()}</p>
+              <div className="mt-2 flex items-center justify-between gap-2">
+                <span className="text-[11px] text-zinc-600">{note}</span>
+                <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-zinc-600 transition group-hover:text-emerald-300" />
+              </div>
             </Link>
           ))}
         </div>
+      </section>
 
-        <div className="grid gap-4 lg:grid-cols-2">
-          <Link to="/library" className="rounded-2xl border border-white/10 bg-[#141622] p-6 hover:border-[#F472B6]/40">
-            <h2 className="text-lg font-bold text-white">Library management</h2>
-            <p className="mt-2 text-sm text-zinc-400">Browse songs, artists, albums and playlists. Edit lyrics and manage audio processing.</p>
-          </Link>
-          <Link to="/pipelines" className="rounded-2xl border border-white/10 bg-[#141622] p-6 hover:border-[#F472B6]/40">
-            <h2 className="text-lg font-bold text-white">Pipelines</h2>
-            <p className="mt-2 text-sm text-zinc-400">View download and processing workflow tools.</p>
-          </Link>
+      <section className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_300px]">
+        <div className="space-y-3">
+          <div>
+            <h3 className="text-sm font-semibold text-zinc-100">Workspace</h3>
+            <p className="mt-1 text-xs text-zinc-500">Jump back into the tools you use most.</p>
+          </div>
+          <div className="grid gap-3 lg:grid-cols-3">
+            {actions.map(({ title, description, icon: Icon, to, label }) => (
+              <Link key={title} to={to} className="group flex min-h-48 flex-col rounded-2xl border border-white/[0.07] bg-[#111417] p-5 transition hover:border-emerald-400/25 hover:bg-[#141a18]">
+                <span className="grid h-10 w-10 place-items-center rounded-xl border border-emerald-300/15 bg-emerald-300/[0.07] text-emerald-300">
+                  <Icon className="h-[18px] w-[18px]" />
+                </span>
+                <h4 className="mt-5 text-sm font-semibold text-zinc-100">{title}</h4>
+                <p className="mt-2 flex-1 text-xs leading-5 text-zinc-500">{description}</p>
+                <span className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-300">
+                  {label}<ArrowUpRight className="h-3.5 w-3.5 transition group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
+                </span>
+              </Link>
+            ))}
+          </div>
         </div>
-      </div>
+
+        <aside className="space-y-3">
+          <div>
+            <h3 className="text-sm font-semibold text-zinc-100">System status</h3>
+            <p className="mt-1 text-xs text-zinc-500">Core service connectivity</p>
+          </div>
+          <div className="rounded-2xl border border-white/[0.07] bg-[#111417] p-5">
+            <div className="flex items-center gap-3">
+              <span className={`grid h-10 w-10 place-items-center rounded-xl border ${
+                data.apiHealthy === null ? 'border-white/10 bg-white/[0.04] text-zinc-400'
+                  : data.apiHealthy ? 'border-emerald-300/20 bg-emerald-300/[0.08] text-emerald-300'
+                    : 'border-rose-300/20 bg-rose-300/[0.08] text-rose-300'
+              }`}>
+                {data.apiHealthy === null ? <Server className="h-4 w-4" /> : data.apiHealthy ? <CheckCircle2 className="h-4 w-4" /> : <AlertCircle className="h-4 w-4" />}
+              </span>
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-zinc-100">Yimzo Core API</p>
+                <p className={`mt-0.5 text-xs ${
+                  data.apiHealthy === null ? 'text-zinc-500' : data.apiHealthy ? 'text-emerald-300' : 'text-rose-300'
+                }`}>
+                  {data.apiHealthy === null ? 'Checking service health…' : data.apiHealthy ? 'Connected and responding' : 'Health check failed'}
+                </p>
+              </div>
+            </div>
+            <div className="my-5 h-px bg-white/[0.07]" />
+            <div className="flex items-start gap-2.5 text-xs leading-5 text-zinc-500">
+              <Activity className="mt-0.5 h-3.5 w-3.5 shrink-0 text-zinc-600" />
+              <span>Service health is checked when this dashboard loads.</span>
+            </div>
+            {error && (
+              <p role="alert" className="mt-4 rounded-xl border border-rose-400/15 bg-rose-400/[0.06] p-3 text-xs text-rose-300">
+                {error}
+              </p>
+            )}
+          </div>
+          <Link to="/settings" className="flex items-center justify-between rounded-2xl border border-white/[0.07] bg-[#111417] px-4 py-3 text-xs font-semibold text-zinc-400 transition hover:border-white/15 hover:text-zinc-100">
+            Platform settings <ArrowUpRight className="h-4 w-4" />
+          </Link>
+        </aside>
+      </section>
     </div>
   );
 }
