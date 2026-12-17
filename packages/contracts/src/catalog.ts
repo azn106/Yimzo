@@ -288,3 +288,59 @@ export const DownloadCollectionSchema = z.object({
 });
 export type DownloadCollectionRequest = z.infer<typeof DownloadCollectionSchema>;
 
+export const UpdateSongMetadataSchema = z.object({
+  title: z.string().trim().min(1).max(300).optional(),
+  artist: z.string().trim().min(1).max(300).optional(),
+  artists: z.array(z.string().trim().min(1).max(200)).min(1).max(20).optional(),
+  album: z.string().trim().max(300).nullable().optional(),
+  albumArtist: z.string().trim().max(300).nullable().optional(),
+  trackNumber: z.coerce.number().int().min(1).max(999).nullable().optional(),
+  discNumber: z.coerce.number().int().min(1).max(99).nullable().optional(),
+  year: z.coerce.number().int().min(1900).max(2100).nullable().optional(),
+  releaseDate: z.string().trim().max(32).nullable().optional(),
+  genre: z.string().trim().max(120).nullable().optional(),
+  isrc: z.string().trim().max(64).nullable().optional(),
+  writeTags: z.boolean().optional().default(true),
+});
+export type UpdateSongMetadataRequest = z.infer<typeof UpdateSongMetadataSchema>;
+
+export const UpdateSongVisibilitySchema = z.object({
+  isHidden: z.boolean(),
+});
+export type UpdateSongVisibilityRequest = z.infer<typeof UpdateSongVisibilitySchema>;
+
+export const ArtworkSourceUrlSchema = z.object({
+  url: z.string().trim().url().max(2048),
+});
+export type ArtworkSourceUrlRequest = z.infer<typeof ArtworkSourceUrlSchema>;
+
+export const CopyPlaylistSchema = z.object({
+  name: z.string().trim().min(1).max(100).optional(),
+});
+export type CopyPlaylistRequest = z.infer<typeof CopyPlaylistSchema>;
+
+export const BatchFavoritesSchema = z.object({
+  add: z.array(z.coerce.number().int().positive()).max(500).optional(),
+  remove: z.array(z.coerce.number().int().positive()).max(500).optional(),
+  songIds: z.array(z.coerce.number().int().positive()).max(1000).optional(),
+});
+export type BatchFavoritesRequest = z.infer<typeof BatchFavoritesSchema>;
+
+export const BlockedArtistRequestSchema = z.object({
+  artist: z.string().trim().min(1).max(200),
+});
+export type BlockedArtistRequest = z.infer<typeof BlockedArtistRequestSchema>;
+
+export const RecordListenSchema = z.object({
+  playId: z.string().trim().min(1).max(128).optional(),
+  songId: z.coerce.number().int().positive().nullable().optional(),
+  title: z.string().trim().min(1).max(300),
+  artist: z.string().trim().min(1).max(300),
+  album: z.string().trim().max(300).nullable().optional(),
+  genre: z.string().trim().max(120).nullable().optional(),
+  durationSeconds: z.coerce.number().int().min(0).max(86400).default(0),
+  playedAt: z.string().datetime().optional(),
+});
+export type RecordListenRequest = z.infer<typeof RecordListenSchema>;
+
+

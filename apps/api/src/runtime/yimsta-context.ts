@@ -105,6 +105,15 @@ export interface YimstaSettingsStore {
   }>;
   getLyricsAppearance(): Promise<Record<string, unknown>>;
   setLyricsAppearance(settings: Record<string, unknown>): Promise<Record<string, unknown>>;
+  getUserScopedSetting<T>(key: string, fallback: T): Promise<T>;
+  setUserScopedSetting<T>(key: string, value: T): Promise<T>;
+  updateUserScopedSetting<T>(
+    key: string,
+    fallback: T,
+    updater: (current: T) => Promise<T> | T,
+  ): Promise<T>;
+  isDownloadQueuePaused(): Promise<boolean>;
+  setDownloadQueuePaused(paused: boolean): Promise<boolean>;
 }
 
 export interface YimstaContext {
@@ -207,12 +216,40 @@ function createSettingsStore(
     }
   };
 
+  const scopedMutexes = new Map<string, Promise<unknown>>();
+  const withKeyLock = async <T>(key: string, fn: () => Promise<T>): Promise<T> => {
+    const prev = scopedMutexes.get(key) ?? Promise.resolve();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const chain = prev.catch(() => {}).then(() => gate);
+    scopedMutexes.set(key, chain);
+    await prev.catch(() => {});
+    try {
+      return await fn();
+    } finally {
+      release();
+      if (scopedMutexes.get(key) === chain) {
+        scopedMutexes.delete(key);
+      }
+    }
+  };
+
+  const isHiddenInternalSettingKey = (key: string): boolean =>
+    key === 'downloader_concurrency' ||
+    key === 'downloaderConcurrency' ||
+    key === 'app_urls' ||
+    key === 'downloadQueuePaused' ||
+    key.startsWith('discover:blocked:') ||
+    key.startsWith('stats:listens:');
+
   return {
     async getAll() {
       if (mode === 'memory' && memoryStore) {
         const out: Record<string, unknown> = {};
         for (const [k, v] of memoryStore.data.settings.entries()) {
-          if (k !== 'downloader_concurrency' && k !== 'app_urls') out[k] = structuredClone(v);
+          if (!isHiddenInternalSettingKey(k)) out[k] = structuredClone(v);
         }
         out.downloader = await this.getDownloaderSettings();
         out.karaokeDefaults = await this.getKaraokeDefaults();
@@ -222,7 +259,7 @@ function createSettingsStore(
       const res = await dbHandle!.query('SELECT key, value FROM settings');
       const out: Record<string, unknown> = {};
       for (const r of res.rows) {
-        if (r.key !== 'downloader_concurrency' && r.key !== 'app_urls') out[r.key] = r.value;
+        if (!isHiddenInternalSettingKey(String(r.key))) out[r.key] = r.value;
       }
       out.downloader = await this.getDownloaderSettings();
       out.karaokeDefaults = await this.getKaraokeDefaults();
@@ -232,7 +269,7 @@ function createSettingsStore(
 
     async setMany(entries) {
       for (const [k, v] of Object.entries(entries)) {
-        if (k === 'downloader_concurrency' || k === 'downloaderConcurrency' || k === 'app_urls') continue;
+        if (isHiddenInternalSettingKey(k)) continue;
         if (k === 'downloader' && typeof v === 'object' && v !== null) {
           await this.setDownloaderSettings(v);
         } else {
@@ -314,6 +351,43 @@ function createSettingsStore(
     async setLyricsAppearance(settings) {
       await writeKey('lyricsAppearance', settings);
       return settings;
+    },
+
+    async getUserScopedSetting<T>(key: string, fallback: T): Promise<T> {
+      const raw = await readKey(key);
+      return raw === undefined || raw === null ? structuredClone(fallback) : structuredClone(raw as T);
+    },
+
+    async setUserScopedSetting<T>(key: string, value: T): Promise<T> {
+      return withKeyLock(key, async () => {
+        await writeKey(key, value);
+        return structuredClone(value);
+      });
+    },
+
+    async updateUserScopedSetting<T>(
+      key: string,
+      fallback: T,
+      updater: (current: T) => Promise<T> | T,
+    ): Promise<T> {
+      return withKeyLock(key, async () => {
+        const raw = await readKey(key);
+        const current =
+          raw === undefined || raw === null ? structuredClone(fallback) : structuredClone(raw as T);
+        const next = await updater(current);
+        await writeKey(key, next);
+        return structuredClone(next);
+      });
+    },
+
+    async isDownloadQueuePaused() {
+      const raw = await readKey('downloadQueuePaused');
+      return raw === true;
+    },
+
+    async setDownloadQueuePaused(paused: boolean) {
+      await writeKey('downloadQueuePaused', Boolean(paused));
+      return Boolean(paused);
     },
   };
 }
@@ -548,6 +622,10 @@ export async function createYimstaContext(
           async hasDownloadTrackJob(trackJobId: string) {
             return Boolean(await downloadQueue!.getJob(trackJobId));
           },
+          async removeDownloadTrackJob(trackJobId: string) {
+            const job = await downloadQueue!.getJob(trackJobId);
+            await job?.remove().catch(() => {});
+          },
           async enqueueReplacement(replacementJobId: string, type = 'replace_audio') {
             const jobName =
               type === 'replace_instrumental' ? 'replace-instrumental' : 'replace-audio';
@@ -580,6 +658,12 @@ export async function createYimstaContext(
     dbHandle,
     config.storage.musixmatchTokenPath,
   );
+  if (downloadQueue) {
+    const paused = await settingsStore.isDownloadQueuePaused().catch(() => false);
+    if (paused) {
+      await downloadQueue.pause().catch(() => {});
+    }
+  }
   const rateLimiter = new SlidingWindowRateLimiter(30, 60_000);
 
   const ctx: YimstaContext = {

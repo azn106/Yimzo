@@ -984,6 +984,13 @@ async function atomicInstallFile(stagedPath: string, destinationPath: string): P
  * stores immutable versioned assets, and emits transactional outbox events ONLY.
  * NEVER directly mutates room queue or session tables.
  */
+export class DownloadQueuePausedError extends Error {
+  constructor(public readonly trackJobId: string) {
+    super(`Download queue is paused; deferring track job ${trackJobId}`);
+    this.name = 'DownloadQueuePausedError';
+  }
+}
+
 export class TrackPipelineProcessor {
   private readonly activeAbortControllers = new Set<AbortController>();
   private readonly artworkResolver: SongArtworkResolver;
@@ -1017,6 +1024,7 @@ export class TrackPipelineProcessor {
       /** Legacy compatibility flag; artwork is now best-effort and never blocks a valid audio asset. */
       requireEmbeddedArtwork?: boolean;
       sampleAudioPath?: string;
+      isQueuePaused?: () => Promise<boolean>;
     },
   ) {
     this.artworkResolver = new SongArtworkResolver({
@@ -1644,7 +1652,7 @@ export class TrackPipelineProcessor {
 
   async processTrackJob(
     trackJobId: string,
-    opts?: { signal?: AbortSignal; attemptNumber?: number },
+    opts?: { signal?: AbortSignal; attemptNumber?: number; throwOnQueuePaused?: boolean },
   ): Promise<void> {
     const initial = await this.findTrackWithJob(trackJobId);
     if (!initial) return;
@@ -1653,6 +1661,20 @@ export class TrackPipelineProcessor {
       return;
     }
     if (initial.jobStatus === 'cancelled' || initial.track.status !== 'queued') {
+      return;
+    }
+
+    const paused =
+      (await this.deps.isQueuePaused?.().catch(() => false)) ||
+      (await this.deps.pipelineRepo.isDownloadQueuePaused?.().catch(() => false));
+    if (paused) {
+      this.deps.logger.info(
+        { trackJobId: initial.track.id, downloadJobId: initial.track.downloadJobId },
+        'Download queue is paused; leaving track queued without processing',
+      );
+      if (opts?.throwOnQueuePaused) {
+        throw new DownloadQueuePausedError(initial.track.id);
+      }
       return;
     }
 

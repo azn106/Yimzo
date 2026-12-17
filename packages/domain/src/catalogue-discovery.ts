@@ -427,7 +427,40 @@ export class CatalogueDiscoveryService {
     };
   }
 
-  async getDiscoveryHome(userId: number): Promise<DiscoveryHomePayload> {
+  private isArtistBlocked(name: string | undefined | null, blockedArtists?: Set<string>): boolean {
+    if (!blockedArtists || blockedArtists.size === 0 || !name) return false;
+    return blockedArtists.has(normalizeSearchText(name));
+  }
+
+  private filterBlockedSongs(
+    items: DiscoveryTrackRow[],
+    blockedArtists?: Set<string>,
+  ): DiscoveryTrackRow[] {
+    if (!blockedArtists || blockedArtists.size === 0) return items;
+    return items.filter(
+      (item) =>
+        !this.isArtistBlocked(item.artist ?? item.subtitle, blockedArtists) &&
+        !(item.artists ?? []).some((a) => this.isArtistBlocked(a, blockedArtists)),
+    );
+  }
+
+  private filterBlockedEntities(
+    items: DiscoveryItemDto[],
+    blockedArtists?: Set<string>,
+  ): DiscoveryItemDto[] {
+    if (!blockedArtists || blockedArtists.size === 0) return items;
+    return items.filter((item) => {
+      if (item.type === 'artist') {
+        return !this.isArtistBlocked(item.title, blockedArtists);
+      }
+      return !this.isArtistBlocked(item.artist ?? item.subtitle, blockedArtists);
+    });
+  }
+
+  async getDiscoveryHome(
+    userId: number,
+    options?: { blockedArtists?: Set<string> },
+  ): Promise<DiscoveryHomePayload> {
     const overlay = await this.getUserOverlayData(userId);
     const cacheKey = 'discovery:home:v1';
     let rawHome = this.getCached<{
@@ -529,14 +562,23 @@ export class CatalogueDiscoveryService {
     }
 
     const recentlyAdded = [...overlay.localSongs]
+      .filter((song) => !this.isArtistBlocked(song.artist, options?.blockedArtists))
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id - a.id)
       .slice(0, 12);
 
     return {
-      trendingTracks: rawHome.trendingTracks.map((item) => this.annotateSongItem(item, overlay)),
-      popularAlbums: rawHome.popularAlbums.map((item) => this.annotateEntityItem(item, overlay)),
-      featuredArtists: rawHome.featuredArtists.map((item) => this.annotateEntityItem(item, overlay)),
-      curatedPlaylists: rawHome.curatedPlaylists.map((item) => this.annotateEntityItem(item, overlay)),
+      trendingTracks: this.filterBlockedSongs(rawHome.trendingTracks, options?.blockedArtists).map((item) =>
+        this.annotateSongItem(item, overlay),
+      ),
+      popularAlbums: this.filterBlockedEntities(rawHome.popularAlbums, options?.blockedArtists).map((item) =>
+        this.annotateEntityItem(item, overlay),
+      ),
+      featuredArtists: this.filterBlockedEntities(rawHome.featuredArtists, options?.blockedArtists).map((item) =>
+        this.annotateEntityItem(item, overlay),
+      ),
+      curatedPlaylists: this.filterBlockedEntities(rawHome.curatedPlaylists, options?.blockedArtists).map((item) =>
+        this.annotateEntityItem(item, overlay),
+      ),
       recentlyAdded,
       providerWarnings: rawHome.providerWarnings,
       cachedAt: rawHome.cachedAt,
@@ -547,6 +589,7 @@ export class CatalogueDiscoveryService {
     userId: number,
     query: string,
     typeFilter?: DiscoveryEntityType,
+    options?: { blockedArtists?: Set<string> },
   ): Promise<{
     localSongs: SongDto[];
     localArtists: ReturnType<CatalogService['toArtistDto']>[];
@@ -676,14 +719,203 @@ export class CatalogueDiscoveryService {
     }
 
     return {
-      localSongs,
-      localArtists,
-      localAlbums,
-      catalogueSongs: cachedExt.songs.map((item) => this.annotateSongItem(item, overlay)),
-      catalogueAlbums: cachedExt.albums.map((item) => this.annotateEntityItem(item, overlay)),
-      catalogueArtists: cachedExt.artists.map((item) => this.annotateEntityItem(item, overlay)),
-      cataloguePlaylists: cachedExt.playlists.map((item) => this.annotateEntityItem(item, overlay)),
+      localSongs: localSongs.filter((song) => !this.isArtistBlocked(song.artist, options?.blockedArtists)),
+      localArtists: localArtists.filter((artist) => !this.isArtistBlocked(artist.name, options?.blockedArtists)),
+      localAlbums: localAlbums.filter((album) => !this.isArtistBlocked(album.artistName, options?.blockedArtists)),
+      catalogueSongs: this.filterBlockedSongs(cachedExt.songs, options?.blockedArtists).map((item) =>
+        this.annotateSongItem(item, overlay),
+      ),
+      catalogueAlbums: this.filterBlockedEntities(cachedExt.albums, options?.blockedArtists).map((item) =>
+        this.annotateEntityItem(item, overlay),
+      ),
+      catalogueArtists: this.filterBlockedEntities(cachedExt.artists, options?.blockedArtists).map((item) =>
+        this.annotateEntityItem(item, overlay),
+      ),
+      cataloguePlaylists: this.filterBlockedEntities(cachedExt.playlists, options?.blockedArtists).map((item) =>
+        this.annotateEntityItem(item, overlay),
+      ),
       providerWarnings: cachedExt.providerWarnings,
+    };
+  }
+
+  async getTrackPreview(params: {
+    artist: string;
+    title: string;
+    duration?: number;
+  }): Promise<{
+    previewUrl: string | null;
+    provider: 'deezer' | 'itunes' | null;
+    matchedTitle: string | null;
+    matchedArtist: string | null;
+    artworkUrl: string | null;
+  }> {
+    const q = `${params.artist.trim()} ${params.title.trim()}`.trim();
+    if (!q) {
+      return { previewUrl: null, provider: null, matchedTitle: null, matchedArtist: null, artworkUrl: null };
+    }
+    const cacheKey = `discovery:preview:${normalizeSearchText(params.artist)}:${normalizeSearchText(params.title)}`;
+    const cached = this.getCached<{
+      previewUrl: string | null;
+      provider: 'deezer' | 'itunes' | null;
+      matchedTitle: string | null;
+      matchedArtist: string | null;
+      artworkUrl: string | null;
+    }>(cacheKey);
+    if (cached) return cached;
+
+    try {
+      const deezer = await this.fetchJson(`https://api.deezer.com/search/track?q=${encodeURIComponent(q)}&limit=8`);
+      const items = Array.isArray(deezer?.data) ? deezer.data : [];
+      for (const raw of items) {
+        const mapped = this.mapDeezerTrack(raw);
+        if (mapped?.previewUrl) {
+          const result = {
+            previewUrl: mapped.previewUrl,
+            provider: 'deezer' as const,
+            matchedTitle: mapped.title,
+            matchedArtist: mapped.artist ?? mapped.subtitle,
+            artworkUrl: mapped.artworkUrl,
+          };
+          return this.setCached(cacheKey, result, SEARCH_CACHE_TTL_MS);
+        }
+      }
+    } catch {
+      // Fall back to iTunes
+    }
+
+    try {
+      const itunes = await this.fetchJson(
+        `https://itunes.apple.com/search?term=${encodeURIComponent(q)}&entity=song&limit=6`,
+      );
+      const rows = Array.isArray(itunes?.results) ? itunes.results : [];
+      for (const r of rows) {
+        if (typeof r?.previewUrl === 'string' && r.previewUrl.startsWith('https://')) {
+          const result = {
+            previewUrl: r.previewUrl,
+            provider: 'itunes' as const,
+            matchedTitle: r.trackName ? String(r.trackName) : null,
+            matchedArtist: r.artistName ? String(r.artistName) : null,
+            artworkUrl: upgradeItunesArtwork(r.artworkUrl100),
+          };
+          return this.setCached(cacheKey, result, SEARCH_CACHE_TTL_MS);
+        }
+      }
+    } catch {
+      // No preview available
+    }
+
+    return { previewUrl: null, provider: null, matchedTitle: null, matchedArtist: null, artworkUrl: null };
+  }
+
+  async getSimilarTracks(
+    userId: number,
+    params: { artist: string; title: string; provider?: DiscoveryProvider; externalId?: string; limit?: number },
+    options?: { blockedArtists?: Set<string> },
+  ): Promise<{
+    seed: { artist: string; title: string };
+    tracks: DiscoveryTrackRow[];
+    providerWarnings: string[];
+  }> {
+    const limit = Math.max(1, Math.min(params.limit ?? 15, 30));
+    const overlay = await this.getUserOverlayData(userId);
+    const providerWarnings: string[] = [];
+    const seenKeys = new Set<string>();
+    const rawTracks: DiscoveryTrackRow[] = [];
+    const seedTitleNorm = normalizeSearchText(params.title);
+    const seedArtistNorm = normalizeSearchText(params.artist);
+
+    const pushUnique = (track: DiscoveryTrackRow | null) => {
+      if (!track) return;
+      const tNorm = normalizeSearchText(track.title);
+      const aNorm = normalizeSearchText(track.artist ?? track.subtitle);
+      if (tNorm === seedTitleNorm && aNorm === seedArtistNorm) return;
+      const dedupeKey = `${tNorm}::${aNorm}`;
+      if (seenKeys.has(dedupeKey)) return;
+      seenKeys.add(dedupeKey);
+      rawTracks.push(track);
+    };
+
+    try {
+      let artistId: string | null = params.provider === 'deezer' ? null : null;
+      if (!artistId && params.artist.trim()) {
+        const artistSearch = await this.fetchJson(
+          `https://api.deezer.com/search/artist?q=${encodeURIComponent(params.artist.trim())}&limit=3`,
+        );
+        if (artistSearch?.data?.[0]?.id) {
+          artistId = String(artistSearch.data[0].id);
+        }
+      }
+
+      if (artistId) {
+        const [relatedRes, topRes] = await Promise.allSettled([
+          this.fetchJson(`https://api.deezer.com/artist/${encodeURIComponent(artistId)}/related?limit=6`),
+          this.fetchJson(`https://api.deezer.com/artist/${encodeURIComponent(artistId)}/top?limit=10`),
+        ]);
+        if (relatedRes.status === 'fulfilled' && Array.isArray(relatedRes.value?.data)) {
+          const relArtists = relatedRes.value.data.slice(0, 4);
+          const relTops = await Promise.allSettled(
+            relArtists.map((a: any) =>
+              this.fetchJson(`https://api.deezer.com/artist/${encodeURIComponent(String(a.id))}/top?limit=5`),
+            ),
+          );
+          for (const res of relTops) {
+            if (res.status === 'fulfilled' && Array.isArray(res.value?.data)) {
+              for (const t of res.value.data) pushUnique(this.mapDeezerTrack(t));
+            }
+          }
+        }
+        if (topRes.status === 'fulfilled' && Array.isArray(topRes.value?.data)) {
+          for (const t of topRes.value.data) pushUnique(this.mapDeezerTrack(t));
+        }
+      }
+    } catch {
+      providerWarnings.push('External similar-tracks provider unavailable; falling back to local library.');
+    }
+
+    if (rawTracks.length < limit) {
+      for (const song of overlay.localSongs) {
+        if (rawTracks.length >= limit) break;
+        if (
+          normalizeSearchText(song.title) === seedTitleNorm &&
+          normalizeSearchText(song.artist) === seedArtistNorm
+        ) {
+          continue;
+        }
+        pushUnique({
+          id: `local:song:${song.id}`,
+          type: 'song',
+          provider: 'local',
+          externalId: String(song.id),
+          title: song.title,
+          subtitle: song.artist,
+          artist: song.artist,
+          artists: song.artists.map((a) => a.name),
+          album: song.album,
+          artworkUrl: song.artworkUrl,
+          duration: song.duration,
+          releaseYear: song.year ?? null,
+          isrc: song.isrc ?? null,
+          versionTag: extractVersionSignature(song.title).tag,
+          state: resolveCatalogueItemState({ localSong: song }),
+          inLibrary: true,
+          localSongId: song.id,
+          localArtistId: song.artistId,
+          localAlbumId: song.albumId,
+          hasOriginal: song.hasOriginal,
+          hasInstrumental: song.hasInstrumental,
+          hasVocal: song.hasVocal,
+        });
+      }
+    }
+
+    const filtered = this.filterBlockedSongs(rawTracks, options?.blockedArtists)
+      .slice(0, limit)
+      .map((item) => this.annotateSongItem(item, overlay));
+
+    return {
+      seed: { artist: params.artist, title: params.title },
+      tracks: filtered,
+      providerWarnings,
     };
   }
 

@@ -19,11 +19,16 @@ import {
   Query,
   Req,
   Res,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import type { Request, Response } from 'express';
 import {
   AddPlaylistSongsSchema,
   AddImportedPlaylistSongsSchema,
+  BatchFavoritesSchema,
+  CopyPlaylistSchema,
   CreateLibrarySchema,
   CreatePlaylistSchema,
   ImportPlaylistSchema,
@@ -33,9 +38,12 @@ import {
   CatalogPageQuerySchema,
   type SongDto,
   UpdatePlaylistSchema,
+  UpdateSongMetadataSchema,
+  UpdateSongVisibilitySchema,
 } from '@yimsta/contracts';
 import { DomainAuthError, validateMediaLibraryPath } from '@yimsta/domain';
 import { extractGuestToken, requireAdmin, requireUser, tryOptionalUser } from '../runtime/auth-guards.js';
+import { extractUploadedArtworkPayload } from '../runtime/safe-url-artwork.js';
 import { YIMSTA_CONTEXT, type YimstaContext } from '../runtime/yimsta-context.js';
 
 const PLAYLIST_ARTWORK_HOSTS = [
@@ -264,6 +272,14 @@ export class CatalogController {
     };
   }
 
+  @Get('songs/hidden')
+  async listHiddenSongs(@Req() req: Request) {
+    await requireAdmin(this.ctx, req);
+    const hidden = await this.ctx.catalogService.listHiddenSongs();
+    const songs = await Promise.all(hidden.map((song) => this.withStemAvailability(song)));
+    return { songs };
+  }
+
   @Get('songs/:id')
   async getSong(@Req() req: Request, @Param('id', ParseIntPipe) id: number) {
     const user = await tryOptionalUser(this.ctx, req);
@@ -283,6 +299,80 @@ export class CatalogController {
     const song = await this.ctx.catalogRepo.findSongById(id);
     if (!song || song.isHidden) throw new NotFoundException(`Song ${id} not found`);
     return { song: await this.withStemAvailability(await this.ctx.catalogService.toSongDto(song)) };
+  }
+
+  @Patch('songs/:id')
+  async updateSongMetadata(
+    @Req() req: Request,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: unknown,
+  ) {
+    await requireAdmin(this.ctx, req);
+    const input = UpdateSongMetadataSchema.parse(body);
+    const updated = await this.ctx.catalogService.updateSongMetadataAndTags(id, input);
+    if (!updated) throw new NotFoundException(`Song ${id} not found`);
+    return {
+      song: await this.withStemAvailability(updated.song),
+      tagsSynced: updated.tagsSynced,
+    };
+  }
+
+  @Patch('songs/:id/visibility')
+  async updateSongVisibility(
+    @Req() req: Request,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: unknown,
+  ) {
+    await requireAdmin(this.ctx, req);
+    const input = UpdateSongVisibilitySchema.parse(body);
+    const song = await this.ctx.catalogService.setSongHidden(id, input.isHidden);
+    if (!song) throw new NotFoundException(`Song ${id} not found`);
+    return {
+      song: await this.withStemAvailability(song),
+      isHidden: input.isHidden,
+    };
+  }
+
+  @Get('songs/:id/versions')
+  async getSongVersions(@Req() req: Request, @Param('id', ParseIntPipe) id: number) {
+    const user = await tryOptionalUser(this.ctx, req);
+    if (!user) {
+      const guestJwt = extractGuestToken(req);
+      if (!guestJwt) {
+        await requireUser(this.ctx, req);
+      } else {
+        const claims = this.ctx.authService.verifyGuestToken(guestJwt);
+        await this.ctx.sessionCoordinator.assertValidGuestController(
+          claims.sessionId,
+          claims.controllerId,
+          claims.jti,
+        );
+      }
+    }
+    const song = await this.ctx.catalogRepo.findSongById(id);
+    if (!song || (song.isHidden && user?.role !== 'admin')) {
+      throw new NotFoundException(`Song ${id} not found`);
+    }
+    const assets = await this.ctx.mediaRepo.listAssetsBySong(id);
+    const versions = await this.ctx.catalogService.getSongVersions(id, assets);
+    if (!versions) throw new NotFoundException(`Song ${id} not found`);
+    return versions;
+  }
+
+  @Post('songs/:id/artwork')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 5 * 1024 * 1024, files: 1 } }))
+  async uploadSongArtwork(
+    @Req() req: Request,
+    @Param('id', ParseIntPipe) id: number,
+    @UploadedFile() file?: { buffer?: Buffer; mimetype?: string },
+  ) {
+    await requireAdmin(this.ctx, req);
+    const existing = await this.ctx.catalogRepo.findSongById(id);
+    if (!existing) throw new NotFoundException(`Song ${id} not found`);
+    const payload = await extractUploadedArtworkPayload(req, file);
+    const song = await this.ctx.catalogService.setSongArtwork(id, payload.buffer, payload.mime);
+    if (!song) throw new NotFoundException(`Song ${id} not found`);
+    return { song: await this.withStemAvailability(song) };
   }
 
   @Delete('songs/:id')
@@ -594,6 +684,14 @@ export class CatalogController {
     res.sendFile(resolved);
   }
 
+  @Get('artists/:id/artwork/search')
+  async searchArtistArtwork(@Req() req: Request, @Param('id', ParseIntPipe) id: number) {
+    await requireAdmin(this.ctx, req);
+    const result = await this.ctx.catalogService.searchArtistArtwork(id);
+    if (!result) throw new NotFoundException(`Artist ${id} not found`);
+    return result;
+  }
+
   @Get('artists/:id/artwork')
   async getArtistArtwork(@Param('id', ParseIntPipe) id: number, @Res() res: Response) {
     const artist = await this.ctx.catalogRepo.getArtistById(id);
@@ -612,6 +710,35 @@ export class CatalogController {
     res.setHeader('Cache-Control', 'private, max-age=3600');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.sendFile(resolved);
+  }
+
+  @Post('artists/:id/artwork')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 5 * 1024 * 1024, files: 1 } }))
+  async uploadArtistArtwork(
+    @Req() req: Request,
+    @Param('id', ParseIntPipe) id: number,
+    @UploadedFile() file?: { buffer?: Buffer; mimetype?: string },
+  ) {
+    await requireAdmin(this.ctx, req);
+    const existing = await this.ctx.catalogRepo.getArtistById(id);
+    if (!existing) throw new NotFoundException(`Artist ${id} not found`);
+    const payload = await extractUploadedArtworkPayload(req, file);
+    const artist = await this.ctx.catalogService.setArtistArtwork(id, payload.buffer, {
+      mime: payload.mime,
+      source: payload.sourceUrl ? 'manual_url' : 'manual_upload',
+      sourceUrl: payload.sourceUrl ?? null,
+    });
+    if (!artist) throw new NotFoundException(`Artist ${id} not found`);
+    return { artist };
+  }
+
+  @Delete('artists/:id/artwork')
+  @HttpCode(200)
+  async deleteArtistArtwork(@Req() req: Request, @Param('id', ParseIntPipe) id: number) {
+    await requireAdmin(this.ctx, req);
+    const artist = await this.ctx.catalogService.clearArtistArtwork(id);
+    if (!artist) throw new NotFoundException(`Artist ${id} not found`);
+    return { ok: true, artist };
   }
 
   @Get('albums/:id/artwork')
@@ -640,6 +767,22 @@ export class CatalogController {
     res.setHeader('Cache-Control', 'private, max-age=3600');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.sendFile(resolved);
+  }
+
+  @Post('albums/:id/artwork')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 5 * 1024 * 1024, files: 1 } }))
+  async uploadAlbumArtwork(
+    @Req() req: Request,
+    @Param('id', ParseIntPipe) id: number,
+    @UploadedFile() file?: { buffer?: Buffer; mimetype?: string },
+  ) {
+    await requireAdmin(this.ctx, req);
+    const existing = await this.ctx.catalogRepo.getAlbumById(id);
+    if (!existing) throw new NotFoundException(`Album ${id} not found`);
+    const payload = await extractUploadedArtworkPayload(req, file);
+    const album = await this.ctx.catalogService.setAlbumArtwork(id, payload.buffer, payload.mime);
+    if (!album) throw new NotFoundException(`Album ${id} not found`);
+    return { album };
   }
 
   @Get('songs/:id/verified-source')
@@ -1030,6 +1173,42 @@ export class CatalogController {
     return { ok: true };
   }
 
+  @Post('playlists/:id/copy')
+  async copyPlaylist(
+    @Req() req: Request,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: unknown,
+  ) {
+    const user = await requireUser(this.ctx, req);
+    const input = CopyPlaylistSchema.parse(body ?? {});
+    const copied = await this.ctx.catalogService.copyPlaylist(id, user.sub, input.name);
+    if (!copied) throw new NotFoundException(`Playlist ${id} not found or access denied`);
+    return {
+      playlist: {
+        ...copied,
+        coverUrl: copied.coverPath ? `/api/playlists/${copied.id}/cover` : null,
+        isOwner: true,
+        canEdit: true,
+        permission: 'owner',
+      },
+    };
+  }
+
+  @Get('playlists/:id/m3u')
+  async exportPlaylistM3u(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    const user = await requireUser(this.ctx, req);
+    const exported = await this.ctx.catalogService.buildPlaylistM3u(id, user.sub);
+    if (!exported) throw new NotFoundException(`Playlist ${id} not found or access denied`);
+    const safeFilename = exported.filename.replace(/["\\\r\n]/g, '_');
+    res.setHeader('Content-Type', 'audio/x-mpegurl; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${safeFilename}"`);
+    res.send(exported.content);
+  }
+
   @Post('playlists/:id/share')
   async sharePlaylist(
     @Req() req: Request,
@@ -1048,6 +1227,27 @@ export class CatalogController {
     return { songIds: await this.ctx.catalogRepo.listFavoriteSongIds(user.sub) };
   }
 
+  @Put('favorites')
+  async batchUpdateFavorites(@Req() req: Request, @Body() body: unknown) {
+    const user = await requireUser(this.ctx, req);
+    const input = BatchFavoritesSchema.parse(body);
+    try {
+      return await this.ctx.catalogService.batchUpdateFavorites(user.sub, input);
+    } catch (error) {
+      if (error instanceof Error && error.message.startsWith('Songs not found:')) {
+        throw new NotFoundException(error.message);
+      }
+      throw error;
+    }
+  }
+
+  @Delete('favorites')
+  async clearFavorites(@Req() req: Request) {
+    const user = await requireUser(this.ctx, req);
+    const cleared = await this.ctx.catalogRepo.clearFavorites(user.sub);
+    return { ok: true, cleared, songIds: [] };
+  }
+
   @Post('favorites/:songId')
   async addFavorite(@Req() req: Request, @Param('songId', ParseIntPipe) songId: number) {
     const user = await requireUser(this.ctx, req);
@@ -1060,5 +1260,21 @@ export class CatalogController {
     const user = await requireUser(this.ctx, req);
     await this.ctx.catalogRepo.removeFavorite(user.sub, songId);
     return { ok: true };
+  }
+
+  @Get('library/summary')
+  async getLibrarySummary(@Req() req: Request) {
+    const user = await requireUser(this.ctx, req);
+    return this.ctx.catalogService.getLibrarySummary({
+      userId: user.sub,
+      includeHiddenCount: user.role === 'admin',
+    });
+  }
+
+  @Get('library/usage')
+  async getLibraryUsage(@Req() req: Request) {
+    await requireAdmin(this.ctx, req);
+    const assets = await this.ctx.mediaRepo.listAllAssets();
+    return this.ctx.catalogService.getLibraryUsage(assets);
   }
 }

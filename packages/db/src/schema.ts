@@ -958,3 +958,49 @@ export const libraryEntries = pgTable(
   ],
 );
 
+export const blockedArtists = pgTable(
+  'blocked_artists',
+  {
+    id: serial('id').primaryKey(),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    artistName: text('artist_name').notNull(),
+    normalizedName: text('normalized_name').notNull(),
+    blockedAt: timestamp('blocked_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('blocked_artists_user_norm_uidx').on(table.userId, table.normalizedName),
+    index('blocked_artists_user_blocked_idx').on(table.userId, table.blockedAt),
+    check('chk_blocked_artists_name_nonempty', sql`BTRIM(${table.artistName}) <> ''`),
+    check('chk_blocked_artists_norm_nonempty', sql`BTRIM(${table.normalizedName}) <> ''`),
+  ],
+);
+
+export const listenEvents = pgTable(
+  'listen_events',
+  {
+    id: text('id').notNull(),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    songId: integer('song_id').references(() => songs.id, { onDelete: 'set null' }),
+    title: text('title').notNull(),
+    artist: text('artist').notNull(),
+    album: text('album'),
+    genre: text('genre'),
+    durationSeconds: integer('duration_seconds').notNull().default(0),
+    playedAt: timestamp('played_at', { withTimezone: true }).notNull().defaultNow(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.id] }),
+    index('listen_events_user_played_idx').on(table.userId, table.playedAt),
+    index('listen_events_song_idx').on(table.songId),
+    check('chk_listen_events_id_nonempty', sql`BTRIM(${table.id}) <> ''`),
+    check('chk_listen_events_title_nonempty', sql`BTRIM(${table.title}) <> ''`),
+    check('chk_listen_events_artist_nonempty', sql`BTRIM(${table.artist}) <> ''`),
+    check('chk_listen_events_duration', sql`${table.durationSeconds} >= 0`),
+  ],
+);
+

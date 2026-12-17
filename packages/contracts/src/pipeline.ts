@@ -131,3 +131,12 @@ export const DownloaderSettingsSchema = z.object({
   audioBitrateKbps: z.number().int().min(128).max(320).default(320),
 });
 export type DownloaderSettings = z.infer<typeof DownloaderSettingsSchema>;
+
+export const RetryDownloadJobSchema = z
+  .object({
+    includeCancelled: z.boolean().optional().default(false),
+  })
+  .optional()
+  .default({ includeCancelled: false });
+export type RetryDownloadJobRequest = z.infer<typeof RetryDownloadJobSchema>;
+

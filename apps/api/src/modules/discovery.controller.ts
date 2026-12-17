@@ -16,6 +16,7 @@ import {
 } from '@nestjs/common';
 import type { Request } from 'express';
 import {
+  BlockedArtistRequestSchema,
   CreateLibraryEntrySchema,
   DiscoveryEntityTypeSchema,
   DiscoveryProviderSchema,
@@ -23,9 +24,15 @@ import {
   MatchCorrectionSchema,
 } from '@yimsta/contracts';
 import { extractVersionSignature, rankLocalSongCandidates } from '@yimsta/domain';
-import { isValidArtworkUrl } from '@yimsta/shared';
+import { isValidArtworkUrl, normalizeSearchText } from '@yimsta/shared';
 import { requireUser } from '../runtime/auth-guards.js';
 import { YIMSTA_CONTEXT, type YimstaContext } from '../runtime/yimsta-context.js';
+
+interface BlockedArtistEntry {
+  artist: string;
+  normalized: string;
+  blockedAt: string;
+}
 
 function sanitizeArtworkInput(raw?: string | null): string | null {
   if (!raw || typeof raw !== 'string') return null;
@@ -54,10 +61,37 @@ function assertExternalId(raw: string): string {
 export class DiscoveryController {
   constructor(@Inject(YIMSTA_CONTEXT) private readonly ctx: YimstaContext) {}
 
+  private mapBlockedRows(rows: Array<{ artistName: string; normalizedName: string; blockedAt: Date }>): {
+    list: BlockedArtistEntry[];
+    set: Set<string>;
+  } {
+    const list: BlockedArtistEntry[] = rows.map((row) => ({
+      artist: row.artistName,
+      normalized: row.normalizedName,
+      blockedAt: row.blockedAt.toISOString(),
+    }));
+    return {
+      list,
+      set: new Set(list.map((entry) => entry.normalized)),
+    };
+  }
+
+  private async getBlockedArtistsState(userId: number): Promise<{
+    list: BlockedArtistEntry[];
+    set: Set<string>;
+  }> {
+    if (typeof this.ctx.catalogRepo.listBlockedArtists === 'function') {
+      const rows = await this.ctx.catalogRepo.listBlockedArtists(userId);
+      return this.mapBlockedRows(rows);
+    }
+    return { list: [], set: new Set() };
+  }
+
   @Get('discovery/home')
   async getHome(@Req() req: Request) {
     const user = await requireUser(this.ctx, req);
-    return this.ctx.discoveryService.getDiscoveryHome(user.sub);
+    const { set: blockedArtists } = await this.getBlockedArtistsState(user.sub);
+    return this.ctx.discoveryService.getDiscoveryHome(user.sub, { blockedArtists });
   }
 
   @Get('discovery/search')
@@ -75,7 +109,117 @@ export class DiscoveryController {
       }
       typeFilter = parsed.data;
     }
-    return this.ctx.discoveryService.searchCatalogue(user.sub, query ?? '', typeFilter);
+    const { set: blockedArtists } = await this.getBlockedArtistsState(user.sub);
+    return this.ctx.discoveryService.searchCatalogue(user.sub, query ?? '', typeFilter, {
+      blockedArtists,
+    });
+  }
+
+  @Get('discovery/preview')
+  async getPreview(
+    @Req() req: Request,
+    @Query('artist') artist?: string,
+    @Query('title') title?: string,
+    @Query('duration') durationRaw?: string,
+  ) {
+    await requireUser(this.ctx, req);
+    const cleanArtist = typeof artist === 'string' ? artist.trim() : '';
+    const cleanTitle = typeof title === 'string' ? title.trim() : '';
+    if (!cleanArtist && !cleanTitle) {
+      throw new BadRequestException('Query parameters artist or title are required');
+    }
+    const parsedDuration = durationRaw ? Number.parseInt(durationRaw, 10) : undefined;
+    return this.ctx.discoveryService.getTrackPreview({
+      artist: cleanArtist,
+      title: cleanTitle,
+      duration: Number.isFinite(parsedDuration) ? parsedDuration : undefined,
+    });
+  }
+
+  @Get('discovery/similar')
+  async getSimilar(
+    @Req() req: Request,
+    @Query('artist') artist?: string,
+    @Query('title') title?: string,
+    @Query('provider') providerRaw?: string,
+    @Query('externalId') externalId?: string,
+    @Query('limit') limitRaw?: string,
+  ) {
+    const user = await requireUser(this.ctx, req);
+    const cleanArtist = typeof artist === 'string' ? artist.trim() : '';
+    const cleanTitle = typeof title === 'string' ? title.trim() : '';
+    if (!cleanArtist && !cleanTitle) {
+      throw new BadRequestException('Query parameters artist or title are required');
+    }
+    const provider = providerRaw ? parseProviderParam(providerRaw) : undefined;
+    const parsedLimit = limitRaw ? Number.parseInt(limitRaw, 10) : 15;
+    const limit = Number.isFinite(parsedLimit) ? Math.max(1, Math.min(parsedLimit, 30)) : 15;
+    const { set: blockedArtists } = await this.getBlockedArtistsState(user.sub);
+    return this.ctx.discoveryService.getSimilarTracks(
+      user.sub,
+      {
+        artist: cleanArtist,
+        title: cleanTitle,
+        provider,
+        externalId: externalId?.trim() || undefined,
+        limit,
+      },
+      { blockedArtists },
+    );
+  }
+
+  @Get('discovery/blocked')
+  async listBlockedArtists(@Req() req: Request) {
+    const user = await requireUser(this.ctx, req);
+    const { list } = await this.getBlockedArtistsState(user.sub);
+    return {
+      artists: [...list].sort((a, b) => a.artist.localeCompare(b.artist)),
+    };
+  }
+
+  @Post('discovery/blocked')
+  async addBlockedArtist(@Req() req: Request, @Body() body: unknown) {
+    const user = await requireUser(this.ctx, req);
+    const input = BlockedArtistRequestSchema.parse(body);
+    const normalized = normalizeSearchText(input.artist);
+    if (!normalized) {
+      throw new BadRequestException('Artist name cannot be empty');
+    }
+    const rows =
+      typeof this.ctx.catalogRepo.addBlockedArtist === 'function'
+        ? await this.ctx.catalogRepo.addBlockedArtist({
+            userId: user.sub,
+            artistName: input.artist,
+            normalizedName: normalized,
+          })
+        : [];
+    const { list } = this.mapBlockedRows(rows);
+    return { artists: [...list].sort((a, b) => a.artist.localeCompare(b.artist)) };
+  }
+
+  @Delete('discovery/blocked')
+  @HttpCode(200)
+  async removeBlockedArtist(
+    @Req() req: Request,
+    @Query('artist') queryArtist?: string,
+    @Body() body?: unknown,
+  ) {
+    const user = await requireUser(this.ctx, req);
+    const bodyArtist =
+      body && typeof body === 'object' && typeof (body as { artist?: unknown }).artist === 'string'
+        ? (body as { artist: string }).artist
+        : undefined;
+    const rawArtist = (queryArtist || bodyArtist || '').trim();
+    if (!rawArtist) {
+      throw new BadRequestException('Artist name is required');
+    }
+    const normalized = normalizeSearchText(rawArtist);
+    const rows =
+      typeof this.ctx.catalogRepo.removeBlockedArtist === 'function'
+        ? await this.ctx.catalogRepo.removeBlockedArtist(user.sub, normalized)
+        : [];
+    const { list } = this.mapBlockedRows(rows);
+    return { ok: true, artists: [...list].sort((a, b) => a.artist.localeCompare(b.artist)) };
   }
 
   @Get('discovery/artists/:provider/:externalId')

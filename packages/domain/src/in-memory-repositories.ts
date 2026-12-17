@@ -10,10 +10,12 @@ import {
   createOutboxEnvelope,
   type AlbumRecord,
   ArtistRecord,
+  BlockedArtistRecord,
   DownloadJobRecord,
   DownloadTrackJobRecord,
   InMemoryYimstaStore,
   LibraryRecord,
+  ListenEventRecord,
   LyricAssetRecord,
   LyricRecord,
   MediaActivationJournalRecord,
@@ -43,6 +45,7 @@ import {
   ACTIVE_REPLACEMENT_STATUSES,
   DEFAULT_RUNTIME_PIPELINE_SETTINGS,
   getAllowedDownloadTrackSourceStatuses,
+  type DownloadAdmissionLimits,
   type PipelineRepositoryPort,
   type RuntimePipelineSettings,
 } from './pipeline-service.js';
@@ -128,6 +131,13 @@ export class InMemoryUserRepository implements UserRepositoryPort {
     return this.store.data.userSessions.find((s) => s.tokenJti === tokenJti) ?? null;
   }
 
+  async listUserSessions(userId: number): Promise<UserSessionRecord[]> {
+    return this.store.data.userSessions
+      .filter((s) => s.userId === userId)
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+      .map((s) => ({ ...s }));
+  }
+
   async touchUserSession(tokenJti: string, at: Date): Promise<void> {
     const found = this.store.data.userSessions.find((s) => s.tokenJti === tokenJti);
     if (found && !found.revokedAt) {
@@ -140,6 +150,19 @@ export class InMemoryUserRepository implements UserRepositoryPort {
     if (!found || found.revokedAt) return false;
     found.revokedAt = at;
     return true;
+  }
+
+  async revokeUserSessionById(
+    sessionId: string,
+    userId: number,
+    at = new Date(),
+  ): Promise<{ revoked: boolean; tokenJti?: string }> {
+    const found = this.store.data.userSessions.find(
+      (s) => s.id === sessionId && s.userId === userId,
+    );
+    if (!found || found.revokedAt) return { revoked: false };
+    found.revokedAt = at;
+    return { revoked: true, tokenJti: found.tokenJti };
   }
 
   async revokeUserSessionsByUserId(userId: number, at = new Date()): Promise<number> {
@@ -1008,6 +1031,18 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
     return created;
   }
 
+  async updateAlbumMetadata(
+    albumId: number,
+    patch: Partial<Pick<AlbumRecord, 'title' | 'year' | 'artworkPath'>>,
+  ): Promise<AlbumRecord | null> {
+    const album = this.store.data.albums.find((a) => a.id === albumId);
+    if (!album) return null;
+    if (patch.title !== undefined) album.title = patch.title;
+    if (patch.year !== undefined) album.year = patch.year;
+    if (patch.artworkPath !== undefined) album.artworkPath = patch.artworkPath;
+    return album;
+  }
+
   async listArtistsPage(filter: { limit: number; afterName?: string; afterId?: number }): Promise<{ rows: Array<ArtistRecord & { songCount: number }>; total: number }> {
     const all = await this.listArtists();
     const sorted = all.sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()) || a.id - b.id);
@@ -1324,6 +1359,60 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
     return song;
   }
 
+  async updateSongMetadata(
+    songId: number,
+    patch: {
+      title?: string;
+      normalizedTitle?: string;
+      artistId?: number;
+      artistIds?: number[];
+      albumId?: number | null;
+      trackNumber?: number | null;
+      discNumber?: number | null;
+      year?: number | null;
+      genre?: string | null;
+      albumArtist?: string | null;
+      releaseDate?: string | null;
+      isrc?: string | null;
+    },
+  ): Promise<SongRecord | null> {
+    const song = await this.findSongById(songId);
+    if (!song) return null;
+    if (patch.title !== undefined) song.title = patch.title;
+    if (patch.normalizedTitle !== undefined) song.normalizedTitle = patch.normalizedTitle;
+    if (patch.artistId !== undefined) song.artistId = patch.artistId;
+    if (patch.albumId !== undefined) song.albumId = patch.albumId;
+    if (patch.trackNumber !== undefined) song.trackNumber = patch.trackNumber;
+    if (patch.discNumber !== undefined) song.discNumber = patch.discNumber;
+    if (patch.year !== undefined) song.year = patch.year;
+    if (patch.genre !== undefined) song.genre = patch.genre;
+    if (patch.albumArtist !== undefined) song.albumArtist = patch.albumArtist;
+    if (patch.releaseDate !== undefined) song.releaseDate = patch.releaseDate;
+    if (patch.isrc !== undefined) song.isrc = patch.isrc;
+    if (patch.artistIds?.length) {
+      this.store.data.songArtists = this.store.data.songArtists.filter((sa) => sa.songId !== songId);
+      patch.artistIds.forEach((aId, idx) => {
+        this.store.data.songArtists.push({ songId, artistId: aId, position: idx });
+      });
+    }
+    song.updatedAt = new Date();
+    return song;
+  }
+
+  async setSongHidden(songId: number, isHidden: boolean): Promise<SongRecord | null> {
+    const song = await this.findSongById(songId);
+    if (!song) return null;
+    song.isHidden = isHidden;
+    song.updatedAt = new Date();
+    return song;
+  }
+
+  async listHiddenSongs(): Promise<SongRecord[]> {
+    return this.store.data.songs
+      .filter((song) => song.isHidden)
+      .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime() || b.id - a.id);
+  }
+
   async getSongArtists(songId: number): Promise<ArtistRecord[]> {
     const links = this.store.data.songArtists
       .filter((sa) => sa.songId === songId)
@@ -1419,6 +1508,21 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
     return changed;
   }
 
+  async deactivateLyricAssetsByFormat(
+    songId: number,
+    format: 'lrc' | 'elrc' | 'txt',
+  ): Promise<number> {
+    let changed = 0;
+    for (const asset of this.store.data.lyricAssets) {
+      if (asset.songId === songId && asset.format === format && asset.isActive) {
+        asset.isActive = false;
+        asset.updatedAt = new Date();
+        changed++;
+      }
+    }
+    return changed;
+  }
+
   async deactivateAllLyricAssets(songId: number): Promise<number> {
     let changed = 0;
     for (const asset of this.store.data.lyricAssets) {
@@ -1495,6 +1599,50 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
     };
     this.store.data.playlists.push(pl);
     return pl;
+  }
+
+  async copyPlaylist(
+    sourcePlaylistId: number,
+    userId: number,
+    newName?: string,
+  ): Promise<PlaylistRecord | null> {
+    const source = await this.getPlaylistWithSongs(sourcePlaylistId, userId);
+    if (!source) return null;
+    const now = new Date();
+    const copyName = newName?.trim() || `${source.playlist.name} (copy)`;
+    const created: PlaylistRecord = {
+      id: this.store.data.counters.playlist++,
+      userId,
+      name: copyName,
+      description: source.playlist.description,
+      coverPath: source.playlist.coverPath ?? null,
+      sourceType: null,
+      sourceId: null,
+      isPublic: false,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.store.data.playlists.push(created);
+
+    let nextOccurrenceId =
+      this.store.data.playlistSongs.reduce((max, row) => Math.max(max, row.id ?? 0), 0) + 1;
+    const hiddenSongIds = new Set(
+      this.store.data.songs.filter((s) => s.isHidden).map((s) => s.id),
+    );
+    const orderedIds = source.songOccurrences?.length
+      ? source.songOccurrences.map((occ) => occ.songId)
+      : source.songIds;
+    let position = 0;
+    for (const songId of orderedIds) {
+      if (hiddenSongIds.has(songId)) continue;
+      this.store.data.playlistSongs.push({
+        id: nextOccurrenceId++,
+        playlistId: created.id,
+        songId,
+        position: position++,
+      });
+    }
+    return created;
   }
 
   async updatePlaylist(playlistId: number, userId: number, patch: { name?: string; description?: string | null; coverPath?: string | null; isPublic?: boolean }) {
@@ -1613,6 +1761,12 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
     this.store.data.favorites = this.store.data.favorites.filter(
       (f) => !(f.userId === userId && f.songId === songId),
     );
+  }
+
+  async clearFavorites(userId: number): Promise<number> {
+    const before = this.store.data.favorites.length;
+    this.store.data.favorites = this.store.data.favorites.filter((f) => f.userId !== userId);
+    return before - this.store.data.favorites.length;
   }
 
   async listFavoriteSongIds(userId: number): Promise<number[]> {
@@ -1742,6 +1896,108 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
     entry.updatedAt = new Date();
     return structuredClone(entry);
   }
+
+  async listBlockedArtists(userId: number): Promise<BlockedArtistRecord[]> {
+    return this.store.data.blockedArtists
+      .filter((entry) => entry.userId === userId)
+      .sort((a, b) => a.artistName.localeCompare(b.artistName) || a.id - b.id)
+      .map((entry) => structuredClone(entry));
+  }
+
+  async addBlockedArtist(params: {
+    userId: number;
+    artistName: string;
+    normalizedName: string;
+  }): Promise<BlockedArtistRecord[]> {
+    const exists = this.store.data.blockedArtists.some(
+      (entry) => entry.userId === params.userId && entry.normalizedName === params.normalizedName,
+    );
+    if (!exists) {
+      this.store.data.blockedArtists.push({
+        id: this.store.data.counters.blockedArtist++,
+        userId: params.userId,
+        artistName: params.artistName,
+        normalizedName: params.normalizedName,
+        blockedAt: new Date(),
+      });
+    }
+    return this.listBlockedArtists(params.userId);
+  }
+
+  async removeBlockedArtist(userId: number, normalizedName: string): Promise<BlockedArtistRecord[]> {
+    this.store.data.blockedArtists = this.store.data.blockedArtists.filter(
+      (entry) => !(entry.userId === userId && entry.normalizedName === normalizedName),
+    );
+    return this.listBlockedArtists(userId);
+  }
+
+  async recordListenEvent(params: {
+    id: string;
+    userId: number;
+    songId: number | null;
+    title: string;
+    artist: string;
+    album: string | null;
+    genre: string | null;
+    durationSeconds: number;
+    playedAt: Date;
+  }): Promise<{ entry: ListenEventRecord; duplicate: boolean; totalRecorded: number }> {
+    const existing = this.store.data.listenEvents.find(
+      (item) => item.userId === params.userId && item.id === params.id,
+    );
+    if (existing) {
+      const totalRecorded = this.store.data.listenEvents.filter((item) => item.userId === params.userId).length;
+      return {
+        entry: structuredClone(existing),
+        duplicate: true,
+        totalRecorded,
+      };
+    }
+
+    const created: ListenEventRecord = {
+      id: params.id,
+      userId: params.userId,
+      songId: params.songId,
+      title: params.title,
+      artist: params.artist,
+      album: params.album,
+      genre: params.genre,
+      durationSeconds: params.durationSeconds,
+      playedAt: new Date(params.playedAt.getTime()),
+      createdAt: new Date(),
+    };
+    this.store.data.listenEvents.push(created);
+    const totalRecorded = this.store.data.listenEvents.filter((item) => item.userId === params.userId).length;
+    return {
+      entry: structuredClone(created),
+      duplicate: false,
+      totalRecorded,
+    };
+  }
+
+  async listListenEvents(
+    userId: number,
+    opts?: { since?: Date; until?: Date },
+  ): Promise<ListenEventRecord[]> {
+    const sinceMs = opts?.since ? opts.since.getTime() : null;
+    const untilMs = opts?.until ? opts.until.getTime() : null;
+    return this.store.data.listenEvents
+      .filter((item) => {
+        if (item.userId !== userId) return false;
+        const t = item.playedAt.getTime();
+        if (sinceMs !== null && t < sinceMs) return false;
+        if (untilMs !== null && t >= untilMs) return false;
+        return true;
+      })
+      .sort((a, b) => a.playedAt.getTime() - b.playedAt.getTime() || a.createdAt.getTime() - b.createdAt.getTime())
+      .map((item) => structuredClone(item));
+  }
+
+  async clearListenEvents(userId: number): Promise<number> {
+    const before = this.store.data.listenEvents.length;
+    this.store.data.listenEvents = this.store.data.listenEvents.filter((item) => item.userId !== userId);
+    return before - this.store.data.listenEvents.length;
+  }
 }
 
 export class InMemoryPipelineRepository implements PipelineRepositoryPort {
@@ -1868,6 +2124,148 @@ export class InMemoryPipelineRepository implements PipelineRepositoryPort {
     const job = this.store.data.downloadJobs.find((j) => j.id === track.downloadJobId);
     if (!job) return null;
     return { job, track };
+  }
+
+  async retryDownloadTracks(params: {
+    jobId?: string;
+    trackId?: string;
+    userId?: number;
+    includeCancelled?: boolean;
+    admissionLimits?: DownloadAdmissionLimits;
+  }): Promise<{ job: DownloadJobRecord; retriedTracks: DownloadTrackJobRecord[] } | null> {
+    const limits = params.admissionLimits ?? DEFAULT_DOWNLOAD_ADMISSION_LIMITS;
+    let targetJobId = params.jobId;
+    if (!targetJobId && params.trackId) {
+      const tr = this.store.data.downloadTrackJobs.find((t) => t.id === params.trackId);
+      if (!tr) return null;
+      targetJobId = tr.downloadJobId;
+    }
+    if (!targetJobId) return null;
+
+    const jobPeek = this.store.data.downloadJobs.find(
+      (j) => j.id === targetJobId && (params.userId === undefined || j.userId === params.userId),
+    );
+    if (!jobPeek) return null;
+
+    const exec = async () =>
+      this.store.withTransaction(async () => {
+        const job = this.store.data.downloadJobs.find(
+          (j) => j.id === targetJobId && (params.userId === undefined || j.userId === params.userId),
+        );
+        if (!job) return null;
+        if (job.status === 'cancelling') {
+          throw new PipelineValidationError(
+            409,
+            'JOB_CANCELLING',
+            'Wait for active cancellation to finish before retrying',
+          );
+        }
+
+        const retryableStatuses = new Set<DownloadTrackJobRecord['status']>(
+          params.includeCancelled ? ['failed', 'cancelled'] : ['failed'],
+        );
+        const candidates = this.store.data.downloadTrackJobs.filter(
+          (t) =>
+            t.downloadJobId === job.id &&
+            (!params.trackId || t.id === params.trackId) &&
+            retryableStatuses.has(t.status),
+        );
+
+        if (candidates.length === 0) {
+          return { job: structuredClone(job), retriedTracks: [] };
+        }
+
+        if (job.admissionKey) {
+          const activeJobIds = new Set(
+            this.store.data.downloadJobs
+              .filter(
+                (j) =>
+                  j.admissionKey === job.admissionKey &&
+                  ['queued', 'downloading', 'processing', 'cancelling'].includes(j.status),
+              )
+              .map((j) => j.id),
+          );
+          if (!activeJobIds.has(job.id) && activeJobIds.size >= limits.maxActiveJobsPerUser) {
+            throw new DownloadAdmissionLimitError(
+              'DOWNLOAD_ACTIVE_JOB_LIMIT',
+              `You may have at most ${limits.maxActiveJobsPerUser} active download jobs`,
+            );
+          }
+          const activeTracks = this.store.data.downloadTrackJobs.filter(
+            (track) =>
+              activeJobIds.has(track.downloadJobId) &&
+              ['queued', 'downloading', 'processing', 'cancelling'].includes(track.status),
+          ).length;
+          if (activeTracks + candidates.length > limits.maxActiveTracksPerUser) {
+            throw new DownloadAdmissionLimitError(
+              'DOWNLOAD_ACTIVE_TRACK_LIMIT',
+              `You may have at most ${limits.maxActiveTracksPerUser} queued or processing tracks`,
+            );
+          }
+        }
+
+        const now = new Date();
+        const retriedTracks: DownloadTrackJobRecord[] = [];
+        for (const t of candidates) {
+          t.status = 'queued';
+          t.error = null;
+          t.aggregateVersion += 1;
+          t.updatedAt = now;
+          retriedTracks.push(structuredClone(t));
+
+          await this.store.appendOutboxEvent(
+            createOutboxEnvelope({
+              eventId: crypto.randomUUID(),
+              eventType: 'download.track.queued',
+              aggregateType: 'download_track',
+              aggregateId: t.id,
+              aggregateVersion: t.aggregateVersion,
+              traceId: job.id,
+              payload: {
+                downloadJobId: job.id,
+                trackJobId: t.id,
+                sessionId: t.sessionId ?? null,
+                queueItemId: t.queueItemId ?? null,
+                status: 'queued',
+              },
+            }),
+          );
+        }
+
+        const sibs = this.store.data.downloadTrackJobs.filter((t) => t.downloadJobId === job.id);
+        job.completedTracks = sibs.filter((s) => s.status === 'ready').length;
+        job.failedTracks = sibs.filter((s) => s.status === 'failed').length;
+        if (sibs.some((s) => s.status === 'processing')) job.status = 'processing';
+        else if (sibs.some((s) => s.status === 'downloading')) job.status = 'downloading';
+        else job.status = 'queued';
+        job.error = null;
+        job.updatedAt = now;
+
+        return { job: structuredClone(job), retriedTracks };
+      });
+
+    if (jobPeek.admissionKey) {
+      return this.store.withLock(`download-admission:${jobPeek.admissionKey}`, exec);
+    }
+    return exec();
+  }
+
+  async listMissingDownloadTracks(
+    userId?: number,
+  ): Promise<Array<{ job: DownloadJobRecord; track: DownloadTrackJobRecord }>> {
+    const jobById = new Map(this.store.data.downloadJobs.map((j) => [j.id, j]));
+    const items: Array<{ job: DownloadJobRecord; track: DownloadTrackJobRecord }> = [];
+    for (const track of this.store.data.downloadTrackJobs) {
+      if (track.status !== 'failed' && track.status !== 'cancelled') continue;
+      if (track.songId) continue;
+      const job = jobById.get(track.downloadJobId);
+      if (!job) continue;
+      if (userId !== undefined && job.userId !== userId) continue;
+      items.push({ job: structuredClone(job), track: structuredClone(track) });
+    }
+    return items.sort(
+      (a, b) => b.track.updatedAt.getTime() - a.track.updatedAt.getTime(),
+    );
   }
 
   async cancelDownloadJob(jobId: string): Promise<boolean> {
@@ -2277,6 +2675,10 @@ export class InMemoryPipelineRepository implements PipelineRepositoryPort {
       await this.store.appendOutboxEvent(envelope);
       return envelope as unknown as OutboxEventEnvelope<SongSeparationUpdatedPayload>;
     });
+  }
+
+  async isDownloadQueuePaused(): Promise<boolean> {
+    return this.store.data.settings.get('downloadQueuePaused') === true;
   }
 
   async getRuntimePipelineSettings(): Promise<RuntimePipelineSettings> {

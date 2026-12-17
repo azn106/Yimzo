@@ -2,24 +2,29 @@ import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import path from 'node:path';
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
   Get,
+  HttpCode,
   Inject,
   NotFoundException,
   Param,
   ParseIntPipe,
   Post,
   Put,
+  Query,
   Req,
 } from '@nestjs/common';
 import type { Request } from 'express';
 import {
   LyricsProviderSettingsSchema,
   SaveSongLyricsSchema,
+  SearchLyricsRequestSchema,
   UpdateLyricsOffsetSchema,
 } from '@yimsta/contracts';
+import { isPathWithinRoot } from '@yimsta/domain';
 import { extractGuestToken, requireAdmin, requireUser, tryOptionalUser } from '../runtime/auth-guards.js';
 import { YIMSTA_CONTEXT, type YimstaContext } from '../runtime/yimsta-context.js';
 
@@ -100,29 +105,47 @@ export class LyricsController {
 
   @Delete('songs/:id/lyrics')
   @Delete('songs/:id/lrc')
-  async deleteSongLyrics(@Req() req: Request, @Param('id', ParseIntPipe) id: number) {
+  async deleteSongLyrics(
+    @Req() req: Request,
+    @Param('id', ParseIntPipe) id: number,
+    @Query('format') formatRaw?: string,
+  ) {
     await requireUser(this.ctx, req);
+    let targetFormat: 'lrc' | 'elrc' | undefined;
+    if (formatRaw !== undefined && formatRaw.trim() !== '') {
+      const normalized = formatRaw.trim().toLowerCase();
+      if (normalized !== 'lrc' && normalized !== 'elrc') {
+        throw new BadRequestException("format query parameter must be 'lrc' or 'elrc'");
+      }
+      targetFormat = normalized;
+    }
+
     const song = await this.ctx.catalogRepo.findSongById(id);
     if (!song || song.isHidden) throw new NotFoundException(`Song ${id} not found`);
 
     const record = await this.ctx.catalogRepo.getLyricsBySongId(id);
     const library = await this.ctx.catalogRepo.findLibraryById(song.libraryId);
     const protectedAudioPaths = new Set(
-      [song.mainAudioPath, song.instrumentalAudioPath]
+      [song.mainAudioPath, song.instrumentalAudioPath, song.vocalAudioPath]
         .filter((value): value is string => Boolean(value))
         .map((value) => path.resolve(value)),
     );
 
+    const candidatePaths =
+      targetFormat === 'lrc'
+        ? [record?.lrcPath]
+        : targetFormat === 'elrc'
+          ? [record?.elrcPath]
+          : [record?.lrcPath, record?.elrcPath];
+
     if (record && library) {
       const root = path.resolve(library.path);
-      for (const candidate of [record.lrcPath, record.elrcPath]) {
+      for (const candidate of candidatePaths) {
         if (!candidate) continue;
         const target = path.resolve(candidate);
-        const relative = path.relative(root, target);
-        const isInsideLibrary =
-          relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative);
+        const insideLibrary = await isPathWithinRoot(target, root);
         if (
-          isInsideLibrary &&
+          insideLibrary &&
           /\.(?:lrc|elrc)$/i.test(target) &&
           !protectedAudioPaths.has(target)
         ) {
@@ -135,14 +158,30 @@ export class LyricsController {
       }
     }
 
-    await this.ctx.catalogRepo.upsertLyricsPaths({
-      songId: id,
-      lrcPath: null,
-      elrcPath: null,
-      source: 'manual',
-    });
-    await this.ctx.catalogRepo.deactivateAllLyricAssets(id);
-    return { ok: true, songId: id, deleted: true };
+    if (targetFormat === 'lrc') {
+      await this.ctx.catalogRepo.upsertLyricsPaths({
+        songId: id,
+        lrcPath: null,
+        source: record?.source ?? 'manual',
+      });
+      await this.ctx.catalogRepo.deactivateLyricAssetsByFormat(id, 'lrc');
+    } else if (targetFormat === 'elrc') {
+      await this.ctx.catalogRepo.upsertLyricsPaths({
+        songId: id,
+        elrcPath: null,
+        source: record?.source ?? 'manual',
+      });
+      await this.ctx.catalogRepo.deactivateLyricAssetsByFormat(id, 'elrc');
+    } else {
+      await this.ctx.catalogRepo.upsertLyricsPaths({
+        songId: id,
+        lrcPath: null,
+        elrcPath: null,
+        source: 'manual',
+      });
+      await this.ctx.catalogRepo.deactivateAllLyricAssets(id);
+    }
+    return { ok: true, songId: id, format: targetFormat ?? 'all', deleted: true };
   }
 
   @Put('songs/:id/lyrics/offset')
@@ -213,6 +252,24 @@ export class LyricsController {
     }
 
     return cascade;
+  }
+
+  @Post('lyrics/search')
+  @HttpCode(200)
+  async searchProviderLyrics(@Req() req: Request, @Body() body: unknown) {
+    await requireUser(this.ctx, req);
+    const input = SearchLyricsRequestSchema.parse(body);
+    const settings = await this.ctx.settingsStore.getLyricProviderSettings();
+    return this.ctx.lyricsService.searchProviderLyrics(
+      {
+        title: input.title,
+        artist: input.artist,
+        album: input.album ?? undefined,
+        durationSec: input.durationSec,
+      },
+      input.providers ?? settings.providers,
+      { leadInMs: input.leadInMs ?? settings.leadInMs },
+    );
   }
 
   @Get('lyrics/providers')
