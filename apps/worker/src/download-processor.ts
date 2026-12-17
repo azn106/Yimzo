@@ -4122,6 +4122,26 @@ export class TrackPipelineProcessor {
       };
     }
 
+    if (status === 'ready' && songId && track.metadata && typeof track.metadata === 'object') {
+      const targetPlaylistId = Number((track.metadata as Record<string, unknown>).targetPlaylistId);
+      if (Number.isInteger(targetPlaylistId) && targetPlaylistId > 0) {
+        const download = await this.deps.pipelineRepo.findDownloadJob(track.downloadJobId).catch(() => null);
+        const userId = download?.job.userId;
+        if (userId) {
+          try {
+            // addSongsToPlaylist is idempotent for an existing playlist/song pair,
+            // so duplicate ready notifications cannot create duplicate entries.
+            await this.deps.catalogRepo.addSongsToPlaylist(targetPlaylistId, userId, [songId]);
+          } catch (playlistErr) {
+            this.deps.logger.error(
+              { trackJobId: track.id, targetPlaylistId, songId, err: playlistErr },
+              'Downloaded song is ready but could not be attached to its requested playlist',
+            );
+          }
+        }
+      }
+    }
+
     if (this.deps.notifyOutbox) {
       try {
         await this.deps.notifyOutbox(OUTBOX_REDIS_CHANNEL, envelope.eventId);
