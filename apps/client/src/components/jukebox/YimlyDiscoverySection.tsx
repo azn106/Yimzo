@@ -283,9 +283,6 @@ export default function YimlyDiscoverySection({
         )}
 
         {!searchLoading &&
-          localSongs.length === 0 &&
-          localArtists.length === 0 &&
-          localAlbums.length === 0 &&
           catalogueSongs.length === 0 &&
           catalogueAlbums.length === 0 &&
           catalogueArtists.length === 0 &&
@@ -323,7 +320,7 @@ export default function YimlyDiscoverySection({
           <div>
             <h2 className="text-xl font-bold text-white">Trending Tracks</h2>
             <p className="mt-0.5 text-xs text-zinc-500">
-              Global charts matched against your local collection.
+              Popular tracks from external charts.
             </p>
           </div>
           <div className="grid gap-2 md:grid-cols-2">
