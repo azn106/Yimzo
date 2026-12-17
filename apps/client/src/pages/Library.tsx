@@ -61,6 +61,10 @@ export default function Library() {
   const [discoveryLoading, setDiscoveryLoading] = useState(false);
   const [discoverySearch, setDiscoverySearch] = useState<DiscoverySearchData | null>(null);
   const [discoverySearchLoading, setDiscoverySearchLoading] = useState(false);
+  const [artistCatalogueQuery, setArtistCatalogueQuery] = useState('');
+  const [artistCatalogueResults, setArtistCatalogueResults] = useState<DiscoveryItemDto[]>([]);
+  const [artistCatalogueLoading, setArtistCatalogueLoading] = useState(false);
+  const [artistCatalogueError, setArtistCatalogueError] = useState<string | null>(null);
   const [busyDiscoveryKeys, setBusyDiscoveryKeys] = useState<Set<string>>(new Set());
   const [libraryEntries, setLibraryEntries] = useState<LibraryEntryDto[]>([]);
   const [externalFavoriteKeys, setExternalFavoriteKeys] = useState<Set<string>>(new Set());
@@ -597,6 +601,42 @@ export default function Library() {
       setRecommendedArtistsLoading(false);
     }
   };
+
+  useEffect(() => {
+    if (tab !== 'artists') return;
+    const query = artistCatalogueQuery.trim();
+    if (!query) {
+      setArtistCatalogueResults([]);
+      setArtistCatalogueError(null);
+      setArtistCatalogueLoading(false);
+      return;
+    }
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      setArtistCatalogueLoading(true);
+      setArtistCatalogueError(null);
+      try {
+        const params = new URLSearchParams({ q: query, type: 'artist' });
+        const response = await fetch(`/api/discovery/search?${params.toString()}`, {
+          credentials: 'same-origin',
+          signal: controller.signal,
+        });
+        if (!response.ok) throw new Error('Artist search is temporarily unavailable.');
+        const payload = await response.json();
+        setArtistCatalogueResults(Array.isArray(payload?.catalogueArtists) ? payload.catalogueArtists : []);
+      } catch (err) {
+        if (controller.signal.aborted) return;
+        setArtistCatalogueResults([]);
+        setArtistCatalogueError(err instanceof Error ? err.message : 'Artist search is temporarily unavailable.');
+      } finally {
+        if (!controller.signal.aborted) setArtistCatalogueLoading(false);
+      }
+    }, 250);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [artistCatalogueQuery, tab]);
 
   const loadLatestAlbums = async () => {
     setLatestAlbumsLoading(true);
@@ -2524,6 +2564,46 @@ export default function Library() {
                       {!recommendedArtistsLoading && recommendedArtists.length === 0 && (
                         <p className="col-span-full py-8 text-center text-sm text-zinc-500">Play some music to build your personalised artist recommendations.</p>
                       )}
+                    </div>
+                  </section>
+
+                  <section className="space-y-4">
+                    <div>
+                      <h2 className="text-xl font-bold text-white">All Artists</h2>
+                      <p className="mt-1 text-xs text-zinc-500">Search the external artist catalogue. Artists already in your library remain visible and are marked Saved.</p>
+                    </div>
+                    <label className="relative block max-w-xl">
+                      <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
+                      <input
+                        type="search"
+                        value={artistCatalogueQuery}
+                        onChange={(event) => setArtistCatalogueQuery(event.target.value)}
+                        placeholder="Search artists…"
+                        aria-label="Search external artists"
+                        className="w-full rounded-xl border border-white/10 bg-[#141622] py-3 pl-10 pr-4 text-sm text-white outline-none placeholder:text-zinc-500 focus:border-[var(--accent)]"
+                      />
+                    </label>
+                    <div className={entityCardLayout === 'grid' ? 'grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6' : 'flex flex-col gap-2'}>
+                      {artistCatalogueResults.map((artist) => (
+                        <button
+                          key={artist.id}
+                          type="button"
+                          onClick={() => handleOpenEntityRoute('artist', artist.provider, artist.externalId)}
+                          className={entityCardLayout === 'grid'
+                            ? 'group flex flex-col items-center rounded-xl border border-white/5 bg-[#141622] p-3 text-center transition hover:border-white/20 hover:bg-[#1A1C2C]'
+                            : 'group flex items-center gap-3 rounded-xl border border-white/5 bg-[#141622] p-2.5 text-left transition hover:border-white/20 hover:bg-[#1A1C2C]'}
+                        >
+                          <SafeArtwork src={artist.artworkUrl} kind="artist" className={entityCardLayout === 'grid' ? 'mb-2.5 aspect-square w-24 rounded-full border border-white/10' : 'h-12 w-12 shrink-0 rounded-full border border-white/10'} iconClassName="h-6 w-6 text-zinc-500" />
+                          <span className="min-w-0">
+                            <span className="block truncate text-sm font-semibold text-white group-hover:text-[var(--accent)]">{artist.title}</span>
+                            <span className="block truncate text-[11px] text-zinc-400">{artist.inLibrary ? 'Saved in your library' : artist.subtitle || 'External artist'}</span>
+                          </span>
+                        </button>
+                      ))}
+                      {artistCatalogueLoading && <p className="col-span-full py-8 text-center text-sm text-zinc-500">Searching external artists…</p>}
+                      {!artistCatalogueLoading && artistCatalogueQuery.trim() && artistCatalogueResults.length === 0 && !artistCatalogueError && <p className="col-span-full py-8 text-center text-sm text-zinc-500">No matching external artists found.</p>}
+                      {artistCatalogueError && <p className="col-span-full py-8 text-center text-sm text-rose-300">{artistCatalogueError}</p>}
+                      {!artistCatalogueQuery.trim() && <p className="col-span-full py-8 text-center text-sm text-zinc-500">Search for any artist to browse the external catalogue.</p>}
                     </div>
                   </section>
                 </div>
