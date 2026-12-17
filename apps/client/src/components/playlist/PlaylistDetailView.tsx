@@ -23,7 +23,8 @@ import {
   Shield,
   Pause,
   Radio,
-  Search
+  Search,
+  Download
 } from 'lucide-react';
 import { Playlist, PlaylistSongItem } from '../../types';
 import JukeboxSongCard from '../jukebox/JukeboxSongCard';
@@ -109,61 +110,211 @@ export default function PlaylistDetailView({
 
   const [recSearch, setRecSearch] = useState('');
   const [allLibrarySongs, setAllLibrarySongs] = useState<any[]>([]);
+  const [externalSongs, setExternalSongs] = useState<any[]>([]);
+  const [externalSearchLoading, setExternalSearchLoading] = useState(false);
+  const [recommendationError, setRecommendationError] = useState('');
   const [addingSongId, setAddingSongId] = useState<number | null>(null);
+  const [downloadingExternalId, setDownloadingExternalId] = useState<string | null>(null);
+  const [externalDownloadStatus, setExternalDownloadStatus] = useState('');
 
   useEffect(() => {
-    fetch('/api/songs')
-      .then(res => res.json())
+    if (!canEdit) return;
+    const controller = new AbortController();
+    fetch('/api/songs', { credentials: 'include', signal: controller.signal })
+      .then(async res => {
+        if (!res.ok) throw new Error('Could not load library songs');
+        return res.json();
+      })
       .then(data => {
         if (Array.isArray(data?.items)) setAllLibrarySongs(data.items);
       })
-      .catch(err => console.error('Failed to load library songs for recommendations:', err));
-  }, []);
+      .catch(err => {
+        if (err.name !== 'AbortError') console.error('Failed to load library songs for recommendations:', err);
+      });
+    return () => controller.abort();
+  }, [canEdit]);
+
+  useEffect(() => {
+    const query = recSearch.trim();
+    if (query.length < 2) {
+      setExternalSongs([]);
+      setExternalSearchLoading(false);
+      setRecommendationError('');
+      return;
+    }
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      setExternalSearchLoading(true);
+      setRecommendationError('');
+      try {
+        const res = await fetch('/api/downloader/resolve', {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ query, limit: 20, offset: 0 }),
+          signal: controller.signal,
+        });
+        const payload = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(payload.error || payload.message || 'External search failed');
+        setExternalSongs(Array.isArray(payload.tracks) ? payload.tracks : []);
+      } catch (err: any) {
+        if (err.name !== 'AbortError') {
+          setExternalSongs([]);
+          setRecommendationError(err.message || 'External search failed');
+        }
+      } finally {
+        if (!controller.signal.aborted) setExternalSearchLoading(false);
+      }
+    }, 350);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [recSearch]);
 
   const playlistSongIds = new Set(songs.map(s => s.id));
   const availableSongs = allLibrarySongs.filter(s => !playlistSongIds.has(s.id));
   const filteredRecommendations = recSearch.trim()
-    ? availableSongs.filter(s => 
-        s.title?.toLowerCase().includes(recSearch.toLowerCase()) ||
-        s.artist?.toLowerCase().includes(recSearch.toLowerCase()) ||
-        s.album?.toLowerCase().includes(recSearch.toLowerCase())
+    ? availableSongs.filter(s =>
+        s.title?.toLowerCase().includes(recSearch.trim().toLowerCase()) ||
+        s.artist?.toLowerCase().includes(recSearch.trim().toLowerCase()) ||
+        s.album?.toLowerCase().includes(recSearch.trim().toLowerCase())
       )
     : availableSongs.slice(0, 8);
+  const librarySongIds = new Set(allLibrarySongs.map(song => Number(song.id)));
+  const filteredExternalSongs = externalSongs.filter(track =>
+    !allLibrarySongs.some(song =>
+      song.title?.trim().toLowerCase() === track.title?.trim().toLowerCase() &&
+      song.artist?.trim().toLowerCase() === track.artist?.trim().toLowerCase()
+    )
+  );
+
+  const addDownloadedSongToPlaylist = async (song: any) => {
+    const songId = Number(song.id);
+    if (!Number.isSafeInteger(songId) || songId <= 0) {
+      throw new Error('The download completed but did not return a valid library song ID.');
+    }
+    if (playlistSongIds.has(songId)) return;
+    const res = await fetch(`/api/playlists/${playlist.id}/songs`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ songIds: [songId] }),
+    });
+    const payload = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(payload.error || payload.message || 'Failed to add song to playlist');
+    onSongAdded?.({
+      playlistSongId: songId,
+      position: songs.length,
+      addedAt: new Date().toISOString(),
+      id: songId,
+      title: song.title,
+      artist: song.artist,
+      artists: song.artists,
+      album: song.album,
+      albumId: song.albumId,
+      duration: song.duration,
+      variant: song.variant,
+      hasArtwork: song.hasArtwork,
+      hasLrc: song.hasLrc,
+      hasElrc: song.hasElrc,
+    } as PlaylistSongItem);
+  };
 
   const handleAddRecommended = async (song: any) => {
-    if (addingSongId) return;
-    setAddingSongId(song.id);
+    if (addingSongId !== null || downloadingExternalId !== null) return;
+    setAddingSongId(Number(song.id));
     try {
-      const res = await fetch(`/api/playlists/${playlist.id}/songs`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ songIds: [song.id] }),
-      });
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error(data.error || 'Failed to add song');
-      }
-      await res.json().catch(() => ({}));
-      onSongAdded?.({
-        playlistSongId: song.id,
-        position: songs.length,
-        addedAt: new Date().toISOString(),
-        id: song.id,
-        title: song.title,
-        artist: song.artist,
-        artists: song.artists,
-        album: song.album,
-        albumId: song.albumId,
-        duration: song.duration,
-        variant: song.variant,
-        hasArtwork: song.hasArtwork,
-        hasLrc: song.hasLrc,
-        hasElrc: song.hasElrc,
-      });
+      await addDownloadedSongToPlaylist(song);
     } catch (e: any) {
       alert(e.message || 'Failed to add song');
     } finally {
       setAddingSongId(null);
+    }
+  };
+
+  const handleDownloadAndAddExternal = async (track: any) => {
+    if (downloadingExternalId !== null || addingSongId !== null) return;
+    setDownloadingExternalId(String(track.id));
+    setExternalDownloadStatus(`Starting download: ${track.title}`);
+    try {
+      const librariesRes = await fetch('/api/libraries', { credentials: 'include' });
+      const librariesPayload = await librariesRes.json().catch(() => ({}));
+      if (!librariesRes.ok) throw new Error(librariesPayload.error || 'Could not find a download library');
+      const libraries = Array.isArray(librariesPayload.libraries) ? librariesPayload.libraries : [];
+      const libraryId = Number(libraries[0]?.id);
+      if (!Number.isSafeInteger(libraryId) || libraryId <= 0) {
+        throw new Error('No download library is available. Configure a library before downloading.');
+      }
+
+      const createRes = await fetch('/api/downloader/jobs', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          urlOrQuery: track.spotifyUrl || track.youtubeUrl || track.title,
+          libraryId,
+          tracks: [{
+            title: track.title,
+            artist: track.artist || 'Unknown Artist',
+            album: track.album || undefined,
+            duration: Number.isFinite(Number(track.duration)) ? Math.max(0, Math.round(Number(track.duration))) : undefined,
+            spotifyUrl: track.spotifyUrl || undefined,
+            youtubeUrl: track.youtubeUrl || undefined,
+            artworkUrl: track.artworkUrl || undefined,
+          }],
+        }),
+      });
+      const createPayload = await createRes.json().catch(() => ({}));
+      if (!createRes.ok) throw new Error(createPayload.error || createPayload.message || 'Could not start download');
+      const jobId = createPayload.job?.id || createPayload.jobId;
+      if (!jobId) throw new Error('The downloader did not return a job ID');
+
+      const startedAt = Date.now();
+      let downloadedTrack: any = null;
+      while (Date.now() - startedAt < 3 * 60 * 60 * 1000) {
+        const statusRes = await fetch(`/api/downloader/jobs/${encodeURIComponent(String(jobId))}`, { credentials: 'include' });
+        const statusPayload = await statusRes.json().catch(() => ({}));
+        if (!statusRes.ok) throw new Error(statusPayload.error || statusPayload.message || 'Could not check download status');
+        const jobStatus = statusPayload.status === 'ready' ? 'completed' : statusPayload.status;
+        const tracks = Array.isArray(statusPayload.tracks) ? statusPayload.tracks : [];
+        downloadedTrack = tracks.find((item: any) => Number(item.position) === 0) || tracks[0] || null;
+        const trackStatus = downloadedTrack?.status === 'ready' ? 'completed' : downloadedTrack?.status;
+        setExternalDownloadStatus(
+          trackStatus === 'completed'
+            ? 'Download complete. Adding to playlist…'
+            : `Downloading ${track.title}… ${Math.max(0, Math.min(100, Number(downloadedTrack?.progress) || 0))}%`
+        );
+        if (trackStatus === 'failed' || trackStatus === 'cancelled' || jobStatus === 'failed' || jobStatus === 'cancelled') {
+          throw new Error(downloadedTrack?.error || statusPayload.errorMessage || 'The download did not complete.');
+        }
+        if (trackStatus === 'completed' || jobStatus === 'completed') break;
+        await new Promise(resolve => window.setTimeout(resolve, 1500));
+      }
+      if (!downloadedTrack || !['ready', 'completed'].includes(downloadedTrack.status) || !Number(downloadedTrack.songId)) {
+        throw new Error('The download did not produce a completed library song. It has not been added to the playlist.');
+      }
+
+      const songId = Number(downloadedTrack.songId);
+      await addDownloadedSongToPlaylist({
+        id: songId,
+        title: track.title,
+        artist: track.artist,
+        album: track.album,
+        duration: track.duration,
+        hasArtwork: Boolean(track.artworkUrl),
+      });
+      setExternalSongs(previous => previous.filter(item => String(item.id) !== String(track.id)));
+      setExternalDownloadStatus(`Added ${track.title} to this playlist.`);
+      const refreshed = await fetch('/api/songs', { credentials: 'include' });
+      if (refreshed.ok) {
+        const data = await refreshed.json().catch(() => ({}));
+        if (Array.isArray(data?.items)) setAllLibrarySongs(data.items);
+      }
+    } catch (e: any) {
+      setExternalDownloadStatus(e.message || 'Download failed');
+    } finally {
+      setDownloadingExternalId(null);
     }
   };
 
@@ -583,14 +734,14 @@ export default function PlaylistDetailView({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h2 className="text-xl font-bold text-white tracking-tight">Recommended Songs</h2>
-              <p className="text-xs text-zinc-400 mt-0.5">Discover and add tracks from your media library</p>
+              <p className="text-xs text-zinc-400 mt-0.5">Search your library or find external songs to download and add</p>
             </div>
           </div>
           <div className="relative">
             <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400" />
             <input
               type="text"
-              placeholder="Search available songs to recommend and add..."
+              placeholder="Search library and external songs..."
               value={recSearch}
               onChange={(e) => setRecSearch(e.target.value)}
               className="w-full pl-10 pr-4 py-2.5 bg-[#141622] border border-white/10 rounded-xl text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-[#F472B6] focus:ring-1 focus:ring-[#F472B6] transition-all"
@@ -654,10 +805,44 @@ export default function PlaylistDetailView({
                     </td>
                   </tr>
                 ))}
-                {filteredRecommendations.length === 0 && (
+                {filteredExternalSongs.map((track) => (
+                  <tr key={`external-${track.id}`} className="hover:bg-[#1A1C2C]/60 transition-colors">
+                    <td className="px-5 py-3.5 font-medium text-white flex items-center gap-3">
+                      <div className="w-8 h-8 rounded-lg bg-white/5 flex items-center justify-center shrink-0 overflow-hidden border border-white/5">
+                        {track.artworkUrl ? <img src={track.artworkUrl} alt={track.title} className="w-full h-full object-cover" /> : <Music className="w-4 h-4 text-zinc-400" />}
+                      </div>
+                      <span className="truncate">{track.title}</span>
+                      <span className="shrink-0 rounded bg-white/5 px-1.5 py-0.5 text-[10px] text-zinc-400">External</span>
+                    </td>
+                    <td className="px-5 py-3.5 text-zinc-300 text-xs truncate max-w-xs hidden sm:table-cell">{track.artist || 'Unknown Artist'}</td>
+                    <td className="px-5 py-3.5 text-zinc-400 text-xs truncate max-w-xs hidden md:table-cell">{track.album || '—'}</td>
+                    <td className="px-5 py-3.5 text-zinc-400 text-xs font-mono">{formatDuration(track.duration)}</td>
+                    <td className="px-5 py-3.5 text-right">
+                      <button
+                        type="button"
+                        disabled={downloadingExternalId !== null || addingSongId !== null}
+                        onClick={() => handleDownloadAndAddExternal(track)}
+                        className="px-3.5 py-1.5 bg-[#F472B6]/15 hover:bg-[#F472B6] text-[#F472B6] hover:text-white rounded-lg text-xs font-semibold border border-[#F472B6]/30 transition-all inline-flex items-center gap-1.5 disabled:opacity-50"
+                      >
+                        {downloadingExternalId === String(track.id) ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+                        <span>{downloadingExternalId === String(track.id) ? 'Downloading…' : 'Download & Add'}</span>
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+                {externalSearchLoading && (
+                  <tr><td colSpan={5} className="py-4 text-center text-zinc-400 text-xs"><Loader2 className="inline h-4 w-4 animate-spin mr-2" />Searching external sources…</td></tr>
+                )}
+                {recommendationError && (
+                  <tr><td colSpan={5} className="py-3 px-5 text-center text-red-400 text-xs">{recommendationError}</td></tr>
+                )}
+                {externalDownloadStatus && (
+                  <tr><td colSpan={5} className="py-3 px-5 text-center text-[#F472B6] text-xs">{externalDownloadStatus}</td></tr>
+                )}
+                {filteredRecommendations.length === 0 && filteredExternalSongs.length === 0 && !externalSearchLoading && (
                   <tr>
                     <td colSpan={5} className="py-8 text-center text-zinc-500 text-xs">
-                      {recSearch.trim() ? 'No matching songs found in library.' : 'No additional songs available to recommend.'}
+                      {recSearch.trim().length < 2 ? 'Search at least two characters to find library and external songs.' : 'No matching songs found.'}
                     </td>
                   </tr>
                 )}
