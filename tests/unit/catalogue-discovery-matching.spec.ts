@@ -210,7 +210,6 @@ describe('CatalogueDiscoveryService provider integration, caching, match overrid
     });
     const fx = createHarness(fetcher);
     const user = await storeUser(fx);
-    const record = fx.catalogRepo.recordListenEvent!;
     const now = Date.now();
     const listens = [
       { artist: 'Alpha', title: 'Alpha Track One', ageDays: 0 },
@@ -218,7 +217,7 @@ describe('CatalogueDiscoveryService provider integration, caching, match overrid
       { artist: 'Beta', title: 'Beta Track', ageDays: 2 },
     ];
     for (const [index, listen] of listens.entries()) {
-      await record({
+      await fx.catalogRepo.recordListenEvent!({
         id: 'recommendation-play-' + index,
         userId: user.id,
         songId: null,
