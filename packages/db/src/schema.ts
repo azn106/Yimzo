@@ -385,6 +385,33 @@ export const playlistShares = pgTable(
   ],
 );
 
+export const externalFavorites = pgTable(
+  'external_favorites',
+  {
+    id: serial('id').primaryKey(),
+    userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    provider: text('provider').notNull(),
+    externalId: text('external_id').notNull(),
+    title: text('title').notNull(),
+    artist: text('artist').notNull().default(''),
+    album: text('album'),
+    artworkUrl: text('artwork_url'),
+    duration: integer('duration').notNull().default(0),
+    externalUrl: text('external_url'),
+    metadataJson: jsonb('metadata_json'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('external_favorites_user_provider_external_uidx').on(table.userId, table.provider, table.externalId),
+    index('external_favorites_user_created_idx').on(table.userId, table.createdAt),
+    check('chk_external_favorites_provider_nonempty', sql`${table.provider} <> ''`),
+    check('chk_external_favorites_external_id_nonempty', sql`${table.externalId} <> ''`),
+    check('chk_external_favorites_title_nonempty', sql`${table.title} <> ''`),
+    check('chk_external_favorites_duration', sql`${table.duration} >= 0`),
+  ],
+);
+
 export const favorites = pgTable(
   'favorites',
   {
