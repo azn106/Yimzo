@@ -3,6 +3,7 @@ import {
   BookmarkCheck,
   BookmarkPlus,
   Download,
+  Heart,
   ExternalLink,
   Loader2,
   Play,
