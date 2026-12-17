@@ -693,28 +693,6 @@ export class CatalogueDiscoveryService {
   }> {
     const trimmed = query.trim();
     const overlay = await this.getUserOverlayData(userId);
-    const needle = normalizeSearchText(trimmed);
-
-    const localSongs = trimmed
-      ? overlay.localSongs.filter((song) =>
-          normalizeSearchText(`${song.title} ${song.artist} ${song.album ?? ''}`).includes(needle),
-        ).slice(0, 25)
-      : [];
-
-    const localArtists = trimmed
-      ? overlay.localArtists
-          .filter((artist) => normalizeSearchText(artist.name).includes(needle))
-          .slice(0, 12)
-          .map((artist) => this.catalogService.toArtistDto(artist))
-      : [];
-
-    const artistById = new Map(overlay.localArtists.map((a) => [a.id, a]));
-    const localAlbums = trimmed
-      ? overlay.localAlbums
-          .filter((alb) => normalizeSearchText(`${alb.title} ${alb.artistName}`).includes(needle))
-          .slice(0, 12)
-          .map((alb) => this.catalogService.toAlbumDto(alb, artistById.get(alb.artistId) ?? null))
-      : [];
 
     if (!trimmed) {
       return {
@@ -810,9 +788,10 @@ export class CatalogueDiscoveryService {
     }
 
     return {
-      localSongs: localSongs.filter((song) => !this.isArtistBlocked(song.artist, options?.blockedArtists)),
-      localArtists: localArtists.filter((artist) => !this.isArtistBlocked(artist.name, options?.blockedArtists)),
-      localAlbums: localAlbums.filter((album) => !this.isArtistBlocked(album.artistName, options?.blockedArtists)),
+      // Search is an external catalogue experience; local media is managed separately.
+      localSongs: [],
+      localArtists: [],
+      localAlbums: [],
       catalogueSongs: this.filterBlockedSongs(cachedExt.songs, options?.blockedArtists).map((item) =>
         this.annotateSongItem(item, overlay),
       ),
