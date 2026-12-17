@@ -2290,7 +2290,7 @@ export default function Library() {
           onPlayLocalSong={handlePlayLocalSongById}
           onSaveToLibrary={handleSaveDiscoveryEntry}
           onDownloadItem={handleDownloadDiscoveryItem}
-          availablePlaylists={playlists.map((playlist) => ({ id: playlist.id, name: playlist.name }))}
+          availablePlaylists={playlists.filter((playlist) => playlist.canEdit !== false).map((playlist) => ({ id: playlist.id, name: playlist.name }))}
           onAddToPlaylist={(item, playlistId) => handleDownloadDiscoveryItem(item, playlistId)}
           externalFavoriteKeys={externalFavoriteKeys}
           onToggleExternalFavorite={handleToggleExternalFavorite}
@@ -2323,7 +2323,7 @@ export default function Library() {
                     onPlayLocalSong={handlePlayLocalSongById}
                     onSaveToLibrary={handleSaveDiscoveryEntry}
                     onDownloadItem={handleDownloadDiscoveryItem}
-          availablePlaylists={playlists.map((playlist) => ({ id: playlist.id, name: playlist.name }))}
+          availablePlaylists={playlists.filter((playlist) => playlist.canEdit !== false).map((playlist) => ({ id: playlist.id, name: playlist.name }))}
           onAddToPlaylist={(item, playlistId) => handleDownloadDiscoveryItem(item, playlistId)}
           externalFavoriteKeys={externalFavoriteKeys}
           onToggleExternalFavorite={handleToggleExternalFavorite}
