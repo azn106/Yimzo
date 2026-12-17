@@ -2666,15 +2666,38 @@ export default function Library() {
                 </div>
               )}
               {tab === 'albums' && (
-                <div className={entityCardLayout === 'grid' ? 'grid grid-cols-3 justify-center gap-3 pb-4 [@media(orientation:landscape)]:grid-cols-4 sm:grid-cols-[repeat(auto-fill,minmax(140px,180px))] sm:gap-4' : 'flex flex-col gap-2 pb-4'}>
-                  {albums.map(album => (
-                    <div id={`library-card-albums-${album.id}`} key={album.id}>
-                      <JukeboxAlbumCard album={album} onOpen={() => openAlbum(album.id)} layout={entityCardLayout} />
-                    </div>
-                  ))}
-                  {albums.length === 0 && !loading && <div className="col-span-full py-16 text-center text-zinc-500">No albums found in media library.</div>}
+                <div className="space-y-4 pb-6">
+                  <div>
+                    <h2 className="text-xl font-bold text-white">Latest Albums</h2>
+                    <p className="mt-1 text-xs text-zinc-500">New releases from the external music catalogue.</p>
+                  </div>
+                  <div className={entityCardLayout === 'grid' ? 'grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6' : 'flex flex-col gap-2'}>
+                    {latestAlbums.map((album) => {
+                      const key = album.provider + ':' + album.externalId;
+                      const busy = busyDiscoveryKeys.has(key);
+                      return (
+                        <div key={album.id} className="group rounded-xl border border-white/5 bg-[#141622] p-3 transition hover:border-white/20">
+                          <button type="button" onClick={() => handleOpenEntityRoute('album', album.provider, album.externalId)} className={entityCardLayout === 'grid' ? 'block w-full text-left' : 'flex w-full items-center gap-3 text-left'}>
+                            <SafeArtwork src={album.artworkUrl} kind="album" className={entityCardLayout === 'grid' ? 'mb-2.5 aspect-square w-full rounded-lg border border-white/10' : 'h-16 w-16 shrink-0 rounded-lg border border-white/10'} iconClassName="h-7 w-7 text-zinc-500" />
+                            <span className="min-w-0">
+                              <span className="block truncate text-sm font-semibold text-white group-hover:text-[var(--accent)]">{album.title}</span>
+                              <span className="block truncate text-xs text-zinc-400">{album.artist || album.subtitle}</span>
+                              {album.releaseYear ? <span className="block text-[11px] text-zinc-500">{album.releaseYear}</span> : null}
+                            </span>
+                          </button>
+                          <button type="button" disabled={busy || album.inLibrary} onClick={() => void handleSaveDiscoveryEntry(album)} className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-2.5 py-1.5 text-xs font-medium text-zinc-200 hover:border-white/25 disabled:opacity-50">
+                            {album.inLibrary ? <BookmarkCheck className="h-3.5 w-3.5 text-[var(--accent)]" /> : <BookmarkPlus className="h-3.5 w-3.5" />}
+                            {album.inLibrary ? 'Saved' : 'Save album'}
+                          </button>
+                        </div>
+                      );
+                    })}
+                    {latestAlbumsLoading && <p className="col-span-full py-10 text-center text-sm text-zinc-500">Loading latest releases…</p>}
+                    {!latestAlbumsLoading && latestAlbums.length === 0 && <p className="col-span-full py-10 text-center text-sm text-zinc-500">No external album releases are available right now.</p>}
+                  </div>
                 </div>
               )}
+
             </section>
           )}
           {tab === 'artists' && hasMoreArtists && <div ref={artistsLoadMoreRef} className="flex min-h-16 items-center justify-center py-5 text-sm text-zinc-500" aria-live="polite">{loadingMoreArtists ? 'Loading more artists…' : 'Scroll for more artists'}</div>}
@@ -2693,69 +2716,54 @@ export default function Library() {
             </nav>
           )}
 
-          {/* Songs List — clean, borderless styling matching the Jukebox rows */}
+          {/* External chart songs */}
           {tab === 'songs' && (
-            <div className="min-w-0">
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 className="text-sm font-semibold text-white">All Songs</h2>
-                  <p className="mt-0.5 text-xs text-zinc-500">Sorted across the full catalogue before loading each page.</p>
-                </div>
-                <label className="flex items-center gap-2 text-xs text-zinc-400">
-                  <span>Sort by</span>
-                  <select
-                    value={songsSort}
-                    onChange={e => {
-                      const nextSort = e.target.value as typeof songsSort;
-                      window.localStorage.setItem('yimly-songs-sort', nextSort);
-                      setSongsSort(nextSort);
-                      document.querySelector('main')?.scrollTo({ top: 0, behavior: 'auto' });
-                    }}
-                    className="rounded-xl border border-white/10 bg-[#141622] px-3 py-2 text-sm text-white outline-none transition focus:border-[var(--accent)]"
-                    aria-label="Sort songs"
-                  >
-                    <option value="artist">Artist A–Z</option>
-                    <option value="title">Title A–Z</option>
-                    <option value="album">Album</option>
-                    <option value="recent">Recently added</option>
-                    <option value="oldest">Oldest added</option>
-                    <option value="duration">Duration</option>
-                  </select>
-                </label>
+            <section className="space-y-4">
+              <div>
+                <h2 className="text-xl font-bold text-white">Charts & Hits</h2>
+                <p className="mt-1 text-xs text-zinc-500">Popular external tracks. Download a track to add it to your playable collection.</p>
               </div>
-              <div className="divide-y divide-white/[0.04]">
-                {songs.map((song, idx) => {
-                  const isCurrent = jukeboxCurrentSong?.id === song.id;
-                  const isThisPlaying = isCurrent && jukeboxIsPlaying;
-
+              <div className="divide-y divide-white/5 rounded-2xl border border-white/10 bg-[#12131C]">
+                {(discoveryHome?.trendingTracks ?? []).map((item) => {
+                  const key = item.provider + ':' + item.externalId;
+                  const busy = busyDiscoveryKeys.has(key);
+                  const vis = getCatalogueStateVisual(item.state);
                   return (
-                    <JukeboxSongCard
-                      key={song.id}
-                      song={song}
-                          {...getSongCardActions(song)}
-                      isCurrent={isCurrent}
-                      isPlaying={isThisPlaying}
-                      onPlay={() => handlePlayInJukebox(song, songs, idx)}
-                      onOpenDetail={() => handleOpenEntityRoute('song', 'local', String(song.id))}
-                      onOpenLyrics={(format) => setEditorState({ isOpen: true, songId: song.id, title: song.title, format })}
-                      artistContent={renderArtistLinks(song)}
-                    >
-                      </JukeboxSongCard>
+                    <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 hover:bg-white/[0.02]">
+                      <div className="flex min-w-0 flex-1 items-center gap-3">
+                        <SafeArtwork src={item.artworkUrl} kind="song" className="h-12 w-12 shrink-0 rounded-lg border border-white/10" iconClassName="h-5 w-5 text-zinc-500" />
+                        <div className="min-w-0 flex-1">
+                          <button type="button" onClick={() => handleOpenEntityRoute('song', item.provider, item.externalId)} className="block max-w-full truncate text-left text-sm font-semibold text-white hover:underline">{item.title}</button>
+                          <p className="truncate text-xs text-zinc-400">{item.artist || item.subtitle}{item.album ? ' · ' + item.album : ''}</p>
+                          <span className={'mt-1 inline-flex items-center gap-1.5 text-[11px] font-medium ' + vis.textClass}>
+                            <span className={'h-1.5 w-1.5 rounded-full ' + vis.dotClass} />
+                            {vis.label}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2">
+                        {item.localSongId && vis.isPlayable ? (
+                          <button type="button" onClick={() => handlePlayLocalSongById(item.localSongId!)} className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[var(--accent-hover)]"><Play className="h-3.5 w-3.5 fill-current" />Play</button>
+                        ) : (
+                          <>
+                            <button type="button" disabled={busy || item.inLibrary} onClick={() => void handleSaveDiscoveryEntry(item)} className="inline-flex items-center gap-1 rounded-lg border border-white/10 px-2.5 py-1.5 text-xs font-medium text-zinc-200 hover:border-white/25 disabled:opacity-50">
+                              {item.inLibrary ? <BookmarkCheck className="h-3.5 w-3.5 text-[var(--accent)]" /> : <BookmarkPlus className="h-3.5 w-3.5" />}
+                              <span>{item.inLibrary ? 'Saved' : 'Save'}</span>
+                            </button>
+                            <button type="button" disabled={busy || vis.isActive} onClick={() => void handleDownloadDiscoveryItem(item)} className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[var(--accent-hover)] disabled:opacity-50">
+                              {busy || vis.isActive ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
+                              {vis.isActive ? vis.label : 'Download'}
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
                   );
-              })}
-                {songs.length === 0 && (
-                  <div className="py-12 text-center text-sm text-zinc-500">No songs found in library.</div>
-                )}
+                })}
+                {discoveryLoading && <div className="py-10 text-center text-sm text-zinc-500">Loading external charts…</div>}
+                {!discoveryLoading && (discoveryHome?.trendingTracks?.length ?? 0) === 0 && <div className="py-10 text-center text-sm text-zinc-500">No chart tracks are available right now.</div>}
               </div>
-              {hasMoreSongs && !search.trim() && (
-                <div ref={songsLoadMoreRef} className="flex min-h-16 items-center justify-center py-5 text-sm text-zinc-500" aria-live="polite">
-                  {loadingMoreSongs ? 'Loading more songs…' : 'Scroll for more songs'}
-                </div>
-              )}
-              {!hasMoreSongs && songs.length > 0 && (
-                <div className="py-5 text-center text-xs text-zinc-600">All songs loaded</div>
-              )}
-            </div>
+            </section>
           )}
 
           {/* Playlists Grid */}
