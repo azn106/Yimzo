@@ -2768,28 +2768,58 @@ export default function Library() {
 
           {/* Playlists Grid */}
           {tab === 'playlists' && (
-            <PlaylistsGrid
-              playlists={playlists}
-              currentUser={user}
-              onOpenPlaylist={openPlaylist}
-              onCreateNew={() => setIsCreatePlaylistOpen(true)}
-              onEdit={(playlist) => {
-                setActiveModalPlaylist(playlist);
-                setIsEditPlaylistOpen(true);
-              }}
-              onShare={(playlist) => {
-                setActiveModalPlaylist(playlist);
-                setIsSharePlaylistOpen(true);
-              }}
-              onDuplicate={handleDuplicatePlaylist}
-              onClear={handleClearPlaylist}
-              onDelete={handleDeletePlaylist}
-              onCoverUpload={handleCoverUpload}
-              onCoverRemove={handleCoverRemove}
-              onPlayAll={handlePlayAll}
-              layout="grid"
-            />
-          )}
+            <div className="space-y-10">
+              <PlaylistsGrid
+                playlists={playlists}
+                currentUser={user}
+                onOpenPlaylist={openPlaylist}
+                onCreateNew={() => setIsCreatePlaylistOpen(true)}
+                onEdit={(playlist) => {
+                  setActiveModalPlaylist(playlist);
+                  setIsEditPlaylistOpen(true);
+                }}
+                onShare={(playlist) => {
+                  setActiveModalPlaylist(playlist);
+                  setIsSharePlaylistOpen(true);
+                }}
+                onDuplicate={handleDuplicatePlaylist}
+                onClear={handleClearPlaylist}
+                onDelete={handleDeletePlaylist}
+                onCoverUpload={handleCoverUpload}
+                onCoverRemove={handleCoverRemove}
+                onPlayAll={handlePlayAll}
+                layout="grid"
+              />
+
+              <section className="space-y-4">
+                <div>
+                  <h2 className="text-xl font-bold text-white">Discover Playlists</h2>
+                  <p className="mt-1 text-xs text-zinc-500">External playlists you can save to your catalogue.</p>
+                </div>
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
+                  {(discoveryHome?.curatedPlaylists ?? []).map((item) => {
+                    const key = item.provider + ':' + item.externalId;
+                    const busy = busyDiscoveryKeys.has(key);
+                    return (
+                      <div key={item.id} className="rounded-xl border border-white/5 bg-[#141622] p-3 transition hover:border-white/20">
+                        <button type="button" onClick={() => handleOpenEntityRoute('playlist', item.provider, item.externalId)} className="block w-full text-left">
+                          <SafeArtwork src={item.artworkUrl} kind="playlist" className="mb-2.5 aspect-square w-full rounded-lg border border-white/10" iconClassName="h-7 w-7 text-zinc-500" />
+                          <span className="block truncate text-sm font-semibold text-white">{item.title}</span>
+                          <span className="block truncate text-xs text-zinc-400">{item.subtitle || 'Curated Playlist'}</span>
+                        </button>
+                        <button type="button" disabled={busy || item.inLibrary} onClick={() => void handleSaveDiscoveryEntry(item)} className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-2.5 py-1.5 text-xs font-medium text-zinc-200 hover:border-white/25 disabled:opacity-50">
+                          {item.inLibrary ? <BookmarkCheck className="h-3.5 w-3.5 text-[var(--accent)]" /> : <BookmarkPlus className="h-3.5 w-3.5" />}
+                          {item.inLibrary ? 'Saved' : 'Save playlist'}
+                        </button>
+                      </div>
+                    );
+                  })}
+                  {discoveryLoading && <p className="col-span-full py-8 text-center text-sm text-zinc-500">Loading external playlists…</p>}
+                  {!discoveryLoading && (discoveryHome?.curatedPlaylists?.length ?? 0) === 0 && <p className="col-span-full py-8 text-center text-sm text-zinc-500">No external playlists are available right now.</p>}
+                </div>
+              </section>
+            </div>
+          )}}
         </>
       )}
 
