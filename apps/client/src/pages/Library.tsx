@@ -63,6 +63,7 @@ export default function Library() {
   const [discoverySearchLoading, setDiscoverySearchLoading] = useState(false);
   const [busyDiscoveryKeys, setBusyDiscoveryKeys] = useState<Set<string>>(new Set());
   const [libraryEntries, setLibraryEntries] = useState<LibraryEntryDto[]>([]);
+  const [externalFavoriteKeys, setExternalFavoriteKeys] = useState<Set<string>>(new Set());
   const [showUnavailableEntries, setShowUnavailableEntries] = useState(true);
   
   const [artists, setArtists] = useState<any[]>([]);
@@ -616,13 +617,68 @@ export default function Library() {
 
   const loadLibraryEntries = async () => {
     try {
-      const res = await fetch('/api/library/entries', { credentials: 'same-origin' });
-      if (res.ok) {
-        const payload = await res.json();
+      const [entriesRes, favoritesRes] = await Promise.all([
+        fetch('/api/library/entries', { credentials: 'same-origin' }),
+        fetch('/api/favorites/external', { credentials: 'same-origin' }),
+      ]);
+      if (entriesRes.ok) {
+        const payload = await entriesRes.json();
         setLibraryEntries(Array.isArray(payload?.entries) ? payload.entries : []);
+      }
+      if (favoritesRes.ok) {
+        const payload = await favoritesRes.json();
+        const keys = Array.isArray(payload?.favorites)
+          ? payload.favorites.map((item: any) => `${item.provider}:${item.externalId}`)
+          : [];
+        setExternalFavoriteKeys(new Set(keys));
       }
     } catch {
       // Non-fatal
+    }
+  };
+
+  const handleToggleExternalFavorite = async (item: DiscoveryItemDto) => {
+    const key = `${item.provider}:${item.externalId}`;
+    setBusyDiscoveryKeys(prev => new Set(prev).add(key));
+    try {
+      const isFavorite = externalFavoriteKeys.has(key);
+      const res = await fetch(
+        isFavorite
+          ? `/api/favorites/external/${encodeURIComponent(item.provider)}/${encodeURIComponent(item.externalId)}`
+          : '/api/favorites/external',
+        {
+          method: isFavorite ? 'DELETE' : 'PUT',
+          credentials: 'same-origin',
+          headers: isFavorite ? undefined : { 'Content-Type': 'application/json' },
+          body: isFavorite ? undefined : JSON.stringify({
+            provider: item.provider,
+            externalId: item.externalId,
+            title: item.title,
+            artist: item.artist ?? item.subtitle ?? '',
+            album: item.album ?? null,
+            artworkUrl: item.artworkUrl ?? null,
+            duration: item.duration ?? 0,
+            externalUrl: item.externalUrl ?? null,
+          }),
+        },
+      );
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(payload?.message || 'Unable to update favourites');
+      setExternalFavoriteKeys(prev => {
+        const next = new Set(prev);
+        if (isFavorite) next.delete(key);
+        else next.add(key);
+        return next;
+      });
+      showToast(isFavorite ? `Removed "${item.title}" from favourites.` : `Added "${item.title}" to favourites.`, 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to update favourites', 'error');
+    } finally {
+      setBusyDiscoveryKeys(prev => {
+        const next = new Set(prev);
+        next.delete(key);
+        return next;
+      });
     }
   };
 
@@ -2226,6 +2282,8 @@ export default function Library() {
           onPlayLocalSong={handlePlayLocalSongById}
           onSaveToLibrary={handleSaveDiscoveryEntry}
           onDownloadItem={handleDownloadDiscoveryItem}
+          externalFavoriteKeys={externalFavoriteKeys}
+          onToggleExternalFavorite={handleToggleExternalFavorite}
         />
       )}
 
@@ -2255,6 +2313,8 @@ export default function Library() {
                     onPlayLocalSong={handlePlayLocalSongById}
                     onSaveToLibrary={handleSaveDiscoveryEntry}
                     onDownloadItem={handleDownloadDiscoveryItem}
+          externalFavoriteKeys={externalFavoriteKeys}
+          onToggleExternalFavorite={handleToggleExternalFavorite}
                   />
                 )}
 
