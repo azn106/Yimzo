@@ -995,7 +995,7 @@ export class CatalogController {
         .map((song) => this.withStemAvailability(song)),
     );
     const sharedUsers = await Promise.all(
-      found.sharedUsers.map(async (share) => {
+      (found.sharedUsers ?? []).map(async (share) => {
         const sharedUser = await this.ctx.usersRepo.findById(share.userId);
         return sharedUser
           ? { id: sharedUser.id, username: sharedUser.username, permission: share.permission }
@@ -1003,7 +1003,7 @@ export class CatalogController {
       }),
     );
     const isOwner = found.playlist.userId === user.sub;
-    const ownShare = found.sharedUsers.find((share) => share.userId === user.sub);
+    const ownShare = (found.sharedUsers ?? []).find((share) => share.userId === user.sub);
     const permission = isOwner ? 'owner' : ownShare?.permission ?? 'view';
     return {
       playlist: {
