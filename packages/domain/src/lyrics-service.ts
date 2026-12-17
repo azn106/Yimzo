@@ -463,6 +463,115 @@ export class LyricsService {
     };
   }
 
+  async searchProviderLyrics(
+    query: { title: string; artist: string; album?: string; durationSec?: number },
+    order: LyricProviderId[] = ['netease', 'qqmusic', 'kugou', 'musixmatch', 'lrclib'],
+    options?: { leadInMs?: number },
+  ): Promise<{
+    candidates: Array<{
+      provider: LyricProviderId;
+      title: string;
+      artist: string;
+      durationSec?: number;
+      score: number;
+      isValidMatch: boolean;
+      reason: string;
+      hasElrc: boolean;
+      hasLrc: boolean;
+      elrcContent?: string;
+      lrcContent?: string;
+    }>;
+    attempts: LyricCascadeResult['attempts'];
+  }> {
+    const leadInMs = Math.max(0, Math.min(5000, options?.leadInMs ?? 500));
+    const attempts: LyricCascadeResult['attempts'] = [];
+    const candidates: Array<{
+      provider: LyricProviderId;
+      title: string;
+      artist: string;
+      durationSec?: number;
+      score: number;
+      isValidMatch: boolean;
+      reason: string;
+      hasElrc: boolean;
+      hasLrc: boolean;
+      elrcContent?: string;
+      lrcContent?: string;
+    }> = [];
+
+    for (const providerId of order) {
+      const adapter = this.providers.find((p) => p.id === providerId);
+      if (!adapter) {
+        attempts.push({ provider: providerId, ok: false, reason: 'Provider adapter not configured' });
+        continue;
+      }
+      try {
+        const res = await adapter.fetchLyrics({ ...query, leadInMs });
+        if (!res || (!res.elrcContent && !res.lrcContent)) {
+          attempts.push({ provider: providerId, ok: false, reason: 'No lyrics returned' });
+          continue;
+        }
+        const candTitle = res.candTitle ?? query.title;
+        const candArtist = res.candArtist ?? query.artist;
+        const evaluation =
+          res.candTitle && res.candArtist
+            ? calculateLyricMatchScore(
+                query.title,
+                query.artist,
+                res.candTitle,
+                res.candArtist,
+                query.durationSec,
+                res.candDurationSec,
+              )
+            : {
+                score: 85,
+                durationPassed: true,
+                isValid: true,
+                titleScore: 100,
+                artistScore: 100,
+                reason: 'Matched provider query',
+              };
+
+        const validElrc = res.elrcContent && isSubstantiveLrc(res.elrcContent) ? res.elrcContent : undefined;
+        const validLrc = res.lrcContent && isSubstantiveLrc(res.lrcContent) ? res.lrcContent : undefined;
+
+        if (!validElrc && !validLrc) {
+          attempts.push({ provider: providerId, ok: false, reason: 'Insufficient timed lines (< 3)' });
+          continue;
+        }
+
+        attempts.push({
+          provider: providerId,
+          ok: evaluation.isValid,
+          reason: evaluation.isValid ? 'Found candidate' : evaluation.reason,
+        });
+
+        candidates.push({
+          provider: providerId,
+          title: candTitle,
+          artist: candArtist,
+          durationSec: res.candDurationSec,
+          score: evaluation.score,
+          isValidMatch: evaluation.isValid,
+          reason: evaluation.reason,
+          hasElrc: Boolean(validElrc),
+          hasLrc: Boolean(validLrc),
+          elrcContent: validElrc,
+          lrcContent: validLrc,
+        });
+      } catch (err) {
+        attempts.push({
+          provider: providerId,
+          ok: false,
+          reason: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
+
+    candidates.sort((a, b) => b.score - a.score || (b.hasElrc ? 1 : 0) - (a.hasElrc ? 1 : 0));
+    return { candidates, attempts };
+  }
+
   async writeSidecarLyric(params: {
     audioFilePath: string;
     format: 'lrc' | 'elrc';

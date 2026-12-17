@@ -83,6 +83,24 @@ export const UserSummarySchema = z.object({
 });
 export type UserSummary = z.infer<typeof UserSummarySchema>;
 
+export const ChangePasswordRequestSchema = z.object({
+  currentPassword: z.string().min(1).max(128),
+  newPassword: z.string().min(6).max(128),
+  revokeOtherSessions: z.boolean().optional().default(true),
+});
+export type ChangePasswordRequest = z.infer<typeof ChangePasswordRequestSchema>;
+
+export const UserSessionDtoSchema = z.object({
+  id: z.string().min(1),
+  createdAt: z.string(),
+  expiresAt: z.string(),
+  lastUsedAt: z.string().nullable(),
+  revokedAt: z.string().nullable(),
+  userAgent: z.string().nullable(),
+  isCurrent: z.boolean(),
+});
+export type UserSessionDto = z.infer<typeof UserSessionDtoSchema>;
+
 export const GuestJwtClaimsSchema = z.object({
   sub: z.string().min(1),
   role: z.literal('guest'),

@@ -23,6 +23,24 @@ async function mockCore(page: Page, experience: Experience) {
       payload = { user: { id: 1, username: 'admin', role: 'admin' } };
     } else if (pathname === '/api/health') {
       payload = { ok: true, service: 'yimzo-core' };
+    } else if (pathname === '/api/discovery/home') {
+      payload = {
+        trendingTracks: [{
+          id: 'demo-track',
+          type: 'song',
+          provider: 'deezer',
+          externalId: 'demo-track',
+          title: 'Demo Track',
+          subtitle: 'Demo Artist',
+          artworkUrl: null,
+          state: 'catalogue_only',
+          inLibrary: false,
+        }],
+        popularAlbums: [],
+        featuredArtists: [],
+        curatedPlaylists: [],
+        providerWarnings: [],
+      };
     } else if (pathname.startsWith('/api/karaoke/sessions') && method === 'POST') {
       payload = { session: { id: 'playwright-room', roomCode: 'TEST' } };
     } else if (pathname === '/api/karaoke/sessions') {
@@ -59,7 +77,7 @@ const experienceCases: Array<{
   landmark: RegExp;
   mobileLandmark: RegExp;
 }> = [
-  { experience: 'yimly', brand: 'Yimly', landmark: /Jukebox/, mobileLandmark: /Recently Added/ },
+  { experience: 'yimly', brand: 'Yimly', landmark: /Trending Tracks/, mobileLandmark: /Trending Tracks/ },
   { experience: 'yimsta', brand: 'Yimsta', landmark: /Start Session/, mobileLandmark: /Start Session/ },
   { experience: 'yimzo', brand: 'Yimzo', landmark: /Dashboard/, mobileLandmark: /Dashboard/ },
 ];

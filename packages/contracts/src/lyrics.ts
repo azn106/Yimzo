@@ -43,3 +43,14 @@ export const KaraokeDefaultsSettingsPayloadSchema = z.object({
     lyricsMode: z.enum(['elrc', 'lrc']),
   }),
 });
+
+export const SearchLyricsRequestSchema = z.object({
+  title: z.string().trim().min(1).max(300),
+  artist: z.string().trim().min(1).max(300),
+  album: z.string().trim().max(300).optional().nullable(),
+  durationSec: z.coerce.number().int().min(0).max(86400).optional(),
+  providers: z.array(LyricProviderIdSchema).min(1).max(5).optional(),
+  leadInMs: z.coerce.number().int().min(0).max(5000).optional(),
+});
+export type SearchLyricsRequest = z.infer<typeof SearchLyricsRequestSchema>;
+
