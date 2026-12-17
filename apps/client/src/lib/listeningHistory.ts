@@ -25,6 +25,7 @@ export async function submitListeningHistory(
       throw new Error(`Listening history request failed (${response.status})`);
     }
     state.recorded = true;
+    state.recording = false;
   } catch (error) {
     state.recording = false;
     throw error;
