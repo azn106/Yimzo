@@ -181,7 +181,6 @@ export default function PlaylistDetailView({
         s.album?.toLowerCase().includes(recSearch.trim().toLowerCase())
       )
     : availableSongs.slice(0, 8);
-  const librarySongIds = new Set(allLibrarySongs.map(song => Number(song.id)));
   const filteredExternalSongs = externalSongs.filter(track =>
     !allLibrarySongs.some(song =>
       song.title?.trim().toLowerCase() === track.title?.trim().toLowerCase() &&
