@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useLocation, useNavigate, useOutletContext, useParams, useSearchParams } from 'react-router-dom';
-import { Search, Play, Disc, Mic, RefreshCw, ChevronRight, ChevronLeft, ArrowLeft, AlertCircle, ListMusic, Trash2, Plus, Check, Loader2, X, Eye, EyeOff, BookmarkCheck } from 'lucide-react';
+import { Search, Play, Download, Disc, Mic, RefreshCw, ChevronRight, ChevronLeft, ArrowLeft, AlertCircle, ListMusic, Trash2, Plus, Check, Loader2, X, Eye, EyeOff, BookmarkCheck, BookmarkPlus } from 'lucide-react';
 import type { DiscoveryEntityType, DiscoveryItemDto, LibraryEntryDto } from '../types/catalogue';
 import { Playlist } from '../types';
 import CreatePlaylistModal from '../components/playlist/CreatePlaylistModal';
