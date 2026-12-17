@@ -187,6 +187,69 @@ describe('CatalogueDiscoveryService provider integration, caching, match overrid
     expect(fetcher).toHaveBeenCalledTimes(4); // 4 chart endpoints requested in parallel
   });
 
+  it('recommends external artists from the signed-in user recent 50 listens, ranks shared seeds, and excludes listened or blocked artists', async () => {
+    const fetcher = vi.fn(async (url: string) => {
+      if (url.includes('/search/artist?')) {
+        const name = new URL(url).searchParams.get('q') ?? '';
+        return { data: [{ id: name === 'Alpha' ? 101 : 102, name }] };
+      }
+      if (url.includes('/artist/101/related')) {
+        return { data: [
+          { id: 201, name: 'Shared Discovery Artist', nb_fan: 9000 },
+          { id: 202, name: 'Blocked Discovery Artist', nb_fan: 5000 },
+          { id: 101, name: 'Alpha', nb_fan: 10000 },
+        ] };
+      }
+      if (url.includes('/artist/102/related')) {
+        return { data: [
+          { id: 201, name: 'Shared Discovery Artist', nb_fan: 9000 },
+          { id: 203, name: 'Beta Adjacent Artist', nb_fan: 4000 },
+        ] };
+      }
+      return { data: [] };
+    });
+    const fx = createHarness(fetcher);
+    const user = await storeUser(fx);
+    const record = fx.catalogRepo.recordListenEvent!;
+    const now = Date.now();
+    const listens = [
+      { artist: 'Alpha', title: 'Alpha Track One', ageDays: 0 },
+      { artist: 'Alpha', title: 'Alpha Track Two', ageDays: 1 },
+      { artist: 'Beta', title: 'Beta Track', ageDays: 2 },
+    ];
+    for (const [index, listen] of listens.entries()) {
+      await record({
+        id: 'recommendation-play-' + index,
+        userId: user.id,
+        songId: null,
+        title: listen.title,
+        artist: listen.artist,
+        album: null,
+        genre: null,
+        durationSeconds: 45,
+        playedAt: new Date(now - listen.ageDays * 86_400_000),
+      });
+    }
+
+    const result = await fx.discovery.getRecommendedArtists(user.id, {
+      blockedArtists: new Set(['blocked discovery artist']),
+      limit: 12,
+    });
+    expect(result.basedOn).toBe(3);
+    expect(result.artists.map((artist) => artist.title)).toEqual([
+      'Shared Discovery Artist',
+      'Beta Adjacent Artist',
+    ]);
+    expect(result.artists.every((artist) => artist.provider === 'deezer' && artist.type === 'artist')).toBe(true);
+
+    const callsAfterFirst = fetcher.mock.calls.length;
+    const second = await fx.discovery.getRecommendedArtists(user.id, { limit: 12 });
+    expect(second.artists.map((artist) => artist.externalId)).toEqual(
+      result.artists.map((artist) => artist.externalId),
+    );
+    expect(fetcher).toHaveBeenCalledTimes(callsAfterFirst);
+  });
+
   it('skips/reuses already-local tracks and queues only missing tracks in downloadMissingCollectionTracks', async () => {
     const fetcher = vi.fn(async () => ({}));
     const fx = createHarness(fetcher);
