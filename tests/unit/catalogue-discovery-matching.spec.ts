@@ -250,6 +250,41 @@ describe('CatalogueDiscoveryService provider integration, caching, match overrid
     expect(fetcher).toHaveBeenCalledTimes(callsAfterFirst);
   });
 
+  it('loads latest albums from the external releases catalogue and caches provider data', async () => {
+    const fetcher = vi.fn(async (url: string) => {
+      if (url.includes('/editorial/0/releases')) {
+        return {
+          data: [{
+            id: 8801,
+            title: 'New Release',
+            release_date: '2026-12-01',
+            nb_tracks: 10,
+            artist: { id: 880, name: 'New Artist', picture_big: 'https://cdn.example/new-artist.jpg' },
+            cover_big: 'https://cdn.example/new-release.jpg',
+            link: 'https://www.deezer.com/album/8801',
+          }],
+        };
+      }
+      return { data: [] };
+    });
+    const fx = createHarness(fetcher);
+    const user = await storeUser(fx);
+
+    const first = await fx.discovery.getLatestAlbums(user.id);
+    expect(first.albums).toHaveLength(1);
+    expect(first.albums[0]).toMatchObject({
+      provider: 'deezer',
+      type: 'album',
+      externalId: '8801',
+      title: 'New Release',
+      artist: 'New Artist',
+    });
+
+    const second = await fx.discovery.getLatestAlbums(user.id);
+    expect(second.albums[0].externalId).toBe('8801');
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
   it('skips/reuses already-local tracks and queues only missing tracks in downloadMissingCollectionTracks', async () => {
     const fetcher = vi.fn(async () => ({}));
     const fx = createHarness(fetcher);
