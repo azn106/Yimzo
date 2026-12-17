@@ -405,9 +405,9 @@ export const externalFavorites = pgTable(
   (table) => [
     uniqueIndex('external_favorites_user_provider_external_uidx').on(table.userId, table.provider, table.externalId),
     index('external_favorites_user_created_idx').on(table.userId, table.createdAt),
-    check('chk_external_favorites_provider_nonempty', sql`${table.provider} <> ''`),
-    check('chk_external_favorites_external_id_nonempty', sql`${table.externalId} <> ''`),
-    check('chk_external_favorites_title_nonempty', sql`${table.title} <> ''`),
+    check('chk_external_favorites_provider_nonempty', sql`BTRIM(${table.provider}) <> ''`),
+    check('chk_external_favorites_external_id_nonempty', sql`BTRIM(${table.externalId}) <> ''`),
+    check('chk_external_favorites_title_nonempty', sql`BTRIM(${table.title}) <> ''`),
     check('chk_external_favorites_duration', sql`${table.duration} >= 0`),
   ],
 );
