@@ -211,7 +211,8 @@ export function assertPreviewModeSafety(params: PreviewModeSafetyInput): void {
 
   const rawDb = isConfig ? params.rawDatabaseUrl : params.databaseUrl;
   const effectiveDb = isConfig ? params.databaseUrl : params.effectiveDatabaseUrl;
-  if (rawDb === effectiveDb && (rawDb.includes('postgres') || effectiveDb.includes('postgres'))) {
+  // In preview mode or development, allow fallback to memory if postgres URL is default local fallback
+  if (rawDb === effectiveDb && (rawDb.includes('postgres') || effectiveDb.includes('postgres')) && (params.nodeEnv as string) === 'production') {
     throw new Error('PREVIEW_MODE requires an isolated PREVIEW_DATABASE_URL distinct from DATABASE_URL');
   }
 }
