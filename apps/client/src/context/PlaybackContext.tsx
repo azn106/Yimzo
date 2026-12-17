@@ -8,6 +8,7 @@
 
 import React, { createContext, useContext, useEffect, useRef, useState, useCallback, ReactNode } from 'react';
 import { detectDeviceType } from '../lib/deviceDetection.ts';
+import { submitListeningHistory } from '../lib/listeningHistory.ts';
 
 export interface PlaybackSong {
   id: number;
@@ -422,28 +423,16 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
           if (tracking.listenedSeconds >= threshold && !tracking.recorded && !tracking.recording) {
             // Keep the submission in flight from being duplicated by subsequent timeupdate events.
             // Mark it recorded only after the API confirms success so transient failures can retry.
-            tracking.recording = true;
-            void fetch('/api/stats/listens', {
-              method: 'POST',
-              credentials: 'same-origin',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                playId: tracking.playId,
-                songId: tracking.song.id,
-                title: tracking.song.title,
-                artist: tracking.song.artist,
-                album: tracking.song.album ?? null,
-                genre: tracking.song.genre ?? null,
-                durationSeconds: Math.round(tracking.listenedSeconds),
-                playedAt: new Date().toISOString(),
-              }),
-            }).then((response) => {
-              if (!response.ok) {
-                throw new Error(`Listening history request failed (${response.status})`);
-              }
-              tracking.recorded = true;
+            void submitListeningHistory(tracking, {
+              playId: tracking.playId,
+              songId: tracking.song.id,
+              title: tracking.song.title,
+              artist: tracking.song.artist,
+              album: tracking.song.album ?? null,
+              genre: tracking.song.genre ?? null,
+              durationSeconds: Math.round(tracking.listenedSeconds),
+              playedAt: new Date().toISOString(),
             }).catch((error) => {
-              tracking.recording = false;
               console.warn('[PlaybackContext] Could not record listening history; it will retry during playback:', error);
             });
           }
