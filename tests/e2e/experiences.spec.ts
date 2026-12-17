@@ -79,7 +79,7 @@ const experienceCases: Array<{
 }> = [
   { experience: 'yimly', brand: 'Yimly', landmark: /Trending Tracks/, mobileLandmark: /Trending Tracks/ },
   { experience: 'yimsta', brand: 'Yimsta', landmark: /Start Session/, mobileLandmark: /Start Session/ },
-  { experience: 'yimzo', brand: 'Yimzo', landmark: /Dashboard/, mobileLandmark: /Dashboard/ },
+  { experience: 'yimzo', brand: 'Yimzo', landmark: /Overview/, mobileLandmark: /Overview/ },
 ];
 
 for (const item of experienceCases) {
@@ -110,11 +110,12 @@ test('Yimsta Start Session sends a create-session request', async ({ page }) => 
   expect(JSON.parse(request.postData() || '{}')).toEqual({ name: 'Karaoke Room' });
 });
 
-test('Yimzo management navigation exposes Dashboard, Library, Pipelines and Users', async ({ page }) => {
+test('Yimzo management navigation exposes Overview, Catalogue, Downloads, Audio Studio and Users', async ({ page }) => {
   await mockCore(page, 'yimzo');
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Library', exact: true })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Pipelines', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Catalogue', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Downloads', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Audio Studio', exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Users', exact: true })).toBeVisible();
 });
