@@ -24,6 +24,7 @@ import { usePlayback } from '../context/PlaybackContext';
 import { detectDeviceType, type DeviceType } from '../lib/deviceDetection';
 import type { AppExperience } from '../types/app-experience';
 import { APP_IDENTITIES, buildLoginRedirectUrl } from '../lib/app-identity';
+import YimzoShell from './YimzoShell';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -260,6 +261,10 @@ export default function Layout({ experience }: { experience: AppExperience }) {
         </div>
       </div>
     );
+  }
+
+  if (experience === 'yimzo') {
+    return <YimzoShell user={user} onLogout={handleLogout} installPromptEvent={installPromptEvent} onInstall={handleInstallApp} />;
   }
 
   return (
