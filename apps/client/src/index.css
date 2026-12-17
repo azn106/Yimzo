@@ -12,11 +12,11 @@
 @font-face{font-family:'Super Sale';src:url('./components/font/Super Sale.otf') format('opentype');font-weight:400;font-style:normal;font-display:swap}
 
 :root {
-  --accent: #27C99A;
-  --accent-hover: #1FA880;
-  --accent-glow: rgba(39, 201, 154, 0.25);
-  --accent-soft: rgba(39, 201, 154, 0.14);
-  --accent-border: rgba(39, 201, 154, 0.34);
+  --accent: #F472B6;
+  --accent-hover: #DB2777;
+  --accent-glow: rgba(244, 114, 182, 0.25);
+  --accent-soft: rgba(244, 114, 182, 0.14);
+  --accent-border: rgba(244, 114, 182, 0.34);
   --bg-main: #0a0b10;
   --bg-surface: #12131c;
   --bg-card: #181926;
