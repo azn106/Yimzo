@@ -113,7 +113,7 @@ test('Yimsta Start Session sends a create-session request', async ({ page }) => 
 test('Yimzo management navigation exposes Overview, Catalogue, Downloads, Audio Studio and Users', async ({ page }) => {
   await mockCore(page, 'yimzo');
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Catalogue', exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Downloads', exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Audio Studio', exact: true })).toBeVisible();
