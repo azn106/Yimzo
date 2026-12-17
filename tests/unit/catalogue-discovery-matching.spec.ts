@@ -369,6 +369,45 @@ describe('CatalogueDiscoveryService provider integration, caching, match overrid
 
     fs.rmSync('/tmp/music/Queen', { recursive: true, force: true });
   });
+
+  it('persists external favourites independently per user and upserts by provider identity', async () => {
+    const fx = createHarness(vi.fn(async () => ({})));
+    const firstUser = await storeUser(fx);
+    const { InMemoryUserRepository } = await import('@yimsta/domain');
+    const secondUser = await new InMemoryUserRepository(fx.store).createUser({
+      username: 'another-discovery-tester',
+      passwordHash: 'hash',
+      role: 'user',
+    });
+
+    const favourite = {
+      provider: 'deezer',
+      externalId: 'external-track-42',
+      title: 'External Track',
+      artist: 'External Artist',
+      album: 'External Album',
+      artworkUrl: 'https://cdn.example/cover.jpg',
+      duration: 214,
+      externalUrl: 'https://www.deezer.com/track/42',
+      metadataJson: null,
+    };
+    await fx.catalogRepo.upsertExternalFavorite({ userId: firstUser.id, ...favourite });
+    await fx.catalogRepo.upsertExternalFavorite({
+      userId: firstUser.id,
+      ...favourite,
+      title: 'External Track (Updated)',
+    });
+
+    const firstRows = await fx.catalogRepo.listExternalFavorites(firstUser.id);
+    expect(firstRows).toHaveLength(1);
+    expect(firstRows[0].title).toBe('External Track (Updated)');
+    expect(await fx.catalogRepo.listExternalFavorites(secondUser.id)).toEqual([]);
+
+    expect(await fx.catalogRepo.removeExternalFavorite(firstUser.id, 'deezer', 'external-track-42')).toBe(true);
+    expect(await fx.catalogRepo.listExternalFavorites(firstUser.id)).toEqual([]);
+    expect(await fx.catalogRepo.removeExternalFavorite(firstUser.id, 'deezer', 'external-track-42')).toBe(false);
+  });
+
 });
 
 async function storeUser(fx: { store: InMemoryYimstaStore }) {
