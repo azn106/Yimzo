@@ -1603,6 +1603,18 @@ export class CatalogueDiscoveryService {
         overlay.latestTrackJobs,
       );
       if (activeDownload && ['queued', 'downloading', 'processing'].includes(activeDownload.status)) {
+        if (input.targetPlaylistId && this.pipelineRepo.updateDownloadTrackMetadata) {
+          const updatedTrack = await this.pipelineRepo.updateDownloadTrackMetadata(activeDownload.id, {
+            targetPlaylistId: input.targetPlaylistId,
+            externalProvider: track.provider ?? input.provider,
+            externalId: track.externalId ?? null,
+          });
+          // If completion raced with this request, the persisted song can be
+          // attached immediately; otherwise the worker attaches it at ready.
+          if (updatedTrack?.status === 'ready' && updatedTrack.songId) {
+            await this.catalogRepo.addSongsToPlaylist(input.targetPlaylistId, params.userId, [updatedTrack.songId]);
+          }
+        }
         trackActions.push({
           title: track.title,
           artist: track.artist,
