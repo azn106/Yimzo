@@ -46,6 +46,8 @@ interface Props {
   onDownloadItem: (item: DiscoveryItemDto) => Promise<void>;
   externalFavoriteKeys: Set<string>;
   onToggleExternalFavorite: (item: DiscoveryItemDto) => Promise<void>;
+  availablePlaylists: Array<{ id: number; name: string }>;
+  onAddToPlaylist: (item: DiscoveryItemDto, playlistId: number) => Promise<void>;
 }
 
 function StateLine({ item }: { item: DiscoveryItemDto }) {
@@ -71,6 +73,8 @@ export default function YimlyDiscoverySection({
   onDownloadItem,
   externalFavoriteKeys,
   onToggleExternalFavorite,
+  availablePlaylists,
+  onAddToPlaylist,
 }: Props) {
   const trimmedQuery = searchQuery.trim();
 
@@ -189,6 +193,22 @@ export default function YimlyDiscoverySection({
                             )}
                             <span className="hidden sm:inline">{item.inLibrary ? 'Saved' : 'Save'}</span>
                           </button>
+                          <select
+                            aria-label={`Add ${item.title} to playlist`}
+                            disabled={busy || availablePlaylists.length === 0}
+                            defaultValue=""
+                            onChange={(event) => {
+                              const playlistId = Number(event.currentTarget.value);
+                              event.currentTarget.value = '';
+                              if (playlistId > 0) void onAddToPlaylist(item, playlistId);
+                            }}
+                            className="max-w-36 rounded-lg border border-white/10 bg-[#191a24] px-2 py-1.5 text-xs text-zinc-200 disabled:opacity-50"
+                          >
+                            <option value="">Add to playlist</option>
+                            {availablePlaylists.map((playlist) => (
+                              <option key={playlist.id} value={playlist.id}>{playlist.name}</option>
+                            ))}
+                          </select>
                           <button
                             type="button"
                             disabled={busy || vis.isActive}
@@ -378,6 +398,22 @@ export default function YimlyDiscoverySection({
                             <BookmarkPlus className="h-3.5 w-3.5" />
                           )}
                         </button>
+                        <select
+                          aria-label={`Add ${track.title} to playlist`}
+                          disabled={busy || availablePlaylists.length === 0}
+                          defaultValue=""
+                          onChange={(event) => {
+                            const playlistId = Number(event.currentTarget.value);
+                            event.currentTarget.value = '';
+                            if (playlistId > 0) void onAddToPlaylist(track, playlistId);
+                          }}
+                          className="max-w-36 rounded-lg border border-white/10 bg-[#191a24] px-2 py-1.5 text-xs text-zinc-200 disabled:opacity-50"
+                        >
+                          <option value="">Add to playlist</option>
+                          {availablePlaylists.map((playlist) => (
+                            <option key={playlist.id} value={playlist.id}>{playlist.name}</option>
+                          ))}
+                        </select>
                         <button
                           type="button"
                           disabled={busy || vis.isActive}
