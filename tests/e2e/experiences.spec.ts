@@ -115,7 +115,7 @@ test('Yimzo management navigation exposes Overview, Catalogue, Downloads, Audio 
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: /Catalogue/ })).toBeVisible();
-  await expect(page.getByRole('link', { name: /Downloads/ })).toBeVisible();
+  await expect(page.getByRole('link', { name: /Downloads/ }).first()).toBeVisible();
   await expect(page.getByRole('link', { name: /Audio Studio/ })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Users', exact: true })).toBeVisible();
 });
