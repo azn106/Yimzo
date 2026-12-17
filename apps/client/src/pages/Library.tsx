@@ -1305,57 +1305,24 @@ export default function Library() {
 
     let cancelled = false;
     const timer = window.setTimeout(async () => {
+      setDiscoverySearchLoading(true);
       try {
-        if (isDiscoverRoute) {
-          setDiscoverySearchLoading(true);
-          const res = await fetch(`/api/discovery/search?q=${encodeURIComponent(query)}`, {
-            credentials: 'same-origin',
-          });
-          if (!cancelled && res.ok) {
-            const payload = await res.json();
-            setDiscoverySearch(payload);
-          }
-          if (!cancelled) setDiscoverySearchLoading(false);
-        }
-
-        const searchRequest = fetch(`/api/songs?query=${encodeURIComponent(query)}&limit=100`, {
+        const res = await fetch('/api/discovery/search?q=' + encodeURIComponent(query), {
           credentials: 'same-origin',
-        }).then(async res => {
-          if (res.ok && res.headers.get('content-type')?.includes('application/json')) {
-            const payload = await res.json();
-            return Array.isArray(payload?.items)
-              ? payload.items.map((song: any) => ({ ...song, type: 'song' }))
-              : [];
-          }
-          return [];
         });
-
-        const playlistRequest = (tab === 'home' || tab === 'playlists')
-          ? fetch('/api/playlists', { credentials: 'same-origin' })
-              .then(async res => res.ok && res.headers.get('content-type')?.includes('application/json')
-                ? (await res.json())?.playlists ?? []
-                : [])
-              .catch(() => [])
-          : Promise.resolve([]);
-
-        const [catalogueResults, accessiblePlaylists] = await Promise.all([searchRequest, playlistRequest]);
-        if (cancelled) return;
-
-        const matchingPlaylists = Array.isArray(accessiblePlaylists)
-          ? accessiblePlaylists
-              .filter((playlist: Playlist) => playlist.name?.toLocaleLowerCase().includes(query.toLocaleLowerCase()))
-              .map((playlist: Playlist) => ({ ...playlist, type: 'playlist' }))
-          : [];
-
-        setSearchResults([
-          ...(Array.isArray(catalogueResults) ? catalogueResults : []),
-          ...matchingPlaylists,
-        ]);
+        if (!cancelled && res.ok) {
+          const payload = await res.json();
+          setDiscoverySearch(payload);
+        } else if (!cancelled) {
+          setDiscoverySearch(null);
+        }
       } catch (err) {
         if (!cancelled) {
-          setDiscoverySearchLoading(false);
-          console.error('Search failed:', err);
+          setDiscoverySearch(null);
+          console.error('External catalogue search failed:', err);
         }
+      } finally {
+        if (!cancelled) setDiscoverySearchLoading(false);
       }
     }, 220);
 
@@ -1363,7 +1330,8 @@ export default function Library() {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [search, tab, isDiscoverRoute]);
+  }, [search]);
+
 
   const visibleSearchResults = searchResults.filter((item: any) => {
     if (tab === 'home') return ['playlist', 'artist', 'album', 'song'].includes(item.type);
@@ -2302,7 +2270,7 @@ export default function Library() {
             <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400" />
             <input 
               type="text" 
-              placeholder={isDiscoverRoute ? 'Search songs, albums, artists, or playlists...' : 'Search playlists, artists, albums, or songs...'}
+              placeholder="Search external songs, albums, and artists..."
               value={search}
               onChange={e => setSearch(e.target.value)}
               className="w-full pl-10 pr-4 py-2.5 bg-[#141622] border border-white/10 rounded-full text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-[var(--accent)] focus:ring-1 focus:ring-[var(--accent)] transition-all"
@@ -2348,8 +2316,8 @@ export default function Library() {
         </div>
       )}
 
-      {/* Unified Discover search results */}
-      {isDiscoverRoute && search.trim() && !loading && !error && (
+      {/* External catalogue search results */}
+      {search.trim() && !loading && !error && (
         <YimlyDiscoverySection
           home={discoveryHome}
           loading={discoveryLoading}
@@ -2364,81 +2332,7 @@ export default function Library() {
         />
       )}
 
-      {/* Local library search results view when searching outside Discover */}
-      {!isDiscoverRoute && search.trim() && !loading && (
-        <div className="space-y-4">
-          <h2 className="text-lg font-bold text-white">Search Results for "{search}"</h2>
-          <div className="min-w-0 w-full overflow-hidden rounded-xl border border-white/[0.06] bg-[#141416]">
-          <table className="w-full table-fixed text-left text-sm">
-              <thead className="hidden border-b border-white/[0.06] bg-[#17171B] text-[11px] font-medium uppercase tracking-wider text-zinc-500 sm:table-header-group">
-                <tr>
-                  <th className="px-5 py-3.5">Type</th>
-                  <th className="px-5 py-3.5">Name / Title</th>
-                  <th className="px-5 py-3.5">Details</th>
-                  <th className="px-5 py-3.5 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-white/5">
-                {visibleSearchResults.map((item: any, idx: number) => (
-                  item.type === 'playlist' ? (
-                    <tr key={`playlist-${item.id}`}>
-                      <td colSpan={4} className="px-3 py-1">
-                        <JukeboxPlaylistCard
-                          playlist={item}
-                          onOpen={() => openPlaylist(item.id)}
-                          layout="list"
-                        />
-                      </td>
-                    </tr>
-                  ) : item.type === 'song' ? (
-                    <tr key={`song-${item.id}`}>
-                      <td colSpan={4} className="px-3">
-                        <JukeboxSongCard
-                          song={item}
-                          {...getSongCardActions(item)}
-                          isCurrent={jukeboxCurrentSong?.id === item.id}
-                          isPlaying={jukeboxCurrentSong?.id === item.id && jukeboxIsPlaying}
-                          onPlay={() => handlePlayInJukebox(item)}
-                          onOpenDetail={() => handleOpenEntityRoute('song', 'local', String(item.id))}
-                          onOpenLyrics={(format) => setEditorState({ isOpen: true, songId: item.id, title: item.title, format })}
-                          artistContent={renderArtistLinks(item)}
-                        />
-                      </td>
-                    </tr>
-                  ) : item.type === 'artist' ? (
-                    <tr key={`artist-${item.id}`}>
-                      <td colSpan={4} className="px-3 py-1">
-                        <JukeboxArtistCard
-                          artist={item}
-                          onOpen={() => openArtist(item.id)}
-                          layout="list"
-                        />
-                      </td>
-                    </tr>
-                  ) : item.type === 'album' ? (
-                    <tr key={`album-${item.id}`}>
-                      <td colSpan={4} className="px-3 py-1">
-                        <JukeboxAlbumCard
-                          album={item}
-                          onOpen={() => openAlbum(item.id)}
-                          layout="list"
-                        />
-                      </td>
-                    </tr>
-                  ) : null
-                ))}
-                {visibleSearchResults.length === 0 && (
-                  <tr>
-                    <td colSpan={4} className="px-5 py-10 text-center text-zinc-500 text-sm">No matching items found.</td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {!loading && !error && !(isDiscoverRoute && search.trim()) && (
+      {!loading && !error && !search.trim() && (
 
         <>
 
