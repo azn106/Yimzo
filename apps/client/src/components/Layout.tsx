@@ -285,7 +285,7 @@ export default function Layout({ experience }: { experience: AppExperience }) {
               className="w-10 h-10 rounded-xl overflow-hidden flex items-center justify-center border border-white/15 shrink-0"
               style={{ boxShadow: `0 8px 20px -4px ${identity.accentGlow}` }}
             >
-              <img src={identity.icon192} alt={identity.name} className="w-full h-full object-cover" />
+              <img src={identity.icon192} alt={identity.name} className="w-full h-full object-cover" style={experience === 'yimsta' ? { filter: 'hue-rotate(65deg) saturate(1.1)' } : undefined} />
             </div>
             <div>
               <span className="text-xl font-bold tracking-tight text-white block leading-none">{identity.name}</span>
@@ -359,7 +359,7 @@ export default function Layout({ experience }: { experience: AppExperience }) {
             <div className="flex items-center justify-between pb-6 border-b border-white/5">
               <div className="flex items-center gap-3">
                 <div className="w-9 h-9 rounded-xl overflow-hidden flex items-center justify-center border border-white/15">
-                  <img src={identity.icon192} alt={identity.name} className="w-full h-full object-cover" />
+                  <img src={identity.icon192} alt={identity.name} className="w-full h-full object-cover" style={experience === 'yimsta' ? { filter: 'hue-rotate(65deg) saturate(1.1)' } : undefined} />
                 </div>
                 <span className="text-lg font-bold text-white">{identity.name}</span>
               </div>
@@ -419,7 +419,7 @@ export default function Layout({ experience }: { experience: AppExperience }) {
         <div className="yk-mobile-header px-4 py-3 bg-[#11121A] border-b border-white/5 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg overflow-hidden flex items-center justify-center border border-white/15">
-              <img src={identity.icon192} alt={identity.name} className="w-full h-full object-cover" />
+              <img src={identity.icon192} alt={identity.name} className="w-full h-full object-cover" style={experience === 'yimsta' ? { filter: 'hue-rotate(65deg) saturate(1.1)' } : undefined} />
             </div>
             <span className="font-bold text-white tracking-tight">{identity.name}</span>
           </div>
