@@ -762,6 +762,14 @@ export default function Library() {
     };
 
     try {
+      // Discover is an external catalogue view. Load it immediately without waiting
+      // for unrelated local-library, favourites, and saved-entry requests.
+      if (tab === 'home' && isDiscoverRoute) {
+        void loadDiscoveryHome();
+        setLoading(false);
+        return;
+      }
+
       if (tab === 'home') {
         const [songsRes, artistsRes, albumsRes, playlistsRes, favsRes, entriesRes] = await Promise.all([
           fetchWithRetry('/api/songs', 1, 300),
