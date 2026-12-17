@@ -56,6 +56,7 @@ export default function Library() {
   const [recommendedArtists, setRecommendedArtists] = useState<DiscoveryItemDto[]>([]);
   const [recommendedArtistsLoading, setRecommendedArtistsLoading] = useState(false);
   const [latestAlbums, setLatestAlbums] = useState<DiscoveryItemDto[]>([]);
+  const [latestAlbumsWarnings, setLatestAlbumsWarnings] = useState<string[]>([]);
   const [latestAlbumsLoading, setLatestAlbumsLoading] = useState(false);
   const [discoveryLoading, setDiscoveryLoading] = useState(false);
   const [discoverySearch, setDiscoverySearch] = useState<DiscoverySearchData | null>(null);
@@ -603,9 +604,11 @@ export default function Library() {
       if (!res.ok) throw new Error('Unable to load latest albums');
       const payload = await res.json();
       setLatestAlbums(Array.isArray(payload?.albums) ? payload.albums : []);
+      setLatestAlbumsWarnings(Array.isArray(payload?.providerWarnings) ? payload.providerWarnings : []);
     } catch (err) {
       console.error('Latest album discovery failed:', err);
       setLatestAlbums([]);
+      setLatestAlbumsWarnings(['External album releases are unavailable right now.']);
     } finally {
       setLatestAlbumsLoading(false);
     }
@@ -2503,6 +2506,7 @@ export default function Library() {
                     <h2 className="text-xl font-bold text-white">Latest Albums</h2>
                     <p className="mt-1 text-xs text-zinc-500">New releases from the external music catalogue.</p>
                   </div>
+                  {latestAlbumsWarnings.length > 0 && <div className="rounded-xl border border-amber-500/20 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">{latestAlbumsWarnings.join(' ')}</div>}
                   <div className={entityCardLayout === 'grid' ? 'grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6' : 'flex flex-col gap-2'}>
                     {latestAlbums.map((album) => {
                       const key = album.provider + ':' + album.externalId;
