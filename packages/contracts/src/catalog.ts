@@ -314,6 +314,7 @@ export const DownloadCollectionSchema = z.object({
   tracks: z.array(DownloadCollectionTrackSchema).min(1).max(200),
   saveCollectionToLibrary: z.boolean().optional().default(true),
   createLocalPlaylist: z.boolean().optional().default(false),
+  targetPlaylistId: z.coerce.number().int().positive().optional(),
 });
 export type DownloadCollectionRequest = z.infer<typeof DownloadCollectionSchema>;
 
