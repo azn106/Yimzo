@@ -759,7 +759,12 @@ export default function Library() {
       if (!res.ok) throw new Error(payload?.message || 'Download request failed');
       const reused = Array.isArray(payload.reusedLocalSongIds) ? payload.reusedLocalSongIds.length : 0;
       const queued = Number(payload.queuedCount ?? 0);
-      if (queued === 0 && reused > 0) {
+      const alreadyQueued = Array.isArray(payload.tracks) && payload.tracks.some((track: any) => track.action === 'already_queued');
+      if (targetPlaylistId && queued === 0 && reused > 0) {
+        showToast(`"${item.title}" was added to the selected playlist.`, 'success');
+      } else if (targetPlaylistId && alreadyQueued && queued === 0) {
+        showToast(`"${item.title}" is already downloading and will be added to the selected playlist when ready.`, 'success');
+      } else if (queued === 0 && reused > 0) {
         showToast(`"${item.title}" already exists locally and was linked cleanly.`, 'success');
       } else if (targetPlaylistId && queued > 0) {
         showToast(`Queued "${item.title}". It will be added to the selected playlist when the download is ready.`, 'success');
