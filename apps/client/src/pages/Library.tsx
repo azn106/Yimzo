@@ -2573,34 +2573,7 @@ export default function Library() {
                     </div>
                   </section>
 
-                  <section className="space-y-4">
-                    <div>
-                      <h2 className="text-xl font-bold text-white">Recommended Artists</h2>
-                      <p className="mt-1 text-xs text-zinc-500">External artists selected from your 50 most recent plays, with recent listening weighted more heavily.</p>
-                    </div>
-                    <div className={entityCardLayout === 'grid' ? 'grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6' : 'flex flex-col gap-2'}>
-                      {recommendedArtists.map((artist) => (
-                        <button
-                          key={artist.id}
-                          type="button"
-                          onClick={() => handleOpenEntityRoute('artist', artist.provider, artist.externalId)}
-                          className={entityCardLayout === 'grid'
-                            ? 'group flex flex-col items-center rounded-xl border border-white/5 bg-[#141622] p-3 text-center transition hover:border-white/20 hover:bg-[#1A1C2C]'
-                            : 'group flex items-center gap-3 rounded-xl border border-white/5 bg-[#141622] p-2.5 text-left transition hover:border-white/20 hover:bg-[#1A1C2C]'}
-                        >
-                          <SafeArtwork src={artist.artworkUrl} kind="artist" className={entityCardLayout === 'grid' ? 'mb-2.5 aspect-square w-24 rounded-full border border-white/10' : 'h-12 w-12 shrink-0 rounded-full border border-white/10'} iconClassName="h-6 w-6 text-zinc-500" />
-                          <span className="min-w-0">
-                            <span className="block truncate text-sm font-semibold text-white group-hover:text-[var(--accent)]">{artist.title}</span>
-                            <span className="block truncate text-[11px] text-zinc-400">{artist.subtitle || 'Recommended Artist'}</span>
-                          </span>
-                        </button>
-                      ))}
-                      {recommendedArtistsLoading && <p className="col-span-full py-8 text-center text-sm text-zinc-500">Finding artists based on your listening…</p>}
-                      {!recommendedArtistsLoading && recommendedArtists.length === 0 && (
-                        <p className="col-span-full py-8 text-center text-sm text-zinc-500">Play some music to build your personalised artist recommendations.</p>
-                      )}
-                    </div>
-                  </section>
+                  
 
                   <section className="space-y-4">
                     <div>
@@ -2641,6 +2614,35 @@ export default function Library() {
                       {!artistCatalogueQuery.trim() && <p className="col-span-full py-8 text-center text-sm text-zinc-500">Search for any artist to browse the external catalogue.</p>}
                     </div>
                   </section>
+<section className="space-y-4">
+                    <div>
+                      <h2 className="text-xl font-bold text-white">Recommended Artists</h2>
+                      <p className="mt-1 text-xs text-zinc-500">External artists selected from your 50 most recent plays, with recent listening weighted more heavily.</p>
+                    </div>
+                    <div className={entityCardLayout === 'grid' ? 'grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6' : 'flex flex-col gap-2'}>
+                      {recommendedArtists.map((artist) => (
+                        <button
+                          key={artist.id}
+                          type="button"
+                          onClick={() => handleOpenEntityRoute('artist', artist.provider, artist.externalId)}
+                          className={entityCardLayout === 'grid'
+                            ? 'group flex flex-col items-center rounded-xl border border-white/5 bg-[#141622] p-3 text-center transition hover:border-white/20 hover:bg-[#1A1C2C]'
+                            : 'group flex items-center gap-3 rounded-xl border border-white/5 bg-[#141622] p-2.5 text-left transition hover:border-white/20 hover:bg-[#1A1C2C]'}
+                        >
+                          <SafeArtwork src={artist.artworkUrl} kind="artist" className={entityCardLayout === 'grid' ? 'mb-2.5 aspect-square w-24 rounded-full border border-white/10' : 'h-12 w-12 shrink-0 rounded-full border border-white/10'} iconClassName="h-6 w-6 text-zinc-500" />
+                          <span className="min-w-0">
+                            <span className="block truncate text-sm font-semibold text-white group-hover:text-[var(--accent)]">{artist.title}</span>
+                            <span className="block truncate text-[11px] text-zinc-400">{artist.subtitle || 'Recommended Artist'}</span>
+                          </span>
+                        </button>
+                      ))}
+                      {recommendedArtistsLoading && <p className="col-span-full py-8 text-center text-sm text-zinc-500">Finding artists based on your listening…</p>}
+                      {!recommendedArtistsLoading && recommendedArtists.length === 0 && (
+                        <p className="col-span-full py-8 text-center text-sm text-zinc-500">Play some music to build your personalised artist recommendations.</p>
+                      )}
+                    </div>
+                  </section>
+
                 </div>
               )}
               {tab === 'albums' && (
