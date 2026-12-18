@@ -269,6 +269,30 @@ export default function ManagementLibrary() {
     }
   };
 
+
+  const embedArtwork = async (kind: 'song' | 'album' | 'artist', id: number, title: string) => {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const response = await fetch(`/api/${kind}s/${id}/artwork/embed`, {
+        method: 'POST',
+        credentials: 'include',
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload?.message || payload?.error || 'Artwork embedding failed');
+      if (payload.status === 'no-artwork') {
+        setNotice(`There is no cached artwork to embed for ${title}.`);
+      } else {
+        setNotice(`Cached artwork embedded for ${title}: ${Number(payload.embedded ?? 0)} audio file(s)${payload.skipped ? `; ${payload.skipped} non-MP3 file(s) skipped` : ''}${payload.failed ? `; ${payload.failed} file(s) could not be updated` : ''}.`);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Artwork embedding failed');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const tabs: { id: Tab; label: string; icon: any; count: number }[] = [
     { id: 'songs', label: 'Songs', icon: Music2, count: songs.length },
     { id: 'artists', label: 'Artists', icon: Disc3, count: artists.length },
@@ -358,6 +382,7 @@ export default function ManagementLibrary() {
                 <span className="text-xs tabular-nums text-zinc-400">{formatDuration(song.duration)}</span>
                 <div className="flex flex-wrap gap-2">
                   <button onClick={() => void refetchArtwork('song', song.id, song.title)} disabled={busy} className="rounded-lg border border-white/10 px-2.5 py-2 text-[11px] font-semibold text-zinc-300 hover:border-white/30 hover:text-white disabled:opacity-40"><RefreshCw className="mr-1 inline h-3.5 w-3.5" />Refetch & embed</button>
+                  <button onClick={() => void embedArtwork('song', song.id, song.title)} disabled={busy} className="rounded-lg border border-white/10 px-2.5 py-2 text-[11px] font-semibold text-zinc-300 hover:border-white/30 hover:text-white disabled:opacity-40">Embed image</button>
                   <button onClick={() => void openLyrics(song)} className="rounded-lg border border-white/10 px-2.5 py-2 text-[11px] font-semibold text-zinc-300 hover:border-white/30 hover:text-white"><Edit3 className="mr-1 inline h-3.5 w-3.5" />Lyrics</button>
                   <button onClick={() => { setSelectedSong(song); setModal('replace'); }} className="rounded-lg border border-white/10 px-2.5 py-2 text-[11px] font-semibold text-zinc-300 hover:border-white/30 hover:text-white"><Replace className="mr-1 inline h-3.5 w-3.5" />Replace audio</button>
                   <button
@@ -390,7 +415,10 @@ export default function ManagementLibrary() {
                     <p className="text-xs text-zinc-500">{artist.songCount ?? 0} songs</p>
                   </div>
                 </div>
-                <button onClick={() => void refetchArtwork('artist', artist.id, artist.name)} disabled={busy} className="mt-4 w-full rounded-lg border border-white/10 px-3 py-2 text-xs font-semibold text-zinc-300 hover:border-white/30 hover:text-white disabled:opacity-40"><RefreshCw className="mr-1 inline h-3.5 w-3.5" />Refetch & embed artwork</button>
+                <div className="mt-4 grid grid-cols-2 gap-2">
+                  <button onClick={() => void refetchArtwork('artist', artist.id, artist.name)} disabled={busy} className="rounded-lg border border-white/10 px-2 py-2 text-xs font-semibold text-zinc-300 hover:border-white/30 hover:text-white disabled:opacity-40"><RefreshCw className="mr-1 inline h-3.5 w-3.5" />Refetch & embed</button>
+                  <button onClick={() => void embedArtwork('artist', artist.id, artist.name)} disabled={busy} className="rounded-lg border border-white/10 px-2 py-2 text-xs font-semibold text-zinc-300 hover:border-white/30 hover:text-white disabled:opacity-40">Embed image</button>
+                </div>
               </div>
             ))}
           </div>
@@ -406,7 +434,10 @@ export default function ManagementLibrary() {
                 />
                 <p className="mt-3 truncate text-sm font-bold text-white">{album.title}</p>
                 <p className="truncate text-xs text-zinc-500">{album.artist || album.artistName || 'Unknown artist'}</p>
-                <button onClick={() => void refetchArtwork('album', album.id, album.title)} disabled={busy} className="mt-3 w-full rounded-lg border border-white/10 px-3 py-2 text-xs font-semibold text-zinc-300 hover:border-white/30 hover:text-white disabled:opacity-40"><RefreshCw className="mr-1 inline h-3.5 w-3.5" />Refetch & embed artwork</button>
+                <div className="mt-3 grid grid-cols-2 gap-2">
+                  <button onClick={() => void refetchArtwork('album', album.id, album.title)} disabled={busy} className="rounded-lg border border-white/10 px-2 py-2 text-xs font-semibold text-zinc-300 hover:border-white/30 hover:text-white disabled:opacity-40"><RefreshCw className="mr-1 inline h-3.5 w-3.5" />Refetch & embed</button>
+                  <button onClick={() => void embedArtwork('album', album.id, album.title)} disabled={busy} className="rounded-lg border border-white/10 px-2 py-2 text-xs font-semibold text-zinc-300 hover:border-white/30 hover:text-white disabled:opacity-40">Embed image</button>
+                </div>
               </div>
             ))}
           </div>
