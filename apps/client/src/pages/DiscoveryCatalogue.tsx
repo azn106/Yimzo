@@ -97,13 +97,95 @@ function ItemGrid({ items, kind }: { items: DiscoveryItemDto[]; kind: 'song' | '
 
 function TrackList({ tracks }: { tracks: CatalogueTrack[] }) {
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  const [busyIds, setBusyIds] = useState<Record<string, string>>({});
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [states, setStates] = useState<Record<string, CatalogueTrack['state']>>({});
+  const [entryIds, setEntryIds] = useState<Record<string, number | null>>({});
+  const getState = (track: CatalogueTrack) => states[track.id] ?? track.state;
+
+  const request = async (url: string, init?: RequestInit) => {
+    const response = await fetch(url, { credentials: 'include', ...init });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(payload?.message || payload?.error || `Request failed (HTTP ${response.status})`);
+    return payload;
+  };
+
+  const saveToLibrary = async (track: CatalogueTrack, downloadJobId?: string) => {
+    const payload = await request('/api/library/entries', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        entryType: 'song',
+        provider: track.provider,
+        externalId: track.externalId,
+        title: track.title,
+        artist: track.artist || track.subtitle || '',
+        album: track.album ?? null,
+        artworkUrl: track.artworkUrl ?? null,
+        duration: Math.max(0, Math.round(track.duration ?? 0)),
+        isrc: track.isrc ?? null,
+        versionTag: track.versionTag ?? null,
+        releaseYear: track.releaseYear ?? null,
+        externalUrl: track.externalUrl ?? null,
+        downloadJobId: downloadJobId ?? track.downloadJobId ?? null,
+      }),
+    });
+    const id = Number(payload?.entry?.id);
+    if (!Number.isSafeInteger(id) || id <= 0) throw new Error('Yimzo did not return the saved library entry.');
+    setEntryIds((value) => ({ ...value, [track.id]: id }));
+    return id;
+  };
+
+  const runAction = async (track: CatalogueTrack, action: 'save' | 'remove' | 'download' | 'retry') => {
+    setBusyIds((value) => ({ ...value, [track.id]: action }));
+    setErrors((value) => ({ ...value, [track.id]: '' }));
+    try {
+      if (action === 'save') {
+        await saveToLibrary(track);
+        setStates((value) => ({ ...value, [track.id]: 'added_to_library' }));
+      } else if (action === 'remove') {
+        const id = track.libraryEntryId ?? entryIds[track.id];
+        if (!id) throw new Error('Could not identify the saved entry. Refresh the catalogue and try again.');
+        await request(`/api/library/entries/${id}`, { method: 'DELETE' });
+        setEntryIds((value) => ({ ...value, [track.id]: null }));
+        setStates((value) => ({ ...value, [track.id]: 'catalogue_only' }));
+      } else if (action === 'retry') {
+        if (!track.downloadJobId) throw new Error('No previous download job is linked to this song. Start a new download instead.');
+        await request(`/api/downloader/jobs/${encodeURIComponent(track.downloadJobId)}/retry`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({}),
+        });
+        setStates((value) => ({ ...value, [track.id]: 'download_queued' }));
+      } else {
+        const query = `${track.title} ${track.artist || track.subtitle || ''}`.trim();
+        const payload = await request('/api/downloader/jobs', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ urlOrQuery: query }),
+        });
+        const jobId = payload?.job?.id ?? payload?.jobId;
+        if (!jobId) throw new Error('The download service did not return a job ID.');
+        await saveToLibrary(track, String(jobId));
+        setStates((value) => ({ ...value, [track.id]: 'download_queued' }));
+      }
+    } catch (error) {
+      setErrors((value) => ({ ...value, [track.id]: error instanceof Error ? error.message : 'The action failed.' }));
+    } finally {
+      setBusyIds((value) => { const next = { ...value }; delete next[track.id]; return next; });
+    }
+  };
+
   if (!tracks.length) return <p className="py-5 text-sm text-zinc-500">No tracks available.</p>;
   return (
     <div className="divide-y divide-white/[0.06] overflow-hidden rounded-2xl border border-white/[0.07] bg-[#121419]">
       {tracks.map((track, index) => {
-        const isAvailable = track.state === 'available_locally' || track.state === 'ready_for_playback';
-        const isBusy = track.state === 'download_queued' || track.state === 'downloading' || track.state === 'processing';
-        const primaryLabel = isAvailable ? 'Play' : track.state === 'download_failed' ? 'Retry Download' : track.state === 'download_queued' ? 'Queued' : track.state === 'downloading' ? 'Downloading' : track.state === 'processing' ? 'Processing' : 'Download';
+        const state = getState(track);
+        const isAvailable = state === 'available_locally' || state === 'ready_for_playback';
+        const isBusy = state === 'download_queued' || state === 'downloading' || state === 'processing';
+        const busy = Boolean(busyIds[track.id]);
+        const primaryLabel = isAvailable ? 'Play' : state === 'download_failed' ? 'Retry Download' : state === 'download_queued' ? 'Queued' : state === 'downloading' ? 'Downloading' : state === 'processing' ? 'Processing' : 'Download';
+        const saved = track.inLibrary || track.libraryEntryId != null || entryIds[track.id] != null || state === 'added_to_library';
         return (
           <div key={track.id} className="flex min-w-0 items-center gap-3 px-3 py-3 transition-colors hover:bg-white/[0.025] sm:px-4">
             <span className="w-5 shrink-0 text-center text-xs tabular-nums text-zinc-600">{index + 1}</span>
@@ -111,25 +193,40 @@ function TrackList({ tracks }: { tracks: CatalogueTrack[] }) {
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-semibold text-zinc-100">{track.title}</p>
               <p className="mt-0.5 truncate text-xs text-zinc-500">{track.artist || track.subtitle}{track.album ? ` · ${track.album}` : ''}</p>
+              {errors[track.id] && <p role="alert" className="mt-1 truncate text-[10px] text-rose-300">{errors[track.id]}</p>}
             </div>
             <span className="hidden shrink-0 text-xs text-zinc-600 sm:block">{formatDuration(track.duration)}</span>
-            <div className="hidden sm:block"><AvailabilityBadge item={track} compact /></div>
+            <div className="hidden sm:block"><AvailabilityBadge item={{ ...track, state }} compact /></div>
             <div className="relative flex shrink-0 items-center gap-1">
-              <button type="button" disabled title={isAvailable ? 'Playback will be connected in the next integration phase' : isBusy ? primaryLabel : 'Downloads will be connected in the next integration phase'} aria-label={`${primaryLabel} ${track.title}`} className={`inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-semibold ${isAvailable ? 'border-emerald-400/20 bg-emerald-400/10 text-emerald-300' : isBusy ? 'border-amber-300/20 bg-amber-300/10 text-amber-200' : 'border-[var(--yimzo-accent)]/25 bg-[var(--yimzo-accent)]/10 text-[var(--yimzo-accent)]'} disabled:cursor-not-allowed disabled:opacity-75`}>
-                {isAvailable ? <Play className="h-3.5 w-3.5" /> : isBusy ? <Loader2 className="h-3.5 w-3.5" /> : <Download className="h-3.5 w-3.5" />}
-                <span className="hidden sm:inline">{primaryLabel}</span>
+              <button
+                type="button"
+                disabled={busy || isAvailable || isBusy}
+                onClick={() => void runAction(track, state === 'download_failed' ? 'retry' : 'download')}
+                title={isAvailable ? 'Local playback is not yet connected to the Yimzo player' : isBusy ? primaryLabel : primaryLabel}
+                aria-label={`${primaryLabel} ${track.title}`}
+                className={`inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-semibold ${isAvailable ? 'border-emerald-400/20 bg-emerald-400/10 text-emerald-300' : isBusy ? 'border-amber-300/20 bg-amber-300/10 text-amber-200' : 'border-[var(--yimzo-accent)]/25 bg-[var(--yimzo-accent)]/10 text-[var(--yimzo-accent)]'} disabled:cursor-not-allowed disabled:opacity-75`}
+              >
+                {busy || isBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : isAvailable ? <Play className="h-3.5 w-3.5" /> : <Download className="h-3.5 w-3.5" />}
+                <span className="hidden sm:inline">{busy ? 'Starting…' : primaryLabel}</span>
               </button>
               <button type="button" onClick={() => setOpenMenuId(openMenuId === track.id ? null : track.id)} aria-label={`More options for ${track.title}`} aria-expanded={openMenuId === track.id} title="More options" className="grid h-8 w-8 place-items-center rounded-lg border border-white/[0.08] bg-white/[0.035] text-zinc-300 transition hover:bg-white/[0.09] hover:text-white">
                 <MoreVertical className="h-4 w-4" />
               </button>
               {openMenuId === track.id && (
-                <div className="absolute right-0 top-10 z-30 w-56 rounded-xl border border-white/10 bg-[#1a1d24] p-3 shadow-2xl">
-                  <p className="text-xs font-semibold text-white">Song information</p>
+                <div className="absolute right-0 top-10 z-30 w-60 rounded-xl border border-white/10 bg-[#1a1d24] p-3 shadow-2xl">
+                  <p className="text-xs font-semibold text-white">Manage song</p>
                   <p className="mt-2 text-[11px] text-zinc-400">Source: <span className="text-zinc-200">{track.provider}</span></p>
-                  <p className="mt-1 text-[11px] text-zinc-400">Server status: <span className="text-zinc-200">{availability(track).label}</span></p>
-                  {track.matchConfidence != null && <p className="mt-1 text-[11px] text-zinc-400">Local match confidence: <span className="text-zinc-200">{Math.round(track.matchConfidence * 100)}%</span></p>}
+                  <p className="mt-1 text-[11px] text-zinc-400">Server: <span className="text-zinc-200">{availability({ ...track, state }).label}</span></p>
+                  {track.matchConfidence != null && <p className="mt-1 text-[11px] text-zinc-400">Match confidence: <span className="text-zinc-200">{Math.round(track.matchConfidence)}%</span></p>}
                   {track.downloadError && <p className="mt-2 text-[11px] text-rose-300">{track.downloadError}</p>}
-                  {track.externalUrl && <a href={track.externalUrl} target="_blank" rel="noreferrer" className="mt-3 block border-t border-white/[0.07] pt-2 text-xs font-semibold text-[var(--yimzo-accent)] hover:underline">Open provider page</a>}
+                  <div className="mt-3 space-y-1 border-t border-white/[0.07] pt-2">
+                    {!saved ? (
+                      <button type="button" disabled={busy} onClick={() => void runAction(track, 'save')} className="w-full rounded-lg px-2 py-2 text-left text-xs font-medium text-zinc-200 hover:bg-white/[0.06] disabled:opacity-50">Add to Yimzo library</button>
+                    ) : (
+                      <button type="button" disabled={busy} onClick={() => void runAction(track, 'remove')} className="w-full rounded-lg px-2 py-2 text-left text-xs font-medium text-rose-300 hover:bg-white/[0.06] disabled:opacity-50">Remove from my library</button>
+                    )}
+                    {track.externalUrl && <a href={track.externalUrl} target="_blank" rel="noreferrer" className="block rounded-lg px-2 py-2 text-xs font-medium text-[var(--yimzo-accent)] hover:bg-white/[0.06]">Open provider page</a>}
+                  </div>
                 </div>
               )}
             </div>
