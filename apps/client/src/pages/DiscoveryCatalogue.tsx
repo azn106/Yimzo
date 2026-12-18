@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Disc3, Loader2, Music2, RefreshCw, Search, Sparkles, Users } from 'lucide-react';
 import SafeArtwork from '../components/jukebox/SafeArtwork';
-import type { DiscoveryItemDto, DiscoveryProvider } from '../types/catalogue';
+import type { DiscoveryItemDto } from '../types/catalogue';
 
 type CatalogueTrack = DiscoveryItemDto & {
   duration?: number;
