@@ -349,7 +349,8 @@ export class CatalogueDiscoveryService {
       if (!entriesByIdentity.has(key)) entriesByIdentity.set(key, entry);
     }
 
-    const localSongsById = new Map(catalogue.localSongs.map((song) => [song.id, song]));
+    const localSongsById = new Map<number, SongDto>();
+    for (const song of catalogue.localSongs) localSongsById.set(song.id, song);
     const localArtistsByName = new Map<string, (typeof catalogue.localArtists)[number]>();
     for (const artist of catalogue.localArtists) {
       const key = normalizeSearchText(artist.name);
