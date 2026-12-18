@@ -1350,6 +1350,7 @@ export class CatalogueDiscoveryService {
     externalId: string,
   ): Promise<DiscoveryDetailPayload | null> {
     const overlayPromise = this.getUserOverlayData(userId);
+    let overlay: UserOverlayData | null = null;
     let track: DiscoveryTrackRow | null = null;
 
     if (provider === 'deezer') {
@@ -1389,6 +1390,7 @@ export class CatalogueDiscoveryService {
         }
       }
     } else if (provider === 'local') {
+      overlay = await overlayPromise;
       const songId = Number.parseInt(externalId, 10);
       const song = Number.isInteger(songId) ? overlay.localSongs.find((s) => s.id === songId) : null;
       if (!song) return null;
@@ -1419,8 +1421,8 @@ export class CatalogueDiscoveryService {
     }
 
     if (!track) return null;
-    const overlay = await overlayPromise;
-    const annotated = this.annotateSongItem(track, overlay);
+    const resolvedOverlay = overlay ?? await overlayPromise;
+    const annotated = this.annotateSongItem(track, resolvedOverlay);
     const candidateMatches = rankLocalSongCandidates(
       {
         title: annotated.title,
@@ -1431,7 +1433,7 @@ export class CatalogueDiscoveryService {
         isrc: annotated.isrc,
         versionTag: annotated.versionTag,
       },
-      overlay.localSongs,
+      resolvedOverlay.localSongs,
       12,
     );
 
