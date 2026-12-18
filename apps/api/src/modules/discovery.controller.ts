@@ -114,6 +114,38 @@ export class DiscoveryController {
     const user = await requireUser(this.ctx, req);
     const parsedLimit = limitRaw ? Number.parseInt(limitRaw, 10) : 36;
     const limit = Number.isFinite(parsedLimit) ? Math.max(1, Math.min(parsedLimit, 48)) : 36;
+    if (this.ctx.redis && this.ctx.recommendationQueue) {
+      const cacheKey = `yimzo:discovery:recommendations:v1:user:${user.sub}:artists`;
+      try {
+        const serialized = await this.ctx.redis.get(cacheKey);
+        const cached = serialized ? JSON.parse(serialized) as {
+          artists?: unknown[];
+          basedOn?: number;
+          cachedAt?: string;
+        } : null;
+        const cachedAt = cached?.cachedAt ? Date.parse(cached.cachedAt) : 0;
+        const isFresh = Number.isFinite(cachedAt) && Date.now() - cachedAt < 30 * 60 * 1000;
+        if (!isFresh) {
+          await this.ctx.recommendationQueue.add(
+            'refresh-user-artists',
+            { userId: user.sub },
+            {
+              jobId: `user-${user.sub}-artists`,
+              attempts: 3,
+              backoff: { type: 'exponential', delay: 5_000 },
+              removeOnComplete: { age: 60, count: 500 },
+              removeOnFail: { age: 60 * 60, count: 1_000 },
+            },
+          );
+        }
+        if (cached && Array.isArray(cached.artists)) {
+          return { ...cached, artists: cached.artists.slice(0, limit), refreshing: !isFresh };
+        }
+        return { artists: [], basedOn: 0, cachedAt: null, refreshing: true };
+      } catch (error) {
+        this.ctx.logger.warn({ error, userId: user.sub }, 'Could not read or queue cached artist recommendations; using synchronous fallback');
+      }
+    }
     const { set: blockedArtists } = await this.getBlockedArtistsState(user.sub);
     return this.ctx.discoveryService.getRecommendedArtists(user.sub, { blockedArtists, limit });
   }
