@@ -161,9 +161,13 @@ describe('CatalogueDiscoveryService provider integration, caching, match overrid
 
   it('shares successful provider responses across service instances through the shared cache', async () => {
     const shared = new Map<string, string>();
+    let sharedTtlSeconds = 0;
     const providerCache = {
       get: async (key: string) => shared.get(key) ?? null,
-      set: async (key: string, value: string) => { shared.set(key, value); },
+      set: async (key: string, value: string, ttlSeconds: number) => {
+        shared.set(key, value);
+        sharedTtlSeconds = ttlSeconds;
+      },
     };
     const firstFetcher = vi.fn(async () => ({
       data: [{
@@ -181,6 +185,7 @@ describe('CatalogueDiscoveryService provider integration, caching, match overrid
     expect(first.albums[0]?.title).toBe('Shared Cache Release');
     expect(firstFetcher).toHaveBeenCalledTimes(1);
     expect(shared.size).toBe(1);
+    expect(sharedTtlSeconds).toBe(26 * 60 * 60);
 
     const secondFetcher = vi.fn(async () => { throw new Error('Deezer temporarily unavailable'); });
     const secondDiscovery = new CatalogueDiscoveryService(
