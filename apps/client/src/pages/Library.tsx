@@ -841,8 +841,10 @@ export default function Library() {
     setSelectedArtist(null);
     setSelectedAlbum(null);
     setSelectedPlaylist(null);
-    if (provider === 'local') {
-      navigate(`/${type}/${externalId}`);
+    // Deezer is the external discovery provider. Keep its URLs compact;
+    // retain an explicit provider segment for local and any other providers.
+    if (provider === 'deezer') {
+      navigate(`/${type}/${encodeURIComponent(externalId)}`);
     } else {
       navigate(`/${type}/${encodeURIComponent(provider)}/${encodeURIComponent(externalId)}`);
     }
@@ -1458,10 +1460,11 @@ export default function Library() {
     }
   };
 
-  // Synchronize direct URL deep links (/artist/:id, /album/:id, /playlist/:id)
+  // Compact external URLs use Deezer IDs; local entities keep an explicit
+  // /:type/local/:id route so local and external numeric IDs cannot collide.
   useEffect(() => {
-    if (routeParams.provider) return;
-    const numericId = routeParams.id ? Number.parseInt(routeParams.id, 10) : NaN;
+    if (routeParams.provider !== 'local') return;
+    const numericId = routeParams.externalId ? Number.parseInt(routeParams.externalId, 10) : NaN;
     if (!Number.isInteger(numericId) || numericId <= 0) return;
     if (location.pathname.startsWith('/artist/')) {
       void openArtist(numericId);
@@ -1470,7 +1473,7 @@ export default function Library() {
     } else if (location.pathname.startsWith('/playlist/')) {
       void openPlaylist(numericId);
     }
-  }, [location.pathname, routeParams.id, routeParams.provider]);
+  }, [location.pathname, routeParams.externalId, routeParams.provider]);
 
   const addToQueue = async (songId: number) => {
     try {
@@ -1894,13 +1897,17 @@ export default function Library() {
 
   const externalEntityDetail: { type: DiscoveryEntityType; provider: string; externalId: string } | null = (() => {
     if (routeParams.provider && routeParams.externalId) {
+      if (routeParams.provider === 'local') return null;
       if (location.pathname.startsWith('/artist/')) return { type: 'artist', provider: routeParams.provider, externalId: routeParams.externalId };
       if (location.pathname.startsWith('/album/')) return { type: 'album', provider: routeParams.provider, externalId: routeParams.externalId };
       if (location.pathname.startsWith('/playlist/')) return { type: 'playlist', provider: routeParams.provider, externalId: routeParams.externalId };
       if (location.pathname.startsWith('/song/')) return { type: 'song', provider: routeParams.provider, externalId: routeParams.externalId };
     }
-    if (!routeParams.provider && routeParams.id && location.pathname.startsWith('/song/')) {
-      return { type: 'song', provider: 'local', externalId: routeParams.id };
+    if (routeParams.id) {
+      if (location.pathname.startsWith('/artist/')) return { type: 'artist', provider: 'deezer', externalId: routeParams.id };
+      if (location.pathname.startsWith('/album/')) return { type: 'album', provider: 'deezer', externalId: routeParams.id };
+      if (location.pathname.startsWith('/playlist/')) return { type: 'playlist', provider: 'deezer', externalId: routeParams.id };
+      if (location.pathname.startsWith('/song/')) return { type: 'song', provider: 'local', externalId: routeParams.id };
     }
     return null;
   })();
