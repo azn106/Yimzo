@@ -2715,6 +2715,7 @@ export default function Library() {
 
           {/* External chart songs */}
           {tab === 'songs' && (
+            <>
             <section className="space-y-4">
               <div>
                 <h2 className="text-xl font-bold text-white">Charts & Hits</h2>
@@ -2806,6 +2807,7 @@ export default function Library() {
                 {!recommendedSongsLoading && recommendedSongs.length === 0 && <p className="py-8 text-center text-sm text-zinc-500">Play some music to build your personalized song recommendations.</p>}
               </div>
             </section>
+            </>
           )}
 
           {/* Playlists Grid */}
