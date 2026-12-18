@@ -82,13 +82,31 @@ export function isAppExperience(value: unknown): value is AppExperience {
   return value === 'yimly' || value === 'yimsta' || value === 'yimzo';
 }
 
+/** Resolve the optional AI Studio path prefix used to preview each app on one host. */
+export function resolveAppExperienceFromPathname(pathname: string): AppExperience | null {
+  const path = pathname.toLowerCase().replace(/\\/+$/, '') || '/';
+  if (path === '/yimly' || path.startsWith('/yimly/')) return 'yimly';
+  if (path === '/yimsta' || path.startsWith('/yimsta/')) return 'yimsta';
+  return null;
+}
+
+/** React Router removes this prefix so each app can keep its existing root-relative routes. */
+export function getAppExperienceBasePath(pathname: string): string {
+  const experience = resolveAppExperienceFromPathname(pathname);
+  return experience ? `/${experience}` : '/';
+}
+
 export function resolveAppExperienceFromInputs(params: {
   host: string;
   hostname: string;
   search?: string;
   appUrls?: Partial<Record<AppExperience, string>>;
   storedExperience?: string | null;
+  pathname?: string;
 }): AppExperience {
+  const pathExperience = resolveAppExperienceFromPathname(params.pathname ?? '');
+  if (pathExperience) return pathExperience;
+
   const currentHost = params.host.toLowerCase();
   if (params.appUrls) {
     for (const experience of ['yimly', 'yimsta', 'yimzo'] as const) {
@@ -133,6 +151,7 @@ export function resolveInitialBrowserAppExperience(): AppExperience {
   const resolved = resolveAppExperienceFromInputs({
     host: window.location.host,
     hostname: window.location.hostname,
+    pathname: window.location.pathname,
     search: window.location.search,
     storedExperience: stored ?? preset ?? null,
   });
