@@ -6,6 +6,7 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import type { AppExperience } from './types/app-experience.ts';
+import Layout from './components/Layout.tsx';
 import { PlaybackProvider } from './context/PlaybackContext.tsx';
 import { ReplacementProvider } from './context/ReplacementContext.tsx';
 import {
@@ -20,7 +21,6 @@ import {
 const Setup = lazy(() => import('./pages/Setup.tsx'));
 const Login = lazy(() => import('./pages/Login.tsx'));
 const Home = lazy(() => import('./pages/Home.tsx'));
-const Layout = lazy(() => import('./components/Layout.tsx'));
 const Settings = lazy(() => import('./pages/Settings.tsx'));
 const Users = lazy(() => import('./pages/Users.tsx'));
 const Library = lazy(() => import('./pages/Library.tsx'));
