@@ -80,6 +80,24 @@ describe('Canonical music matching, version separation, and state model', () => 
     expect(byMetadata.confidence).toBeGreaterThanOrEqual(85);
   });
 
+  it('returns the first perfect canonical match without scanning past an equal-confidence match', () => {
+    const first = makeSongDto({ id: 201 });
+    const second = makeSongDto({ id: 202 });
+
+    const match = findBestCanonicalSongMatch(
+      {
+        title: 'Closing Time',
+        artist: 'Semisonic',
+        duration: 274,
+        isrc: 'USMC19841234',
+      },
+      [first, second],
+    );
+
+    expect(match?.songId).toBe(first.id);
+    expect(match?.confidence).toBe(100);
+  });
+
   it('keeps distinct versions separate instead of collapsing remasters, live, remix, acoustic, or karaoke', () => {
     const studio = makeSongDto({ id: 10, title: 'Africa', artist: 'Toto', isrc: 'USSM18200123', duration: 295 });
     const remaster2018 = makeSongDto({ id: 11, title: 'Africa (2018 Remaster)', artist: 'Toto', isrc: null, duration: 295 });
