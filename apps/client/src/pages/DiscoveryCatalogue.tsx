@@ -4,7 +4,7 @@ import SafeArtwork from '../components/jukebox/SafeArtwork';
 import { usePlayback } from '../context/PlaybackContext';
 import type { DiscoveryItemDto } from '../types/catalogue';
 
-type CatalogueTrack = DiscoveryItemDto & { duration?: number; previewUrl?: string | null };
+type CatalogueTrack = DiscoveryItemDto & { duration?: number; previewUrl?: string | null; hasLrc?: boolean; hasElrc?: boolean };
 type DiscoveryHome = {
   trendingTracks: CatalogueTrack[];
   popularAlbums: DiscoveryItemDto[];
