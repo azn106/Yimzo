@@ -122,7 +122,7 @@ async function fetchPlaylistArtwork(rawUrl: string): Promise<{ data: Buffer; mim
 }
 
 
-function normalizeDeezerMatch(value: unknown): string {
+export function normalizeDeezerMatch(value: unknown): string {
   return String(value ?? '')
     .normalize('NFKD')
     .replace(/[\u0300-\u036f]/g, '')
@@ -144,17 +144,17 @@ async function fetchDeezerJson(url: string): Promise<any> {
   return payload;
 }
 
-function pickDeezerArtistImage(artist: any): string | null {
+export function pickDeezerArtistImage(artist: any): string | null {
   return [artist?.picture_xl, artist?.picture_big, artist?.picture_medium]
     .find((value) => typeof value === 'string' && value.startsWith('https://')) ?? null;
 }
 
-function pickDeezerAlbumImage(album: any): string | null {
+export function pickDeezerAlbumImage(album: any): string | null {
   return [album?.cover_xl, album?.cover_big, album?.cover_medium]
     .find((value) => typeof value === 'string' && value.startsWith('https://')) ?? null;
 }
 
-function pickDeezerTrackImage(track: any): string | null {
+export function pickDeezerTrackImage(track: any): string | null {
   return pickDeezerAlbumImage(track?.album) ?? (
     typeof track?.artist?.picture_big === 'string' && track.artist.picture_big.startsWith('https://')
       ? track.artist.picture_big
