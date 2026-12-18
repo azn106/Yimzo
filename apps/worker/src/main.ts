@@ -679,20 +679,26 @@ async function bootstrap(): Promise<void> {
     recommendationWorker = new Worker(
       'yimsta-recommendations',
       async (job) => {
-        if (job.name !== 'refresh-user-artists') throw new Error(`Unsupported recommendation job: ${job.name}`);
+        if (!['refresh-user-artists', 'refresh-user-albums', 'refresh-user-songs'].includes(job.name)) throw new Error(`Unsupported recommendation job: ${job.name}`);
         const userId = Number(job.data.userId);
         if (!Number.isSafeInteger(userId) || userId <= 0) throw new Error('Invalid recommendation user id');
         const blockedRows = await catalogRepo.listBlockedArtists?.(userId) ?? [];
         const blockedArtists = new Set(blockedRows.map((row) => row.normalizedName));
-        const result = await recommendationDiscovery.getRecommendedArtists(userId, { blockedArtists, limit: 48 });
+        const kind = job.name.replace('refresh-user-', '');
+        const result = kind === 'artists'
+          ? await recommendationDiscovery.getRecommendedArtists(userId, { blockedArtists, limit: 48 })
+          : kind === 'albums'
+            ? await recommendationDiscovery.getRecommendedAlbums(userId, { blockedArtists, limit: 48 })
+            : await recommendationDiscovery.getRecommendedSongs(userId, { blockedArtists, limit: 60 });
+        const rows = kind === 'artists' ? result.artists : kind === 'albums' ? result.albums : result.songs;
         await redis!.set(
-          `yimzo:discovery:recommendations:v1:user:${userId}:artists`,
+          `yimzo:discovery:recommendations:v1:user:${userId}:${kind}`,
           JSON.stringify(result),
           'EX',
           24 * 60 * 60,
         );
-        logger.info({ userId, count: result.artists.length, basedOn: result.basedOn }, 'Refreshed user artist recommendations');
-        return { count: result.artists.length, basedOn: result.basedOn };
+        logger.info({ userId, kind, count: rows.length, basedOn: result.basedOn }, 'Refreshed user recommendations');
+        return { kind, count: rows.length, basedOn: result.basedOn };
       },
       { connection: redis, concurrency: 2 },
     );

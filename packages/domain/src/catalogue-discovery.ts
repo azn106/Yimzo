@@ -638,6 +638,141 @@ export class CatalogueDiscoveryService {
     };
   }
 
+
+  async getRecommendedAlbums(
+    userId: number,
+    options?: { blockedArtists?: Set<string>; limit?: number },
+  ): Promise<{ albums: DiscoveryItemDto[]; basedOn: number; cachedAt: string }> {
+    const limit = Math.max(1, Math.min(options?.limit ?? 24, 48));
+    const listens: ListenEventRecord[] = this.catalogRepo.listListenEvents
+      ? await this.catalogRepo.listListenEvents(userId)
+      : [];
+    const recent = [...listens].sort((a, b) => b.playedAt.getTime() - a.playedAt.getTime()).slice(0, 50);
+    const seeds = new Map<string, { name: string; score: number; playedAt: number }>();
+    const excludedAlbums = new Set<string>();
+    const now = Date.now();
+    for (const listen of recent) {
+      const artist = String(listen.artist ?? '').trim();
+      const key = normalizeSearchText(artist);
+      const albumKey = normalizeSearchText(String(listen.album ?? ''));
+      if (albumKey) excludedAlbums.add(albumKey);
+      if (!key) continue;
+      const playedAt = listen.playedAt.getTime();
+      const weight = Math.pow(0.5, Math.max(0, (now - playedAt) / 86_400_000) / 45);
+      const current = seeds.get(key);
+      if (current) {
+        current.score += weight;
+        current.playedAt = Math.max(current.playedAt, playedAt);
+      } else {
+        seeds.set(key, { name: artist, score: weight, playedAt });
+      }
+    }
+    const ranked = new Map<string, { item: DiscoveryItemDto; score: number }>();
+    const orderedSeeds = [...seeds.entries()]
+      .sort((a, b) => b[1].score - a[1].score || b[1].playedAt - a[1].playedAt)
+      .slice(0, 10);
+    for (let offset = 0; offset < orderedSeeds.length; offset += 4) {
+      const batch = orderedSeeds.slice(offset, offset + 4);
+      const results = await Promise.allSettled(batch.map(async ([seedKey, seed]) => {
+        const search = await this.fetchJson('https://api.deezer.com/search/artist?q=' + encodeURIComponent(seed.name) + '&limit=8');
+        if (search?.error) throw new Error('Deezer refused the artist search request');
+        const exact = (Array.isArray(search?.data) ? search.data : []).find(
+          (row: any) => normalizeSearchText(String(row?.name ?? '')) === seedKey,
+        );
+        if (!exact?.id) return [];
+        const response = await this.fetchJson('https://api.deezer.com/artist/' + encodeURIComponent(String(exact.id)) + '/albums?limit=50');
+        if (response?.error) throw new Error('Deezer refused the artist albums request');
+        return (Array.isArray(response?.data) ? response.data : [])
+          .map((row: any) => this.mapDeezerAlbum(row, seed.name))
+          .filter((item: DiscoveryItemDto | null): item is DiscoveryItemDto => Boolean(item))
+          .map((item: DiscoveryItemDto) => ({ item, score: seed.score }));
+      }));
+      for (const result of results) {
+        if (result.status !== 'fulfilled') continue;
+        for (const candidate of result.value) {
+          const albumKey = normalizeSearchText(candidate.item.title);
+          if (excludedAlbums.has(albumKey) || this.isArtistBlocked(candidate.item.artist, options?.blockedArtists)) continue;
+          const existing = ranked.get(candidate.item.externalId);
+          if (existing) existing.score += candidate.score;
+          else ranked.set(candidate.item.externalId, candidate);
+        }
+      }
+    }
+    const overlay = await this.getUserOverlayData(userId);
+    const albums = [...ranked.values()]
+      .sort((a, b) => b.score - a.score || a.item.title.localeCompare(b.item.title))
+      .slice(0, limit)
+      .map(({ item }) => this.annotateEntityItem(item, overlay));
+    return { albums, basedOn: recent.length, cachedAt: new Date().toISOString() };
+  }
+
+  async getRecommendedSongs(
+    userId: number,
+    options?: { blockedArtists?: Set<string>; limit?: number },
+  ): Promise<{ songs: DiscoveryTrackRow[]; basedOn: number; cachedAt: string }> {
+    const limit = Math.max(1, Math.min(options?.limit ?? 30, 60));
+    const listens: ListenEventRecord[] = this.catalogRepo.listListenEvents
+      ? await this.catalogRepo.listListenEvents(userId)
+      : [];
+    const recent = [...listens].sort((a, b) => b.playedAt.getTime() - a.playedAt.getTime()).slice(0, 50);
+    const seeds = new Map<string, { name: string; score: number; playedAt: number }>();
+    const excludedTracks = new Set(recent.map((listen) =>
+      normalizeSearchText(String(listen.title ?? '') + ' ' + String(listen.artist ?? '')),
+    ).filter(Boolean));
+    const now = Date.now();
+    for (const listen of recent) {
+      const artist = String(listen.artist ?? '').trim();
+      const key = normalizeSearchText(artist);
+      if (!key) continue;
+      const playedAt = listen.playedAt.getTime();
+      const weight = Math.pow(0.5, Math.max(0, (now - playedAt) / 86_400_000) / 45);
+      const current = seeds.get(key);
+      if (current) {
+        current.score += weight;
+        current.playedAt = Math.max(current.playedAt, playedAt);
+      } else {
+        seeds.set(key, { name: artist, score: weight, playedAt });
+      }
+    }
+    const ranked = new Map<string, { item: DiscoveryTrackRow; score: number }>();
+    const orderedSeeds = [...seeds.entries()]
+      .sort((a, b) => b[1].score - a[1].score || b[1].playedAt - a[1].playedAt)
+      .slice(0, 10);
+    for (let offset = 0; offset < orderedSeeds.length; offset += 4) {
+      const batch = orderedSeeds.slice(offset, offset + 4);
+      const results = await Promise.allSettled(batch.map(async ([seedKey, seed]) => {
+        const search = await this.fetchJson('https://api.deezer.com/search/artist?q=' + encodeURIComponent(seed.name) + '&limit=8');
+        if (search?.error) throw new Error('Deezer refused the artist search request');
+        const exact = (Array.isArray(search?.data) ? search.data : []).find(
+          (row: any) => normalizeSearchText(String(row?.name ?? '')) === seedKey,
+        );
+        if (!exact?.id) return [];
+        const response = await this.fetchJson('https://api.deezer.com/artist/' + encodeURIComponent(String(exact.id)) + '/top?limit=50');
+        if (response?.error) throw new Error('Deezer refused the artist top tracks request');
+        return (Array.isArray(response?.data) ? response.data : [])
+          .map((row: any) => this.mapDeezerTrack(row))
+          .filter((item: DiscoveryTrackRow | null): item is DiscoveryTrackRow => Boolean(item))
+          .map((item: DiscoveryTrackRow) => ({ item, score: seed.score }));
+      }));
+      for (const result of results) {
+        if (result.status !== 'fulfilled') continue;
+        for (const candidate of result.value) {
+          const trackKey = normalizeSearchText(candidate.item.title + ' ' + (candidate.item.artist ?? ''));
+          if (excludedTracks.has(trackKey) || this.isArtistBlocked(candidate.item.artist, options?.blockedArtists)) continue;
+          const existing = ranked.get(candidate.item.externalId);
+          if (existing) existing.score += candidate.score;
+          else ranked.set(candidate.item.externalId, candidate);
+        }
+      }
+    }
+    const overlay = await this.getUserOverlayData(userId);
+    const songs = [...ranked.values()]
+      .sort((a, b) => b.score - a.score || a.item.title.localeCompare(b.item.title))
+      .slice(0, limit)
+      .map(({ item }) => this.annotateSongItem(item, overlay));
+    return { songs, basedOn: recent.length, cachedAt: new Date().toISOString() };
+  }
+
   async getRecommendedArtists(
     userId: number,
     options?: { blockedArtists?: Set<string>; limit?: number },
