@@ -591,18 +591,24 @@ export default function Library() {
     }
   };
 
-  const loadRecommendedArtists = async () => {
+  const loadRecommendedArtists = async (refreshAttempt = 0) => {
     setRecommendedArtistsLoading(true);
+    let shouldRetry = false;
     try {
       const res = await fetch('/api/discovery/recommended-artists?limit=36', { credentials: 'same-origin' });
       if (!res.ok) throw new Error('Unable to load recommended artists');
       const payload = await res.json();
       setRecommendedArtists(Array.isArray(payload?.artists) ? payload.artists : []);
+      shouldRetry = payload?.refreshing === true;
     } catch (err) {
       console.error('Recommended artist discovery failed:', err);
       setRecommendedArtists([]);
     } finally {
-      setRecommendedArtistsLoading(false);
+      if (shouldRetry && refreshAttempt < 5) {
+        window.setTimeout(() => void loadRecommendedArtists(refreshAttempt + 1), 2000);
+      } else {
+        setRecommendedArtistsLoading(false);
+      }
     }
   };
 
@@ -643,33 +649,45 @@ export default function Library() {
   }, [artistCatalogueQuery, tab]);
 
 
-  const loadRecommendedAlbums = async () => {
+  const loadRecommendedAlbums = async (refreshAttempt = 0) => {
     setRecommendedAlbumsLoading(true);
+    let shouldRetry = false;
     try {
       const res = await fetch('/api/discovery/recommended-albums?limit=24', { credentials: 'same-origin' });
       if (!res.ok) throw new Error('Unable to load recommended albums');
       const payload = await res.json();
       setRecommendedAlbums(Array.isArray(payload?.albums) ? payload.albums : []);
+      shouldRetry = payload?.refreshing === true;
     } catch (err) {
       console.error('Recommended album discovery failed:', err);
       setRecommendedAlbums([]);
     } finally {
-      setRecommendedAlbumsLoading(false);
+      if (shouldRetry && refreshAttempt < 5) {
+        window.setTimeout(() => void loadRecommendedAlbums(refreshAttempt + 1), 2000);
+      } else {
+        setRecommendedAlbumsLoading(false);
+      }
     }
   };
 
-  const loadRecommendedSongs = async () => {
+  const loadRecommendedSongs = async (refreshAttempt = 0) => {
     setRecommendedSongsLoading(true);
+    let shouldRetry = false;
     try {
       const res = await fetch('/api/discovery/recommended-songs?limit=30', { credentials: 'same-origin' });
       if (!res.ok) throw new Error('Unable to load recommended songs');
       const payload = await res.json();
       setRecommendedSongs(Array.isArray(payload?.songs) ? payload.songs : []);
+      shouldRetry = payload?.refreshing === true;
     } catch (err) {
       console.error('Recommended song discovery failed:', err);
       setRecommendedSongs([]);
     } finally {
-      setRecommendedSongsLoading(false);
+      if (shouldRetry && refreshAttempt < 5) {
+        window.setTimeout(() => void loadRecommendedSongs(refreshAttempt + 1), 2000);
+      } else {
+        setRecommendedSongsLoading(false);
+      }
     }
   };
 
