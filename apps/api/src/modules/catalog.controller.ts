@@ -125,11 +125,11 @@ async function fetchPlaylistArtwork(rawUrl: string): Promise<{ data: Buffer; mim
 function normalizeDeezerMatch(value: unknown): string {
   return String(value ?? '')
     .normalize('NFKD')
-    .replace(/[\\u0300-\\u036f]/g, '')
+    .replace(/[\u0300-\u036f]/g, '')
     .toLocaleLowerCase('en')
-    .replace(/[^\\p{L}\\p{N}]+/gu, ' ')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim()
-    .replace(/\\s+/g, ' ');
+    .replace(/\s+/g, ' ');
 }
 
 async function fetchDeezerJson(url: string): Promise<any> {
