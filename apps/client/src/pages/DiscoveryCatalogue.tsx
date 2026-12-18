@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { Disc3, Download, ListPlus, Loader2, Music2, Play, RefreshCw, Search, Sparkles, Users } from 'lucide-react';
+import { Disc3, Download, Loader2, MoreVertical, Music2, Play, RefreshCw, Search, Sparkles, Users } from 'lucide-react';
 import SafeArtwork from '../components/jukebox/SafeArtwork';
 import type { DiscoveryItemDto } from '../types/catalogue';
 
@@ -96,26 +96,46 @@ function ItemGrid({ items, kind }: { items: DiscoveryItemDto[]; kind: 'song' | '
 }
 
 function TrackList({ tracks }: { tracks: CatalogueTrack[] }) {
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   if (!tracks.length) return <p className="py-5 text-sm text-zinc-500">No tracks available.</p>;
   return (
     <div className="divide-y divide-white/[0.06] overflow-hidden rounded-2xl border border-white/[0.07] bg-[#121419]">
-      {tracks.map((track, index) => (
-        <div key={track.id} className="flex min-w-0 items-center gap-3 px-3 py-3 transition-colors hover:bg-white/[0.025] sm:px-4">
-          <span className="w-5 shrink-0 text-center text-xs tabular-nums text-zinc-600">{index + 1}</span>
-          <SafeArtwork src={track.artworkUrl} alt={track.title} kind="song" className="h-11 w-11 shrink-0 rounded-lg" iconClassName="h-5 w-5 text-zinc-600" />
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-semibold text-zinc-100">{track.title}</p>
-            <p className="mt-0.5 truncate text-xs text-zinc-500">{track.artist || track.subtitle}{track.album ? ` · ${track.album}` : ''}</p>
+      {tracks.map((track, index) => {
+        const isAvailable = track.state === 'available_locally' || track.state === 'ready_for_playback';
+        const isBusy = track.state === 'download_queued' || track.state === 'downloading' || track.state === 'processing';
+        const primaryLabel = isAvailable ? 'Play' : track.state === 'download_failed' ? 'Retry Download' : track.state === 'download_queued' ? 'Queued' : track.state === 'downloading' ? 'Downloading' : track.state === 'processing' ? 'Processing' : 'Download';
+        return (
+          <div key={track.id} className="flex min-w-0 items-center gap-3 px-3 py-3 transition-colors hover:bg-white/[0.025] sm:px-4">
+            <span className="w-5 shrink-0 text-center text-xs tabular-nums text-zinc-600">{index + 1}</span>
+            <SafeArtwork src={track.artworkUrl} alt={track.title} kind="song" className="h-11 w-11 shrink-0 rounded-lg" iconClassName="h-5 w-5 text-zinc-600" />
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-semibold text-zinc-100">{track.title}</p>
+              <p className="mt-0.5 truncate text-xs text-zinc-500">{track.artist || track.subtitle}{track.album ? ` · ${track.album}` : ''}</p>
+            </div>
+            <span className="hidden shrink-0 text-xs text-zinc-600 sm:block">{formatDuration(track.duration)}</span>
+            <div className="hidden sm:block"><AvailabilityBadge item={track} compact /></div>
+            <div className="relative flex shrink-0 items-center gap-1">
+              <button type="button" disabled title={isAvailable ? 'Playback will be connected in the next integration phase' : isBusy ? primaryLabel : 'Downloads will be connected in the next integration phase'} aria-label={`${primaryLabel} ${track.title}`} className={`inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-semibold ${isAvailable ? 'border-emerald-400/20 bg-emerald-400/10 text-emerald-300' : isBusy ? 'border-amber-300/20 bg-amber-300/10 text-amber-200' : 'border-[var(--yimzo-accent)]/25 bg-[var(--yimzo-accent)]/10 text-[var(--yimzo-accent)]'} disabled:cursor-not-allowed disabled:opacity-75`}>
+                {isAvailable ? <Play className="h-3.5 w-3.5" /> : isBusy ? <Loader2 className="h-3.5 w-3.5" /> : <Download className="h-3.5 w-3.5" />}
+                <span className="hidden sm:inline">{primaryLabel}</span>
+              </button>
+              <button type="button" onClick={() => setOpenMenuId(openMenuId === track.id ? null : track.id)} aria-label={`More options for ${track.title}`} aria-expanded={openMenuId === track.id} title="More options" className="grid h-8 w-8 place-items-center rounded-lg border border-white/[0.08] bg-white/[0.035] text-zinc-300 transition hover:bg-white/[0.09] hover:text-white">
+                <MoreVertical className="h-4 w-4" />
+              </button>
+              {openMenuId === track.id && (
+                <div className="absolute right-0 top-10 z-30 w-56 rounded-xl border border-white/10 bg-[#1a1d24] p-3 shadow-2xl">
+                  <p className="text-xs font-semibold text-white">Song information</p>
+                  <p className="mt-2 text-[11px] text-zinc-400">Source: <span className="text-zinc-200">{track.provider}</span></p>
+                  <p className="mt-1 text-[11px] text-zinc-400">Server status: <span className="text-zinc-200">{availability(track).label}</span></p>
+                  {track.matchConfidence != null && <p className="mt-1 text-[11px] text-zinc-400">Local match confidence: <span className="text-zinc-200">{Math.round(track.matchConfidence * 100)}%</span></p>}
+                  {track.downloadError && <p className="mt-2 text-[11px] text-rose-300">{track.downloadError}</p>}
+                  {track.externalUrl && <a href={track.externalUrl} target="_blank" rel="noreferrer" className="mt-3 block border-t border-white/[0.07] pt-2 text-xs font-semibold text-[var(--yimzo-accent)] hover:underline">Open provider page</a>}
+                </div>
+              )}
+            </div>
           </div>
-          <span className="hidden shrink-0 text-xs text-zinc-600 sm:block">{formatDuration(track.duration)}</span>
-          <div className="hidden sm:block"><AvailabilityBadge item={track} compact /></div>
-          <div className="flex shrink-0 items-center gap-1">
-            <button type="button" disabled title="Playback will be connected in the next integration phase" aria-label={"Play " + track.title} className="grid h-8 w-8 place-items-center rounded-lg border border-white/[0.08] bg-white/[0.035] text-zinc-400 opacity-75"><Play className="h-3.5 w-3.5" /></button>
-            <button type="button" disabled title="Downloads will be connected in the next integration phase" aria-label={"Download " + track.title} className="grid h-8 w-8 place-items-center rounded-lg border border-white/[0.08] bg-white/[0.035] text-zinc-400 opacity-75"><Download className="h-3.5 w-3.5" /></button>
-            <button type="button" disabled title="Playlist actions will be connected in the next integration phase" aria-label={"Add " + track.title + " to playlist"} className="hidden h-8 w-8 place-items-center rounded-lg border border-white/[0.08] bg-white/[0.035] text-zinc-400 opacity-75 sm:grid"><ListPlus className="h-3.5 w-3.5" /></button>
-          </div>
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 }
