@@ -2728,7 +2728,7 @@ export default function Library() {
               />
 
               <PlaylistsGrid
-                playlists={playlists.filter((playlist) => playlist.userId === user?.id || (!playlist.isPublic && playlist.shared))}
+                playlists={playlists.filter((playlist) => playlist.userId === user?.id || (!playlist.isPublic && playlist.userId !== user?.id))}
                 currentUser={user}
                 title="Your Playlists"
                 showCreateButton
