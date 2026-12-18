@@ -194,7 +194,7 @@ function TrackList({ tracks }: { tracks: CatalogueTrack[] }) {
     }
   };
 
-  const monitorReplacement = async (track: CatalogueTrack, songId: number, jobId: string, type: string) => {
+  const monitorReplacement = async (track: CatalogueTrack, jobId: string, type: string) => {
     const terminal = new Set(['ready', 'completed', 'failed', 'cancelled']);
     for (let attempt = 0; attempt < 180; attempt += 1) {
       try {
@@ -267,7 +267,7 @@ function TrackList({ tracks }: { tracks: CatalogueTrack[] }) {
       }));
       setMessages((value) => ({ ...value, [track.id]: type === 'replace_audio' ? 'Original audio replacement queued.' : 'Instrumental replacement queued.' }));
       setReplacementUrl('');
-      void monitorReplacement(track, songId, jobId, type);
+      void monitorReplacement(track, jobId, type);
     } catch (error) {
       setErrors((value) => ({ ...value, [track.id]: error instanceof Error ? error.message : 'Could not queue audio replacement.' }));
     } finally {
