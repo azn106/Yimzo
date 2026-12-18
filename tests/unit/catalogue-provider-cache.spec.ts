@@ -102,6 +102,91 @@ describe('Catalogue provider shared cache', () => {
     expect([...shared.keys()].some((key) => key.includes('/chart/0/tracks'))).toBe(true);
   });
 
+
+  it('returns stale provider data immediately and deduplicates background refreshes', async () => {
+    vi.useFakeTimers();
+    try {
+      const shared = new Map<string, string>();
+      const providerCache = {
+        get: async (key: string) => shared.get(key) ?? null,
+        set: async (key: string, value: string) => { shared.set(key, value); },
+      };
+      const pendingRefreshes: Array<(value: any) => void> = [];
+      let calls = 0;
+      const fetcher = vi.fn(async () => {
+        calls += 1;
+        if (calls <= 6) return { data: [{ version: 'old' }] };
+        return await new Promise((resolve) => pendingRefreshes.push(resolve));
+      });
+      const fx = createHarness(fetcher, providerCache);
+
+      await fx.discovery.warmSharedCatalogueCache();
+      expect(calls).toBe(6);
+
+      vi.setSystemTime(Date.now() + 2 * 60 * 1000 + 1);
+      await expect(fx.discovery.warmSharedCatalogueCache()).resolves.toEqual({
+        attempted: 6,
+        unavailable: 0,
+      });
+      expect(calls).toBe(12);
+      expect(pendingRefreshes).toHaveLength(6);
+
+      // A second caller must still receive stale values instead of waiting for
+      // the already-running provider refreshes.
+      await expect(fx.discovery.warmSharedCatalogueCache()).resolves.toEqual({
+        attempted: 6,
+        unavailable: 0,
+      });
+      expect(calls).toBe(12);
+
+      for (const resolve of pendingRefreshes) resolve({ data: [{ version: 'fresh' }] });
+      await Promise.resolve();
+      await Promise.resolve();
+
+      const cachedEntries = [...shared.values()].map((value) => JSON.parse(value));
+      expect(cachedEntries).toHaveLength(6);
+      expect(cachedEntries.every((entry) => entry.value.data[0].version === 'fresh')).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps stale provider data usable when a background refresh fails', async () => {
+    vi.useFakeTimers();
+    try {
+      const providerCache = {
+        get: async () => null,
+        set: async () => {},
+      };
+      let calls = 0;
+      const fetcher = vi.fn(async () => {
+        calls += 1;
+        if (calls <= 6) return { data: [{ version: 'old' }] };
+        throw new Error('Deezer unavailable');
+      });
+      const fx = createHarness(fetcher, providerCache);
+
+      await fx.discovery.warmSharedCatalogueCache();
+      vi.setSystemTime(Date.now() + 2 * 60 * 1000 + 1);
+      await expect(fx.discovery.warmSharedCatalogueCache()).resolves.toMatchObject({
+        attempted: 6,
+        unavailable: 0,
+      });
+      expect(calls).toBe(12);
+
+      // Let the failed background promises settle before requesting again.
+      await Promise.resolve();
+      await Promise.resolve();
+      await expect(fx.discovery.warmSharedCatalogueCache()).resolves.toMatchObject({
+        attempted: 6,
+        unavailable: 0,
+      });
+      expect(calls).toBe(18);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('continues discovery when the shared provider cache is unavailable', async () => {
     const providerCache = {
       get: async () => { throw new Error('Redis unavailable'); },

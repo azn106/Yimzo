@@ -164,15 +164,74 @@ export class CatalogueDiscoveryService {
     this.fetchJson = (url: string) => this.fetchProviderJsonCached(url, fetcher);
   }
 
-  // Share concurrent provider requests by exact URL. Redis is an optional
-  // shared cache; the in-memory cache remains a fast fallback when Redis is down.
+  // Refresh a provider response once in the background. Stale values remain
+  // available to callers while this promise is in flight.
+  private startBackgroundProviderRefresh(
+    url: string,
+    fetcher: (url: string) => Promise<any>,
+    replacingRequest?: Promise<any>,
+  ): void {
+    const existing = this.inFlightProviderRequests.get(url);
+    if (existing && existing !== replacingRequest) return;
+
+    const refresh = this.fetchAndCacheProviderJson(url, fetcher).finally(() => {
+      if (this.inFlightProviderRequests.get(url) === refresh) {
+        this.inFlightProviderRequests.delete(url);
+      }
+    });
+    this.inFlightProviderRequests.set(url, refresh);
+    void refresh.catch(() => {
+      // Keep the stale entry available; a later request can retry the refresh.
+    });
+  }
+
+  private async fetchAndCacheProviderJson(
+    url: string,
+    fetcher: (url: string) => Promise<any>,
+  ): Promise<any> {
+    const value = await fetcher(url);
+    if (value?.error) throw new Error('External catalogue provider returned an error');
+
+    if (this.providerResponseCache.size >= MAX_PROVIDER_RESPONSE_CACHE_ENTRIES) {
+      const oldestKey = this.providerResponseCache.keys().next().value;
+      if (oldestKey) this.providerResponseCache.delete(oldestKey);
+    }
+
+    const storedAt = Date.now();
+    const entry: ProviderResponseCacheEntry = {
+      value,
+      expiresAt: storedAt + this.providerResponseCacheTtlMs,
+      staleUntil: storedAt + this.providerResponseCacheTtlMs + this.providerResponseStaleTtlMs,
+    };
+    this.providerResponseCache.set(url, entry);
+
+    if (this.providerCache) {
+      const ttlSeconds = Math.max(1, Math.ceil((entry.staleUntil - storedAt) / 1000));
+      await this.providerCache.set(url, JSON.stringify(entry), ttlSeconds).catch(() => {});
+    }
+    return value;
+  }
+
+  // Fresh values return immediately. Stale-but-usable values also return
+  // immediately while one deduplicated refresh updates memory and Redis.
   private fetchProviderJsonCached(url: string, fetcher: (url: string) => Promise<any>): Promise<any> {
+    const now = Date.now();
+    const memoryCached = this.providerResponseCache.get(url);
+
+    if (memoryCached && memoryCached.expiresAt > now) {
+      return Promise.resolve(memoryCached.value);
+    }
+
+    if (memoryCached && memoryCached.staleUntil > now) {
+      this.startBackgroundProviderRefresh(url, fetcher);
+      return Promise.resolve(memoryCached.value);
+    }
+
     const inFlight = this.inFlightProviderRequests.get(url);
     if (inFlight) return inFlight;
 
     const request = (async () => {
-      const now = Date.now();
-      let cached = this.providerResponseCache.get(url);
+      let cached = memoryCached;
 
       if (!cached && this.providerCache) {
         try {
@@ -183,7 +242,7 @@ export class CatalogueDiscoveryService {
               parsed &&
               typeof parsed.expiresAt === 'number' &&
               typeof parsed.staleUntil === 'number' &&
-              parsed.staleUntil > now &&
+              parsed.staleUntil > Date.now() &&
               Object.prototype.hasOwnProperty.call(parsed, 'value')
             ) {
               cached = parsed;
@@ -197,33 +256,12 @@ export class CatalogueDiscoveryService {
 
       if (cached && cached.expiresAt > Date.now()) return cached.value;
 
-      try {
-        const value = await fetcher(url);
-        if (value?.error) throw new Error('External catalogue provider returned an error');
-
-        if (this.providerResponseCache.size >= MAX_PROVIDER_RESPONSE_CACHE_ENTRIES) {
-          const oldestKey = this.providerResponseCache.keys().next().value;
-          if (oldestKey) this.providerResponseCache.delete(oldestKey);
-        }
-
-        const storedAt = Date.now();
-        const entry: ProviderResponseCacheEntry = {
-          value,
-          expiresAt: storedAt + this.providerResponseCacheTtlMs,
-          staleUntil: storedAt + this.providerResponseCacheTtlMs + this.providerResponseStaleTtlMs,
-        };
-        this.providerResponseCache.set(url, entry);
-
-        if (this.providerCache) {
-          const ttlSeconds = Math.max(1, Math.ceil((entry.staleUntil - storedAt) / 1000));
-          await this.providerCache.set(url, JSON.stringify(entry), ttlSeconds).catch(() => {});
-        }
-        return value;
-      } catch (error) {
-        const stale = this.providerResponseCache.get(url) ?? cached;
-        if (stale && stale.staleUntil > Date.now()) return stale.value;
-        throw error;
+      if (cached && cached.staleUntil > Date.now()) {
+        this.startBackgroundProviderRefresh(url, fetcher, request);
+        return cached.value;
       }
+
+      return this.fetchAndCacheProviderJson(url, fetcher);
     })().finally(() => {
       if (this.inFlightProviderRequests.get(url) === request) {
         this.inFlightProviderRequests.delete(url);
