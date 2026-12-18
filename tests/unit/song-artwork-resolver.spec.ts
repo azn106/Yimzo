@@ -454,4 +454,58 @@ describe('SongArtworkResolver', () => {
     expect(fallbackHit?.source).toBe('itunes');
     expect(fallbackHit?.buffer.equals(validJpg)).toBe(true);
   });
+
+  it('uses Deezer only after the other canonical metadata providers fail', async () => {
+    const dir = await makeTempDir();
+    const validJpg = await generateCover(dir, 'jpg', '0x0EA5E9');
+    const providerCalls: string[] = [];
+
+    const resolver = new SongArtworkResolver({
+      retryDelayMs: 1,
+      fetchFn: async (input) => {
+        const url = String(input);
+        providerCalls.push(url);
+        if (url.startsWith('https://itunes.apple.com/search')) {
+          return new Response(JSON.stringify({ results: [] }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        if (url.startsWith('https://musicbrainz.org/ws/2/recording/')) {
+          return new Response(JSON.stringify({ recordings: [] }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        if (url.startsWith('https://api.deezer.com/search')) {
+          return new Response(
+            JSON.stringify({
+              data: [{
+                title: 'Fallback Song',
+                artist: { name: 'Fallback Artist' },
+                album: { cover_xl: 'https://e-cdns-images.dzcdn.net/images/cover/fallback.jpg' },
+              }],
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        return new Response('{}', { status: 404 });
+      },
+      fetchArtworkFn: async (url) => url.includes('/fallback.jpg')
+        ? { buffer: validJpg, mime: 'image/jpeg' }
+        : null,
+    });
+
+    const hit = await resolver.resolve({ title: 'Fallback Song', artist: 'Fallback Artist' });
+    const itunesIndex = providerCalls.findIndex((url) => url.startsWith('https://itunes.apple.com/search'));
+    const musicBrainzIndex = providerCalls.findIndex((url) => url.startsWith('https://musicbrainz.org/ws/2/recording/'));
+    const deezerIndex = providerCalls.findIndex((url) => url.startsWith('https://api.deezer.com/search'));
+
+    expect(hit?.source).toBe('deezer');
+    expect(itunesIndex).toBeGreaterThanOrEqual(0);
+    expect(musicBrainzIndex).toBeGreaterThan(itunesIndex);
+    expect(deezerIndex).toBeGreaterThan(musicBrainzIndex);
+    expect(hit?.buffer.equals(validJpg)).toBe(true);
+  });
+
 });
