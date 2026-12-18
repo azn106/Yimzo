@@ -155,15 +155,24 @@ export class CatalogueDiscoveryService {
     const cached = this.userOverlayCache.get(userId);
     if (cached && cached.expiresAt > Date.now()) return cached.value;
 
+    const entry = { expiresAt: Number.POSITIVE_INFINITY, value: Promise.resolve(null as unknown as UserOverlayData) };
     const value = this.loadUserOverlayData(userId);
-    this.userOverlayCache.set(userId, { expiresAt: Date.now() + USER_OVERLAY_CACHE_TTL_MS, value });
+    entry.value = value;
+    this.userOverlayCache.set(userId, entry);
     if (this.userOverlayCache.size > MAX_USER_OVERLAY_CACHE_ENTRIES) {
       const oldestUserId = this.userOverlayCache.keys().next().value;
-      if (oldestUserId !== undefined) this.userOverlayCache.delete(oldestUserId);
+      if (oldestUserId !== undefined && oldestUserId !== userId) this.userOverlayCache.delete(oldestUserId);
     }
-    void value.catch(() => {
-      if (this.userOverlayCache.get(userId)?.value === value) this.userOverlayCache.delete(userId);
-    });
+    void value.then(
+      () => {
+        if (this.userOverlayCache.get(userId)?.value === value) {
+          entry.expiresAt = Date.now() + USER_OVERLAY_CACHE_TTL_MS;
+        }
+      },
+      () => {
+        if (this.userOverlayCache.get(userId)?.value === value) this.userOverlayCache.delete(userId);
+      },
+    );
     return value;
   }
 
