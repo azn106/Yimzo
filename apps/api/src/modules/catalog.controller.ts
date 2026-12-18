@@ -43,7 +43,7 @@ import {
   UpdateSongMetadataSchema,
   UpdateSongVisibilitySchema,
 } from '@yimsta/contracts';
-import { DomainAuthError, validateMediaLibraryPath } from '@yimsta/domain';
+import { DomainAuthError, readMp3Metadata, validateMediaLibraryPath, writeMp3Tags } from '@yimsta/domain';
 import { extractGuestToken, requireAdmin, requireUser, tryOptionalUser } from '../runtime/auth-guards.js';
 import { extractUploadedArtworkPayload } from '../runtime/safe-url-artwork.js';
 import { YIMSTA_CONTEXT, type YimstaContext } from '../runtime/yimsta-context.js';
@@ -55,6 +55,7 @@ const PLAYLIST_ARTWORK_HOSTS = [
   'i.ytimg.com',
   'yt3.ggpht.com',
   'cdn-images.dzcdn.net',
+  'e-cdns-images.dzcdn.net',
 ];
 
 function isAllowedPlaylistArtworkUrl(raw: string): boolean {
@@ -118,6 +119,47 @@ async function fetchPlaylistArtwork(rawUrl: string): Promise<{ data: Buffer; mim
     (mime === 'image/webp' && data.length >= 12 && data.toString('ascii', 0, 4) === 'RIFF' && data.toString('ascii', 8, 12) === 'WEBP');
   if (!validSignature) throw new BadRequestException('Playlist artwork response is not a valid image');
   return { data, mime };
+}
+
+
+export function normalizeDeezerMatch(value: unknown): string {
+  return String(value ?? '')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLocaleLowerCase('en')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()
+    .replace(/\s+/g, ' ');
+}
+
+async function fetchDeezerJson(url: string): Promise<any> {
+  const response = await fetch(url, {
+    headers: { accept: 'application/json', 'User-Agent': 'Yimzo/1.0 artwork refetch' },
+    redirect: 'error',
+    signal: AbortSignal.timeout(8_000),
+  });
+  if (!response.ok) throw new Error(`Deezer returned HTTP ${response.status}`);
+  const payload = await response.json() as any;
+  if (payload?.error) throw new Error(String(payload.error.message ?? 'Deezer artwork lookup failed'));
+  return payload;
+}
+
+export function pickDeezerArtistImage(artist: any): string | null {
+  return [artist?.picture_xl, artist?.picture_big, artist?.picture_medium]
+    .find((value) => typeof value === 'string' && value.startsWith('https://')) ?? null;
+}
+
+export function pickDeezerAlbumImage(album: any): string | null {
+  return [album?.cover_xl, album?.cover_big, album?.cover_medium]
+    .find((value) => typeof value === 'string' && value.startsWith('https://')) ?? null;
+}
+
+export function pickDeezerTrackImage(track: any): string | null {
+  return pickDeezerAlbumImage(track?.album) ?? (
+    typeof track?.artist?.picture_big === 'string' && track.artist.picture_big.startsWith('https://')
+      ? track.artist.picture_big
+      : null
+  );
 }
 
 function decodeCatalogCursor(raw?: string): { value: string; id: number } | undefined {
@@ -333,6 +375,228 @@ export class CatalogController {
       song: await this.withStemAvailability(song),
       isHidden: input.isHidden,
     };
+  }
+
+
+  private async embedArtworkIntoSongs(
+    songs: Awaited<ReturnType<YimstaContext['catalogRepo']['listSongs']>>,
+    artworkBuffer: Buffer,
+    onlyWhenNoArtwork = false,
+  ): Promise<{ embedded: number; skipped: number; failed: number }> {
+    let embedded = 0;
+    let skipped = 0;
+    let failed = 0;
+    for (const song of songs) {
+      const artistRows = await this.ctx.catalogRepo.getSongArtists(song.id);
+      const album = song.albumId ? await this.ctx.catalogRepo.getAlbumById(song.albumId) : null;
+      const primaryArtist = artistRows.find((artist) => artist.id === song.artistId) ?? artistRows[0];
+      const targets: Array<{ filePath: string | null; variant: 'original' | 'instrumental' | 'vocal' }> = [
+        { filePath: song.mainAudioPath ?? null, variant: 'original' },
+        { filePath: song.instrumentalAudioPath ?? null, variant: 'instrumental' },
+        { filePath: song.vocalAudioPath ?? null, variant: 'vocal' },
+      ];
+      for (const target of targets) {
+        if (!target.filePath) continue;
+        if (path.extname(target.filePath).toLowerCase() !== '.mp3' || !fsSync.existsSync(target.filePath)) {
+          skipped++;
+          continue;
+        }
+        try {
+          const existing = await readMp3Metadata(target.filePath);
+          // Artist portraits are a fallback only: never replace an existing song or album cover.
+          if (onlyWhenNoArtwork && (song.artworkPath || album?.artworkPath || existing.frontCover)) {
+            skipped++;
+            continue;
+          }
+          await writeMp3Tags(target.filePath, {
+            title: existing.title || song.title,
+            artist: existing.artist || primaryArtist?.name || 'Unknown Artist',
+            artists: existing.artists.length ? existing.artists : artistRows.map((artist) => artist.name),
+            album: existing.album ?? album?.title ?? null,
+            albumArtist: existing.albumArtist ?? primaryArtist?.name ?? null,
+            trackNumber: existing.trackNumber ?? song.trackNumber,
+            discNumber: existing.discNumber ?? song.discNumber,
+            year: existing.year ?? song.year,
+            releaseDate: existing.releaseDate ?? song.releaseDate,
+            genre: existing.genre ?? song.genre,
+            isrc: existing.isrc ?? song.isrc,
+            variant: target.variant,
+            lyricsText: existing.lyricsText ?? null,
+            artworkBuffer,
+          });
+          embedded++;
+        } catch (error) {
+          failed++;
+          this.ctx.logger.warn({ error, songId: song.id, filePath: target.filePath }, 'Could not embed refreshed Deezer artwork');
+        }
+      }
+    }
+    return { embedded, skipped, failed };
+  }
+
+  @Post('songs/:id/artwork/refetch')
+  async refetchSongArtwork(@Req() req: Request, @Param('id', ParseIntPipe) id: number) {
+    await requireAdmin(this.ctx, req);
+    const song = await this.ctx.catalogRepo.findSongById(id);
+    if (!song || song.isHidden) throw new NotFoundException(`Song ${id} not found`);
+    const artistRows = await this.ctx.catalogRepo.getSongArtists(song.id);
+    const artist = artistRows.find((row) => row.id === song.artistId) ?? artistRows[0];
+    if (!artist) return { status: 'no-match', embedded: 0, skipped: 0, failed: 0 };
+    try {
+      let track: any = null;
+      if (song.isrc) {
+        try {
+          track = await fetchDeezerJson('https://api.deezer.com/track/isrc:' + encodeURIComponent(song.isrc));
+        } catch {
+          track = null;
+        }
+      }
+      const exact = (candidate: any) =>
+        normalizeDeezerMatch(candidate?.title) === normalizeDeezerMatch(song.title) &&
+        normalizeDeezerMatch(candidate?.artist?.name) === normalizeDeezerMatch(artist.name);
+      if (track && song.isrc && normalizeDeezerMatch(track?.isrc) !== normalizeDeezerMatch(song.isrc)) track = null;
+      if (!track || !exact(track)) {
+        const search = await fetchDeezerJson('https://api.deezer.com/search?q=' + encodeURIComponent(artist.name + ' - ' + song.title));
+        const candidates = (Array.isArray(search?.data) ? search.data : []).filter(exact);
+        const album = song.albumId ? await this.ctx.catalogRepo.getAlbumById(song.albumId) : null;
+        const albumMatch = album
+          ? candidates.find((candidate: any) => normalizeDeezerMatch(candidate?.album?.title) === normalizeDeezerMatch(album.title))
+          : null;
+        track = albumMatch ?? (candidates.length === 1 ? candidates[0] : null);
+      }
+      const imageUrl = track ? pickDeezerTrackImage(track) : null;
+      if (!imageUrl) return { status: 'no-match', embedded: 0, skipped: 0, failed: 0 };
+      const image = await fetchPlaylistArtwork(imageUrl);
+      const updated = await this.ctx.catalogService.setSongArtwork(id, image.data, image.mime);
+      if (!updated) throw new NotFoundException(`Song ${id} not found`);
+      const embed = await this.embedArtworkIntoSongs([song], image.data);
+      return { status: 'saved', song: updated, ...embed };
+    } catch (error) {
+      this.ctx.logger.warn({ error, songId: id }, 'Deezer song artwork refetch failed');
+      return { status: 'unavailable', embedded: 0, skipped: 0, failed: 0 };
+    }
+  }
+
+  @Post('albums/:id/artwork/refetch')
+  async refetchAlbumArtwork(@Req() req: Request, @Param('id', ParseIntPipe) id: number) {
+    await requireAdmin(this.ctx, req);
+    const album = await this.ctx.catalogRepo.getAlbumById(id);
+    if (!album) throw new NotFoundException(`Album ${id} not found`);
+    const artist = await this.ctx.catalogRepo.getArtistById(album.artistId);
+    try {
+      const query = (artist?.name ? artist.name + ' - ' : '') + album.title;
+      const search = await fetchDeezerJson('https://api.deezer.com/search/album?q=' + encodeURIComponent(query));
+      const candidates = (Array.isArray(search?.data) ? search.data : []).filter((candidate: any) =>
+        normalizeDeezerMatch(candidate?.title) === normalizeDeezerMatch(album.title) &&
+        (!artist || normalizeDeezerMatch(candidate?.artist?.name) === normalizeDeezerMatch(artist.name)),
+      );
+      const match = candidates.length === 1 ? candidates[0] : null;
+      const imageUrl = match ? pickDeezerAlbumImage(match) : null;
+      if (!imageUrl) return { status: 'no-match', embedded: 0, skipped: 0, failed: 0 };
+      const image = await fetchPlaylistArtwork(imageUrl);
+      const updated = await this.ctx.catalogService.setAlbumArtwork(id, image.data, image.mime);
+      if (!updated) throw new NotFoundException(`Album ${id} not found`);
+      const songs = await this.ctx.catalogRepo.listSongs({ albumId: id });
+      const embed = await this.embedArtworkIntoSongs(songs, image.data);
+      return { status: 'saved', album: updated, ...embed };
+    } catch (error) {
+      this.ctx.logger.warn({ error, albumId: id }, 'Deezer album artwork refetch failed');
+      return { status: 'unavailable', embedded: 0, skipped: 0, failed: 0 };
+    }
+  }
+
+  @Post('artists/:id/artwork/refetch')
+  async refetchArtistArtwork(@Req() req: Request, @Param('id', ParseIntPipe) id: number) {
+    await requireAdmin(this.ctx, req);
+    const artist = await this.ctx.catalogRepo.getArtistById(id);
+    if (!artist) throw new NotFoundException(`Artist ${id} not found`);
+    try {
+      const search = await fetchDeezerJson('https://api.deezer.com/search/artist?q=' + encodeURIComponent(artist.name));
+      const candidates = (Array.isArray(search?.data) ? search.data : []).filter((candidate: any) =>
+        normalizeDeezerMatch(candidate?.name) === normalizeDeezerMatch(artist.name),
+      );
+      const match = candidates.length === 1 ? candidates[0] : null;
+      const imageUrl = match ? pickDeezerArtistImage(match) : null;
+      if (!imageUrl) return { status: 'no-match', embedded: 0, skipped: 0, failed: 0 };
+      const image = await fetchPlaylistArtwork(imageUrl);
+      const updated = await this.ctx.catalogService.setArtistArtwork(id, image.data, {
+        mime: image.mime,
+        source: 'deezer',
+        sourceUrl: imageUrl,
+      });
+      if (!updated) throw new NotFoundException(`Artist ${id} not found`);
+      const songs = await this.ctx.catalogRepo.listSongs({ artistId: id });
+      const embed = await this.embedArtworkIntoSongs(songs, image.data, true);
+      return { status: 'saved', artist: updated, ...embed };
+    } catch (error) {
+      this.ctx.logger.warn({ error, artistId: id }, 'Deezer artist artwork refetch failed');
+      return { status: 'unavailable', embedded: 0, skipped: 0, failed: 0 };
+    }
+  }
+
+
+  private async getCachedArtworkBuffer(
+    kind: 'song' | 'album' | 'artist',
+    id: number,
+  ): Promise<Buffer | null> {
+    let artworkFile: string | null = null;
+    if (kind === 'song') {
+      const song = await this.ctx.catalogRepo.findSongById(id);
+      if (!song || song.isHidden) throw new NotFoundException(`Song ${id} not found`);
+      if (song.artworkPath) artworkFile = await this.ctx.catalogService.resolveArtworkFile(song.artworkPath);
+      if (!artworkFile && song.albumId) {
+        const album = await this.ctx.catalogRepo.getAlbumById(song.albumId);
+        if (album?.artworkPath) artworkFile = await this.ctx.catalogService.resolveArtworkFile(album.artworkPath);
+      }
+      if (!artworkFile) {
+        const artists = await this.ctx.catalogRepo.getSongArtists(song.id);
+        for (const artist of artists) {
+          artworkFile = await this.ctx.catalogService.resolveArtistArtworkFile(artist);
+          if (artworkFile) break;
+        }
+      }
+    } else if (kind === 'album') {
+      const album = await this.ctx.catalogRepo.getAlbumById(id);
+      if (!album) throw new NotFoundException(`Album ${id} not found`);
+      if (album.artworkPath) artworkFile = await this.ctx.catalogService.resolveArtworkFile(album.artworkPath);
+      if (!artworkFile) {
+        const artist = await this.ctx.catalogRepo.getArtistById(album.artistId);
+        if (artist) artworkFile = await this.ctx.catalogService.resolveArtistArtworkFile(artist);
+      }
+    } else {
+      const artist = await this.ctx.catalogRepo.getArtistById(id);
+      if (!artist) throw new NotFoundException(`Artist ${id} not found`);
+      artworkFile = await this.ctx.catalogService.resolveArtistArtworkFile(artist);
+    }
+    return artworkFile ? fs.readFile(artworkFile) : null;
+  }
+
+  @Post('songs/:id/artwork/embed')
+  async embedSongArtwork(@Req() req: Request, @Param('id', ParseIntPipe) id: number) {
+    await requireAdmin(this.ctx, req);
+    const artwork = await this.getCachedArtworkBuffer('song', id);
+    if (!artwork) return { status: 'no-artwork', embedded: 0, skipped: 0, failed: 0 };
+    const song = await this.ctx.catalogRepo.findSongById(id);
+    if (!song) throw new NotFoundException(`Song ${id} not found`);
+    return { status: 'embedded', ...await this.embedArtworkIntoSongs([song], artwork) };
+  }
+
+  @Post('albums/:id/artwork/embed')
+  async embedAlbumArtwork(@Req() req: Request, @Param('id', ParseIntPipe) id: number) {
+    await requireAdmin(this.ctx, req);
+    const artwork = await this.getCachedArtworkBuffer('album', id);
+    if (!artwork) return { status: 'no-artwork', embedded: 0, skipped: 0, failed: 0 };
+    const songs = await this.ctx.catalogRepo.listSongs({ albumId: id });
+    return { status: 'embedded', ...await this.embedArtworkIntoSongs(songs, artwork) };
+  }
+
+  @Post('artists/:id/artwork/embed')
+  async embedArtistArtwork(@Req() req: Request, @Param('id', ParseIntPipe) id: number) {
+    await requireAdmin(this.ctx, req);
+    const artwork = await this.getCachedArtworkBuffer('artist', id);
+    if (!artwork) return { status: 'no-artwork', embedded: 0, skipped: 0, failed: 0 };
+    const songs = await this.ctx.catalogRepo.listSongs({ artistId: id });
+    return { status: 'embedded', ...await this.embedArtworkIntoSongs(songs, artwork, true) };
   }
 
   @Get('songs/:id/versions')
