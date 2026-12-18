@@ -6,9 +6,6 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import type { AppExperience } from './types/app-experience.ts';
-
-
-
 import { PlaybackProvider } from './context/PlaybackContext.tsx';
 import { ReplacementProvider } from './context/ReplacementContext.tsx';
 import {
