@@ -381,6 +381,7 @@ export class CatalogController {
   private async embedArtworkIntoSongs(
     songs: Awaited<ReturnType<YimstaContext['catalogRepo']['listSongs']>>,
     artworkBuffer: Buffer,
+    onlyWhenNoArtwork = false,
   ): Promise<{ embedded: number; skipped: number; failed: number }> {
     let embedded = 0;
     let skipped = 0;
@@ -402,6 +403,11 @@ export class CatalogController {
         }
         try {
           const existing = await readMp3Metadata(target.filePath);
+          // Artist portraits are a fallback only: never replace an existing song or album cover.
+          if (onlyWhenNoArtwork && (song.artworkPath || album?.artworkPath || existing.frontCover)) {
+            skipped++;
+            continue;
+          }
           await writeMp3Tags(target.filePath, {
             title: existing.title || song.title,
             artist: existing.artist || primaryArtist?.name || 'Unknown Artist',
@@ -520,7 +526,7 @@ export class CatalogController {
       });
       if (!updated) throw new NotFoundException(`Artist ${id} not found`);
       const songs = await this.ctx.catalogRepo.listSongs({ artistId: id });
-      const embed = await this.embedArtworkIntoSongs(songs, image.data);
+      const embed = await this.embedArtworkIntoSongs(songs, image.data, true);
       return { status: 'saved', artist: updated, ...embed };
     } catch (error) {
       this.ctx.logger.warn({ error, artistId: id }, 'Deezer artist artwork refetch failed');
@@ -590,7 +596,7 @@ export class CatalogController {
     const artwork = await this.getCachedArtworkBuffer('artist', id);
     if (!artwork) return { status: 'no-artwork', embedded: 0, skipped: 0, failed: 0 };
     const songs = await this.ctx.catalogRepo.listSongs({ artistId: id });
-    return { status: 'embedded', ...await this.embedArtworkIntoSongs(songs, artwork) };
+    return { status: 'embedded', ...await this.embedArtworkIntoSongs(songs, artwork, true) };
   }
 
   @Get('songs/:id/versions')
