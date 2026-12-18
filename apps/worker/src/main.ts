@@ -542,6 +542,7 @@ async function bootstrap(): Promise<void> {
   let scanWorker: Worker | null = null;
   let recommendationWorker: Worker | null = null;
   let artistArtworkRefreshInterval: ReturnType<typeof setInterval> | null = null;
+  let catalogueCacheWarmInterval: ReturnType<typeof setInterval> | null = null;
   let recoveryInterval: ReturnType<typeof setInterval> | null = null;
   let watcher: LibraryWatcher | null = null;
   const workerShutdownController = new AbortController();
@@ -604,6 +605,10 @@ async function bootstrap(): Promise<void> {
       if (artistArtworkRefreshInterval) {
         clearInterval(artistArtworkRefreshInterval);
         artistArtworkRefreshInterval = null;
+      }
+      if (catalogueCacheWarmInterval) {
+        clearInterval(catalogueCacheWarmInterval);
+        catalogueCacheWarmInterval = null;
       }
       workerShutdownController.abort();
       watcher?.stop();
@@ -676,6 +681,24 @@ async function bootstrap(): Promise<void> {
         },
       },
     );
+    let catalogueCacheWarmRunning = false;
+    const warmCatalogueCache = async () => {
+      if (catalogueCacheWarmRunning || workerShutdownController.signal.aborted) return;
+      catalogueCacheWarmRunning = true;
+      try {
+        const result = await recommendationDiscovery.warmSharedCatalogueCache();
+        logger.info(result, 'Warmed shared Deezer catalogue provider cache');
+      } catch (err) {
+        logger.warn({ err }, 'Shared Deezer catalogue cache warming failed');
+      } finally {
+        catalogueCacheWarmRunning = false;
+      }
+    };
+    void warmCatalogueCache();
+    catalogueCacheWarmInterval = setInterval(() => {
+      void warmCatalogueCache();
+    }, 90 * 1000);
+
     recommendationWorker = new Worker(
       'yimsta-recommendations',
       async (job) => {

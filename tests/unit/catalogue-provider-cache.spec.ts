@@ -84,6 +84,24 @@ describe('Catalogue provider shared cache', () => {
     expect(secondFetcher).not.toHaveBeenCalled();
   });
 
+  it('warms shared catalogue endpoints independently and tolerates provider failures', async () => {
+    const shared = new Map<string, string>();
+    const providerCache = {
+      get: async (key: string) => shared.get(key) ?? null,
+      set: async (key: string, value: string) => { shared.set(key, value); },
+    };
+    const fetcher = vi.fn(async (url: string) => {
+      if (url.includes('/editorial/0/releases')) throw new Error('Deezer releases unavailable');
+      return { data: [] };
+    });
+    const fx = createHarness(fetcher, providerCache);
+
+    await expect(fx.discovery.warmSharedCatalogueCache()).resolves.toEqual({ attempted: 6, unavailable: 1 });
+    expect(fetcher).toHaveBeenCalledTimes(6);
+    expect(shared.size).toBe(5);
+    expect([...shared.keys()].some((key) => key.includes('/chart/0/tracks'))).toBe(true);
+  });
+
   it('continues discovery when the shared provider cache is unavailable', async () => {
     const providerCache = {
       get: async () => { throw new Error('Redis unavailable'); },

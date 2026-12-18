@@ -593,6 +593,24 @@ export class CatalogueDiscoveryService {
     });
   }
 
+  // Warm only shared, provider-owned catalogue responses. User overlays and
+  // personalized recommendations are deliberately excluded from this cache.
+  async warmSharedCatalogueCache(): Promise<{ attempted: number; unavailable: number }> {
+    const urls = [
+      'https://api.deezer.com/editorial/0/releases?limit=48',
+      'https://api.deezer.com/chart/0/albums?limit=48',
+      'https://api.deezer.com/chart/0/tracks?limit=24',
+      'https://api.deezer.com/chart/0/albums?limit=18',
+      'https://api.deezer.com/chart/0/artists?limit=18',
+      'https://api.deezer.com/chart/0/playlists?limit=14',
+    ];
+    const results = await Promise.allSettled(urls.map((url) => this.fetchJson(url)));
+    return {
+      attempted: urls.length,
+      unavailable: results.filter((result) => result.status === 'rejected').length,
+    };
+  }
+
   async getLatestAlbums(
     userId: number,
     options?: { blockedArtists?: Set<string>; limit?: number },
