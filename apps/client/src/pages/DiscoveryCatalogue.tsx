@@ -109,6 +109,7 @@ function TrackList({ tracks }: { tracks: CatalogueTrack[] }) {
   const [playlists, setPlaylists] = useState<Array<{ id: number; name: string }>>([]);
   const [playlistChooserId, setPlaylistChooserId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Record<string, string>>({});
+  const [isAdmin, setIsAdmin] = useState(false);
   const getState = (track: CatalogueTrack) => states[track.id] ?? track.state;
 
   const request = async (url: string, init?: RequestInit) => {
@@ -117,6 +118,15 @@ function TrackList({ tracks }: { tracks: CatalogueTrack[] }) {
     if (!response.ok) throw new Error(payload?.message || payload?.error || `Request failed (HTTP ${response.status})`);
     return payload;
   };
+
+  useEffect(() => {
+    let active = true;
+    void fetch('/api/auth/me', { credentials: 'include', headers: { Accept: 'application/json' } })
+      .then(async (response) => response.ok ? response.json().catch(() => ({})) : null)
+      .then((payload) => { if (active) setIsAdmin(payload?.user?.role === 'admin'); })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -152,6 +162,30 @@ function TrackList({ tracks }: { tracks: CatalogueTrack[] }) {
       .catch(() => {});
     return () => { active = false; };
   }, []);
+
+  const runAdminSongAction = async (track: CatalogueTrack, action: 'separate' | 'artwork') => {
+    const songId = localSongIds[track.id] ?? track.localSongId;
+    if (!songId || !isAdmin) return;
+    setBusyIds((value) => ({ ...value, [track.id]: action }));
+    setErrors((value) => ({ ...value, [track.id]: '' }));
+    setMessages((value) => ({ ...value, [track.id]: '' }));
+    try {
+      const payload = await request(
+        action === 'separate' ? `/api/songs/${songId}/separate` : `/api/songs/${songId}/artwork/refetch`,
+        { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) },
+      );
+      if (action === 'separate') {
+        if (!payload?.queued && !payload?.jobId) throw new Error('Stem generation was not queued.');
+        setMessages((value) => ({ ...value, [track.id]: 'Instrumental and vocal generation queued.' }));
+      } else {
+        setMessages((value) => ({ ...value, [track.id]: payload?.status === 'saved' ? 'Artwork refreshed.' : 'No verified artwork match was found.' }));
+      }
+    } catch (error) {
+      setErrors((value) => ({ ...value, [track.id]: error instanceof Error ? error.message : 'The song action failed.' }));
+    } finally {
+      setBusyIds((value) => { const next = { ...value }; delete next[track.id]; return next; });
+    }
+  };
 
   const fetchLyrics = async (track: CatalogueTrack) => {
     const songId = localSongIds[track.id] ?? track.localSongId;
@@ -383,6 +417,8 @@ function TrackList({ tracks }: { tracks: CatalogueTrack[] }) {
                     )}
                     {(localSongIds[track.id] ?? track.localSongId) && (
                       <>
+                        {isAdmin && <button type="button" disabled={busy} onClick={() => void runAdminSongAction(track, 'separate')} className="w-full rounded-lg px-2 py-2 text-left text-xs font-medium text-zinc-200 hover:bg-white/[0.06] disabled:opacity-50">Generate instrumental + vocal</button>}
+                        {isAdmin && <button type="button" disabled={busy} onClick={() => void runAdminSongAction(track, 'artwork')} className="w-full rounded-lg px-2 py-2 text-left text-xs font-medium text-zinc-200 hover:bg-white/[0.06] disabled:opacity-50">Refresh artwork</button>}
                         <button type="button" disabled={busy} onClick={() => void fetchLyrics(track)} className="w-full rounded-lg px-2 py-2 text-left text-xs font-medium text-zinc-200 hover:bg-white/[0.06] disabled:opacity-50">
                           {track.hasLrc || track.hasElrc ? 'Refresh lyrics' : 'Fetch lyrics'}
                           <span className="ml-2 text-[10px] text-zinc-500">{track.hasLrc ? 'LRC' : ''}{track.hasLrc && track.hasElrc ? ' · ' : ''}{track.hasElrc ? 'eLRC' : ''}</span>
