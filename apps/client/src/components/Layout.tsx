@@ -1,4 +1,4 @@
-import { useEffect, useState, ReactNode } from 'react';
+import { Suspense, useEffect, useState, ReactNode } from 'react';
 import { Outlet, useNavigate, NavLink, useLocation } from 'react-router-dom';
 import {
   Home,
@@ -435,7 +435,15 @@ export default function Layout({ experience }: { experience: AppExperience }) {
         {/* Centre content occupies the middle column; compact player overlays only this area when right panel is hidden. */}
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[#0A0B10]">
           <main className={`min-h-0 min-w-0 flex-1 overflow-y-auto ${isBottomOverlayVisible ? 'pb-24 sm:pb-20' : 'pb-8'}`}>
-            <Outlet context={{ user }} />
+            <Suspense
+              fallback={
+                <div className="flex min-h-64 items-center justify-center text-sm text-zinc-400" role="status" aria-live="polite">
+                  Loading page...
+                </div>
+              }
+            >
+              <Outlet context={{ user }} />
+            </Suspense>
           </main>
           {isBottomOverlayVisible && <NowPlayingOverlay />}
         </div>

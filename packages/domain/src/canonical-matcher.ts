@@ -300,6 +300,12 @@ export function findBestCanonicalSongMatch(
   for (const song of localSongs) {
     const scored = scoreCanonicalSongMatch(target, song);
     if (!scored.matched) continue;
+    if (scored.confidence === 100) {
+      // Confidence is capped at 100, so no later candidate can outrank this
+      // one. Preserve the first-match tie behavior while avoiding a full
+      // catalogue scan for exact ISRC / title + artist + duration matches.
+      return scored;
+    }
     if (!best || scored.confidence > best.confidence) {
       best = scored;
     }

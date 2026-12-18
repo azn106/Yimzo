@@ -38,12 +38,23 @@ type LocalCatalogueData = {
 type UserOverlayData = LocalCatalogueData & {
   entries: LibraryEntryRecord[];
   latestTrackJobs: DownloadTrackJobRecord[];
+  entriesByIdentity: Map<string, LibraryEntryRecord>;
+  localSongsById: Map<number, SongDto>;
+  localArtistsByName: Map<string, Awaited<ReturnType<CatalogRepositoryPort['listArtists']>>[number]>;
+  localAlbumsByIdentity: Map<string, Awaited<ReturnType<CatalogRepositoryPort['listAlbums']>>[number]>;
+  localAlbumsByTitle: Map<string, Awaited<ReturnType<CatalogRepositoryPort['listAlbums']>>[number]>;
+  downloadJobsByIdentity: Map<string, DownloadTrackJobRecord>;
+  downloadJobsByTitle: Map<string, DownloadTrackJobRecord[]>;
 };
 
 // Cache only the shared catalogue scan. User-owned library entries and download
 // jobs are deliberately reloaded on every request so manual relinks and worker
 // status transitions are visible immediately.
 const LOCAL_CATALOGUE_CACHE_TTL_MS = 2_000;
+
+function identityKey(...parts: Array<string | number | null | undefined>): string {
+  return parts.map((part) => String(part ?? '')).join('\u0000');
+}
 
 export interface DiscoveryTrackRow extends DiscoveryItemDto {
   trackNumber?: number | null;
@@ -329,7 +340,66 @@ export class CatalogueDiscoveryService {
     }
     latestTrackJobs.sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
 
-    return { ...catalogue, entries, latestTrackJobs };
+    // Build request-local indexes once. Discovery annotates several provider
+    // shelves against the same user overlay; repeated Array.find() calls made
+    // that work grow with every song, artist, album, entry and queued job.
+    const entriesByIdentity = new Map<string, LibraryEntryRecord>();
+    for (const entry of entries) {
+      const key = identityKey(entry.entryType, entry.provider, entry.externalId);
+      if (!entriesByIdentity.has(key)) entriesByIdentity.set(key, entry);
+    }
+
+    const localSongsById = new Map<number, SongDto>();
+    for (const song of catalogue.localSongs) localSongsById.set(song.id, song);
+    const localArtistsByName = new Map<string, (typeof catalogue.localArtists)[number]>();
+    for (const artist of catalogue.localArtists) {
+      const key = normalizeSearchText(artist.name);
+      if (key && !localArtistsByName.has(key)) localArtistsByName.set(key, artist);
+    }
+
+    const localAlbumsByIdentity = new Map<string, (typeof catalogue.localAlbums)[number]>();
+    const localAlbumsByTitle = new Map<string, (typeof catalogue.localAlbums)[number]>();
+    for (const album of catalogue.localAlbums) {
+      const titleKey = normalizeSearchText(album.title);
+      const artistKey = normalizeSearchText(album.artistName);
+      if (!titleKey) continue;
+      if (!localAlbumsByTitle.has(titleKey)) localAlbumsByTitle.set(titleKey, album);
+      const key = identityKey(titleKey, artistKey);
+      if (!localAlbumsByIdentity.has(key)) localAlbumsByIdentity.set(key, album);
+    }
+
+    const downloadJobsByIdentity = new Map<string, DownloadTrackJobRecord>();
+    const downloadJobsByTitle = new Map<string, DownloadTrackJobRecord[]>();
+    for (const track of latestTrackJobs) {
+      const meta = (track.metadata ?? {}) as Record<string, unknown>;
+      if (meta.provider && meta.externalId) {
+        const key = identityKey(meta.provider as string, meta.externalId as string);
+        if (!downloadJobsByIdentity.has(key)) downloadJobsByIdentity.set(key, track);
+      }
+      if (meta.spotifyId) {
+        const key = identityKey('spotify', meta.spotifyId as string);
+        if (!downloadJobsByIdentity.has(key)) downloadJobsByIdentity.set(key, track);
+      }
+      const titleKey = normalizeSearchText(track.title);
+      if (titleKey) {
+        const matchingTitleJobs = downloadJobsByTitle.get(titleKey);
+        if (matchingTitleJobs) matchingTitleJobs.push(track);
+        else downloadJobsByTitle.set(titleKey, [track]);
+      }
+    }
+
+    return {
+      ...catalogue,
+      entries,
+      latestTrackJobs,
+      entriesByIdentity,
+      localSongsById,
+      localArtistsByName,
+      localAlbumsByIdentity,
+      localAlbumsByTitle,
+      downloadJobsByIdentity,
+      downloadJobsByTitle,
+    };
   }
 
   private async loadLocalCatalogueData(): Promise<LocalCatalogueData> {
@@ -348,25 +418,25 @@ export class CatalogueDiscoveryService {
     provider: DiscoveryProvider,
     externalId: string,
     trackJobs: DownloadTrackJobRecord[],
+    trackJobsByIdentity: Map<string, DownloadTrackJobRecord>,
+    trackJobsByTitle: Map<string, DownloadTrackJobRecord[]>,
   ): DownloadTrackJobRecord | null {
-    const byExternal = trackJobs.find((track) => {
-      const meta = (track.metadata ?? {}) as Record<string, unknown>;
-      return (
-        (meta.externalId === externalId && meta.provider === provider) ||
-        (provider === 'spotify' && meta.spotifyId === externalId) ||
-        (provider === 'youtube' && track.youtubeUrl?.includes(externalId))
-      );
-    });
+    const byExternal =
+      trackJobsByIdentity.get(identityKey(provider, externalId)) ??
+      (provider === 'youtube'
+        ? trackJobs.find((track) => track.youtubeUrl?.includes(externalId))
+        : null);
     if (byExternal) return byExternal;
 
     const targetTitle = normalizeSearchText(candidate.title);
     const targetArtist = normalizeSearchText(candidate.artist);
     if (!targetTitle || !targetArtist) return null;
+    // Keep the old first-match behavior for partial artist matches while
+    // narrowing the scan to jobs with the same normalized title.
     return (
-      trackJobs.find((track) => {
-        const t = normalizeSearchText(track.title);
-        const a = normalizeSearchText(track.artist);
-        return t === targetTitle && (a === targetArtist || a.includes(targetArtist) || targetArtist.includes(a));
+      trackJobsByTitle.get(targetTitle)?.find((track) => {
+        const artist = normalizeSearchText(track.artist);
+        return artist === targetArtist || artist.includes(targetArtist) || targetArtist.includes(artist);
       }) ?? null
     );
   }
@@ -375,12 +445,8 @@ export class CatalogueDiscoveryService {
     raw: DiscoveryTrackRow,
     overlay: Awaited<ReturnType<CatalogueDiscoveryService['getUserOverlayData']>>,
   ): DiscoveryTrackRow {
-    const entry = overlay.entries.find(
-      (item) =>
-        item.entryType === 'song' &&
-        item.provider === raw.provider &&
-        item.externalId === raw.externalId,
-    ) ?? null;
+    const entry =
+      overlay.entriesByIdentity.get(identityKey('song', raw.provider, raw.externalId)) ?? null;
 
     const matchInput: MatchCandidateInput = {
       title: raw.title,
@@ -397,15 +463,15 @@ export class CatalogueDiscoveryService {
       overlay.localSongs,
       entry?.manualOverrideSongId ?? entry?.songId ?? raw.localSongId ?? null,
     );
-    const localSong = match
-      ? overlay.localSongs.find((song) => song.id === match.songId) ?? null
-      : null;
+    const localSong = match ? overlay.localSongsById.get(match.songId) ?? null : null;
 
     const downloadTrack = this.findMatchingDownloadTrack(
       matchInput,
       raw.provider,
       raw.externalId,
       overlay.latestTrackJobs,
+      overlay.downloadJobsByIdentity,
+      overlay.downloadJobsByTitle,
     );
 
     const state = resolveCatalogueItemState({
@@ -439,12 +505,8 @@ export class CatalogueDiscoveryService {
     if (raw.type === 'song') {
       return this.annotateSongItem(raw, overlay);
     }
-    const entry = overlay.entries.find(
-      (item) =>
-        item.entryType === raw.type &&
-        item.provider === raw.provider &&
-        item.externalId === raw.externalId,
-    ) ?? null;
+    const entry =
+      overlay.entriesByIdentity.get(identityKey(raw.type, raw.provider, raw.externalId)) ?? null;
 
     let localArtistId: number | null = raw.localArtistId ?? null;
     let localAlbumId: number | null = raw.localAlbumId ?? null;
@@ -452,7 +514,7 @@ export class CatalogueDiscoveryService {
 
     if (raw.type === 'artist') {
       const needle = normalizeSearchText(raw.title);
-      const local = overlay.localArtists.find((a) => normalizeSearchText(a.name) === needle);
+      const local = overlay.localArtistsByName.get(needle);
       if (local) {
         localArtistId = local.id;
         state = local.songCount > 0 ? 'ready_for_playback' : 'available_locally';
@@ -460,10 +522,9 @@ export class CatalogueDiscoveryService {
     } else if (raw.type === 'album') {
       const albNeedle = normalizeSearchText(raw.title);
       const artistNeedle = normalizeSearchText(raw.artist ?? raw.subtitle);
-      const local = overlay.localAlbums.find((alb) =>
-        normalizeSearchText(alb.title) === albNeedle &&
-        (!artistNeedle || normalizeSearchText(alb.artistName) === artistNeedle),
-      );
+      const local = artistNeedle
+        ? overlay.localAlbumsByIdentity.get(identityKey(albNeedle, artistNeedle))
+        : overlay.localAlbumsByTitle.get(albNeedle);
       if (local) {
         localAlbumId = local.id;
         state = local.songCount > 0 ? 'ready_for_playback' : 'available_locally';
@@ -1780,6 +1841,8 @@ export class CatalogueDiscoveryService {
         entry.provider as DiscoveryProvider,
         entry.externalId,
         overlay.latestTrackJobs,
+        overlay.downloadJobsByIdentity,
+        overlay.downloadJobsByTitle,
       );
 
       let state = resolveCatalogueItemState({
@@ -1937,6 +2000,8 @@ export class CatalogueDiscoveryService {
         track.provider ?? input.provider,
         track.externalId ?? `${track.title}:${track.artist}`,
         overlay.latestTrackJobs,
+        overlay.downloadJobsByIdentity,
+        overlay.downloadJobsByTitle,
       );
       if (activeDownload && ['queued', 'downloading', 'processing'].includes(activeDownload.status)) {
         if (input.targetPlaylistId && this.pipelineRepo.updateDownloadTrackMetadata) {
