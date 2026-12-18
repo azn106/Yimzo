@@ -357,7 +357,7 @@ export default function ManagementLibrary() {
                 <span className="truncate text-xs text-zinc-400">{song.album || '—'}</span>
                 <span className="text-xs tabular-nums text-zinc-400">{formatDuration(song.duration)}</span>
                 <div className="flex flex-wrap gap-2">
-                  <button onClick={() => void refetchArtwork('song', song.id, song.title)} disabled={busy} className="rounded-lg border border-white/10 px-2.5 py-2 text-[11px] font-semibold text-zinc-300 hover:border-white/30 hover:text-white disabled:opacity-40"><RefreshCw className="mr-1 inline h-3.5 w-3.5" />Artwork</button>
+                  <button onClick={() => void refetchArtwork('song', song.id, song.title)} disabled={busy} className="rounded-lg border border-white/10 px-2.5 py-2 text-[11px] font-semibold text-zinc-300 hover:border-white/30 hover:text-white disabled:opacity-40"><RefreshCw className="mr-1 inline h-3.5 w-3.5" />Refetch & embed</button>
                   <button onClick={() => void openLyrics(song)} className="rounded-lg border border-white/10 px-2.5 py-2 text-[11px] font-semibold text-zinc-300 hover:border-white/30 hover:text-white"><Edit3 className="mr-1 inline h-3.5 w-3.5" />Lyrics</button>
                   <button onClick={() => { setSelectedSong(song); setModal('replace'); }} className="rounded-lg border border-white/10 px-2.5 py-2 text-[11px] font-semibold text-zinc-300 hover:border-white/30 hover:text-white"><Replace className="mr-1 inline h-3.5 w-3.5" />Replace audio</button>
                   <button
