@@ -168,12 +168,6 @@ export class CatalogueDiscoveryService {
   }
 
   private async loadUserOverlayData(userId: number): Promise<UserOverlayData> {
-    localSongs: SongDto[];
-    localArtists: Awaited<ReturnType<CatalogRepositoryPort['listArtists']>>;
-    localAlbums: Awaited<ReturnType<CatalogRepositoryPort['listAlbums']>>;
-    entries: LibraryEntryRecord[];
-    latestTrackJobs: DownloadTrackJobRecord[];
-  }> {
     const [rawSongs, localArtists, localAlbums, entries, jobBundles] = await Promise.all([
       this.catalogRepo.listSongs(),
       this.catalogRepo.listArtists(),
