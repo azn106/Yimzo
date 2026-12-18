@@ -528,6 +528,71 @@ export class CatalogController {
     }
   }
 
+
+  private async getCachedArtworkBuffer(
+    kind: 'song' | 'album' | 'artist',
+    id: number,
+  ): Promise<Buffer | null> {
+    let artworkFile: string | null = null;
+    if (kind === 'song') {
+      const song = await this.ctx.catalogRepo.findSongById(id);
+      if (!song || song.isHidden) throw new NotFoundException(`Song ${id} not found`);
+      if (song.artworkPath) artworkFile = await this.ctx.catalogService.resolveArtworkFile(song.artworkPath);
+      if (!artworkFile && song.albumId) {
+        const album = await this.ctx.catalogRepo.getAlbumById(song.albumId);
+        if (album?.artworkPath) artworkFile = await this.ctx.catalogService.resolveArtworkFile(album.artworkPath);
+      }
+      if (!artworkFile) {
+        const artists = await this.ctx.catalogRepo.getSongArtists(song.id);
+        for (const artist of artists) {
+          artworkFile = await this.ctx.catalogService.resolveArtistArtworkFile(artist);
+          if (artworkFile) break;
+        }
+      }
+    } else if (kind === 'album') {
+      const album = await this.ctx.catalogRepo.getAlbumById(id);
+      if (!album) throw new NotFoundException(`Album ${id} not found`);
+      if (album.artworkPath) artworkFile = await this.ctx.catalogService.resolveArtworkFile(album.artworkPath);
+      if (!artworkFile) {
+        const artist = await this.ctx.catalogRepo.getArtistById(album.artistId);
+        if (artist) artworkFile = await this.ctx.catalogService.resolveArtistArtworkFile(artist);
+      }
+    } else {
+      const artist = await this.ctx.catalogRepo.getArtistById(id);
+      if (!artist) throw new NotFoundException(`Artist ${id} not found`);
+      artworkFile = await this.ctx.catalogService.resolveArtistArtworkFile(artist);
+    }
+    return artworkFile ? fs.readFile(artworkFile) : null;
+  }
+
+  @Post('songs/:id/artwork/embed')
+  async embedSongArtwork(@Req() req: Request, @Param('id', ParseIntPipe) id: number) {
+    await requireAdmin(this.ctx, req);
+    const artwork = await this.getCachedArtworkBuffer('song', id);
+    if (!artwork) return { status: 'no-artwork', embedded: 0, skipped: 0, failed: 0 };
+    const song = await this.ctx.catalogRepo.findSongById(id);
+    if (!song) throw new NotFoundException(`Song ${id} not found`);
+    return { status: 'embedded', ...await this.embedArtworkIntoSongs([song], artwork) };
+  }
+
+  @Post('albums/:id/artwork/embed')
+  async embedAlbumArtwork(@Req() req: Request, @Param('id', ParseIntPipe) id: number) {
+    await requireAdmin(this.ctx, req);
+    const artwork = await this.getCachedArtworkBuffer('album', id);
+    if (!artwork) return { status: 'no-artwork', embedded: 0, skipped: 0, failed: 0 };
+    const songs = await this.ctx.catalogRepo.listSongs({ albumId: id });
+    return { status: 'embedded', ...await this.embedArtworkIntoSongs(songs, artwork) };
+  }
+
+  @Post('artists/:id/artwork/embed')
+  async embedArtistArtwork(@Req() req: Request, @Param('id', ParseIntPipe) id: number) {
+    await requireAdmin(this.ctx, req);
+    const artwork = await this.getCachedArtworkBuffer('artist', id);
+    if (!artwork) return { status: 'no-artwork', embedded: 0, skipped: 0, failed: 0 };
+    const songs = await this.ctx.catalogRepo.listSongs({ artistId: id });
+    return { status: 'embedded', ...await this.embedArtworkIntoSongs(songs, artwork) };
+  }
+
   @Get('songs/:id/versions')
   async getSongVersions(@Req() req: Request, @Param('id', ParseIntPipe) id: number) {
     const user = await tryOptionalUser(this.ctx, req);
