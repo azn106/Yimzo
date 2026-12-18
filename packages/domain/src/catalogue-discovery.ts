@@ -120,8 +120,20 @@ export interface CatalogueDiscoveryOptions {
   fetcher?: (url: string) => Promise<any>;
 }
 
+type ProviderResponseCacheEntry = {
+  value: any;
+  expiresAt: number;
+  staleUntil: number;
+};
+
+const PROVIDER_RESPONSE_CACHE_TTL_MS = 2 * 60 * 1000;
+const PROVIDER_RESPONSE_STALE_TTL_MS = 24 * 60 * 60 * 1000;
+const MAX_PROVIDER_RESPONSE_CACHE_ENTRIES = 250;
+
 export class CatalogueDiscoveryService {
   private readonly cache = new Map<string, CacheEntry<unknown>>();
+  private readonly providerResponseCache = new Map<string, ProviderResponseCacheEntry>();
+  private readonly inFlightProviderRequests = new Map<string, Promise<any>>();
   private localCatalogueCache: { expiresAt: number; value: Promise<LocalCatalogueData> } | null = null;
   private readonly cacheTtlMs: number;
   private readonly fetchJson: (url: string) => Promise<any>;
@@ -134,7 +146,45 @@ export class CatalogueDiscoveryService {
     options: CatalogueDiscoveryOptions = {},
   ) {
     this.cacheTtlMs = options.cacheTtlMs ?? DEFAULT_CACHE_TTL_MS;
-    this.fetchJson = options.fetcher ?? ((url: string) => fetchProviderJson(url));
+    const fetcher = options.fetcher ?? ((url: string) => fetchProviderJson(url));
+    this.fetchJson = (url: string) => this.fetchProviderJsonCached(url, fetcher);
+  }
+
+  // Share concurrent provider requests by exact URL. Keep successful responses
+  // briefly and retain them longer as stale fallback if a provider times out.
+  private fetchProviderJsonCached(url: string, fetcher: (url: string) => Promise<any>): Promise<any> {
+    const now = Date.now();
+    const cached = this.providerResponseCache.get(url);
+    if (cached && cached.expiresAt > now) return Promise.resolve(cached.value);
+
+    const inFlight = this.inFlightProviderRequests.get(url);
+    if (inFlight) return inFlight;
+
+    const request = fetcher(url).then((value) => {
+      if (value?.error) throw new Error('External catalogue provider returned an error');
+      if (this.providerResponseCache.size >= MAX_PROVIDER_RESPONSE_CACHE_ENTRIES) {
+        const oldestKey = this.providerResponseCache.keys().next().value;
+        if (oldestKey) this.providerResponseCache.delete(oldestKey);
+      }
+      const storedAt = Date.now();
+      this.providerResponseCache.set(url, {
+        value,
+        expiresAt: storedAt + PROVIDER_RESPONSE_CACHE_TTL_MS,
+        staleUntil: storedAt + PROVIDER_RESPONSE_STALE_TTL_MS,
+      });
+      return value;
+    }).catch((error) => {
+      const stale = this.providerResponseCache.get(url);
+      if (stale && stale.staleUntil > Date.now()) return stale.value;
+      throw error;
+    }).finally(() => {
+      if (this.inFlightProviderRequests.get(url) === request) {
+        this.inFlightProviderRequests.delete(url);
+      }
+    });
+
+    this.inFlightProviderRequests.set(url, request);
+    return request;
   }
 
   private getCached<T>(key: string): T | null {
