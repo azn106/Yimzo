@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { Disc3, Download, ListPlus, Loader2, MoreVertical, Music2, Play, RefreshCw, Search, Sparkles, Users } from 'lucide-react';
+import { Disc3, Download, Heart, ListPlus, Loader2, MoreVertical, Music2, Play, RefreshCw, Search, Sparkles, Users } from 'lucide-react';
 import SafeArtwork from '../components/jukebox/SafeArtwork';
 import { usePlayback } from '../context/PlaybackContext';
 import type { DiscoveryItemDto } from '../types/catalogue';
@@ -105,6 +105,7 @@ function TrackList({ tracks }: { tracks: CatalogueTrack[] }) {
   const [entryIds, setEntryIds] = useState<Record<string, number | null>>({});
   const [jobIds, setJobIds] = useState<Record<string, string>>({});
   const [localSongIds, setLocalSongIds] = useState<Record<string, number | null>>({});
+  const [favorites, setFavorites] = useState<Record<string, boolean>>({});
   const getState = (track: CatalogueTrack) => states[track.id] ?? track.state;
 
   const request = async (url: string, init?: RequestInit) => {
@@ -113,6 +114,26 @@ function TrackList({ tracks }: { tracks: CatalogueTrack[] }) {
     if (!response.ok) throw new Error(payload?.message || payload?.error || `Request failed (HTTP ${response.status})`);
     return payload;
   };
+
+  useEffect(() => {
+    let active = true;
+    void fetch('/api/favorites/external', { credentials: 'include', headers: { Accept: 'application/json' } })
+      .then(async (response) => {
+        if (!response.ok) return null;
+        const payload = await response.json().catch(() => ({}));
+        return Array.isArray(payload?.favorites) ? payload.favorites : [];
+      })
+      .then((items) => {
+        if (!active || !items) return;
+        const next: Record<string, boolean> = {};
+        for (const item of items) {
+          if (item?.provider && item?.externalId) next[`${item.provider}:${item.externalId}`] = true;
+        }
+        setFavorites(next);
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
 
   const saveToLibrary = async (track: CatalogueTrack, downloadJobId?: string) => {
     const payload = await request('/api/library/entries', {
@@ -179,11 +200,33 @@ function TrackList({ tracks }: { tracks: CatalogueTrack[] }) {
     }
   };
 
-  const runAction = async (track: CatalogueTrack, action: 'save' | 'remove' | 'download' | 'retry') => {
+  const runAction = async (track: CatalogueTrack, action: 'save' | 'remove' | 'download' | 'retry' | 'favorite') => {
     setBusyIds((value) => ({ ...value, [track.id]: action }));
     setErrors((value) => ({ ...value, [track.id]: '' }));
     try {
-      if (action === 'save') {
+      if (action === 'favorite') {
+        const key = `${track.provider}:${track.externalId}`;
+        if (favorites[key]) {
+          await request(`/api/favorites/external/${encodeURIComponent(track.provider)}/${encodeURIComponent(track.externalId)}`, { method: 'DELETE' });
+          setFavorites((value) => ({ ...value, [key]: false }));
+        } else {
+          await request('/api/favorites/external', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              provider: track.provider,
+              externalId: track.externalId,
+              title: track.title,
+              artist: track.artist || track.subtitle || '',
+              album: track.album ?? null,
+              artworkUrl: track.artworkUrl ?? null,
+              duration: Math.max(0, Math.round(track.duration ?? 0)),
+              externalUrl: track.externalUrl ?? null,
+            }),
+          });
+          setFavorites((value) => ({ ...value, [key]: true }));
+        }
+      } else if (action === 'save') {
         await saveToLibrary(track);
         setStates((value) => ({ ...value, [track.id]: 'added_to_library' }));
       } else if (action === 'remove') {
@@ -270,6 +313,10 @@ function TrackList({ tracks }: { tracks: CatalogueTrack[] }) {
                   {track.matchConfidence != null && <p className="mt-1 text-[11px] text-zinc-400">Match confidence: <span className="text-zinc-200">{Math.round(track.matchConfidence)}%</span></p>}
                   {track.downloadError && <p className="mt-2 text-[11px] text-rose-300">{track.downloadError}</p>}
                   <div className="mt-3 space-y-1 border-t border-white/[0.07] pt-2">
+                    <button type="button" disabled={busy} onClick={() => void runAction(track, 'favorite')} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-xs font-medium text-zinc-200 hover:bg-white/[0.06] disabled:opacity-50">
+                      <Heart className={`h-3.5 w-3.5 ${favorites[`${track.provider}:${track.externalId}`] ? 'fill-rose-400 text-rose-400' : 'text-zinc-400'}`} />
+                      {favorites[`${track.provider}:${track.externalId}`] ? 'Remove from favourites' : 'Add to favourites'}
+                    </button>
                     {!saved ? (
                       <button type="button" disabled={busy} onClick={() => void runAction(track, 'save')} className="w-full rounded-lg px-2 py-2 text-left text-xs font-medium text-zinc-200 hover:bg-white/[0.06] disabled:opacity-50">Add to Yimzo library</button>
                     ) : (
