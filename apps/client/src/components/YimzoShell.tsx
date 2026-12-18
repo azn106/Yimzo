@@ -35,7 +35,8 @@ function pageTitle(pathname: string) {
 }
 
 export default function YimzoShell({ user, onLogout, installPromptEvent, onInstall }: Props) {
-  const [mobileOpen, setMobileOpen] = useState(false);\n  const [downloadOverlayOpen, setDownloadOverlayOpen] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [downloadOverlayOpen, setDownloadOverlayOpen] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
   const title = pageTitle(location.pathname);
@@ -164,9 +165,21 @@ export default function YimzoShell({ user, onLogout, installPromptEvent, onInsta
             </div>
             <h1 className="mt-0.5 truncate text-base font-semibold tracking-tight text-zinc-100">{title}</h1>
           </div>
-          <div className="ml-auto hidden items-center gap-2 rounded-full border border-white/[0.08] bg-white/[0.025] px-3 py-1.5 sm:flex">
-            <Activity className="h-3.5 w-3.5 text-[var(--yimzo-accent)]" />
-            <span className="text-[11px] font-medium text-zinc-400">Management workspace</span>
+          <div className="ml-auto flex items-center gap-2">
+            <div className="hidden items-center gap-2 rounded-full border border-white/[0.08] bg-white/[0.025] px-3 py-1.5 sm:flex">
+              <Activity className="h-3.5 w-3.5 text-[var(--yimzo-accent)]" />
+              <span className="text-[11px] font-medium text-zinc-400">Music workspace</span>
+            </div>
+            <div className="relative">
+              <button type="button" onClick={() => setDownloadOverlayOpen((open) => !open)} aria-expanded={downloadOverlayOpen} aria-label="Open download panel" className="relative inline-flex h-10 items-center gap-2 rounded-xl border border-white/[0.09] bg-white/[0.04] px-3 text-xs font-semibold text-zinc-200 transition hover:border-[var(--yimzo-accent-border)] hover:bg-[var(--yimzo-accent-soft)]">
+                <Download className="h-4 w-4 text-[var(--yimzo-accent)]" /><span className="hidden sm:inline">Downloads</span>
+              </button>
+              {downloadOverlayOpen && <div className="absolute right-0 top-[calc(100%+12px)] z-50 w-[min(88vw,340px)] rounded-2xl border border-white/10 bg-[#15171c] p-4 shadow-2xl shadow-black/40">
+                <div className="flex items-center justify-between"><div><p className="text-sm font-bold text-white">Download queue</p><p className="mt-1 text-[11px] text-zinc-500">Server download activity</p></div><button type="button" onClick={() => setDownloadOverlayOpen(false)} aria-label="Close download panel" className="rounded-lg p-1.5 text-zinc-500 hover:bg-white/[0.06] hover:text-white"><X className="h-4 w-4" /></button></div>
+                <div className="mt-4 rounded-xl border border-dashed border-white/10 bg-white/[0.02] px-3 py-5 text-center"><Download className="mx-auto h-5 w-5 text-[var(--yimzo-accent)]" /><p className="mt-2 text-xs font-semibold text-zinc-200">View your download jobs</p><p className="mt-1 text-[11px] leading-5 text-zinc-500">Open the download manager to see progress, completed imports and failed jobs.</p></div>
+                <button type="button" onClick={() => { setDownloadOverlayOpen(false); navigate('/download'); }} className="mt-3 flex h-10 w-full items-center justify-center rounded-xl bg-[var(--yimzo-accent)] text-xs font-bold text-[#180d14] transition hover:brightness-110">Open download manager</button>
+              </div>}
+            </div>
           </div>
         </header>
 
