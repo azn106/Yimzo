@@ -1907,7 +1907,7 @@ export default function Library() {
       if (location.pathname.startsWith('/artist/')) return { type: 'artist', provider: 'deezer', externalId: routeParams.id };
       if (location.pathname.startsWith('/album/')) return { type: 'album', provider: 'deezer', externalId: routeParams.id };
       if (location.pathname.startsWith('/playlist/')) return { type: 'playlist', provider: 'deezer', externalId: routeParams.id };
-      if (location.pathname.startsWith('/song/')) return { type: 'song', provider: 'local', externalId: routeParams.id };
+      if (location.pathname.startsWith('/song/')) return { type: 'song', provider: 'deezer', externalId: routeParams.id };
     }
     return null;
   })();
