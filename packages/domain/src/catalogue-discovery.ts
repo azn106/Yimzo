@@ -155,9 +155,8 @@ export class CatalogueDiscoveryService {
     const cached = this.userOverlayCache.get(userId);
     if (cached && cached.expiresAt > Date.now()) return cached.value;
 
-    const entry = { expiresAt: Number.POSITIVE_INFINITY, value: Promise.resolve(null as unknown as UserOverlayData) };
     const value = this.loadUserOverlayData(userId);
-    entry.value = value;
+    const entry = { expiresAt: Number.POSITIVE_INFINITY, value };
     this.userOverlayCache.set(userId, entry);
     if (this.userOverlayCache.size > MAX_USER_OVERLAY_CACHE_ENTRIES) {
       const oldestUserId = this.userOverlayCache.keys().next().value;
