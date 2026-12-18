@@ -230,7 +230,8 @@ export class CatalogueDiscoveryService {
     const inFlight = this.inFlightProviderRequests.get(url);
     if (inFlight) return inFlight;
 
-    const request = (async () => {
+    let request!: Promise<any>;
+    request = (async () => {
       let cached = memoryCached;
 
       if (!cached && this.providerCache) {
