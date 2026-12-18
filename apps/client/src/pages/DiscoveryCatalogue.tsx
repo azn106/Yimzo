@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Disc3, Loader2, Music2, RefreshCw, Search, Sparkles, Users } from 'lucide-react';
 import SafeArtwork from '../components/jukebox/SafeArtwork';
 import type { DiscoveryItemDto } from '../types/catalogue';
@@ -124,7 +124,8 @@ export default function DiscoveryCatalogue() {
   const [home, setHome] = useState<DiscoveryHome | null>(null);
   const [homeLoading, setHomeLoading] = useState(true);
   const [homeError, setHomeError] = useState('');
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(() => new URLSearchParams(window.location.search).get('search') || '');
+  const autoSearchRef = useRef('');
   const [filter, setFilter] = useState<CatalogueFilter>('all');
   const [results, setResults] = useState<SearchResults | null>(null);
   const [searching, setSearching] = useState(false);
@@ -158,9 +159,9 @@ export default function DiscoveryCatalogue() {
     return () => controller.abort();
   }, [loadHome]);
 
-  const runSearch = async (event?: FormEvent) => {
+  const runSearch = useCallback(async (event?: FormEvent, overrideQuery?: string) => {
     event?.preventDefault();
-    const cleanQuery = query.trim();
+    const cleanQuery = (overrideQuery ?? query).trim();
     if (cleanQuery.length < 2) { setSearchError('Enter at least two characters to search the catalogue.'); return; }
     setSearching(true); setSearchError(''); setLastSearch(cleanQuery);
     try {
@@ -179,7 +180,16 @@ export default function DiscoveryCatalogue() {
     } catch (error) {
       setSearchError(error instanceof Error ? error.message : 'Catalogue search failed.'); setResults(null);
     } finally { setSearching(false); }
-  };
+  }, [query, filter]);
+
+  useEffect(() => {
+    const incoming = new URLSearchParams(window.location.search).get('search')?.trim() || '';
+    if (incoming.length >= 2 && autoSearchRef.current !== incoming) {
+      autoSearchRef.current = incoming;
+      setQuery(incoming);
+      void runSearch(undefined, incoming);
+    }
+  }, [runSearch]);
 
   const searchCount = useMemo(() => results ? results.catalogueSongs.length + results.catalogueAlbums.length + results.catalogueArtists.length + results.cataloguePlaylists.length : 0, [results]);
   const hasSearch = Boolean(lastSearch && results);
