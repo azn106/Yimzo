@@ -35,7 +35,7 @@ function pageTitle(pathname: string) {
 }
 
 export default function YimzoShell({ user, onLogout, installPromptEvent, onInstall }: Props) {
-  const [mobileOpen, setMobileOpen] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);\n  const [downloadOverlayOpen, setDownloadOverlayOpen] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
   const title = pageTitle(location.pathname);
@@ -154,7 +154,7 @@ export default function YimzoShell({ user, onLogout, installPromptEvent, onInsta
       )}
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <header className="z-20 flex h-[68px] shrink-0 items-center gap-3 border-b border-white/[0.07] bg-[#0b0c0e]/90 px-4 backdrop-blur-xl sm:px-6 lg:px-8">
+        <header className="sticky top-0 z-30 flex h-[68px] shrink-0 items-center gap-3 border-b border-white/[0.07] bg-[#0b0c0e]/90 px-4 backdrop-blur-xl sm:px-6 lg:px-8">
           <button type="button" onClick={() => setMobileOpen(true)} className="rounded-lg p-2 text-zinc-400 transition hover:bg-white/[0.06] hover:text-white md:hidden" aria-label="Open navigation">
             <Menu className="h-5 w-5" />
           </button>
@@ -171,7 +171,7 @@ export default function YimzoShell({ user, onLogout, installPromptEvent, onInsta
         </header>
 
         <main className="min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto min-h-full w-full max-w-[1600px] px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
+          <div className="mx-auto min-h-full w-full max-w-[1680px] px-4 py-6 sm:px-6 sm:py-8 lg:px-10">
             <Suspense
               fallback={
                 <div className="flex min-h-64 items-center justify-center text-sm text-zinc-400" role="status" aria-live="polite">
