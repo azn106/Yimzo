@@ -130,7 +130,10 @@ describe('Canonical music matching, version separation, and state model', () => 
 });
 
 describe('CatalogueDiscoveryService provider integration, caching, match overrides, and duplicate prevention', () => {
-  function createHarness(fetcher: (url: string) => Promise<any>) {
+  function createHarness(
+    fetcher: (url: string) => Promise<any>,
+    cacheOptions: { cacheTtlMs?: number; providerResponseCacheTtlMs?: number; providerResponseStaleTtlMs?: number } = {},
+  ) {
     const store = new InMemoryYimstaStore();
     const catalogRepo = new InMemoryCatalogRepository(store);
     const pipelineRepo = new InMemoryPipelineRepository(store);
@@ -145,11 +148,58 @@ describe('CatalogueDiscoveryService provider integration, caching, match overrid
       catalogService,
       pipelineRepo,
       pipelineService,
-      { fetcher, cacheTtlMs: 60_000 },
+      { fetcher, cacheTtlMs: cacheOptions.cacheTtlMs ?? 60_000, ...cacheOptions },
     );
 
     return { store, catalogRepo, pipelineRepo, catalogService, pipelineService, discovery };
   }
+
+  it('deduplicates concurrent requests for the same external provider URLs', async () => {
+    const fetcher = vi.fn(async (url: string) => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      if (url.includes('/chart/0/tracks')) {
+        return { data: [{ id: 5101, title: 'Concurrent Track', duration: 210, artist: { id: 51, name: 'Concurrent Artist' }, album: { id: 52, title: 'Concurrent Album' } }] };
+      }
+      return { data: [] };
+    });
+    const fx = createHarness(fetcher);
+    const user = await storeUser(fx);
+
+    const [first, second] = await Promise.all([
+      fx.discovery.getDiscoveryHome(user.id),
+      fx.discovery.getDiscoveryHome(user.id),
+    ]);
+
+    expect(first.trendingTracks[0]?.title).toBe('Concurrent Track');
+    expect(second.trendingTracks[0]?.title).toBe('Concurrent Track');
+    expect(fetcher).toHaveBeenCalledTimes(4);
+  });
+
+  it('serves a previously successful provider response when the provider later fails', async () => {
+    let failProvider = false;
+    const fetcher = vi.fn(async (url: string) => {
+      if (failProvider) throw new Error('provider timeout');
+      if (url.includes('/chart/0/tracks')) {
+        return { data: [{ id: 5201, title: 'Stale Track', duration: 220, artist: { id: 61, name: 'Stale Artist' }, album: { id: 62, title: 'Stale Album' } }] };
+      }
+      return { data: [] };
+    });
+    const fx = createHarness(fetcher, {
+      cacheTtlMs: 1,
+      providerResponseCacheTtlMs: 1,
+      providerResponseStaleTtlMs: 10_000,
+    });
+    const user = await storeUser(fx);
+
+    const first = await fx.discovery.getDiscoveryHome(user.id);
+    expect(first.trendingTracks[0]?.title).toBe('Stale Track');
+
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    failProvider = true;
+    const second = await fx.discovery.getDiscoveryHome(user.id);
+
+    expect(second.trendingTracks[0]?.title).toBe('Stale Track');
+  });
 
   it('caches discovery home responses and strips insecure artwork URLs', async () => {
     const fetcher = vi.fn(async (url: string) => {
