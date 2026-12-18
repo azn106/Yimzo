@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { Disc3, Download, Heart, ListPlus, Loader2, MoreVertical, Music2, Play, RefreshCw, Search, Sparkles, Users } from 'lucide-react';
+import { Disc3, Download, Heart, ListPlus, Loader2, MoreVertical, Music2, Play, RefreshCw, Search, Sparkles, Users, ImagePlus, Save, X } from 'lucide-react';
 import SafeArtwork from '../components/jukebox/SafeArtwork';
 import { usePlayback } from '../context/PlaybackContext';
 import type { DiscoveryItemDto } from '../types/catalogue';
@@ -110,6 +110,8 @@ function TrackList({ tracks }: { tracks: CatalogueTrack[] }) {
   const [playlistChooserId, setPlaylistChooserId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Record<string, string>>({});
   const [isAdmin, setIsAdmin] = useState(false);
+  const [editingTrackId, setEditingTrackId] = useState<string | null>(null);
+  const [metadataDraft, setMetadataDraft] = useState({ title: '', artist: '', album: '', genre: '', year: '', isrc: '' });
   const getState = (track: CatalogueTrack) => states[track.id] ?? track.state;
 
   const request = async (url: string, init?: RequestInit) => {
@@ -182,6 +184,78 @@ function TrackList({ tracks }: { tracks: CatalogueTrack[] }) {
       }
     } catch (error) {
       setErrors((value) => ({ ...value, [track.id]: error instanceof Error ? error.message : 'The song action failed.' }));
+    } finally {
+      setBusyIds((value) => { const next = { ...value }; delete next[track.id]; return next; });
+    }
+  };
+
+  const openMetadataEditor = (track: CatalogueTrack) => {
+    const metadata = track as CatalogueTrack & { genre?: string | null; year?: number | null; isrc?: string | null };
+    setMetadataDraft({
+      title: track.title || '',
+      artist: track.artist || track.subtitle || '',
+      album: track.album || '',
+      genre: metadata.genre || '',
+      year: metadata.year ? String(metadata.year) : track.releaseYear ? String(track.releaseYear) : '',
+      isrc: metadata.isrc || '',
+    });
+    setEditingTrackId(track.id);
+  };
+
+  const saveMetadata = async (track: CatalogueTrack) => {
+    const songId = localSongIds[track.id] ?? track.localSongId;
+    if (!songId || !isAdmin) return;
+    setBusyIds((value) => ({ ...value, [track.id]: 'metadata' }));
+    setErrors((value) => ({ ...value, [track.id]: '' }));
+    setMessages((value) => ({ ...value, [track.id]: '' }));
+    try {
+      const year = metadataDraft.year.trim() ? Number(metadataDraft.year) : null;
+      if (year !== null && (!Number.isInteger(year) || year < 1900 || year > 2100)) {
+        throw new Error('Year must be a whole number between 1900 and 2100.');
+      }
+      await request(`/api/songs/${songId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: metadataDraft.title.trim(),
+          artist: metadataDraft.artist.trim(),
+          album: metadataDraft.album.trim() || null,
+          genre: metadataDraft.genre.trim() || null,
+          year,
+          isrc: metadataDraft.isrc.trim() || null,
+          writeTags: true,
+        }),
+      });
+      setMessages((value) => ({ ...value, [track.id]: 'Song metadata saved and audio tags synced.' }));
+      setEditingTrackId(null);
+    } catch (error) {
+      setErrors((value) => ({ ...value, [track.id]: error instanceof Error ? error.message : 'Metadata could not be saved.' }));
+    } finally {
+      setBusyIds((value) => { const next = { ...value }; delete next[track.id]; return next; });
+    }
+  };
+
+  const uploadArtwork = async (track: CatalogueTrack, file?: File) => {
+    const songId = localSongIds[track.id] ?? track.localSongId;
+    if (!songId || !isAdmin || !file) return;
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      setErrors((value) => ({ ...value, [track.id]: 'Choose a JPEG, PNG, or WebP image.' }));
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setErrors((value) => ({ ...value, [track.id]: 'Artwork must be 5 MB or smaller.' }));
+      return;
+    }
+    setBusyIds((value) => ({ ...value, [track.id]: 'artwork-upload' }));
+    setErrors((value) => ({ ...value, [track.id]: '' }));
+    setMessages((value) => ({ ...value, [track.id]: '' }));
+    try {
+      const form = new FormData();
+      form.append('file', file);
+      await request(`/api/songs/${songId}/artwork`, { method: 'POST', body: form });
+      setMessages((value) => ({ ...value, [track.id]: 'Artwork uploaded successfully.' }));
+    } catch (error) {
+      setErrors((value) => ({ ...value, [track.id]: error instanceof Error ? error.message : 'Artwork upload failed.' }));
     } finally {
       setBusyIds((value) => { const next = { ...value }; delete next[track.id]; return next; });
     }
@@ -399,7 +473,7 @@ function TrackList({ tracks }: { tracks: CatalogueTrack[] }) {
                 <MoreVertical className="h-4 w-4" />
               </button>
               {openMenuId === track.id && (
-                <div className="absolute right-0 top-10 z-30 w-60 rounded-xl border border-white/10 bg-[#1a1d24] p-3 shadow-2xl">
+                <div className="absolute right-0 top-10 z-30 w-72 max-w-[calc(100vw-2rem)] rounded-xl border border-white/10 bg-[#1a1d24] p-3 shadow-2xl">
                   <p className="text-xs font-semibold text-white">Manage song</p>
                   <p className="mt-2 text-[11px] text-zinc-400">Source: <span className="text-zinc-200">{track.provider}</span></p>
                   <p className="mt-1 text-[11px] text-zinc-400">Server: <span className="text-zinc-200">{availability({ ...track, state }).label}</span></p>
@@ -414,6 +488,53 @@ function TrackList({ tracks }: { tracks: CatalogueTrack[] }) {
                       <button type="button" disabled={busy} onClick={() => void runAction(track, 'save')} className="w-full rounded-lg px-2 py-2 text-left text-xs font-medium text-zinc-200 hover:bg-white/[0.06] disabled:opacity-50">Add to Yimzo library</button>
                     ) : (
                       <button type="button" disabled={busy} onClick={() => void runAction(track, 'remove')} className="w-full rounded-lg px-2 py-2 text-left text-xs font-medium text-rose-300 hover:bg-white/[0.06] disabled:opacity-50">Remove from my library</button>
+                    )}
+                    {isAdmin && localSongId && (
+                      <>
+                        <button type="button" disabled={busy} onClick={() => openMetadataEditor(track)} className="w-full rounded-lg px-2 py-2 text-left text-xs font-medium text-zinc-200 hover:bg-white/[0.06] disabled:opacity-50">Edit metadata</button>
+                        <label className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-2 text-xs font-medium text-zinc-200 hover:bg-white/[0.06]">
+                          <ImagePlus className="h-3.5 w-3.5 text-zinc-400" /> Upload artwork
+                          <input
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp"
+                            className="sr-only"
+                            disabled={busy}
+                            onChange={(event) => {
+                              const file = event.currentTarget.files?.[0];
+                              event.currentTarget.value = '';
+                              if (file) void uploadArtwork(track, file);
+                            }}
+                          />
+                        </label>
+                        {editingTrackId === track.id && (
+                          <div className="mt-2 space-y-2 rounded-lg border border-white/[0.08] bg-black/20 p-2">
+                            <div className="flex items-center justify-between">
+                              <p className="text-[11px] font-semibold text-white">Edit song metadata</p>
+                              <button type="button" aria-label="Close metadata editor" onClick={() => setEditingTrackId(null)} className="rounded p-1 text-zinc-400 hover:bg-white/10 hover:text-white"><X className="h-3.5 w-3.5" /></button>
+                            </div>
+                            {([
+                              ['title', 'Title'],
+                              ['artist', 'Artist'],
+                              ['album', 'Album'],
+                              ['genre', 'Genre'],
+                              ['year', 'Year'],
+                              ['isrc', 'ISRC'],
+                            ] as const).map(([key, label]) => (
+                              <label key={key} className="block space-y-1">
+                                <span className="text-[10px] text-zinc-400">{label}</span>
+                                <input
+                                  value={metadataDraft[key]}
+                                  onChange={(event) => setMetadataDraft((value) => ({ ...value, [key]: event.target.value }))}
+                                  className="h-8 w-full rounded-md border border-white/10 bg-[#101217] px-2 text-xs text-white outline-none focus:border-[var(--yimzo-accent)]"
+                                />
+                              </label>
+                            ))}
+                            <button type="button" disabled={busy || !metadataDraft.title.trim() || !metadataDraft.artist.trim()} onClick={() => void saveMetadata(track)} className="flex w-full items-center justify-center gap-2 rounded-md bg-[var(--yimzo-accent)] px-2 py-2 text-xs font-semibold text-black disabled:opacity-50">
+                              {busyIds[track.id] === 'metadata' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />} Save metadata
+                            </button>
+                          </div>
+                        )}
+                      </>
                     )}
                     {(localSongIds[track.id] ?? track.localSongId) && (
                       <>
