@@ -117,6 +117,8 @@ async function fetchProviderJson(url: string, timeoutMs = 4500): Promise<any> {
 
 export interface CatalogueDiscoveryOptions {
   cacheTtlMs?: number;
+  providerResponseCacheTtlMs?: number;
+  providerResponseStaleTtlMs?: number;
   fetcher?: (url: string) => Promise<any>;
 }
 
@@ -136,6 +138,8 @@ export class CatalogueDiscoveryService {
   private readonly inFlightProviderRequests = new Map<string, Promise<any>>();
   private localCatalogueCache: { expiresAt: number; value: Promise<LocalCatalogueData> } | null = null;
   private readonly cacheTtlMs: number;
+  private readonly providerResponseCacheTtlMs: number;
+  private readonly providerResponseStaleTtlMs: number;
   private readonly fetchJson: (url: string) => Promise<any>;
 
   constructor(
@@ -146,6 +150,8 @@ export class CatalogueDiscoveryService {
     options: CatalogueDiscoveryOptions = {},
   ) {
     this.cacheTtlMs = options.cacheTtlMs ?? DEFAULT_CACHE_TTL_MS;
+    this.providerResponseCacheTtlMs = options.providerResponseCacheTtlMs ?? PROVIDER_RESPONSE_CACHE_TTL_MS;
+    this.providerResponseStaleTtlMs = options.providerResponseStaleTtlMs ?? PROVIDER_RESPONSE_STALE_TTL_MS;
     const fetcher = options.fetcher ?? ((url: string) => fetchProviderJson(url));
     this.fetchJson = (url: string) => this.fetchProviderJsonCached(url, fetcher);
   }
@@ -169,8 +175,8 @@ export class CatalogueDiscoveryService {
       const storedAt = Date.now();
       this.providerResponseCache.set(url, {
         value,
-        expiresAt: storedAt + PROVIDER_RESPONSE_CACHE_TTL_MS,
-        staleUntil: storedAt + PROVIDER_RESPONSE_STALE_TTL_MS,
+        expiresAt: storedAt + this.providerResponseCacheTtlMs,
+        staleUntil: storedAt + this.providerResponseCacheTtlMs + this.providerResponseStaleTtlMs,
       });
       return value;
     }).catch((error) => {
