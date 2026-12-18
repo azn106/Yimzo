@@ -55,6 +55,7 @@ const PLAYLIST_ARTWORK_HOSTS = [
   'i.ytimg.com',
   'yt3.ggpht.com',
   'cdn-images.dzcdn.net',
+  'e-cdns-images.dzcdn.net',
 ];
 
 function isAllowedPlaylistArtworkUrl(raw: string): boolean {
