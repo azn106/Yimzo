@@ -5,6 +5,7 @@
 
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { lazy, Suspense, useEffect, useState } from 'react';
+import type { AppExperience } from './types/app-experience.ts';
 
 // Keep the application shell small. Page modules are fetched only when their
 // route is visited, matching Downtify's lazy route loading strategy.
@@ -23,7 +24,6 @@ const Download = lazy(() => import('./pages/Download.tsx'));
 const ManagementDashboard = lazy(() => import('./pages/ManagementDashboard.tsx'));
 const ManagementLibrary = lazy(() => import('./pages/ManagementLibrary.tsx'));
 const Pipelines = lazy(() => import('./pages/Pipelines.tsx'));
-import type { AppExperience } from './types/app-experience.ts';
 
 import { PlaybackProvider } from './context/PlaybackContext.tsx';
 import { ReplacementProvider } from './context/ReplacementContext.tsx';
@@ -158,7 +158,7 @@ export default function App() {
               </div>
             }
           >
-          <Routes>
+            <Routes>
             {!setupStatus ? (
               <>
                 <Route
@@ -211,7 +211,7 @@ export default function App() {
                 <Route path="*" element={<Navigate to="/" replace />} />
               </>
             )}
-          </Routes>
+            </Routes>
           </Suspense>
         </ReplacementProvider>
       </PlaybackProvider>
