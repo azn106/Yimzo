@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { Disc3, Download, Loader2, MoreVertical, Music2, Play, RefreshCw, Search, Sparkles, Users } from 'lucide-react';
+import { Disc3, Download, ListPlus, Loader2, MoreVertical, Music2, Play, RefreshCw, Search, Sparkles, Users } from 'lucide-react';
 import SafeArtwork from '../components/jukebox/SafeArtwork';
 import type { DiscoveryItemDto } from '../types/catalogue';
 
