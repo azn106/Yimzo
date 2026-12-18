@@ -104,6 +104,7 @@ function TrackList({ tracks }: { tracks: CatalogueTrack[] }) {
   const [states, setStates] = useState<Record<string, CatalogueTrack['state']>>({});
   const [entryIds, setEntryIds] = useState<Record<string, number | null>>({});
   const [jobIds, setJobIds] = useState<Record<string, string>>({});
+  const [localSongIds, setLocalSongIds] = useState<Record<string, number | null>>({});
   const getState = (track: CatalogueTrack) => states[track.id] ?? track.state;
 
   const request = async (url: string, init?: RequestInit) => {
@@ -146,7 +147,20 @@ function TrackList({ tracks }: { tracks: CatalogueTrack[] }) {
         const payload = await request(`/api/downloader/jobs/${encodeURIComponent(jobId)}`);
         const status = String(payload?.status ?? payload?.job?.status ?? '').toLowerCase();
         if (status === 'completed' || status === 'ready') {
-          setStates((value) => ({ ...value, [track.id]: 'ready_for_playback' }));
+          const library = await request('/api/library/entries');
+          const entries = Array.isArray(library?.entries) ? library.entries : [];
+          const match = entries.find((entry: any) =>
+            entry?.provider === track.provider &&
+            String(entry?.externalId) === String(track.externalId),
+          );
+          const localId = Number(match?.localSong?.id ?? match?.songId);
+          if (Number.isSafeInteger(localId) && localId > 0) {
+            setLocalSongIds((value) => ({ ...value, [track.id]: localId }));
+            setStates((value) => ({ ...value, [track.id]: 'ready_for_playback' }));
+          } else {
+            setStates((value) => ({ ...value, [track.id]: 'added_to_library' }));
+            setErrors((value) => ({ ...value, [track.id]: 'Download finished, but Yimzo has not linked a playable local song yet. Refresh the catalogue shortly.' }));
+          }
           return;
         }
         if (status === 'failed' || status === 'cancelled') {
@@ -219,6 +233,7 @@ function TrackList({ tracks }: { tracks: CatalogueTrack[] }) {
         const busy = Boolean(busyIds[track.id]);
         const primaryLabel = isAvailable ? 'Play' : state === 'download_failed' ? 'Retry Download' : state === 'download_queued' ? 'Queued' : state === 'downloading' ? 'Downloading' : state === 'processing' ? 'Processing' : 'Download';
         const saved = track.inLibrary || track.libraryEntryId != null || entryIds[track.id] != null || state === 'added_to_library';
+        const localSongId = localSongIds[track.id] ?? track.localSongId;
         return (
           <div key={track.id} className="flex min-w-0 items-center gap-3 px-3 py-3 transition-colors hover:bg-white/[0.025] sm:px-4">
             <span className="w-5 shrink-0 text-center text-xs tabular-nums text-zinc-600">{index + 1}</span>
@@ -233,11 +248,11 @@ function TrackList({ tracks }: { tracks: CatalogueTrack[] }) {
             <div className="relative flex shrink-0 items-center gap-1">
               <button
                 type="button"
-                disabled={busy || isBusy || (isAvailable && !track.localSongId)}
-                onClick={() => isAvailable && track.localSongId
-                  ? playSong({ id: track.localSongId, title: track.title, artist: track.artist || track.subtitle || '', album: track.album ?? undefined, duration: track.duration ?? 0 })
+                disabled={busy || isBusy || (isAvailable && !localSongId)}
+                onClick={() => isAvailable && localSongId
+                  ? playSong({ id: localSongId, title: track.title, artist: track.artist || track.subtitle || '', album: track.album ?? undefined, duration: track.duration ?? 0 })
                   : void runAction(track, state === 'download_failed' ? 'retry' : 'download')}
-                title={isAvailable ? (track.localSongId ? 'Play from Yimzo library' : 'Local song match is unavailable') : isBusy ? primaryLabel : primaryLabel}
+                title={isAvailable ? (localSongId ? 'Play from Yimzo library' : 'Local song match is unavailable') : isBusy ? primaryLabel : primaryLabel}
                 aria-label={`${primaryLabel} ${track.title}`}
                 className={`inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-semibold ${isAvailable ? 'border-emerald-400/20 bg-emerald-400/10 text-emerald-300' : isBusy ? 'border-amber-300/20 bg-amber-300/10 text-amber-200' : 'border-[var(--yimzo-accent)]/25 bg-[var(--yimzo-accent)]/10 text-[var(--yimzo-accent)]'} disabled:cursor-not-allowed disabled:opacity-75`}
               >
