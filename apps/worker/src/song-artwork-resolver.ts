@@ -789,10 +789,11 @@ export class SongArtworkResolver {
     const canonicalProviders: Array<() => Promise<ResolvedSongArtwork | null>> = [
       () => this.tryUrl(suppliedArtworkIsYouTube ? null : input.artworkUrl, 'supplied-url', options?.signal),
       () => this.trySpotifyLookup(input, options?.signal),
-      () => this.tryDeezer(input, options?.signal),
       () => this.tryItunes(input, options?.signal),
       () => this.tryMusicBrainzAndCoverArt(input, options?.signal),
       () => this.tryAudioDb(input, options?.signal),
+      // Deezer is a metadata fallback: prefer supplied/Spotify/other canonical artwork first.
+      () => this.tryDeezer(input, options?.signal),
     ];
     const videoProviders: Array<() => Promise<ResolvedSongArtwork | null>> = [
       () => this.tryUrl(suppliedArtworkIsYouTube ? input.artworkUrl : null, 'youtube-supplied-url', options?.signal),
