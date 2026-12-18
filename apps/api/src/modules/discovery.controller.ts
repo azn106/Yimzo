@@ -135,7 +135,7 @@ export class DiscoveryController {
               attempts: 3,
               backoff: { type: 'exponential', delay: 5_000 },
               removeOnComplete: { age: 60, count: 500 },
-              removeOnFail: { age: 60 * 60, count: 1_000 },
+              removeOnFail: true,
             },
           );
         }
