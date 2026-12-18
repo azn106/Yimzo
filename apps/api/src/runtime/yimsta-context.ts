@@ -650,6 +650,23 @@ export async function createYimstaContext(
     catalogService,
     pipelineRepo,
     pipelineService,
+    redis
+      ? {
+          providerCache: {
+            async get(key) {
+              return redis!.get(`yimzo:discovery:provider:v1:${encodeURIComponent(key)}`);
+            },
+            async set(key, value, ttlSeconds) {
+              await redis!.set(
+                `yimzo:discovery:provider:v1:${encodeURIComponent(key)}`,
+                value,
+                'EX',
+                ttlSeconds,
+              );
+            },
+          },
+        }
+      : {},
   );
   const mode = activeMode;
   const settingsStore = createSettingsStore(

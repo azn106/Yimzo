@@ -115,10 +115,16 @@ async function fetchProviderJson(url: string, timeoutMs = 4500): Promise<any> {
   return response.json();
 }
 
+export interface ProviderResponseCachePort {
+  get(key: string): Promise<string | null>;
+  set(key: string, value: string, ttlSeconds: number): Promise<void>;
+}
+
 export interface CatalogueDiscoveryOptions {
   cacheTtlMs?: number;
   providerResponseCacheTtlMs?: number;
   providerResponseStaleTtlMs?: number;
+  providerCache?: ProviderResponseCachePort;
   fetcher?: (url: string) => Promise<any>;
 }
 
@@ -140,6 +146,7 @@ export class CatalogueDiscoveryService {
   private readonly cacheTtlMs: number;
   private readonly providerResponseCacheTtlMs: number;
   private readonly providerResponseStaleTtlMs: number;
+  private readonly providerCache?: ProviderResponseCachePort;
   private readonly fetchJson: (url: string) => Promise<any>;
 
   constructor(
@@ -152,38 +159,72 @@ export class CatalogueDiscoveryService {
     this.cacheTtlMs = options.cacheTtlMs ?? DEFAULT_CACHE_TTL_MS;
     this.providerResponseCacheTtlMs = options.providerResponseCacheTtlMs ?? PROVIDER_RESPONSE_CACHE_TTL_MS;
     this.providerResponseStaleTtlMs = options.providerResponseStaleTtlMs ?? PROVIDER_RESPONSE_STALE_TTL_MS;
+    this.providerCache = options.providerCache;
     const fetcher = options.fetcher ?? ((url: string) => fetchProviderJson(url));
     this.fetchJson = (url: string) => this.fetchProviderJsonCached(url, fetcher);
   }
 
-  // Share concurrent provider requests by exact URL. Keep successful responses
-  // briefly and retain them longer as stale fallback if a provider times out.
+  // Share concurrent provider requests by exact URL. Redis is an optional
+  // shared cache; the in-memory cache remains a fast fallback when Redis is down.
   private fetchProviderJsonCached(url: string, fetcher: (url: string) => Promise<any>): Promise<any> {
-    const now = Date.now();
-    const cached = this.providerResponseCache.get(url);
-    if (cached && cached.expiresAt > now) return Promise.resolve(cached.value);
-
     const inFlight = this.inFlightProviderRequests.get(url);
     if (inFlight) return inFlight;
 
-    const request = fetcher(url).then((value) => {
-      if (value?.error) throw new Error('External catalogue provider returned an error');
-      if (this.providerResponseCache.size >= MAX_PROVIDER_RESPONSE_CACHE_ENTRIES) {
-        const oldestKey = this.providerResponseCache.keys().next().value;
-        if (oldestKey) this.providerResponseCache.delete(oldestKey);
+    const request = (async () => {
+      const now = Date.now();
+      let cached = this.providerResponseCache.get(url);
+
+      if (!cached && this.providerCache) {
+        try {
+          const serialized = await this.providerCache.get(url);
+          if (serialized) {
+            const parsed = JSON.parse(serialized) as ProviderResponseCacheEntry;
+            if (
+              parsed &&
+              typeof parsed.expiresAt === 'number' &&
+              typeof parsed.staleUntil === 'number' &&
+              parsed.staleUntil > now &&
+              Object.prototype.hasOwnProperty.call(parsed, 'value')
+            ) {
+              cached = parsed;
+              this.providerResponseCache.set(url, parsed);
+            }
+          }
+        } catch {
+          // Redis is an acceleration layer, never a hard dependency for discovery.
+        }
       }
-      const storedAt = Date.now();
-      this.providerResponseCache.set(url, {
-        value,
-        expiresAt: storedAt + this.providerResponseCacheTtlMs,
-        staleUntil: storedAt + this.providerResponseCacheTtlMs + this.providerResponseStaleTtlMs,
-      });
-      return value;
-    }).catch((error) => {
-      const stale = this.providerResponseCache.get(url);
-      if (stale && stale.staleUntil > Date.now()) return stale.value;
-      throw error;
-    }).finally(() => {
+
+      if (cached && cached.expiresAt > Date.now()) return cached.value;
+
+      try {
+        const value = await fetcher(url);
+        if (value?.error) throw new Error('External catalogue provider returned an error');
+
+        if (this.providerResponseCache.size >= MAX_PROVIDER_RESPONSE_CACHE_ENTRIES) {
+          const oldestKey = this.providerResponseCache.keys().next().value;
+          if (oldestKey) this.providerResponseCache.delete(oldestKey);
+        }
+
+        const storedAt = Date.now();
+        const entry: ProviderResponseCacheEntry = {
+          value,
+          expiresAt: storedAt + this.providerResponseCacheTtlMs,
+          staleUntil: storedAt + this.providerResponseCacheTtlMs + this.providerResponseStaleTtlMs,
+        };
+        this.providerResponseCache.set(url, entry);
+
+        if (this.providerCache) {
+          const ttlSeconds = Math.max(1, Math.ceil((entry.staleUntil - storedAt) / 1000));
+          await this.providerCache.set(url, JSON.stringify(entry), ttlSeconds).catch(() => {});
+        }
+        return value;
+      } catch (error) {
+        const stale = this.providerResponseCache.get(url) ?? cached;
+        if (stale && stale.staleUntil > Date.now()) return stale.value;
+        throw error;
+      }
+    })().finally(() => {
       if (this.inFlightProviderRequests.get(url) === request) {
         this.inFlightProviderRequests.delete(url);
       }

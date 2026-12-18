@@ -132,7 +132,12 @@ describe('Canonical music matching, version separation, and state model', () => 
 describe('CatalogueDiscoveryService provider integration, caching, match overrides, and duplicate prevention', () => {
   function createHarness(
     fetcher: (url: string) => Promise<any>,
-    cacheOptions: { cacheTtlMs?: number; providerResponseCacheTtlMs?: number; providerResponseStaleTtlMs?: number } = {},
+    cacheOptions: {
+      cacheTtlMs?: number;
+      providerResponseCacheTtlMs?: number;
+      providerResponseStaleTtlMs?: number;
+      providerCache?: { get(key: string): Promise<string | null>; set(key: string, value: string, ttlSeconds: number): Promise<void> };
+    } = {},
   ) {
     const store = new InMemoryYimstaStore();
     const catalogRepo = new InMemoryCatalogRepository(store);
@@ -153,6 +158,55 @@ describe('CatalogueDiscoveryService provider integration, caching, match overrid
 
     return { store, catalogRepo, pipelineRepo, catalogService, pipelineService, discovery };
   }
+
+  it('shares successful provider responses across service instances through the shared cache', async () => {
+    const shared = new Map<string, string>();
+    const providerCache = {
+      get: async (key: string) => shared.get(key) ?? null,
+      set: async (key: string, value: string) => { shared.set(key, value); },
+    };
+    const firstFetcher = vi.fn(async () => ({
+      data: [{
+        id: 8801,
+        title: 'Shared Cache Release',
+        release_date: '2026-12-01',
+        nb_tracks: 9,
+        artist: { id: 880, name: 'Shared Cache Artist' },
+        cover_big: 'https://cdn.example/shared-cache.jpg',
+      }],
+    }));
+    const fx = createHarness(firstFetcher, { providerCache });
+    const user = await storeUser(fx);
+    const first = await fx.discovery.getLatestAlbums(user.id);
+    expect(first.albums[0]?.title).toBe('Shared Cache Release');
+    expect(firstFetcher).toHaveBeenCalledTimes(1);
+    expect(shared.size).toBe(1);
+
+    const secondFetcher = vi.fn(async () => { throw new Error('Deezer temporarily unavailable'); });
+    const secondDiscovery = new CatalogueDiscoveryService(
+      fx.catalogRepo,
+      fx.catalogService,
+      fx.pipelineRepo,
+      fx.pipelineService,
+      { fetcher: secondFetcher, providerCache },
+    );
+    const second = await secondDiscovery.getLatestAlbums(user.id);
+    expect(second.albums[0]?.title).toBe('Shared Cache Release');
+    expect(secondFetcher).not.toHaveBeenCalled();
+  });
+
+  it('continues discovery when the shared provider cache is unavailable', async () => {
+    const providerCache = {
+      get: async () => { throw new Error('Redis unavailable'); },
+      set: async () => { throw new Error('Redis unavailable'); },
+    };
+    const fetcher = vi.fn(async () => ({ data: [] }));
+    const fx = createHarness(fetcher, { providerCache });
+    const user = await storeUser(fx);
+
+    await expect(fx.discovery.getLatestAlbums(user.id)).resolves.toMatchObject({ albums: [] });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
 
   it('deduplicates concurrent requests for the same external provider URLs', async () => {
     const fetcher = vi.fn(async (url: string) => {
