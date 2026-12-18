@@ -200,11 +200,20 @@ describe('CatalogueDiscoveryService provider integration, caching, match overrid
       get: async () => { throw new Error('Redis unavailable'); },
       set: async () => { throw new Error('Redis unavailable'); },
     };
-    const fetcher = vi.fn(async () => ({ data: [] }));
+    const fetcher = vi.fn(async () => ({
+      data: [{
+        id: 8802,
+        title: 'Redis Offline Release',
+        artist: { id: 881, name: 'Fallback Artist' },
+        cover_big: 'https://cdn.example/fallback.jpg',
+      }],
+    }));
     const fx = createHarness(fetcher, { providerCache });
     const user = await storeUser(fx);
 
-    await expect(fx.discovery.getLatestAlbums(user.id)).resolves.toMatchObject({ albums: [] });
+    await expect(fx.discovery.getLatestAlbums(user.id)).resolves.toMatchObject({
+      albums: [expect.objectContaining({ title: 'Redis Offline Release' })],
+    });
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
