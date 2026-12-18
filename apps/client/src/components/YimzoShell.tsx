@@ -19,13 +19,14 @@ type Props = {
 
 const navigation = [
   { label: 'Overview', description: 'Platform health and activity', to: '/', icon: LayoutDashboard, end: true },
-  { label: 'Catalogue', description: 'Songs, artists and playlists', to: '/library', icon: Library, end: false },
+  { label: 'Catalogue', description: 'Songs, artists and playlists', to: '/catalogue', icon: Library, end: false },
   { label: 'Downloads', description: 'Import and download music', to: '/download', icon: Download, end: false },
   { label: 'Audio Studio', description: 'Stems and processing jobs', to: '/pipelines', icon: AudioLines, end: false },
 ];
 
 function pageTitle(pathname: string) {
-  if (pathname.startsWith('/library')) return 'Catalogue';
+  if (pathname.startsWith('/catalogue')) return 'Catalogue';
+  if (pathname.startsWith('/library')) return 'Library management';
   if (pathname.startsWith('/download')) return 'Downloads';
   if (pathname.startsWith('/pipelines')) return 'Audio Studio';
   if (pathname.startsWith('/users')) return 'Users';
