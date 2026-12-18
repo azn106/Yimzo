@@ -112,6 +112,11 @@ function TrackList({ tracks }: { tracks: CatalogueTrack[] }) {
   const [isAdmin, setIsAdmin] = useState(false);
   const [editingTrackId, setEditingTrackId] = useState<string | null>(null);
   const [metadataDraft, setMetadataDraft] = useState({ title: '', artist: '', album: '', genre: '', year: '', isrc: '' });
+  const [replacementTrackId, setReplacementTrackId] = useState<string | null>(null);
+  const [replacementUrl, setReplacementUrl] = useState('');
+  const [replacementReseparate, setReplacementReseparate] = useState(true);
+  const [replacementRefetchLyrics, setReplacementRefetchLyrics] = useState(false);
+  const [replacementJobs, setReplacementJobs] = useState<Record<string, { jobId: string; type: string; status: string; progress: number; message: string; error?: string }>>({});
   const getState = (track: CatalogueTrack) => states[track.id] ?? track.state;
 
   const request = async (url: string, init?: RequestInit) => {
@@ -184,6 +189,103 @@ function TrackList({ tracks }: { tracks: CatalogueTrack[] }) {
       }
     } catch (error) {
       setErrors((value) => ({ ...value, [track.id]: error instanceof Error ? error.message : 'The song action failed.' }));
+    } finally {
+      setBusyIds((value) => { const next = { ...value }; delete next[track.id]; return next; });
+    }
+  };
+
+  const monitorReplacement = async (track: CatalogueTrack, songId: number, jobId: string, type: string) => {
+    const terminal = new Set(['ready', 'completed', 'failed', 'cancelled']);
+    for (let attempt = 0; attempt < 180; attempt += 1) {
+      try {
+        const payload = await request(`/api/replacement-jobs/${encodeURIComponent(jobId)}`);
+        const job = payload?.job ?? {};
+        const status = String(job.status ?? 'queued').toLowerCase();
+        setReplacementJobs((value) => ({
+          ...value,
+          [track.id]: {
+            jobId,
+            type,
+            status,
+            progress: Math.max(0, Math.min(100, Number(job.progress ?? 0) || 0)),
+            message: String(job.message ?? ''),
+            error: job.error ? String(job.error) : undefined,
+          },
+        }));
+        if (terminal.has(status)) {
+          if (status === 'ready' || status === 'completed') {
+            setMessages((value) => ({ ...value, [track.id]: type === 'replace_audio' ? 'Original audio replaced successfully.' : 'Instrumental audio replaced successfully.' }));
+          } else if (status === 'failed') {
+            setErrors((value) => ({ ...value, [track.id]: String(job.error ?? 'Audio replacement failed.') }));
+          } else {
+            setMessages((value) => ({ ...value, [track.id]: 'Audio replacement was cancelled.' }));
+          }
+          return;
+        }
+      } catch (error) {
+        setErrors((value) => ({ ...value, [track.id]: error instanceof Error ? error.message : 'Could not refresh replacement status.' }));
+        return;
+      }
+      await new Promise((resolve) => window.setTimeout(resolve, 2000));
+    }
+    setMessages((value) => ({ ...value, [track.id]: 'Replacement is still running. You can check its progress here later.' }));
+  };
+
+  const startReplacement = async (track: CatalogueTrack, type: 'replace_audio' | 'replace_instrumental') => {
+    const songId = localSongIds[track.id] ?? track.localSongId;
+    if (!songId || !isAdmin) return;
+    if (type === 'replace_audio' && !replacementUrl.trim()) {
+      setErrors((value) => ({ ...value, [track.id]: 'Enter a YouTube URL before replacing the original audio.' }));
+      return;
+    }
+    setBusyIds((value) => ({ ...value, [track.id]: 'replacement' }));
+    setErrors((value) => ({ ...value, [track.id]: '' }));
+    setMessages((value) => ({ ...value, [track.id]: '' }));
+    try {
+      const endpoint = type === 'replace_audio'
+        ? `/api/songs/${songId}/replace-audio`
+        : `/api/songs/${songId}/replace-instrumental`;
+      const body = type === 'replace_audio'
+        ? { youtubeUrl: replacementUrl.trim(), reSeparateInstrumental: replacementReseparate, refetchLyrics: replacementRefetchLyrics }
+        : { refetchLyrics: replacementRefetchLyrics };
+      const payload = await request(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const jobId = String(payload?.job?.id ?? '');
+      if (!jobId) throw new Error('The replacement service did not return a job ID.');
+      setReplacementJobs((value) => ({
+        ...value,
+        [track.id]: {
+          jobId,
+          type,
+          status: String(payload?.job?.status ?? 'queued'),
+          progress: Number(payload?.job?.progress ?? 0) || 0,
+          message: String(payload?.job?.message ?? 'Replacement queued.'),
+        },
+      }));
+      setMessages((value) => ({ ...value, [track.id]: type === 'replace_audio' ? 'Original audio replacement queued.' : 'Instrumental replacement queued.' }));
+      setReplacementUrl('');
+      void monitorReplacement(track, songId, jobId, type);
+    } catch (error) {
+      setErrors((value) => ({ ...value, [track.id]: error instanceof Error ? error.message : 'Could not queue audio replacement.' }));
+    } finally {
+      setBusyIds((value) => { const next = { ...value }; delete next[track.id]; return next; });
+    }
+  };
+
+  const cancelReplacement = async (track: CatalogueTrack) => {
+    const songId = localSongIds[track.id] ?? track.localSongId;
+    const job = replacementJobs[track.id];
+    if (!songId || !job?.jobId || !isAdmin) return;
+    setBusyIds((value) => ({ ...value, [track.id]: 'cancel-replacement' }));
+    try {
+      await request(`/api/songs/${songId}/replacement-jobs/${encodeURIComponent(job.jobId)}`, { method: 'DELETE' });
+      setReplacementJobs((value) => ({ ...value, [track.id]: { ...job, status: 'cancelling', message: 'Cancellation requested.' } }));
+      setMessages((value) => ({ ...value, [track.id]: 'Cancellation requested.' }));
+    } catch (error) {
+      setErrors((value) => ({ ...value, [track.id]: error instanceof Error ? error.message : 'Could not cancel replacement.' }));
     } finally {
       setBusyIds((value) => { const next = { ...value }; delete next[track.id]; return next; });
     }
@@ -539,6 +641,43 @@ function TrackList({ tracks }: { tracks: CatalogueTrack[] }) {
                     {(localSongIds[track.id] ?? track.localSongId) && (
                       <>
                         {isAdmin && <button type="button" disabled={busy} onClick={() => void runAdminSongAction(track, 'separate')} className="w-full rounded-lg px-2 py-2 text-left text-xs font-medium text-zinc-200 hover:bg-white/[0.06] disabled:opacity-50">Generate instrumental + vocal</button>}
+                        {isAdmin && <button type="button" disabled={busy} onClick={() => { setReplacementTrackId(replacementTrackId === track.id ? null : track.id); setReplacementUrl(''); }} className="w-full rounded-lg px-2 py-2 text-left text-xs font-medium text-zinc-200 hover:bg-white/[0.06] disabled:opacity-50">Replace original audio…</button>}
+                        {isAdmin && <button type="button" disabled={busy} onClick={() => void startReplacement(track, 'replace_instrumental')} className="w-full rounded-lg px-2 py-2 text-left text-xs font-medium text-zinc-200 hover:bg-white/[0.06] disabled:opacity-50">Replace instrumental audio</button>}
+                        {replacementTrackId === track.id && isAdmin && (
+                          <div className="mt-2 space-y-2 rounded-lg border border-white/[0.08] bg-black/20 p-2">
+                            <div className="flex items-center justify-between">
+                              <p className="text-[11px] font-semibold text-white">Replace original audio</p>
+                              <button type="button" aria-label="Close audio replacement form" onClick={() => setReplacementTrackId(null)} className="rounded p-1 text-zinc-400 hover:bg-white/10 hover:text-white"><X className="h-3.5 w-3.5" /></button>
+                            </div>
+                            <label className="block space-y-1">
+                              <span className="text-[10px] text-zinc-400">YouTube URL</span>
+                              <input value={replacementUrl} onChange={(event) => setReplacementUrl(event.target.value)} placeholder="https://www.youtube.com/watch?v=…" className="h-9 w-full rounded-md border border-white/10 bg-[#101217] px-2 text-xs text-white outline-none focus:border-[var(--yimzo-accent)]" />
+                            </label>
+                            <label className="flex items-center gap-2 text-[11px] text-zinc-300">
+                              <input type="checkbox" checked={replacementReseparate} onChange={(event) => setReplacementReseparate(event.target.checked)} className="accent-[var(--yimzo-accent)]" />
+                              Regenerate instrumental and vocal versions
+                            </label>
+                            <label className="flex items-center gap-2 text-[11px] text-zinc-300">
+                              <input type="checkbox" checked={replacementRefetchLyrics} onChange={(event) => setReplacementRefetchLyrics(event.target.checked)} className="accent-[var(--yimzo-accent)]" />
+                              Refetch lyrics
+                            </label>
+                            <button type="button" disabled={busy || !replacementUrl.trim()} onClick={() => void startReplacement(track, 'replace_audio')} className="flex w-full items-center justify-center gap-2 rounded-md bg-[var(--yimzo-accent)] px-2 py-2 text-xs font-semibold text-black disabled:opacity-50">
+                              {busyIds[track.id] === 'replacement' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />} Queue replacement
+                            </button>
+                          </div>
+                        )}
+                        {replacementJobs[track.id] && (
+                          <div className="mt-2 space-y-1 rounded-lg border border-white/[0.08] bg-black/20 p-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <p className="text-[11px] font-semibold text-white">{replacementJobs[track.id].type === 'replace_audio' ? 'Original audio' : 'Instrumental'} · {replacementJobs[track.id].status}</p>
+                              <span className="text-[10px] tabular-nums text-zinc-400">{replacementJobs[track.id].progress}%</span>
+                            </div>
+                            <div className="h-1.5 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-[var(--yimzo-accent)] transition-all" style={{ width: `${replacementJobs[track.id].progress}%` }} /></div>
+                            {replacementJobs[track.id].message && <p className="text-[10px] text-zinc-400">{replacementJobs[track.id].message}</p>}
+                            {replacementJobs[track.id].error && <p className="text-[10px] text-rose-300">{replacementJobs[track.id].error}</p>}
+                            {!['ready', 'completed', 'failed', 'cancelled'].includes(replacementJobs[track.id].status) && <button type="button" disabled={busy} onClick={() => void cancelReplacement(track)} className="w-full rounded-md px-2 py-1.5 text-left text-[11px] font-medium text-rose-300 hover:bg-white/[0.06] disabled:opacity-50">Cancel replacement</button>}
+                          </div>
+                        )}
                         {isAdmin && <button type="button" disabled={busy} onClick={() => void runAdminSongAction(track, 'artwork')} className="w-full rounded-lg px-2 py-2 text-left text-xs font-medium text-zinc-200 hover:bg-white/[0.06] disabled:opacity-50">Refresh artwork</button>}
                         <button type="button" disabled={busy} onClick={() => void fetchLyrics(track)} className="w-full rounded-lg px-2 py-2 text-left text-xs font-medium text-zinc-200 hover:bg-white/[0.06] disabled:opacity-50">
                           {track.hasLrc || track.hasElrc ? 'Refresh lyrics' : 'Fetch lyrics'}
