@@ -2703,8 +2703,35 @@ export default function Library() {
           {tab === 'playlists' && (
             <div className="space-y-10">
               <PlaylistsGrid
-                playlists={playlists}
+                playlists={playlists.filter((playlist) => playlist.isPublic && playlist.userId !== user?.id)}
                 currentUser={user}
+                title="Public Playlists"
+                showCreateButton={false}
+                emptyMessage="No public community playlists are available yet."
+                onOpenPlaylist={openPlaylist}
+                onCreateNew={() => setIsCreatePlaylistOpen(true)}
+                onEdit={(playlist) => {
+                  setActiveModalPlaylist(playlist);
+                  setIsEditPlaylistOpen(true);
+                }}
+                onShare={(playlist) => {
+                  setActiveModalPlaylist(playlist);
+                  setIsSharePlaylistOpen(true);
+                }}
+                onDuplicate={handleDuplicatePlaylist}
+                onClear={handleClearPlaylist}
+                onDelete={handleDeletePlaylist}
+                onCoverUpload={handleCoverUpload}
+                onCoverRemove={handleCoverRemove}
+                onPlayAll={handlePlayAll}
+                layout="grid"
+              />
+
+              <PlaylistsGrid
+                playlists={playlists.filter((playlist) => playlist.userId === user?.id || (!playlist.isPublic && playlist.shared))}
+                currentUser={user}
+                title="Your Playlists"
+                showCreateButton
                 onOpenPlaylist={openPlaylist}
                 onCreateNew={() => setIsCreatePlaylistOpen(true)}
                 onEdit={(playlist) => {
