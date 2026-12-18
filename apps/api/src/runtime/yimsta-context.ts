@@ -147,6 +147,7 @@ export interface YimstaContext {
   settingsStore: YimstaSettingsStore;
   rateLimiter: SlidingWindowRateLimiter;
   scanQueue: Queue | null;
+  recommendationQueue: Queue | null;
   onSessionStateChanged?: (sessionId: string) => Promise<void> | void;
   onUserSessionRevoked?: (event: { userId: number; tokenJti?: string }) => Promise<void> | void;
   onGuestControllerRevoked?: (sessionId: string, controllerId: string) => Promise<void> | void;
@@ -417,6 +418,7 @@ export async function createYimstaContext(
   let downloadQueue: Queue | null = null;
   let separationQueue: Queue | null = null;
   let scanQueue: Queue | null = null;
+  let recommendationQueue: Queue | null = null;
 
   const explicitStorageMode = process.env.YIMSTA_STORAGE_MODE as 'memory' | 'postgres' | undefined;
   if (
@@ -490,6 +492,10 @@ export async function createYimstaContext(
       scanQueue = new Queue('yimsta-library-scan', { connection: redis });
       scanQueue.on('error', (err) => {
         logger.warn({ err }, 'API library scan queue error');
+      });
+      recommendationQueue = new Queue('yimsta-recommendations', { connection: redis });
+      recommendationQueue.on('error', (err) => {
+        logger.warn({ err }, 'API recommendation queue error');
       });
     }
   }
@@ -650,6 +656,23 @@ export async function createYimstaContext(
     catalogService,
     pipelineRepo,
     pipelineService,
+    redis
+      ? {
+          providerCache: {
+            async get(key) {
+              return redis!.get(`yimzo:discovery:provider:v1:${encodeURIComponent(key)}`);
+            },
+            async set(key, value, ttlSeconds) {
+              await redis!.set(
+                `yimzo:discovery:provider:v1:${encodeURIComponent(key)}`,
+                value,
+                'EX',
+                ttlSeconds,
+              );
+            },
+          },
+        }
+      : {},
   );
   const mode = activeMode;
   const settingsStore = createSettingsStore(
@@ -705,10 +728,12 @@ export async function createYimstaContext(
     settingsStore,
     rateLimiter,
     scanQueue,
+    recommendationQueue,
     async close() {
       await downloadQueue?.close().catch(() => {});
       await separationQueue?.close().catch(() => {});
       await scanQueue?.close().catch(() => {});
+      await recommendationQueue?.close().catch(() => {});
       await redisSub?.quit().catch(() => {});
       await redis?.quit().catch(() => {});
       await dbHandle?.close().catch(() => {});

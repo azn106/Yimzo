@@ -29,6 +29,22 @@ type CacheEntry<T> = {
   expiresAt: number;
 };
 
+type LocalCatalogueData = {
+  localSongs: SongDto[];
+  localArtists: Awaited<ReturnType<CatalogRepositoryPort['listArtists']>>;
+  localAlbums: Awaited<ReturnType<CatalogRepositoryPort['listAlbums']>>;
+};
+
+type UserOverlayData = LocalCatalogueData & {
+  entries: LibraryEntryRecord[];
+  latestTrackJobs: DownloadTrackJobRecord[];
+};
+
+// Cache only the shared catalogue scan. User-owned library entries and download
+// jobs are deliberately reloaded on every request so manual relinks and worker
+// status transitions are visible immediately.
+const LOCAL_CATALOGUE_CACHE_TTL_MS = 2_000;
+
 export interface DiscoveryTrackRow extends DiscoveryItemDto {
   trackNumber?: number | null;
   discNumber?: number | null;
@@ -99,14 +115,38 @@ async function fetchProviderJson(url: string, timeoutMs = 4500): Promise<any> {
   return response.json();
 }
 
+export interface ProviderResponseCachePort {
+  get(key: string): Promise<string | null>;
+  set(key: string, value: string, ttlSeconds: number): Promise<void>;
+}
+
 export interface CatalogueDiscoveryOptions {
   cacheTtlMs?: number;
+  providerResponseCacheTtlMs?: number;
+  providerResponseStaleTtlMs?: number;
+  providerCache?: ProviderResponseCachePort;
   fetcher?: (url: string) => Promise<any>;
 }
 
+type ProviderResponseCacheEntry = {
+  value: any;
+  expiresAt: number;
+  staleUntil: number;
+};
+
+const PROVIDER_RESPONSE_CACHE_TTL_MS = 2 * 60 * 1000;
+const PROVIDER_RESPONSE_STALE_TTL_MS = 24 * 60 * 60 * 1000;
+const MAX_PROVIDER_RESPONSE_CACHE_ENTRIES = 250;
+
 export class CatalogueDiscoveryService {
   private readonly cache = new Map<string, CacheEntry<unknown>>();
+  private readonly providerResponseCache = new Map<string, ProviderResponseCacheEntry>();
+  private readonly inFlightProviderRequests = new Map<string, Promise<any>>();
+  private localCatalogueCache: { expiresAt: number; value: Promise<LocalCatalogueData> } | null = null;
   private readonly cacheTtlMs: number;
+  private readonly providerResponseCacheTtlMs: number;
+  private readonly providerResponseStaleTtlMs: number;
+  private readonly providerCache?: ProviderResponseCachePort;
   private readonly fetchJson: (url: string) => Promise<any>;
 
   constructor(
@@ -117,7 +157,120 @@ export class CatalogueDiscoveryService {
     options: CatalogueDiscoveryOptions = {},
   ) {
     this.cacheTtlMs = options.cacheTtlMs ?? DEFAULT_CACHE_TTL_MS;
-    this.fetchJson = options.fetcher ?? ((url: string) => fetchProviderJson(url));
+    this.providerResponseCacheTtlMs = options.providerResponseCacheTtlMs ?? PROVIDER_RESPONSE_CACHE_TTL_MS;
+    this.providerResponseStaleTtlMs = options.providerResponseStaleTtlMs ?? PROVIDER_RESPONSE_STALE_TTL_MS;
+    this.providerCache = options.providerCache;
+    const fetcher = options.fetcher ?? ((url: string) => fetchProviderJson(url));
+    this.fetchJson = (url: string) => this.fetchProviderJsonCached(url, fetcher);
+  }
+
+  // Refresh a provider response once in the background. Stale values remain
+  // available to callers while this promise is in flight.
+  private startBackgroundProviderRefresh(
+    url: string,
+    fetcher: (url: string) => Promise<any>,
+    replacingRequest?: Promise<any>,
+  ): void {
+    const existing = this.inFlightProviderRequests.get(url);
+    if (existing && existing !== replacingRequest) return;
+
+    const refresh = this.fetchAndCacheProviderJson(url, fetcher).finally(() => {
+      if (this.inFlightProviderRequests.get(url) === refresh) {
+        this.inFlightProviderRequests.delete(url);
+      }
+    });
+    this.inFlightProviderRequests.set(url, refresh);
+    void refresh.catch(() => {
+      // Keep the stale entry available; a later request can retry the refresh.
+    });
+  }
+
+  private async fetchAndCacheProviderJson(
+    url: string,
+    fetcher: (url: string) => Promise<any>,
+  ): Promise<any> {
+    const value = await fetcher(url);
+    if (value?.error) throw new Error('External catalogue provider returned an error');
+
+    if (this.providerResponseCache.size >= MAX_PROVIDER_RESPONSE_CACHE_ENTRIES) {
+      const oldestKey = this.providerResponseCache.keys().next().value;
+      if (oldestKey) this.providerResponseCache.delete(oldestKey);
+    }
+
+    const storedAt = Date.now();
+    const entry: ProviderResponseCacheEntry = {
+      value,
+      expiresAt: storedAt + this.providerResponseCacheTtlMs,
+      staleUntil: storedAt + this.providerResponseCacheTtlMs + this.providerResponseStaleTtlMs,
+    };
+    this.providerResponseCache.set(url, entry);
+
+    if (this.providerCache) {
+      const ttlSeconds = Math.max(1, Math.ceil((entry.staleUntil - storedAt) / 1000));
+      await this.providerCache.set(url, JSON.stringify(entry), ttlSeconds).catch(() => {});
+    }
+    return value;
+  }
+
+  // Fresh values return immediately. Stale-but-usable values also return
+  // immediately while one deduplicated refresh updates memory and Redis.
+  private fetchProviderJsonCached(url: string, fetcher: (url: string) => Promise<any>): Promise<any> {
+    const now = Date.now();
+    const memoryCached = this.providerResponseCache.get(url);
+
+    if (memoryCached && memoryCached.expiresAt > now) {
+      return Promise.resolve(memoryCached.value);
+    }
+
+    if (memoryCached && memoryCached.staleUntil > now) {
+      this.startBackgroundProviderRefresh(url, fetcher);
+      return Promise.resolve(memoryCached.value);
+    }
+
+    const inFlight = this.inFlightProviderRequests.get(url);
+    if (inFlight) return inFlight;
+
+    let request!: Promise<any>;
+    request = (async () => {
+      let cached = memoryCached;
+
+      if (!cached && this.providerCache) {
+        try {
+          const serialized = await this.providerCache.get(url);
+          if (serialized) {
+            const parsed = JSON.parse(serialized) as ProviderResponseCacheEntry;
+            if (
+              parsed &&
+              typeof parsed.expiresAt === 'number' &&
+              typeof parsed.staleUntil === 'number' &&
+              parsed.staleUntil > Date.now() &&
+              Object.prototype.hasOwnProperty.call(parsed, 'value')
+            ) {
+              cached = parsed;
+              this.providerResponseCache.set(url, parsed);
+            }
+          }
+        } catch {
+          // Redis is an acceleration layer, never a hard dependency for discovery.
+        }
+      }
+
+      if (cached && cached.expiresAt > Date.now()) return cached.value;
+
+      if (cached && cached.staleUntil > Date.now()) {
+        this.startBackgroundProviderRefresh(url, fetcher, request);
+        return cached.value;
+      }
+
+      return this.fetchAndCacheProviderJson(url, fetcher);
+    })().finally(() => {
+      if (this.inFlightProviderRequests.get(url) === request) {
+        this.inFlightProviderRequests.delete(url);
+      }
+    });
+
+    this.inFlightProviderRequests.set(url, request);
+    return request;
   }
 
   private getCached<T>(key: string): T | null {
@@ -139,34 +292,55 @@ export class CatalogueDiscoveryService {
     return value;
   }
 
-  private async getUserOverlayData(userId: number): Promise<{
-    localSongs: SongDto[];
-    localArtists: Awaited<ReturnType<CatalogRepositoryPort['listArtists']>>;
-    localAlbums: Awaited<ReturnType<CatalogRepositoryPort['listAlbums']>>;
-    entries: LibraryEntryRecord[];
-    latestTrackJobs: DownloadTrackJobRecord[];
-  }> {
-    const [rawSongs, localArtists, localAlbums, entries, jobBundles] = await Promise.all([
-      this.catalogRepo.listSongs(),
-      this.catalogRepo.listArtists(),
-      this.catalogRepo.listAlbums(),
-      this.catalogRepo.listLibraryEntries ? this.catalogRepo.listLibraryEntries(userId) : Promise.resolve([]),
+  private getLocalCatalogueData(): Promise<LocalCatalogueData> {
+    const cached = this.localCatalogueCache;
+    if (cached && cached.expiresAt > Date.now()) return cached.value;
+
+    const value = this.loadLocalCatalogueData();
+    const entry = { expiresAt: Number.POSITIVE_INFINITY, value };
+    this.localCatalogueCache = entry;
+    void value.then(
+      () => {
+        if (this.localCatalogueCache?.value === value) {
+          entry.expiresAt = Date.now() + LOCAL_CATALOGUE_CACHE_TTL_MS;
+        }
+      },
+      () => {
+        if (this.localCatalogueCache?.value === value) this.localCatalogueCache = null;
+      },
+    );
+    return value;
+  }
+
+  private async getUserOverlayData(userId: number): Promise<UserOverlayData> {
+    const [catalogue, entries, jobBundles] = await Promise.all([
+      this.getLocalCatalogueData(),
+      this.catalogRepo.listLibraryEntries
+        ? this.catalogRepo.listLibraryEntries(userId)
+        : Promise.resolve([]),
       this.pipelineRepo.listDownloadJobsForUser
         ? this.pipelineRepo.listDownloadJobsForUser(userId)
         : this.pipelineRepo.listDownloadJobs(),
     ]);
 
-    const availableSongs = rawSongs.filter((s) => !s.isHidden);
-    const localSongs = await this.catalogService.toSongDtos(availableSongs);
     const latestTrackJobs: DownloadTrackJobRecord[] = [];
     for (const bundle of jobBundles) {
-      for (const track of bundle.tracks) {
-        latestTrackJobs.push(track);
-      }
+      for (const track of bundle.tracks) latestTrackJobs.push(track);
     }
     latestTrackJobs.sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
 
-    return { localSongs, localArtists, localAlbums, entries, latestTrackJobs };
+    return { ...catalogue, entries, latestTrackJobs };
+  }
+
+  private async loadLocalCatalogueData(): Promise<LocalCatalogueData> {
+    const [rawSongs, localArtists, localAlbums] = await Promise.all([
+      this.catalogRepo.listSongs(),
+      this.catalogRepo.listArtists(),
+      this.catalogRepo.listAlbums(),
+    ]);
+    const availableSongs = rawSongs.filter((song) => !song.isHidden);
+    const localSongs = await this.catalogService.toSongDtos(availableSongs);
+    return { localSongs, localArtists, localAlbums };
   }
 
   private findMatchingDownloadTrack(
@@ -458,12 +632,30 @@ export class CatalogueDiscoveryService {
     });
   }
 
+  // Warm only shared, provider-owned catalogue responses. User overlays and
+  // personalized recommendations are deliberately excluded from this cache.
+  async warmSharedCatalogueCache(): Promise<{ attempted: number; unavailable: number }> {
+    const urls = [
+      'https://api.deezer.com/editorial/0/releases?limit=48',
+      'https://api.deezer.com/chart/0/albums?limit=48',
+      'https://api.deezer.com/chart/0/tracks?limit=24',
+      'https://api.deezer.com/chart/0/albums?limit=18',
+      'https://api.deezer.com/chart/0/artists?limit=18',
+      'https://api.deezer.com/chart/0/playlists?limit=14',
+    ];
+    const results = await Promise.allSettled(urls.map((url) => this.fetchJson(url)));
+    return {
+      attempted: urls.length,
+      unavailable: results.filter((result) => result.status === 'rejected').length,
+    };
+  }
+
   async getLatestAlbums(
     userId: number,
     options?: { blockedArtists?: Set<string>; limit?: number },
   ): Promise<{ albums: DiscoveryItemDto[]; providerWarnings: string[]; cachedAt: string }> {
     const limit = Math.max(1, Math.min(options?.limit ?? 48, 60));
-    const overlay = await this.getUserOverlayData(userId);
+    const overlayPromise = this.getUserOverlayData(userId);
     const cacheKey = 'discovery:latest-albums:v1';
     let cached = this.getCached<{ albums: DiscoveryItemDto[]; providerWarnings: string[]; cachedAt: string }>(cacheKey);
     if (!cached) {
@@ -493,6 +685,7 @@ export class CatalogueDiscoveryService {
       cached = { albums: rawAlbums, providerWarnings, cachedAt: new Date().toISOString() };
       if (rawAlbums.length > 0) this.setCached(cacheKey, cached, 60 * 60 * 1000);
     }
+    const overlay = await overlayPromise;
     return {
       albums: this.filterBlockedEntities(cached.albums, options?.blockedArtists)
         .slice(0, limit)
@@ -500,6 +693,141 @@ export class CatalogueDiscoveryService {
       providerWarnings: cached.providerWarnings,
       cachedAt: cached.cachedAt,
     };
+  }
+
+
+  async getRecommendedAlbums(
+    userId: number,
+    options?: { blockedArtists?: Set<string>; limit?: number },
+  ): Promise<{ albums: DiscoveryItemDto[]; basedOn: number; cachedAt: string }> {
+    const limit = Math.max(1, Math.min(options?.limit ?? 24, 48));
+    const listens: ListenEventRecord[] = this.catalogRepo.listListenEvents
+      ? await this.catalogRepo.listListenEvents(userId)
+      : [];
+    const recent = [...listens].sort((a, b) => b.playedAt.getTime() - a.playedAt.getTime()).slice(0, 50);
+    const seeds = new Map<string, { name: string; score: number; playedAt: number }>();
+    const excludedAlbums = new Set<string>();
+    const now = Date.now();
+    for (const listen of recent) {
+      const artist = String(listen.artist ?? '').trim();
+      const key = normalizeSearchText(artist);
+      const albumKey = normalizeSearchText(String(listen.album ?? '') + ' ' + artist);
+      if (albumKey) excludedAlbums.add(albumKey);
+      if (!key) continue;
+      const playedAt = listen.playedAt.getTime();
+      const weight = Math.pow(0.5, Math.max(0, (now - playedAt) / 86_400_000) / 45);
+      const current = seeds.get(key);
+      if (current) {
+        current.score += weight;
+        current.playedAt = Math.max(current.playedAt, playedAt);
+      } else {
+        seeds.set(key, { name: artist, score: weight, playedAt });
+      }
+    }
+    const ranked = new Map<string, { item: DiscoveryItemDto; score: number }>();
+    const orderedSeeds = [...seeds.entries()]
+      .sort((a, b) => b[1].score - a[1].score || b[1].playedAt - a[1].playedAt)
+      .slice(0, 10);
+    for (let offset = 0; offset < orderedSeeds.length; offset += 4) {
+      const batch = orderedSeeds.slice(offset, offset + 4);
+      const results = await Promise.allSettled(batch.map(async ([seedKey, seed]) => {
+        const search = await this.fetchJson('https://api.deezer.com/search/artist?q=' + encodeURIComponent(seed.name) + '&limit=8');
+        if (search?.error) throw new Error('Deezer refused the artist search request');
+        const exact = (Array.isArray(search?.data) ? search.data : []).find(
+          (row: any) => normalizeSearchText(String(row?.name ?? '')) === seedKey,
+        );
+        if (!exact?.id) return [];
+        const response = await this.fetchJson('https://api.deezer.com/artist/' + encodeURIComponent(String(exact.id)) + '/albums?limit=50');
+        if (response?.error) throw new Error('Deezer refused the artist albums request');
+        return (Array.isArray(response?.data) ? response.data : [])
+          .map((row: any) => this.mapDeezerAlbum(row, seed.name))
+          .filter((item: DiscoveryItemDto | null): item is DiscoveryItemDto => Boolean(item))
+          .map((item: DiscoveryItemDto) => ({ item, score: seed.score }));
+      }));
+      for (const result of results) {
+        if (result.status !== 'fulfilled') continue;
+        for (const candidate of result.value) {
+          const albumKey = normalizeSearchText(candidate.item.title + ' ' + (candidate.item.artist ?? ''));
+          if (excludedAlbums.has(albumKey) || this.isArtistBlocked(candidate.item.artist, options?.blockedArtists)) continue;
+          const existing = ranked.get(candidate.item.externalId);
+          if (existing) existing.score += candidate.score;
+          else ranked.set(candidate.item.externalId, candidate);
+        }
+      }
+    }
+    const overlay = await this.getUserOverlayData(userId);
+    const albums = [...ranked.values()]
+      .sort((a, b) => b.score - a.score || a.item.title.localeCompare(b.item.title))
+      .slice(0, limit)
+      .map(({ item }) => this.annotateEntityItem(item, overlay));
+    return { albums, basedOn: recent.length, cachedAt: new Date().toISOString() };
+  }
+
+  async getRecommendedSongs(
+    userId: number,
+    options?: { blockedArtists?: Set<string>; limit?: number },
+  ): Promise<{ songs: DiscoveryTrackRow[]; basedOn: number; cachedAt: string }> {
+    const limit = Math.max(1, Math.min(options?.limit ?? 30, 60));
+    const listens: ListenEventRecord[] = this.catalogRepo.listListenEvents
+      ? await this.catalogRepo.listListenEvents(userId)
+      : [];
+    const recent = [...listens].sort((a, b) => b.playedAt.getTime() - a.playedAt.getTime()).slice(0, 50);
+    const seeds = new Map<string, { name: string; score: number; playedAt: number }>();
+    const excludedTracks = new Set(recent.map((listen) =>
+      normalizeSearchText(String(listen.title ?? '') + ' ' + String(listen.artist ?? '')),
+    ).filter(Boolean));
+    const now = Date.now();
+    for (const listen of recent) {
+      const artist = String(listen.artist ?? '').trim();
+      const key = normalizeSearchText(artist);
+      if (!key) continue;
+      const playedAt = listen.playedAt.getTime();
+      const weight = Math.pow(0.5, Math.max(0, (now - playedAt) / 86_400_000) / 45);
+      const current = seeds.get(key);
+      if (current) {
+        current.score += weight;
+        current.playedAt = Math.max(current.playedAt, playedAt);
+      } else {
+        seeds.set(key, { name: artist, score: weight, playedAt });
+      }
+    }
+    const ranked = new Map<string, { item: DiscoveryTrackRow; score: number }>();
+    const orderedSeeds = [...seeds.entries()]
+      .sort((a, b) => b[1].score - a[1].score || b[1].playedAt - a[1].playedAt)
+      .slice(0, 10);
+    for (let offset = 0; offset < orderedSeeds.length; offset += 4) {
+      const batch = orderedSeeds.slice(offset, offset + 4);
+      const results = await Promise.allSettled(batch.map(async ([seedKey, seed]) => {
+        const search = await this.fetchJson('https://api.deezer.com/search/artist?q=' + encodeURIComponent(seed.name) + '&limit=8');
+        if (search?.error) throw new Error('Deezer refused the artist search request');
+        const exact = (Array.isArray(search?.data) ? search.data : []).find(
+          (row: any) => normalizeSearchText(String(row?.name ?? '')) === seedKey,
+        );
+        if (!exact?.id) return [];
+        const response = await this.fetchJson('https://api.deezer.com/artist/' + encodeURIComponent(String(exact.id)) + '/top?limit=50');
+        if (response?.error) throw new Error('Deezer refused the artist top tracks request');
+        return (Array.isArray(response?.data) ? response.data : [])
+          .map((row: any) => this.mapDeezerTrack(row))
+          .filter((item: DiscoveryTrackRow | null): item is DiscoveryTrackRow => Boolean(item))
+          .map((item: DiscoveryTrackRow) => ({ item, score: seed.score }));
+      }));
+      for (const result of results) {
+        if (result.status !== 'fulfilled') continue;
+        for (const candidate of result.value) {
+          const trackKey = normalizeSearchText(candidate.item.title + ' ' + (candidate.item.artist ?? ''));
+          if (excludedTracks.has(trackKey) || this.isArtistBlocked(candidate.item.artist, options?.blockedArtists)) continue;
+          const existing = ranked.get(candidate.item.externalId);
+          if (existing) existing.score += candidate.score;
+          else ranked.set(candidate.item.externalId, candidate);
+        }
+      }
+    }
+    const overlay = await this.getUserOverlayData(userId);
+    const songs = [...ranked.values()]
+      .sort((a, b) => b.score - a.score || a.item.title.localeCompare(b.item.title))
+      .slice(0, limit)
+      .map(({ item }) => this.annotateSongItem(item, overlay));
+    return { songs, basedOn: recent.length, cachedAt: new Date().toISOString() };
   }
 
   async getRecommendedArtists(
@@ -603,7 +931,7 @@ export class CatalogueDiscoveryService {
     userId: number,
     options?: { blockedArtists?: Set<string> },
   ): Promise<DiscoveryHomePayload> {
-    const overlay = await this.getUserOverlayData(userId);
+    const overlayPromise = this.getUserOverlayData(userId);
     const cacheKey = 'discovery:home:v1';
     let rawHome = this.getCached<{
       trendingTracks: DiscoveryTrackRow[];
@@ -703,6 +1031,7 @@ export class CatalogueDiscoveryService {
       }
     }
 
+    const overlay = await overlayPromise;
     const recentlyAdded = [...overlay.localSongs]
       .filter((song) => !this.isArtistBlocked(song.artist, options?.blockedArtists))
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id - a.id)
@@ -743,8 +1072,6 @@ export class CatalogueDiscoveryService {
     providerWarnings: string[];
   }> {
     const trimmed = query.trim();
-    const overlay = await this.getUserOverlayData(userId);
-
     if (!trimmed) {
       return {
         localSongs: [],
@@ -758,6 +1085,7 @@ export class CatalogueDiscoveryService {
       };
     }
 
+    const overlayPromise = this.getUserOverlayData(userId);
     const cacheKey = `discovery:search:${typeFilter ?? 'all'}:${trimmed.toLowerCase()}`;
     let cachedExt = this.getCached<{
       songs: DiscoveryTrackRow[];
@@ -838,6 +1166,7 @@ export class CatalogueDiscoveryService {
       this.setCached(cacheKey, cachedExt, SEARCH_CACHE_TTL_MS);
     }
 
+    const overlay = await overlayPromise;
     return {
       // Search is an external catalogue experience; local media is managed separately.
       localSongs: [],
@@ -938,7 +1267,7 @@ export class CatalogueDiscoveryService {
     providerWarnings: string[];
   }> {
     const limit = Math.max(1, Math.min(params.limit ?? 15, 30));
-    const overlay = await this.getUserOverlayData(userId);
+    const overlayPromise = this.getUserOverlayData(userId);
     const providerWarnings: string[] = [];
     const seenKeys = new Set<string>();
     const rawTracks: DiscoveryTrackRow[] = [];
@@ -993,6 +1322,7 @@ export class CatalogueDiscoveryService {
       providerWarnings.push('External similar-tracks provider unavailable; falling back to local library.');
     }
 
+    const overlay = await overlayPromise;
     if (rawTracks.length < limit) {
       for (const song of overlay.localSongs) {
         if (rawTracks.length >= limit) break;
@@ -1045,7 +1375,7 @@ export class CatalogueDiscoveryService {
     provider: DiscoveryProvider,
     externalId: string,
   ): Promise<DiscoveryDetailPayload | null> {
-    const overlay = await this.getUserOverlayData(userId);
+    const overlayPromise = this.getUserOverlayData(userId);
     const cacheKey = `discovery:artist:${provider}:${externalId}`;
     let cached = this.getCached<DiscoveryDetailPayload>(cacheKey);
 
@@ -1153,6 +1483,7 @@ export class CatalogueDiscoveryService {
       }
     }
 
+    const overlay = await overlayPromise;
     return {
       ...cached,
       entity: this.annotateEntityItem(cached.entity, overlay),
@@ -1167,7 +1498,7 @@ export class CatalogueDiscoveryService {
     provider: DiscoveryProvider,
     externalId: string,
   ): Promise<DiscoveryDetailPayload | null> {
-    const overlay = await this.getUserOverlayData(userId);
+    const overlayPromise = this.getUserOverlayData(userId);
     const cacheKey = `discovery:album:${provider}:${externalId}`;
     let cached = this.getCached<DiscoveryDetailPayload>(cacheKey);
 
@@ -1257,6 +1588,7 @@ export class CatalogueDiscoveryService {
       }
     }
 
+    const overlay = await overlayPromise;
     return {
       ...cached,
       entity: this.annotateEntityItem(cached.entity, overlay),
@@ -1269,7 +1601,7 @@ export class CatalogueDiscoveryService {
     provider: DiscoveryProvider,
     externalId: string,
   ): Promise<DiscoveryDetailPayload | null> {
-    const overlay = await this.getUserOverlayData(userId);
+    const overlayPromise = this.getUserOverlayData(userId);
     const cacheKey = `discovery:playlist:${provider}:${externalId}`;
     let cached = this.getCached<DiscoveryDetailPayload>(cacheKey);
 
@@ -1301,6 +1633,7 @@ export class CatalogueDiscoveryService {
       }
     }
 
+    const overlay = await overlayPromise;
     return {
       ...cached,
       entity: this.annotateEntityItem(cached.entity, overlay),
@@ -1313,7 +1646,8 @@ export class CatalogueDiscoveryService {
     provider: DiscoveryProvider,
     externalId: string,
   ): Promise<DiscoveryDetailPayload | null> {
-    const overlay = await this.getUserOverlayData(userId);
+    const overlayPromise = this.getUserOverlayData(userId);
+    let overlay: UserOverlayData | null = null;
     let track: DiscoveryTrackRow | null = null;
 
     if (provider === 'deezer') {
@@ -1353,6 +1687,7 @@ export class CatalogueDiscoveryService {
         }
       }
     } else if (provider === 'local') {
+      overlay = await overlayPromise;
       const songId = Number.parseInt(externalId, 10);
       const song = Number.isInteger(songId) ? overlay.localSongs.find((s) => s.id === songId) : null;
       if (!song) return null;
@@ -1383,7 +1718,8 @@ export class CatalogueDiscoveryService {
     }
 
     if (!track) return null;
-    const annotated = this.annotateSongItem(track, overlay);
+    const resolvedOverlay = overlay ?? await overlayPromise;
+    const annotated = this.annotateSongItem(track, resolvedOverlay);
     const candidateMatches = rankLocalSongCandidates(
       {
         title: annotated.title,
@@ -1394,7 +1730,7 @@ export class CatalogueDiscoveryService {
         isrc: annotated.isrc,
         versionTag: annotated.versionTag,
       },
-      overlay.localSongs,
+      resolvedOverlay.localSongs,
       12,
     );
 

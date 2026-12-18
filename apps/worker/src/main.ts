@@ -7,6 +7,7 @@ import { OUTBOX_REDIS_CHANNEL } from '@yimsta/contracts';
 import { createPgDbHandle, runInitialSqlMigration } from '@yimsta/db';
 import {
   CatalogService,
+  CatalogueDiscoveryService,
   KugouProviderAdapter,
   LrcLibProviderAdapter,
   LyricsService,
@@ -16,6 +17,7 @@ import {
   PgCatalogRepository,
   PgMediaAssetRepository,
   PgPipelineRepository,
+  PipelineService,
   PipelineRepositoryPort,
   getFairDownloadTrackPriorities,
   QQMusicProviderAdapter,
@@ -538,7 +540,9 @@ async function bootstrap(): Promise<void> {
   let downloadWorker: Worker | null = null;
   let separationWorker: Worker | null = null;
   let scanWorker: Worker | null = null;
+  let recommendationWorker: Worker | null = null;
   let artistArtworkRefreshInterval: ReturnType<typeof setInterval> | null = null;
+  let catalogueCacheWarmInterval: ReturnType<typeof setInterval> | null = null;
   let recoveryInterval: ReturnType<typeof setInterval> | null = null;
   let watcher: LibraryWatcher | null = null;
   const workerShutdownController = new AbortController();
@@ -550,7 +554,8 @@ async function bootstrap(): Promise<void> {
         !artistArtworkWorker?.isRunning() ||
         !downloadWorker?.isRunning() ||
         !separationWorker?.isRunning() ||
-        !scanWorker?.isRunning()
+        !scanWorker?.isRunning() ||
+        !recommendationWorker?.isRunning()
       ) {
         return false;
       }
@@ -601,6 +606,10 @@ async function bootstrap(): Promise<void> {
         clearInterval(artistArtworkRefreshInterval);
         artistArtworkRefreshInterval = null;
       }
+      if (catalogueCacheWarmInterval) {
+        clearInterval(catalogueCacheWarmInterval);
+        catalogueCacheWarmInterval = null;
+      }
       workerShutdownController.abort();
       watcher?.stop();
       await runWithTimeout(
@@ -608,6 +617,7 @@ async function bootstrap(): Promise<void> {
           downloadWorker?.close(),
           separationWorker?.close(),
           scanWorker?.close(),
+          recommendationWorker?.close(),
           artistArtworkWorker?.close(),
           artistArtworkQueue?.close(),
           separationQueueEvents?.close(),
@@ -655,6 +665,70 @@ async function bootstrap(): Promise<void> {
     const mediaRepo = new PgMediaAssetRepository(dbHandle);
 
     const catalogService = new CatalogService(catalogRepo, config.storage.artworkDir);
+    const recommendationDiscovery = new CatalogueDiscoveryService(
+      catalogRepo,
+      catalogService,
+      pipelineRepo,
+      new PipelineService(pipelineRepo),
+      {
+        providerCache: {
+          async get(key) {
+            return redis!.get(`yimzo:discovery:provider:v1:${encodeURIComponent(key)}`);
+          },
+          async set(key, value, ttlSeconds) {
+            await redis!.set(`yimzo:discovery:provider:v1:${encodeURIComponent(key)}`, value, 'EX', ttlSeconds);
+          },
+        },
+      },
+    );
+    let catalogueCacheWarmRunning = false;
+    const warmCatalogueCache = async () => {
+      if (catalogueCacheWarmRunning || workerShutdownController.signal.aborted) return;
+      catalogueCacheWarmRunning = true;
+      try {
+        const result = await recommendationDiscovery.warmSharedCatalogueCache();
+        logger.info(result, 'Warmed shared Deezer catalogue provider cache');
+      } catch (err) {
+        logger.warn({ err }, 'Shared Deezer catalogue cache warming failed');
+      } finally {
+        catalogueCacheWarmRunning = false;
+      }
+    };
+    void warmCatalogueCache();
+    catalogueCacheWarmInterval = setInterval(() => {
+      void warmCatalogueCache();
+    }, 90 * 1000);
+
+    recommendationWorker = new Worker(
+      'yimsta-recommendations',
+      async (job) => {
+        if (!['refresh-user-artists', 'refresh-user-albums', 'refresh-user-songs'].includes(job.name)) throw new Error(`Unsupported recommendation job: ${job.name}`);
+        const userId = Number(job.data.userId);
+        if (!Number.isSafeInteger(userId) || userId <= 0) throw new Error('Invalid recommendation user id');
+        const blockedRows = await catalogRepo.listBlockedArtists?.(userId) ?? [];
+        const blockedArtists = new Set(blockedRows.map((row) => row.normalizedName));
+        const kind = job.name.replace('refresh-user-', '');
+        const result = kind === 'artists'
+          ? await recommendationDiscovery.getRecommendedArtists(userId, { blockedArtists, limit: 48 })
+          : kind === 'albums'
+            ? await recommendationDiscovery.getRecommendedAlbums(userId, { blockedArtists, limit: 48 })
+            : await recommendationDiscovery.getRecommendedSongs(userId, { blockedArtists, limit: 60 });
+        const typedResult = result as { artists?: unknown[]; albums?: unknown[]; songs?: unknown[]; basedOn: number };
+        const rows = typedResult.artists ?? typedResult.albums ?? typedResult.songs ?? [];
+        await redis!.set(
+          `yimzo:discovery:recommendations:v1:user:${userId}:${kind}`,
+          JSON.stringify(result),
+          'EX',
+          24 * 60 * 60,
+        );
+        logger.info({ userId, kind, count: rows.length, basedOn: typedResult.basedOn }, 'Refreshed user recommendations');
+        return { kind, count: rows.length, basedOn: typedResult.basedOn };
+      },
+      { connection: redis, concurrency: 2 },
+    );
+    recommendationWorker.on('error', (err) => {
+      logger.warn({ err }, 'Recommendation worker error');
+    });
     artistArtworkQueue = new Queue('yimsta-artist-artwork', { connection: redis });
     artistArtworkQueue.on('error', (err) => {
       logger.warn({ err }, 'Artist artwork queue error');
@@ -910,6 +984,7 @@ async function bootstrap(): Promise<void> {
         downloadWorker.waitUntilReady(),
         separationWorker.waitUntilReady(),
         scanWorker.waitUntilReady(),
+        recommendationWorker.waitUntilReady(),
       ]),
       redisStartupTimeoutMs,
       'BullMQ workers initialization',

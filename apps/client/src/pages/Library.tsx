@@ -55,6 +55,10 @@ export default function Library() {
   const [discoveryHome, setDiscoveryHome] = useState<DiscoveryHomeData | null>(null);
   const [recommendedArtists, setRecommendedArtists] = useState<DiscoveryItemDto[]>([]);
   const [recommendedArtistsLoading, setRecommendedArtistsLoading] = useState(false);
+  const [recommendedAlbums, setRecommendedAlbums] = useState<DiscoveryItemDto[]>([]);
+  const [recommendedAlbumsLoading, setRecommendedAlbumsLoading] = useState(false);
+  const [recommendedSongs, setRecommendedSongs] = useState<DiscoveryItemDto[]>([]);
+  const [recommendedSongsLoading, setRecommendedSongsLoading] = useState(false);
   const [latestAlbums, setLatestAlbums] = useState<DiscoveryItemDto[]>([]);
   const [latestAlbumsWarnings, setLatestAlbumsWarnings] = useState<string[]>([]);
   const [latestAlbumsLoading, setLatestAlbumsLoading] = useState(false);
@@ -587,18 +591,24 @@ export default function Library() {
     }
   };
 
-  const loadRecommendedArtists = async () => {
+  const loadRecommendedArtists = async (refreshAttempt = 0) => {
     setRecommendedArtistsLoading(true);
+    let shouldRetry = false;
     try {
       const res = await fetch('/api/discovery/recommended-artists?limit=36', { credentials: 'same-origin' });
       if (!res.ok) throw new Error('Unable to load recommended artists');
       const payload = await res.json();
       setRecommendedArtists(Array.isArray(payload?.artists) ? payload.artists : []);
+      shouldRetry = payload?.refreshing === true;
     } catch (err) {
       console.error('Recommended artist discovery failed:', err);
       setRecommendedArtists([]);
     } finally {
-      setRecommendedArtistsLoading(false);
+      if (shouldRetry && refreshAttempt < 5) {
+        window.setTimeout(() => void loadRecommendedArtists(refreshAttempt + 1), 2000);
+      } else {
+        setRecommendedArtistsLoading(false);
+      }
     }
   };
 
@@ -637,6 +647,49 @@ export default function Library() {
       controller.abort();
     };
   }, [artistCatalogueQuery, tab]);
+
+
+  const loadRecommendedAlbums = async (refreshAttempt = 0) => {
+    setRecommendedAlbumsLoading(true);
+    let shouldRetry = false;
+    try {
+      const res = await fetch('/api/discovery/recommended-albums?limit=24', { credentials: 'same-origin' });
+      if (!res.ok) throw new Error('Unable to load recommended albums');
+      const payload = await res.json();
+      setRecommendedAlbums(Array.isArray(payload?.albums) ? payload.albums : []);
+      shouldRetry = payload?.refreshing === true;
+    } catch (err) {
+      console.error('Recommended album discovery failed:', err);
+      setRecommendedAlbums([]);
+    } finally {
+      if (shouldRetry && refreshAttempt < 5) {
+        window.setTimeout(() => void loadRecommendedAlbums(refreshAttempt + 1), 2000);
+      } else {
+        setRecommendedAlbumsLoading(false);
+      }
+    }
+  };
+
+  const loadRecommendedSongs = async (refreshAttempt = 0) => {
+    setRecommendedSongsLoading(true);
+    let shouldRetry = false;
+    try {
+      const res = await fetch('/api/discovery/recommended-songs?limit=30', { credentials: 'same-origin' });
+      if (!res.ok) throw new Error('Unable to load recommended songs');
+      const payload = await res.json();
+      setRecommendedSongs(Array.isArray(payload?.songs) ? payload.songs : []);
+      shouldRetry = payload?.refreshing === true;
+    } catch (err) {
+      console.error('Recommended song discovery failed:', err);
+      setRecommendedSongs([]);
+    } finally {
+      if (shouldRetry && refreshAttempt < 5) {
+        window.setTimeout(() => void loadRecommendedSongs(refreshAttempt + 1), 2000);
+      } else {
+        setRecommendedSongsLoading(false);
+      }
+    }
+  };
 
   const loadLatestAlbums = async () => {
     setLatestAlbumsLoading(true);
@@ -923,7 +976,7 @@ export default function Library() {
       if (tab === 'albums') {
         setAlbums([]);
         setHasMoreAlbums(false);
-        await loadLatestAlbums();
+        await Promise.all([loadLatestAlbums(), loadRecommendedAlbums()]);
         setLoading(false);
         return;
       }
@@ -931,7 +984,7 @@ export default function Library() {
       if (tab === 'songs') {
         setSongs([]);
         setHasMoreSongs(false);
-        await loadDiscoveryHome();
+        await Promise.all([loadDiscoveryHome(), loadRecommendedSongs()]);
         setLoading(false);
         return;
       }
@@ -2538,34 +2591,7 @@ export default function Library() {
                     </div>
                   </section>
 
-                  <section className="space-y-4">
-                    <div>
-                      <h2 className="text-xl font-bold text-white">Recommended Artists</h2>
-                      <p className="mt-1 text-xs text-zinc-500">External artists selected from your 50 most recent plays, with recent listening weighted more heavily.</p>
-                    </div>
-                    <div className={entityCardLayout === 'grid' ? 'grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6' : 'flex flex-col gap-2'}>
-                      {recommendedArtists.map((artist) => (
-                        <button
-                          key={artist.id}
-                          type="button"
-                          onClick={() => handleOpenEntityRoute('artist', artist.provider, artist.externalId)}
-                          className={entityCardLayout === 'grid'
-                            ? 'group flex flex-col items-center rounded-xl border border-white/5 bg-[#141622] p-3 text-center transition hover:border-white/20 hover:bg-[#1A1C2C]'
-                            : 'group flex items-center gap-3 rounded-xl border border-white/5 bg-[#141622] p-2.5 text-left transition hover:border-white/20 hover:bg-[#1A1C2C]'}
-                        >
-                          <SafeArtwork src={artist.artworkUrl} kind="artist" className={entityCardLayout === 'grid' ? 'mb-2.5 aspect-square w-24 rounded-full border border-white/10' : 'h-12 w-12 shrink-0 rounded-full border border-white/10'} iconClassName="h-6 w-6 text-zinc-500" />
-                          <span className="min-w-0">
-                            <span className="block truncate text-sm font-semibold text-white group-hover:text-[var(--accent)]">{artist.title}</span>
-                            <span className="block truncate text-[11px] text-zinc-400">{artist.subtitle || 'Recommended Artist'}</span>
-                          </span>
-                        </button>
-                      ))}
-                      {recommendedArtistsLoading && <p className="col-span-full py-8 text-center text-sm text-zinc-500">Finding artists based on your listening…</p>}
-                      {!recommendedArtistsLoading && recommendedArtists.length === 0 && (
-                        <p className="col-span-full py-8 text-center text-sm text-zinc-500">Play some music to build your personalised artist recommendations.</p>
-                      )}
-                    </div>
-                  </section>
+                  
 
                   <section className="space-y-4">
                     <div>
@@ -2606,6 +2632,35 @@ export default function Library() {
                       {!artistCatalogueQuery.trim() && <p className="col-span-full py-8 text-center text-sm text-zinc-500">Search for any artist to browse the external catalogue.</p>}
                     </div>
                   </section>
+<section className="space-y-4">
+                    <div>
+                      <h2 className="text-xl font-bold text-white">Recommended Artists</h2>
+                      <p className="mt-1 text-xs text-zinc-500">External artists selected from your 50 most recent plays, with recent listening weighted more heavily.</p>
+                    </div>
+                    <div className={entityCardLayout === 'grid' ? 'grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6' : 'flex flex-col gap-2'}>
+                      {recommendedArtists.map((artist) => (
+                        <button
+                          key={artist.id}
+                          type="button"
+                          onClick={() => handleOpenEntityRoute('artist', artist.provider, artist.externalId)}
+                          className={entityCardLayout === 'grid'
+                            ? 'group flex flex-col items-center rounded-xl border border-white/5 bg-[#141622] p-3 text-center transition hover:border-white/20 hover:bg-[#1A1C2C]'
+                            : 'group flex items-center gap-3 rounded-xl border border-white/5 bg-[#141622] p-2.5 text-left transition hover:border-white/20 hover:bg-[#1A1C2C]'}
+                        >
+                          <SafeArtwork src={artist.artworkUrl} kind="artist" className={entityCardLayout === 'grid' ? 'mb-2.5 aspect-square w-24 rounded-full border border-white/10' : 'h-12 w-12 shrink-0 rounded-full border border-white/10'} iconClassName="h-6 w-6 text-zinc-500" />
+                          <span className="min-w-0">
+                            <span className="block truncate text-sm font-semibold text-white group-hover:text-[var(--accent)]">{artist.title}</span>
+                            <span className="block truncate text-[11px] text-zinc-400">{artist.subtitle || 'Recommended Artist'}</span>
+                          </span>
+                        </button>
+                      ))}
+                      {recommendedArtistsLoading && <p className="col-span-full py-8 text-center text-sm text-zinc-500">Finding artists based on your listening…</p>}
+                      {!recommendedArtistsLoading && recommendedArtists.length === 0 && (
+                        <p className="col-span-full py-8 text-center text-sm text-zinc-500">Play some music to build your personalised artist recommendations.</p>
+                      )}
+                    </div>
+                  </section>
+
                 </div>
               )}
               {tab === 'albums' && (
@@ -2639,6 +2694,35 @@ export default function Library() {
                     {latestAlbumsLoading && <p className="col-span-full py-10 text-center text-sm text-zinc-500">Loading latest releases…</p>}
                     {!latestAlbumsLoading && latestAlbums.length === 0 && <p className="col-span-full py-10 text-center text-sm text-zinc-500">No external album releases are available right now.</p>}
                   </div>
+                  <section className="mt-10 space-y-4 border-t border-white/10 pt-8">
+                    <div>
+                      <h2 className="text-xl font-bold text-white">Recommended Albums</h2>
+                      <p className="mt-1 text-xs text-zinc-500">Albums selected from artists in your listening history.</p>
+                    </div>
+                    <div className={entityCardLayout === 'grid' ? 'grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6' : 'flex flex-col gap-2'}>
+                      {recommendedAlbums.map((album) => {
+                        const key = album.provider + ':' + album.externalId;
+                        const busy = busyDiscoveryKeys.has(key);
+                        return (
+                          <div key={album.id} className="group rounded-xl border border-white/5 bg-[#141622] p-3 transition hover:border-white/20">
+                            <button type="button" onClick={() => handleOpenEntityRoute('album', album.provider, album.externalId)} className={entityCardLayout === 'grid' ? 'block w-full text-left' : 'flex w-full items-center gap-3 text-left'}>
+                              <SafeArtwork src={album.artworkUrl} kind="album" className={entityCardLayout === 'grid' ? 'mb-2.5 aspect-square w-full rounded-lg border border-white/10' : 'h-16 w-16 shrink-0 rounded-lg border border-white/10'} iconClassName="h-7 w-7 text-zinc-500" />
+                              <span className="min-w-0">
+                                <span className="block truncate text-sm font-semibold text-white group-hover:text-[var(--accent)]">{album.title}</span>
+                                <span className="block truncate text-xs text-zinc-400">{album.artist || album.subtitle}</span>
+                              </span>
+                            </button>
+                            <button type="button" disabled={busy || album.inLibrary} onClick={() => void handleSaveDiscoveryEntry(album)} className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-2.5 py-1.5 text-xs font-medium text-zinc-200 hover:border-white/25 disabled:opacity-50">
+                              {album.inLibrary ? <BookmarkCheck className="h-3.5 w-3.5 text-[var(--accent)]" /> : <BookmarkPlus className="h-3.5 w-3.5" />}
+                              {album.inLibrary ? 'Saved' : 'Save album'}
+                            </button>
+                          </div>
+                        );
+                      })}
+                      {recommendedAlbumsLoading && <p className="col-span-full py-8 text-center text-sm text-zinc-500">Finding albums based on your listening…</p>}
+                      {!recommendedAlbumsLoading && recommendedAlbums.length === 0 && <p className="col-span-full py-8 text-center text-sm text-zinc-500">Play some music to build your personalized album recommendations.</p>}
+                    </div>
+                  </section>
                 </div>
               )}
 
@@ -2651,6 +2735,7 @@ export default function Library() {
 
           {/* External chart songs */}
           {tab === 'songs' && (
+            <>
             <section className="space-y-4">
               <div>
                 <h2 className="text-xl font-bold text-white">Charts & Hits</h2>
@@ -2697,14 +2782,87 @@ export default function Library() {
                 {!discoveryLoading && (discoveryHome?.trendingTracks?.length ?? 0) === 0 && <div className="py-10 text-center text-sm text-zinc-500">No chart tracks are available right now.</div>}
               </div>
             </section>
+            <section className="mt-10 space-y-4 border-t border-white/10 pt-8">
+              <div>
+                <h2 className="text-xl font-bold text-white">Recommended Songs</h2>
+                <p className="mt-1 text-xs text-zinc-500">Tracks discovered from artists in your listening history.</p>
+              </div>
+              <div className="divide-y divide-white/5 rounded-2xl border border-white/10 bg-[#12131C]">
+                {recommendedSongs.map((item) => {
+                  const key = item.provider + ':' + item.externalId;
+                  const busy = busyDiscoveryKeys.has(key);
+                  const vis = getCatalogueStateVisual(item.state);
+                  return (
+                    <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 hover:bg-white/[0.02]">
+                      <div className="flex min-w-0 flex-1 items-center gap-3">
+                        <SafeArtwork src={item.artworkUrl} kind="song" className="h-11 w-11 shrink-0 rounded-lg border border-white/10" iconClassName="h-5 w-5 text-zinc-500" />
+                        <div className="min-w-0 flex-1">
+                          <button type="button" onClick={() => handleOpenEntityRoute('song', item.provider, item.externalId)} className="block max-w-full truncate text-left text-sm font-semibold text-white hover:underline">{item.title}</button>
+                          <p className="truncate text-xs text-zinc-400">{item.artist || item.subtitle}{item.album ? ' · ' + item.album : ''}</p>
+                          <span className={'mt-1 inline-flex items-center gap-1.5 text-[11px] font-medium ' + vis.textClass}>
+                            <span className={'h-1.5 w-1.5 rounded-full ' + vis.dotClass} />{vis.label}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2">
+                        {item.localSongId && vis.isPlayable ? (
+                          <button type="button" onClick={() => handlePlayLocalSongById(item.localSongId!)} className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[var(--accent-hover)]"><Play className="h-3.5 w-3.5 fill-current" />Play</button>
+                        ) : (
+                          <>
+                            <button type="button" disabled={busy || item.inLibrary} onClick={() => void handleSaveDiscoveryEntry(item)} className="inline-flex items-center gap-1 rounded-lg border border-white/10 px-2.5 py-1.5 text-xs font-medium text-zinc-200 hover:border-white/25 disabled:opacity-50">
+                              {item.inLibrary ? <BookmarkCheck className="h-3.5 w-3.5 text-[var(--accent)]" /> : <BookmarkPlus className="h-3.5 w-3.5" />}
+                              {item.inLibrary ? 'Saved' : 'Save'}
+                            </button>
+                            <button type="button" disabled={busy || vis.isActive} onClick={() => void handleDownloadDiscoveryItem(item)} className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[var(--accent-hover)] disabled:opacity-50">
+                              {busy || vis.isActive ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
+                              {vis.isActive ? vis.label : 'Download'}
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+                {recommendedSongsLoading && <p className="py-8 text-center text-sm text-zinc-500">Finding songs based on your listening…</p>}
+                {!recommendedSongsLoading && recommendedSongs.length === 0 && <p className="py-8 text-center text-sm text-zinc-500">Play some music to build your personalized song recommendations.</p>}
+              </div>
+            </section>
+            </>
           )}
 
           {/* Playlists Grid */}
           {tab === 'playlists' && (
             <div className="space-y-10">
               <PlaylistsGrid
-                playlists={playlists}
+                playlists={playlists.filter((playlist) => playlist.isPublic && playlist.userId !== user?.id)}
                 currentUser={user}
+                title="Public Playlists"
+                showCreateButton={false}
+                emptyMessage="No public community playlists are available yet."
+                onOpenPlaylist={openPlaylist}
+                onCreateNew={() => setIsCreatePlaylistOpen(true)}
+                onEdit={(playlist) => {
+                  setActiveModalPlaylist(playlist);
+                  setIsEditPlaylistOpen(true);
+                }}
+                onShare={(playlist) => {
+                  setActiveModalPlaylist(playlist);
+                  setIsSharePlaylistOpen(true);
+                }}
+                onDuplicate={handleDuplicatePlaylist}
+                onClear={handleClearPlaylist}
+                onDelete={handleDeletePlaylist}
+                onCoverUpload={handleCoverUpload}
+                onCoverRemove={handleCoverRemove}
+                onPlayAll={handlePlayAll}
+                layout="grid"
+              />
+
+              <PlaylistsGrid
+                playlists={playlists.filter((playlist) => playlist.userId === user?.id || (!playlist.isPublic && playlist.userId !== user?.id))}
+                currentUser={user}
+                title="Your Playlists"
+                showCreateButton
                 onOpenPlaylist={openPlaylist}
                 onCreateNew={() => setIsCreatePlaylistOpen(true)}
                 onEdit={(playlist) => {

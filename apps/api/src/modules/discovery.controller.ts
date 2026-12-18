@@ -115,7 +115,138 @@ export class DiscoveryController {
     const parsedLimit = limitRaw ? Number.parseInt(limitRaw, 10) : 36;
     const limit = Number.isFinite(parsedLimit) ? Math.max(1, Math.min(parsedLimit, 48)) : 36;
     const { set: blockedArtists } = await this.getBlockedArtistsState(user.sub);
+    if (this.ctx.redis && this.ctx.recommendationQueue) {
+      const cacheKey = `yimzo:discovery:recommendations:v1:user:${user.sub}:artists`;
+      try {
+        const serialized = await this.ctx.redis.get(cacheKey);
+        const cached = serialized ? JSON.parse(serialized) as {
+          artists?: unknown[];
+          basedOn?: number;
+          cachedAt?: string;
+        } : null;
+        const cachedAt = cached?.cachedAt ? Date.parse(cached.cachedAt) : 0;
+        const isFresh = Number.isFinite(cachedAt) && Date.now() - cachedAt < 30 * 60 * 1000;
+        if (!isFresh) {
+          await this.ctx.recommendationQueue.add(
+            'refresh-user-artists',
+            { userId: user.sub },
+            {
+              jobId: `user-${user.sub}-artists`,
+              attempts: 3,
+              backoff: { type: 'exponential', delay: 5_000 },
+              removeOnComplete: { age: 60, count: 500 },
+              removeOnFail: true,
+            },
+          );
+        }
+        if (cached && Array.isArray(cached.artists)) {
+          return {
+            ...cached,
+            artists: cached.artists
+              .filter((item: any) => !blockedArtists.has(normalizeSearchText(String(item?.title ?? ''))))
+              .slice(0, limit),
+            refreshing: !isFresh,
+          };
+        }
+        return { artists: [], basedOn: 0, cachedAt: null, refreshing: true };
+      } catch (error) {
+        this.ctx.logger.warn({ error, userId: user.sub }, 'Could not read or queue cached artist recommendations; using synchronous fallback');
+      }
+    }
     return this.ctx.discoveryService.getRecommendedArtists(user.sub, { blockedArtists, limit });
+  }
+
+
+  @Get('discovery/recommended-albums')
+  async getRecommendedAlbums(
+    @Req() req: Request,
+    @Query('limit') limitRaw?: string,
+  ) {
+    const user = await requireUser(this.ctx, req);
+    const parsedLimit = limitRaw ? Number.parseInt(limitRaw, 10) : 24;
+    const limit = Number.isFinite(parsedLimit) ? Math.max(1, Math.min(parsedLimit, 48)) : 24;
+    const { set: blockedArtists } = await this.getBlockedArtistsState(user.sub);
+    if (this.ctx.redis && this.ctx.recommendationQueue) {
+      const cacheKey = `yimzo:discovery:recommendations:v1:user:${user.sub}:albums`;
+      try {
+        const serialized = await this.ctx.redis.get(cacheKey);
+        const cached = serialized ? JSON.parse(serialized) as { albums?: unknown[]; basedOn?: number; cachedAt?: string } : null;
+        const cachedAt = cached?.cachedAt ? Date.parse(cached.cachedAt) : 0;
+        const isFresh = Number.isFinite(cachedAt) && Date.now() - cachedAt < 30 * 60 * 1000;
+        if (!isFresh) {
+          await this.ctx.recommendationQueue.add(
+            'refresh-user-albums',
+            { userId: user.sub },
+            {
+              jobId: `user-${user.sub}-albums`,
+              attempts: 3,
+              backoff: { type: 'exponential', delay: 5_000 },
+              removeOnComplete: { age: 60, count: 500 },
+              removeOnFail: true,
+            },
+          );
+        }
+        if (cached && Array.isArray(cached.albums)) {
+          return {
+            ...cached,
+            albums: cached.albums
+              .filter((item: any) => !blockedArtists.has(normalizeSearchText(String(item?.artist ?? item?.subtitle ?? ''))))
+              .slice(0, limit),
+            refreshing: !isFresh,
+          };
+        }
+        return { albums: [], basedOn: 0, cachedAt: null, refreshing: true };
+      } catch (error) {
+        this.ctx.logger.warn({ error, userId: user.sub }, 'Could not read or queue cached albums recommendations; using synchronous fallback');
+      }
+    }
+    return this.ctx.discoveryService.getRecommendedAlbums(user.sub, { blockedArtists, limit });
+  }
+
+  @Get('discovery/recommended-songs')
+  async getRecommendedSongs(
+    @Req() req: Request,
+    @Query('limit') limitRaw?: string,
+  ) {
+    const user = await requireUser(this.ctx, req);
+    const parsedLimit = limitRaw ? Number.parseInt(limitRaw, 10) : 30;
+    const limit = Number.isFinite(parsedLimit) ? Math.max(1, Math.min(parsedLimit, 60)) : 30;
+    const { set: blockedArtists } = await this.getBlockedArtistsState(user.sub);
+    if (this.ctx.redis && this.ctx.recommendationQueue) {
+      const cacheKey = `yimzo:discovery:recommendations:v1:user:${user.sub}:songs`;
+      try {
+        const serialized = await this.ctx.redis.get(cacheKey);
+        const cached = serialized ? JSON.parse(serialized) as { songs?: unknown[]; basedOn?: number; cachedAt?: string } : null;
+        const cachedAt = cached?.cachedAt ? Date.parse(cached.cachedAt) : 0;
+        const isFresh = Number.isFinite(cachedAt) && Date.now() - cachedAt < 30 * 60 * 1000;
+        if (!isFresh) {
+          await this.ctx.recommendationQueue.add(
+            'refresh-user-songs',
+            { userId: user.sub },
+            {
+              jobId: `user-${user.sub}-songs`,
+              attempts: 3,
+              backoff: { type: 'exponential', delay: 5_000 },
+              removeOnComplete: { age: 60, count: 500 },
+              removeOnFail: true,
+            },
+          );
+        }
+        if (cached && Array.isArray(cached.songs)) {
+          return {
+            ...cached,
+            songs: cached.songs
+              .filter((item: any) => !blockedArtists.has(normalizeSearchText(String(item?.artist ?? item?.subtitle ?? ''))))
+              .slice(0, limit),
+            refreshing: !isFresh,
+          };
+        }
+        return { songs: [], basedOn: 0, cachedAt: null, refreshing: true };
+      } catch (error) {
+        this.ctx.logger.warn({ error, userId: user.sub }, 'Could not read or queue cached songs recommendations; using synchronous fallback');
+      }
+    }
+    return this.ctx.discoveryService.getRecommendedSongs(user.sub, { blockedArtists, limit });
   }
 
   @Get('discovery/search')

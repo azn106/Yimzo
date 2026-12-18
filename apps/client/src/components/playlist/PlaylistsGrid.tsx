@@ -17,11 +17,15 @@ interface PlaylistsGridProps {
   onCoverRemove: (playlistId: number) => void;
   onPlayAll: (playlist: Playlist) => void;
   layout?: 'grid' | 'list' | 'carousel';
+  title?: string;
+  showCreateButton?: boolean;
+  emptyMessage?: string;
 }
 
 export default function PlaylistsGrid({
   playlists, currentUser, onOpenPlaylist, onCreateNew, onEdit, onShare, onDuplicate, onClear, onDelete,
-  onCoverUpload, onCoverRemove, onPlayAll, layout = 'grid',
+  onCoverUpload, onCoverRemove, onPlayAll, layout = 'grid', title = 'Playlists', showCreateButton = true,
+  emptyMessage = 'Create a playlist to organize your karaoke songs for sessions, parties, or favorite genres.',
 }: PlaylistsGridProps) {
   const [activeMenuId, setActiveMenuId] = useState<number | null>(null);
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
@@ -57,7 +61,7 @@ export default function PlaylistsGrid({
       <input ref={fileInputRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="hidden" onChange={handleFilePicked} />
       <div className="flex items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-bold text-white tracking-tight">Playlists</h2>
+          <h2 className="text-xl font-bold text-white tracking-tight">{title}</h2>
           <p className="mt-0.5 text-xs text-zinc-400">{playlists.length} playlist{playlists.length === 1 ? '' : 's'} available</p>
         </div>
         <div className="flex items-center gap-2">
@@ -65,9 +69,9 @@ export default function PlaylistsGrid({
             <button type="button" onClick={() => setViewMode('grid')} aria-pressed={viewMode === 'grid'} className={`rounded-md px-3 py-1.5 text-xs ${viewMode === 'grid' ? 'bg-[#F472B6] text-white' : 'text-zinc-400 hover:text-white'}`}>Grid</button>
             <button type="button" onClick={() => setViewMode('list')} aria-pressed={viewMode === 'list'} className={`rounded-md px-3 py-1.5 text-xs ${viewMode === 'list' ? 'bg-[#F472B6] text-white' : 'text-zinc-400 hover:text-white'}`}>List</button>
           </div>}
-        <button type="button" onClick={onCreateNew} className="inline-flex shrink-0 items-center gap-2 rounded-full bg-[#F472B6] px-4 py-2.5 text-xs font-semibold text-white shadow-lg shadow-[#F472B6]/20 transition hover:bg-[#DB2777]">
+        {showCreateButton && <button type="button" onClick={onCreateNew} className="inline-flex shrink-0 items-center gap-2 rounded-full bg-[#F472B6] px-4 py-2.5 text-xs font-semibold text-white shadow-lg shadow-[#F472B6]/20 transition hover:bg-[#DB2777]">
           <Plus className="h-4 w-4" /><span>New Playlist</span>
-        </button>
+        </button>}
         </div>
       </div>
 
@@ -109,8 +113,8 @@ export default function PlaylistsGrid({
         {playlists.length === 0 && (
           <div className="col-span-full flex flex-col items-center justify-center space-y-4 py-20 text-center">
             <div className="flex h-16 w-16 items-center justify-center rounded-2xl border border-white/10 bg-[#141622] text-[#F472B6]"><Plus className="h-8 w-8" /></div>
-            <div><h3 className="text-base font-bold text-white">No playlists found</h3><p className="mt-1 max-w-sm text-xs text-zinc-400">Create a playlist to organize your karaoke songs for sessions, parties, or favorite genres.</p></div>
-            <button type="button" onClick={onCreateNew} className="rounded-full bg-[#F472B6] px-4 py-2 text-xs font-semibold text-white hover:bg-[#DB2777]">Create First Playlist</button>
+            <div><h3 className="text-base font-bold text-white">No playlists found</h3><p className="mt-1 max-w-sm text-xs text-zinc-400">{emptyMessage}</p></div>
+            {showCreateButton && <button type="button" onClick={onCreateNew} className="rounded-full bg-[#F472B6] px-4 py-2 text-xs font-semibold text-white hover:bg-[#DB2777]">Create First Playlist</button>}
           </div>
         )}
       </div>
