@@ -15,6 +15,7 @@ describe('playlist song instrumental availability', () => {
           playlist: { id: 7, userId: 1, coverPath: null },
           songIds: [41],
           sharedUserIds: [],
+          sharedUsers: [],
         }),
         findSongById: vi.fn().mockResolvedValue({ id: 41, isHidden: false }),
         findSongsByIds: vi.fn().mockResolvedValue([{ id: 41, isHidden: false }]),

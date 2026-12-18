@@ -69,6 +69,7 @@ export const CreateDownloadJobSchema = z.object({
         spotifyUrl: z.string().optional(),
         youtubeUrl: z.string().optional(),
         artworkUrl: z.string().optional(),
+        metadata: z.record(z.unknown()).optional(),
         sessionId: z.string().optional(),
         queueItemId: z.number().int().positive().optional(),
       }),

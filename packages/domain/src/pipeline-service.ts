@@ -87,6 +87,7 @@ export interface PipelineRepositoryPort {
   findDownloadJob(jobId: string): Promise<{ job: DownloadJobRecord; tracks: DownloadTrackJobRecord[] } | null>;
   findDownloadJobForUser?(jobId: string, userId: number): Promise<{ job: DownloadJobRecord; tracks: DownloadTrackJobRecord[] } | null>;
   findDownloadTrackJob?(trackJobId: string): Promise<{ job: DownloadJobRecord; track: DownloadTrackJobRecord } | null>;
+  updateDownloadTrackMetadata?(trackJobId: string, patch: Record<string, unknown>): Promise<DownloadTrackJobRecord | null>;
   retryDownloadTracks?(params: {
     jobId?: string;
     trackId?: string;
@@ -413,7 +414,8 @@ export class PipelineService {
       }
 
       const trackId = `dlt_${crypto.randomUUID()}`;
-      const trackMetadata =
+      const hasTrackMetadata = Boolean(
+        t.metadata ||
         t.artists?.length ||
         t.albumArtist ||
         t.trackNumber ||
@@ -425,20 +427,23 @@ export class PipelineService {
         t.isrc ||
         t.spotifyId ||
         t.provenance
-          ? {
-              artists: t.artists?.length ? t.artists : undefined,
-              albumArtist: t.albumArtist ?? null,
-              trackNumber: t.trackNumber ?? null,
-              totalTracks: t.totalTracks ?? null,
-              discNumber: t.discNumber ?? null,
-              releaseYear: t.releaseYear ?? null,
-              releaseDate: t.releaseDate ?? null,
-              genre: t.genre ?? null,
-              isrc: t.isrc ?? null,
-              spotifyId: t.spotifyId ?? null,
-              provenance: t.provenance ?? null,
-            }
-          : null;
+      );
+      const trackMetadata = hasTrackMetadata
+        ? {
+            ...(t.metadata ?? {}),
+            artists: t.artists?.length ? t.artists : undefined,
+            albumArtist: t.albumArtist ?? null,
+            trackNumber: t.trackNumber ?? null,
+            totalTracks: t.totalTracks ?? null,
+            discNumber: t.discNumber ?? null,
+            releaseYear: t.releaseYear ?? null,
+            releaseDate: t.releaseDate ?? null,
+            genre: t.genre ?? null,
+            isrc: t.isrc ?? null,
+            spotifyId: t.spotifyId ?? null,
+            provenance: t.provenance ?? null,
+          }
+        : null;
 
       tracks.push({
         id: trackId,

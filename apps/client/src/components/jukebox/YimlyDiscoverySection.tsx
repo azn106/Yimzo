@@ -3,6 +3,7 @@ import {
   BookmarkCheck,
   BookmarkPlus,
   Download,
+  Heart,
   ExternalLink,
   Loader2,
   Play,
@@ -43,6 +44,10 @@ interface Props {
   onPlayLocalSong: (songId: number, queueIds?: number[]) => void;
   onSaveToLibrary: (item: DiscoveryItemDto) => Promise<void>;
   onDownloadItem: (item: DiscoveryItemDto) => Promise<void>;
+  externalFavoriteKeys: Set<string>;
+  onToggleExternalFavorite: (item: DiscoveryItemDto) => Promise<void>;
+  availablePlaylists: Array<{ id: number; name: string }>;
+  onAddToPlaylist: (item: DiscoveryItemDto, playlistId: number) => Promise<void>;
 }
 
 function StateLine({ item }: { item: DiscoveryItemDto }) {
@@ -66,18 +71,18 @@ export default function YimlyDiscoverySection({
   onPlayLocalSong,
   onSaveToLibrary,
   onDownloadItem,
+  externalFavoriteKeys,
+  onToggleExternalFavorite,
+  availablePlaylists,
+  onAddToPlaylist,
 }: Props) {
   const trimmedQuery = searchQuery.trim();
 
   if (trimmedQuery) {
     const warnings = searchData?.providerWarnings ?? [];
-    const localSongs = searchData?.localSongs ?? [];
-    const localArtists = searchData?.localArtists ?? [];
-    const localAlbums = searchData?.localAlbums ?? [];
     const catalogueSongs = searchData?.catalogueSongs ?? [];
     const catalogueAlbums = searchData?.catalogueAlbums ?? [];
     const catalogueArtists = searchData?.catalogueArtists ?? [];
-    const cataloguePlaylists = searchData?.cataloguePlaylists ?? [];
 
     return (
       <div className="space-y-8">
@@ -87,7 +92,7 @@ export default function YimlyDiscoverySection({
               Results for &ldquo;{trimmedQuery}&rdquo;
             </h2>
             <p className="mt-0.5 text-xs text-zinc-400">
-              Matched across your local collection and external music providers.
+              Search results from external music providers.
             </p>
           </div>
           {searchLoading && (
@@ -103,103 +108,6 @@ export default function YimlyDiscoverySection({
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
             <div>{warnings.join(' ')}</div>
           </div>
-        )}
-
-        {(localSongs.length > 0 || localArtists.length > 0 || localAlbums.length > 0) && (
-          <section className="space-y-4">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--accent)]">
-              In Your Library
-            </h3>
-
-            {(localArtists.length > 0 || localAlbums.length > 0) && (
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
-                {localArtists.map((artist) => (
-                  <button
-                    key={`la-${artist.id}`}
-                    type="button"
-                    onClick={() => onOpenEntity('artist', 'local', String(artist.id))}
-                    className="group flex flex-col items-center rounded-xl border border-white/5 bg-[#141622] p-3 text-center transition hover:border-white/20 hover:bg-[#1A1C2C]"
-                  >
-                    <SafeArtwork
-                      src={artist.artistArtworkUrl ?? artist.artworkUrl}
-                      kind="artist"
-                      className="mb-2.5 aspect-square w-20 rounded-full border border-white/10"
-                      iconClassName="h-6 w-6 text-zinc-500"
-                    />
-                    <span className="w-full truncate text-sm font-semibold text-white group-hover:text-[var(--accent)]">
-                      {artist.name}
-                    </span>
-                    <span className="mt-0.5 text-[11px] text-zinc-400">
-                      Artist • {artist.songCount} tracks
-                    </span>
-                  </button>
-                ))}
-                {localAlbums.map((album) => (
-                  <button
-                    key={`lalb-${album.id}`}
-                    type="button"
-                    onClick={() => onOpenEntity('album', 'local', String(album.id))}
-                    className="group flex flex-col rounded-xl border border-white/5 bg-[#141622] p-3 text-left transition hover:border-white/20 hover:bg-[#1A1C2C]"
-                  >
-                    <SafeArtwork
-                      src={album.artworkUrl}
-                      kind="album"
-                      className="mb-2.5 aspect-square w-full rounded-lg border border-white/10"
-                      iconClassName="h-8 w-8 text-zinc-500"
-                    />
-                    <span className="w-full truncate text-sm font-semibold text-white group-hover:text-[var(--accent)]">
-                      {album.title}
-                    </span>
-                    <span className="w-full truncate text-xs text-zinc-400">{album.artistName}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-
-            {localSongs.length > 0 && (
-              <div className="divide-y divide-white/5 rounded-2xl border border-white/10 bg-[#12131C]">
-                {localSongs.map((song) => (
-                  <div
-                    key={`ls-${song.id}`}
-                    className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-white/[0.02]"
-                  >
-                    <div className="flex min-w-0 items-center gap-3">
-                      <button
-                        type="button"
-                        onClick={() => onPlayLocalSong(song.id, localSongs.map((s) => s.id))}
-                        className="group relative h-10 w-10 shrink-0 overflow-hidden rounded-lg border border-white/10"
-                        aria-label={`Play ${song.title}`}
-                      >
-                        <SafeArtwork src={song.artworkUrl} kind="song" iconClassName="h-4 w-4 text-zinc-500" />
-                        <span className="absolute inset-0 flex items-center justify-center bg-black/55 opacity-0 transition group-hover:opacity-100">
-                          <Play className="h-4 w-4 fill-current text-white" />
-                        </span>
-                      </button>
-                      <div className="min-w-0">
-                        <button
-                          type="button"
-                          onClick={() => onOpenEntity('song', 'local', String(song.id))}
-                          className="block max-w-full truncate text-left text-sm font-semibold text-white hover:underline"
-                        >
-                          {song.title}
-                        </button>
-                        <p className="truncate text-xs text-zinc-400">
-                          {song.artist}
-                          {song.album ? ` · ${song.album}` : ''}
-                        </p>
-                      </div>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-4 text-xs">
-                      <span className="hidden text-emerald-400 sm:inline">
-                        {song.hasInstrumental ? 'Ready (Stems)' : 'Local'}
-                      </span>
-                      <span className="font-mono text-zinc-500">{formatDurationSeconds(song.duration)}</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
         )}
 
         {catalogueSongs.length > 0 && (
@@ -263,6 +171,16 @@ export default function YimlyDiscoverySection({
                         <>
                           <button
                             type="button"
+                            disabled={busy}
+                            onClick={() => void onToggleExternalFavorite(item)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-white/10 px-2.5 py-1.5 text-xs font-medium text-zinc-200 hover:border-white/25 disabled:opacity-50"
+                            title={externalFavoriteKeys.has(key) ? 'Remove favourite' : 'Add to favourites'}
+                          >
+                            <Heart className={`h-3.5 w-3.5 ${externalFavoriteKeys.has(key) ? 'fill-current text-pink-400' : ''}`} />
+                            <span className="hidden sm:inline">{externalFavoriteKeys.has(key) ? 'Favourited' : 'Favourite'}</span>
+                          </button>
+                          <button
+                            type="button"
                             disabled={busy || item.inLibrary}
                             onClick={() => void onSaveToLibrary(item)}
                             className="inline-flex items-center gap-1 rounded-lg border border-white/10 px-2.5 py-1.5 text-xs font-medium text-zinc-200 hover:border-white/25 disabled:opacity-50"
@@ -275,6 +193,22 @@ export default function YimlyDiscoverySection({
                             )}
                             <span className="hidden sm:inline">{item.inLibrary ? 'Saved' : 'Save'}</span>
                           </button>
+                          <select
+                            aria-label={`Add ${item.title} to playlist`}
+                            disabled={busy || availablePlaylists.length === 0}
+                            defaultValue=""
+                            onChange={(event) => {
+                              const playlistId = Number(event.currentTarget.value);
+                              event.currentTarget.value = '';
+                              if (playlistId > 0) void onAddToPlaylist(item, playlistId);
+                            }}
+                            className="max-w-36 rounded-lg border border-white/10 bg-[#191a24] px-2 py-1.5 text-xs text-zinc-200 disabled:opacity-50"
+                          >
+                            <option value="">Add to playlist</option>
+                            {availablePlaylists.map((playlist) => (
+                              <option key={playlist.id} value={playlist.id}>{playlist.name}</option>
+                            ))}
+                          </select>
                           <button
                             type="button"
                             disabled={busy || vis.isActive}
@@ -355,43 +289,12 @@ export default function YimlyDiscoverySection({
           </section>
         )}
 
-        {cataloguePlaylists.length > 0 && (
-          <section className="space-y-3">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-400">Playlists</h3>
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-              {cataloguePlaylists.map((playlist) => (
-                <button
-                  key={playlist.id}
-                  type="button"
-                  onClick={() => onOpenEntity('playlist', playlist.provider, playlist.externalId)}
-                  className="group flex flex-col rounded-xl border border-white/5 bg-[#141622] p-3 text-left transition hover:border-white/20 hover:bg-[#1A1C2C]"
-                >
-                  <SafeArtwork
-                    src={playlist.artworkUrl}
-                    kind="playlist"
-                    className="mb-2.5 aspect-square w-full rounded-lg border border-white/10"
-                    iconClassName="h-8 w-8 text-zinc-500"
-                  />
-                  <span className="w-full truncate text-sm font-semibold text-white group-hover:text-[var(--accent)]">
-                    {playlist.title}
-                  </span>
-                  <span className="w-full truncate text-xs text-zinc-400">{playlist.subtitle}</span>
-                </button>
-              ))}
-            </div>
-          </section>
-        )}
-
         {!searchLoading &&
-          localSongs.length === 0 &&
-          localArtists.length === 0 &&
-          localAlbums.length === 0 &&
           catalogueSongs.length === 0 &&
           catalogueAlbums.length === 0 &&
-          catalogueArtists.length === 0 &&
-          cataloguePlaylists.length === 0 && (
+          catalogueArtists.length === 0 && (
             <div className="rounded-2xl border border-dashed border-white/10 py-16 text-center text-sm text-zinc-500">
-              No matching tracks, albums, artists, or playlists were found.
+              No matching songs, albums, or artists were found.
             </div>
           )}
       </div>
@@ -423,7 +326,7 @@ export default function YimlyDiscoverySection({
           <div>
             <h2 className="text-xl font-bold text-white">Trending Tracks</h2>
             <p className="mt-0.5 text-xs text-zinc-500">
-              Global charts matched against your local collection.
+              Popular tracks from external charts.
             </p>
           </div>
           <div className="grid gap-2 md:grid-cols-2">
@@ -474,6 +377,16 @@ export default function YimlyDiscoverySection({
                       <>
                         <button
                           type="button"
+                          disabled={busy}
+                          onClick={() => void onToggleExternalFavorite(track)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-white/10 px-2.5 py-1.5 text-xs font-medium text-zinc-200 hover:border-white/25 disabled:opacity-50"
+                          title={externalFavoriteKeys.has(`${track.provider}:${track.externalId}`) ? 'Remove favourite' : 'Add to favourites'}
+                        >
+                          <Heart className={`h-3.5 w-3.5 ${externalFavoriteKeys.has(`${track.provider}:${track.externalId}`) ? 'fill-current text-pink-400' : ''}`} />
+                          <span className="hidden sm:inline">{externalFavoriteKeys.has(`${track.provider}:${track.externalId}`) ? 'Favourited' : 'Favourite'}</span>
+                        </button>
+                        <button
+                          type="button"
                           disabled={busy || track.inLibrary}
                           onClick={() => void onSaveToLibrary(track)}
                           className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 text-zinc-300 hover:border-white/25 disabled:opacity-40"
@@ -485,6 +398,22 @@ export default function YimlyDiscoverySection({
                             <BookmarkPlus className="h-3.5 w-3.5" />
                           )}
                         </button>
+                        <select
+                          aria-label={`Add ${track.title} to playlist`}
+                          disabled={busy || availablePlaylists.length === 0}
+                          defaultValue=""
+                          onChange={(event) => {
+                            const playlistId = Number(event.currentTarget.value);
+                            event.currentTarget.value = '';
+                            if (playlistId > 0) void onAddToPlaylist(track, playlistId);
+                          }}
+                          className="max-w-36 rounded-lg border border-white/10 bg-[#191a24] px-2 py-1.5 text-xs text-zinc-200 disabled:opacity-50"
+                        >
+                          <option value="">Add to playlist</option>
+                          {availablePlaylists.map((playlist) => (
+                            <option key={playlist.id} value={playlist.id}>{playlist.name}</option>
+                          ))}
+                        </select>
                         <button
                           type="button"
                           disabled={busy || vis.isActive}

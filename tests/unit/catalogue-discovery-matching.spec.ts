@@ -187,6 +187,106 @@ describe('CatalogueDiscoveryService provider integration, caching, match overrid
     expect(fetcher).toHaveBeenCalledTimes(4); // 4 chart endpoints requested in parallel
   });
 
+  it('recommends external artists from the signed-in user recent 50 listens, ranks shared seeds, and excludes listened or blocked artists', async () => {
+    const fetcher = vi.fn(async (url: string) => {
+      if (url.includes('/search/artist?')) {
+        const name = new URL(url).searchParams.get('q') ?? '';
+        return { data: [{ id: name === 'Alpha' ? 101 : 102, name }] };
+      }
+      if (url.includes('/artist/101/related')) {
+        return { data: [
+          { id: 201, name: 'Shared Discovery Artist', nb_fan: 9000 },
+          { id: 202, name: 'Blocked Discovery Artist', nb_fan: 5000 },
+          { id: 101, name: 'Alpha', nb_fan: 10000 },
+        ] };
+      }
+      if (url.includes('/artist/102/related')) {
+        return { data: [
+          { id: 201, name: 'Shared Discovery Artist', nb_fan: 9000 },
+          { id: 203, name: 'Beta Adjacent Artist', nb_fan: 4000 },
+        ] };
+      }
+      return { data: [] };
+    });
+    const fx = createHarness(fetcher);
+    const user = await storeUser(fx);
+    const now = Date.now();
+    const listens = [
+      { artist: 'Alpha', title: 'Alpha Track One', ageDays: 0 },
+      { artist: 'Alpha', title: 'Alpha Track Two', ageDays: 1 },
+      { artist: 'Beta', title: 'Beta Track', ageDays: 2 },
+    ];
+    for (const [index, listen] of listens.entries()) {
+      await fx.catalogRepo.recordListenEvent!({
+        id: 'recommendation-play-' + index,
+        userId: user.id,
+        songId: null,
+        title: listen.title,
+        artist: listen.artist,
+        album: null,
+        genre: null,
+        durationSeconds: 45,
+        playedAt: new Date(now - listen.ageDays * 86_400_000),
+      });
+    }
+
+    const result = await fx.discovery.getRecommendedArtists(user.id, {
+      blockedArtists: new Set(['blocked discovery artist']),
+      limit: 12,
+    });
+    expect(result.basedOn).toBe(3);
+    expect(result.artists.map((artist) => artist.title)).toEqual([
+      'Shared Discovery Artist',
+      'Beta Adjacent Artist',
+    ]);
+    expect(result.artists.every((artist) => artist.provider === 'deezer' && artist.type === 'artist')).toBe(true);
+
+    const callsAfterFirst = fetcher.mock.calls.length;
+    const second = await fx.discovery.getRecommendedArtists(user.id, {
+      blockedArtists: new Set(['blocked discovery artist']),
+      limit: 12,
+    });
+    expect(second.artists.map((artist) => artist.externalId)).toEqual(
+      result.artists.map((artist) => artist.externalId),
+    );
+    expect(fetcher).toHaveBeenCalledTimes(callsAfterFirst);
+  });
+
+  it('loads latest albums from the external releases catalogue and caches provider data', async () => {
+    const fetcher = vi.fn(async (url: string) => {
+      if (url.includes('/editorial/0/releases')) {
+        return {
+          data: [{
+            id: 8801,
+            title: 'New Release',
+            release_date: '2026-12-01',
+            nb_tracks: 10,
+            artist: { id: 880, name: 'New Artist', picture_big: 'https://cdn.example/new-artist.jpg' },
+            cover_big: 'https://cdn.example/new-release.jpg',
+            link: 'https://www.deezer.com/album/8801',
+          }],
+        };
+      }
+      return { data: [] };
+    });
+    const fx = createHarness(fetcher);
+    const user = await storeUser(fx);
+
+    const first = await fx.discovery.getLatestAlbums(user.id);
+    expect(first.albums).toHaveLength(1);
+    expect(first.albums[0]).toMatchObject({
+      provider: 'deezer',
+      type: 'album',
+      externalId: '8801',
+      title: 'New Release',
+      artist: 'New Artist',
+    });
+
+    const second = await fx.discovery.getLatestAlbums(user.id);
+    expect(second.albums[0].externalId).toBe('8801');
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
   it('skips/reuses already-local tracks and queues only missing tracks in downloadMissingCollectionTracks', async () => {
     const fetcher = vi.fn(async () => ({}));
     const fx = createHarness(fetcher);
@@ -271,6 +371,85 @@ describe('CatalogueDiscoveryService provider integration, caching, match overrid
 
     fs.rmSync('/tmp/music/Queen', { recursive: true, force: true });
   });
+
+  it('persists external favourites independently per user and upserts by provider identity', async () => {
+    const fx = createHarness(vi.fn(async () => ({})));
+    const firstUser = await storeUser(fx);
+    const { InMemoryUserRepository } = await import('@yimsta/domain');
+    const secondUser = await new InMemoryUserRepository(fx.store).createUser({
+      username: 'another-discovery-tester',
+      passwordHash: 'hash',
+      role: 'user',
+    });
+
+    const favourite = {
+      provider: 'deezer',
+      externalId: 'external-track-42',
+      title: 'External Track',
+      artist: 'External Artist',
+      album: 'External Album',
+      artworkUrl: 'https://cdn.example/cover.jpg',
+      duration: 214,
+      externalUrl: 'https://www.deezer.com/track/42',
+      metadataJson: null,
+    };
+    await fx.catalogRepo.upsertExternalFavorite({ userId: firstUser.id, ...favourite });
+    await fx.catalogRepo.upsertExternalFavorite({
+      userId: firstUser.id,
+      ...favourite,
+      title: 'External Track (Updated)',
+    });
+
+    const firstRows = await fx.catalogRepo.listExternalFavorites(firstUser.id);
+    expect(firstRows).toHaveLength(1);
+    expect(firstRows[0].title).toBe('External Track (Updated)');
+    expect(await fx.catalogRepo.listExternalFavorites(secondUser.id)).toEqual([]);
+
+    expect(await fx.catalogRepo.removeExternalFavorite(firstUser.id, 'deezer', 'external-track-42')).toBe(true);
+    expect(await fx.catalogRepo.listExternalFavorites(firstUser.id)).toEqual([]);
+    expect(await fx.catalogRepo.removeExternalFavorite(firstUser.id, 'deezer', 'external-track-42')).toBe(false);
+  });
+
+
+  it('persists the selected playlist target on external tracks queued for download', async () => {
+    const fx = createHarness(vi.fn(async () => ({})));
+    const user = await storeUser(fx);
+    const library = await fx.catalogRepo.createLibrary('Music', '/tmp/music-playlist-target');
+    const playlist = await fx.catalogRepo.createPlaylist(user.id, 'Road Trip');
+
+    const result = await fx.discovery.downloadMissingCollectionTracks({
+      userId: user.id,
+      defaultLibraryId: library.id,
+      input: {
+        collectionType: 'song',
+        provider: 'deezer',
+        externalId: 'external-road-track',
+        title: 'Road Track',
+        artist: 'Road Artist',
+        saveCollectionToLibrary: true,
+        createLocalPlaylist: false,
+        targetPlaylistId: playlist.id,
+        tracks: [{
+          provider: 'deezer',
+          externalId: 'external-road-track',
+          title: 'Road Track',
+          artist: 'Road Artist',
+          duration: 190,
+        }],
+      },
+    });
+
+    expect(result.queuedCount).toBe(1);
+    expect(result.jobId).toBeTruthy();
+    const job = await fx.pipelineRepo.findDownloadJob(result.jobId!);
+    expect(job?.tracks).toHaveLength(1);
+    expect(job?.tracks[0].metadata).toMatchObject({
+      targetPlaylistId: playlist.id,
+      externalProvider: 'deezer',
+      externalId: 'external-road-track',
+    });
+  });
+
 });
 
 async function storeUser(fx: { store: InMemoryYimstaStore }) {

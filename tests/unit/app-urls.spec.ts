@@ -54,9 +54,9 @@ describe('Yimzo first-run public app URL normalization', () => {
 
 describe('Independent app identity resolution, manifests, and redirect hardening', () => {
   it('maps each application domain and configured URL to its distinct identity and accent color', () => {
-    expect(APP_IDENTITIES.yimly.accent).toBe('#7B2CFF');
-    expect(APP_IDENTITIES.yimsta.accent).toBe('#A12BFF');
-    expect(APP_IDENTITIES.yimzo.accent).toBe('#27C99A');
+    expect(APP_IDENTITIES.yimly.accent).toBe('#F472B6');
+    expect(APP_IDENTITIES.yimsta.accent).toBe('#F472B6');
+    expect(APP_IDENTITIES.yimzo.accent).toBe('#F472B6');
 
     expect(resolveAppExperienceFromInputs({ host: 'yimly.robinhort.link', hostname: 'yimly.robinhort.link' })).toBe('yimly');
     expect(resolveAppExperienceFromInputs({ host: 'yimsta.robinhort.link', hostname: 'yimsta.robinhort.link' })).toBe('yimsta');

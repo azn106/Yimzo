@@ -8,6 +8,7 @@
 
 import React, { createContext, useContext, useEffect, useRef, useState, useCallback, ReactNode } from 'react';
 import { detectDeviceType } from '../lib/deviceDetection.ts';
+import { submitListeningHistory } from '../lib/listeningHistory.ts';
 
 export interface PlaybackSong {
   id: number;
@@ -17,6 +18,7 @@ export interface PlaybackSong {
   album?: string;
   albumId?: number | null;
   duration?: number;
+  genre?: string | null;
   hasArtwork?: boolean;
   artworkPath?: string | null;
   variant?: string;
@@ -144,6 +146,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
   const handleTrackEndedRef = useRef<() => void>(() => {});
   // Storage write throttle timestamp to prevent synchronous I/O blocking during background playback
   const lastPersistTimeRef = useRef<number>(0);
+  const listenTrackingRef = useRef<{ song: PlaybackSong; playId: string; listenedSeconds: number; lastPosition: number; recorded: boolean; recording: boolean }>({ song: { id: 0, title: '', artist: '' }, playId: '', listenedSeconds: 0, lastPosition: 0, recorded: false, recording: false });
 
   // Ref to track latest state for BroadcastChannel handlers without stale closures
   const stateRef = useRef({
@@ -406,6 +409,36 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
         const time = audio.currentTime;
         setCurrentTime(time);
         broadcastSync({ currentTime: time });
+
+        const tracking = listenTrackingRef.current;
+        if (!audio.paused && !audio.ended && tracking.playId && !tracking.recorded) {
+          const delta = time - tracking.lastPosition;
+          // Only count forward playback progress; a seek or a background jump is not listening time.
+          if (delta > 0 && delta <= 3.5) {
+            tracking.listenedSeconds += delta;
+          }
+          tracking.lastPosition = time;
+          const trackDuration = audio.duration || tracking.song.duration || 0;
+          const threshold = trackDuration >= 30 ? Math.min(30, trackDuration / 2) : Number.POSITIVE_INFINITY;
+          if (tracking.listenedSeconds >= threshold && !tracking.recorded && !tracking.recording) {
+            // Keep the submission in flight from being duplicated by subsequent timeupdate events.
+            // Mark it recorded only after the API confirms success so transient failures can retry.
+            void submitListeningHistory(tracking, {
+              playId: tracking.playId,
+              songId: tracking.song.id,
+              title: tracking.song.title,
+              artist: tracking.song.artist,
+              album: tracking.song.album ?? null,
+              genre: tracking.song.genre ?? null,
+              durationSeconds: Math.round(tracking.listenedSeconds),
+              playedAt: new Date().toISOString(),
+            }).catch((error) => {
+              console.warn('[PlaybackContext] Could not record listening history; it will retry during playback:', error);
+            });
+          }
+        } else if (tracking.playId) {
+          tracking.lastPosition = time;
+        }
       }
     };
 
@@ -707,6 +740,16 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     retryCountRef.current = 0;
 
     setCurrentSong(song);
+    listenTrackingRef.current = {
+      song,
+      playId: typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `yimly-${song.id}-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      listenedSeconds: 0,
+      lastPosition: 0,
+      recorded: false,
+      recording: false,
+    };
     setPlaybackError(null);
     setCurrentTime(0);
 

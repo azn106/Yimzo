@@ -11,6 +11,7 @@ import {
   type AlbumRecord,
   ArtistRecord,
   BlockedArtistRecord,
+  ExternalFavoriteRecord,
   DbHandle,
   DownloadJobRecord,
   DownloadTrackJobRecord,
@@ -2807,10 +2808,63 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
   }
 
   async listFavoriteSongIds(userId: number): Promise<number[]> {
-    const res = await this.db.query('SELECT song_id FROM favorites WHERE user_id = $1', [
-      userId,
-    ]);
+    const res = await this.db.query('SELECT song_id FROM favorites WHERE user_id = $1', [userId]);
     return res.rows.map((r) => r.song_id);
+  }
+
+  private mapExternalFavorite(r: any): ExternalFavoriteRecord {
+    return {
+      id: Number(r.id),
+      userId: Number(r.user_id),
+      provider: String(r.provider),
+      externalId: String(r.external_id),
+      title: String(r.title),
+      artist: String(r.artist ?? ''),
+      album: r.album ?? null,
+      artworkUrl: r.artwork_url ?? null,
+      duration: Number(r.duration ?? 0),
+      externalUrl: r.external_url ?? null,
+      metadataJson: r.metadata_json && typeof r.metadata_json === 'object' ? r.metadata_json : null,
+      createdAt: new Date(r.created_at),
+      updatedAt: new Date(r.updated_at),
+    };
+  }
+
+  async listExternalFavorites(userId: number): Promise<ExternalFavoriteRecord[]> {
+    const res = await this.db.query(
+      'SELECT * FROM external_favorites WHERE user_id = $1 ORDER BY created_at DESC, id DESC',
+      [userId],
+    );
+    return res.rows.map((r) => this.mapExternalFavorite(r));
+  }
+
+  async upsertExternalFavorite(params: Omit<ExternalFavoriteRecord, 'id' | 'createdAt' | 'updatedAt'>): Promise<ExternalFavoriteRecord> {
+    const res = await this.db.query(
+      `INSERT INTO external_favorites
+        (user_id, provider, external_id, title, artist, album, artwork_url, duration, external_url, metadata_json)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+       ON CONFLICT (user_id, provider, external_id) DO UPDATE SET
+         title = EXCLUDED.title,
+         artist = EXCLUDED.artist,
+         album = COALESCE(EXCLUDED.album, external_favorites.album),
+         artwork_url = COALESCE(EXCLUDED.artwork_url, external_favorites.artwork_url),
+         duration = CASE WHEN EXCLUDED.duration > 0 THEN EXCLUDED.duration ELSE external_favorites.duration END,
+         external_url = COALESCE(EXCLUDED.external_url, external_favorites.external_url),
+         metadata_json = COALESCE(EXCLUDED.metadata_json, external_favorites.metadata_json),
+         updated_at = NOW()
+       RETURNING *`,
+      [params.userId, params.provider, params.externalId, params.title, params.artist, params.album,
+       params.artworkUrl, params.duration, params.externalUrl, params.metadataJson],
+    );
+    return this.mapExternalFavorite(res.rows[0]);
+  }
+
+  async removeExternalFavorite(userId: number, provider: string, externalId: string): Promise<boolean> {
+    const res = await this.db.query(
+      'DELETE FROM external_favorites WHERE user_id = $1 AND provider = $2 AND external_id = $3',
+      [userId, provider, externalId],
+    );
+    return (res.rowCount ?? 0) > 0;
   }
 
   private mapLibraryEntry(r: any) {
@@ -3329,16 +3383,24 @@ export class PgPipelineRepository implements PipelineRepositoryPort {
   }
 
   async findDownloadTrackJob(trackJobId: string) {
-    const tRes = await this.db.query('SELECT * FROM download_track_jobs WHERE id = $1 LIMIT 1', [
-      trackJobId,
-    ]);
+    const tRes = await this.db.query('SELECT * FROM download_track_jobs WHERE id = $1 LIMIT 1', [trackJobId]);
     const trackRow = tRes.rows[0];
     if (!trackRow) return null;
-    const jobRes = await this.db.query('SELECT * FROM download_jobs WHERE id = $1 LIMIT 1', [
-      trackRow.download_job_id,
-    ]);
+    const jobRes = await this.db.query('SELECT * FROM download_jobs WHERE id = $1 LIMIT 1', [trackRow.download_job_id]);
     if (!jobRes.rows[0]) return null;
     return { job: this.mapJob(jobRes.rows[0]), track: this.mapTrack(trackRow) };
+  }
+
+  async updateDownloadTrackMetadata(trackJobId: string, patch: Record<string, unknown>): Promise<DownloadTrackJobRecord | null> {
+    const res = await this.db.query(
+      `UPDATE download_track_jobs
+       SET metadata = COALESCE(metadata, '{}'::jsonb) || $2::jsonb,
+           updated_at = NOW()
+       WHERE id = $1
+       RETURNING *`,
+      [trackJobId, JSON.stringify(patch)],
+    );
+    return res.rows[0] ? this.mapTrack(res.rows[0]) : null;
   }
 
   async retryDownloadTracks(params: {

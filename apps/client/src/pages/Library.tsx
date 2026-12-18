@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useLocation, useNavigate, useOutletContext, useParams, useSearchParams } from 'react-router-dom';
-import { Search, Play, Disc, Mic, RefreshCw, ChevronRight, ChevronLeft, ArrowLeft, AlertCircle, ListMusic, Trash2, Plus, Check, Loader2, X, Eye, EyeOff, BookmarkCheck } from 'lucide-react';
+import { Search, Play, Download, Mic, RefreshCw, ChevronRight, ChevronLeft, ArrowLeft, AlertCircle, ListMusic, Trash2, Plus, Check, Loader2, X, Eye, EyeOff, BookmarkCheck, BookmarkPlus } from 'lucide-react';
 import type { DiscoveryEntityType, DiscoveryItemDto, LibraryEntryDto } from '../types/catalogue';
 import { Playlist } from '../types';
 import CreatePlaylistModal from '../components/playlist/CreatePlaylistModal';
@@ -11,7 +11,6 @@ import AddSongsModal from '../components/playlist/AddSongsModal';
 import PlaylistsGrid from '../components/playlist/PlaylistsGrid';
 import PlaylistDetailView from '../components/playlist/PlaylistDetailView';
 import JukeboxSongCard from '../components/jukebox/JukeboxSongCard';
-import JukeboxArtistCard from '../components/jukebox/JukeboxArtistCard';
 import JukeboxAlbumCard from '../components/jukebox/JukeboxAlbumCard';
 import JukeboxPlaylistCard from '../components/jukebox/JukeboxPlaylistCard';
 import SafeArtwork from '../components/jukebox/SafeArtwork';
@@ -54,11 +53,21 @@ export default function Library() {
   }, [toast]);
 
   const [discoveryHome, setDiscoveryHome] = useState<DiscoveryHomeData | null>(null);
+  const [recommendedArtists, setRecommendedArtists] = useState<DiscoveryItemDto[]>([]);
+  const [recommendedArtistsLoading, setRecommendedArtistsLoading] = useState(false);
+  const [latestAlbums, setLatestAlbums] = useState<DiscoveryItemDto[]>([]);
+  const [latestAlbumsWarnings, setLatestAlbumsWarnings] = useState<string[]>([]);
+  const [latestAlbumsLoading, setLatestAlbumsLoading] = useState(false);
   const [discoveryLoading, setDiscoveryLoading] = useState(false);
   const [discoverySearch, setDiscoverySearch] = useState<DiscoverySearchData | null>(null);
   const [discoverySearchLoading, setDiscoverySearchLoading] = useState(false);
+  const [artistCatalogueQuery, setArtistCatalogueQuery] = useState('');
+  const [artistCatalogueResults, setArtistCatalogueResults] = useState<DiscoveryItemDto[]>([]);
+  const [artistCatalogueLoading, setArtistCatalogueLoading] = useState(false);
+  const [artistCatalogueError, setArtistCatalogueError] = useState<string | null>(null);
   const [busyDiscoveryKeys, setBusyDiscoveryKeys] = useState<Set<string>>(new Set());
   const [libraryEntries, setLibraryEntries] = useState<LibraryEntryDto[]>([]);
+  const [externalFavoriteKeys, setExternalFavoriteKeys] = useState<Set<string>>(new Set());
   const [showUnavailableEntries, setShowUnavailableEntries] = useState(true);
   
   const [artists, setArtists] = useState<any[]>([]);
@@ -75,7 +84,6 @@ export default function Library() {
   const albumsNextCursorRef = useRef<string | null>(null);
   const loadingMoreAlbumsRef = useRef(false);
   const ALBUMS_PAGE_SIZE = 40;
-  const [activeJumpLetter, setActiveJumpLetter] = useState('#');
   const [entityCardLayout, setEntityCardLayout] = useState<'grid' | 'list'>('grid');
   const [songs, setSongs] = useState<any[]>([]);
   const [songsSort, setSongsSort] = useState<'artist' | 'title' | 'album' | 'recent' | 'oldest' | 'duration'>(() => {
@@ -97,7 +105,7 @@ export default function Library() {
   const loadingMoreSongsRef = useRef(false);
   const SONGS_PAGE_SIZE = 50;
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
-  const [searchResults, setSearchResults] = useState<any[]>([]);
+  const [, setSearchResults] = useState<any[]>([]);
 
   // Detailed view states
   const [selectedArtist, setSelectedArtist] = useState<any | null>(null);
@@ -274,6 +282,7 @@ export default function Library() {
       album: song.album,
       albumId: song.albumId,
       duration: song.duration,
+      genre: song.genre ?? null,
       hasArtwork: song.hasArtwork ?? Boolean(song.artworkUrl),
       artworkPath: song.artworkPath,
       variant: song.variant,
@@ -286,6 +295,7 @@ export default function Library() {
       album: s.album,
       albumId: s.albumId,
       duration: s.duration,
+      genre: s.genre ?? null,
       hasArtwork: s.hasArtwork ?? Boolean(s.artworkUrl),
       artworkPath: s.artworkPath,
       variant: s.variant,
@@ -326,6 +336,7 @@ export default function Library() {
       album: song.album,
       albumId: song.albumId,
       duration: song.duration,
+      genre: song.genre ?? null,
       hasArtwork: song.hasArtwork ?? Boolean(song.artworkUrl),
       artworkPath: song.artworkPath,
       variant: song.variant,
@@ -576,15 +587,138 @@ export default function Library() {
     }
   };
 
+  const loadRecommendedArtists = async () => {
+    setRecommendedArtistsLoading(true);
+    try {
+      const res = await fetch('/api/discovery/recommended-artists?limit=36', { credentials: 'same-origin' });
+      if (!res.ok) throw new Error('Unable to load recommended artists');
+      const payload = await res.json();
+      setRecommendedArtists(Array.isArray(payload?.artists) ? payload.artists : []);
+    } catch (err) {
+      console.error('Recommended artist discovery failed:', err);
+      setRecommendedArtists([]);
+    } finally {
+      setRecommendedArtistsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (tab !== 'artists') return;
+    const query = artistCatalogueQuery.trim();
+    if (!query) {
+      setArtistCatalogueResults([]);
+      setArtistCatalogueError(null);
+      setArtistCatalogueLoading(false);
+      return;
+    }
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      setArtistCatalogueLoading(true);
+      setArtistCatalogueError(null);
+      try {
+        const params = new URLSearchParams({ q: query, type: 'artist' });
+        const response = await fetch(`/api/discovery/search?${params.toString()}`, {
+          credentials: 'same-origin',
+          signal: controller.signal,
+        });
+        if (!response.ok) throw new Error('Artist search is temporarily unavailable.');
+        const payload = await response.json();
+        setArtistCatalogueResults(Array.isArray(payload?.catalogueArtists) ? payload.catalogueArtists : []);
+      } catch (err) {
+        if (controller.signal.aborted) return;
+        setArtistCatalogueResults([]);
+        setArtistCatalogueError(err instanceof Error ? err.message : 'Artist search is temporarily unavailable.');
+      } finally {
+        if (!controller.signal.aborted) setArtistCatalogueLoading(false);
+      }
+    }, 250);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [artistCatalogueQuery, tab]);
+
+  const loadLatestAlbums = async () => {
+    setLatestAlbumsLoading(true);
+    try {
+      const res = await fetch('/api/discovery/latest-albums?limit=48', { credentials: 'same-origin' });
+      if (!res.ok) throw new Error('Unable to load latest albums');
+      const payload = await res.json();
+      setLatestAlbums(Array.isArray(payload?.albums) ? payload.albums : []);
+      setLatestAlbumsWarnings(Array.isArray(payload?.providerWarnings) ? payload.providerWarnings : []);
+    } catch (err) {
+      console.error('Latest album discovery failed:', err);
+      setLatestAlbums([]);
+      setLatestAlbumsWarnings(['External album releases are unavailable right now.']);
+    } finally {
+      setLatestAlbumsLoading(false);
+    }
+  };
+
   const loadLibraryEntries = async () => {
     try {
-      const res = await fetch('/api/library/entries', { credentials: 'same-origin' });
-      if (res.ok) {
-        const payload = await res.json();
+      const [entriesRes, favoritesRes] = await Promise.all([
+        fetch('/api/library/entries', { credentials: 'same-origin' }),
+        fetch('/api/favorites/external', { credentials: 'same-origin' }),
+      ]);
+      if (entriesRes.ok) {
+        const payload = await entriesRes.json();
         setLibraryEntries(Array.isArray(payload?.entries) ? payload.entries : []);
+      }
+      if (favoritesRes.ok) {
+        const payload = await favoritesRes.json();
+        const keys = Array.isArray(payload?.favorites)
+          ? payload.favorites.map((item: any) => `${item.provider}:${item.externalId}`)
+          : [];
+        setExternalFavoriteKeys(new Set(keys));
       }
     } catch {
       // Non-fatal
+    }
+  };
+
+  const handleToggleExternalFavorite = async (item: DiscoveryItemDto) => {
+    const key = `${item.provider}:${item.externalId}`;
+    setBusyDiscoveryKeys(prev => new Set(prev).add(key));
+    try {
+      const isFavorite = externalFavoriteKeys.has(key);
+      const res = await fetch(
+        isFavorite
+          ? `/api/favorites/external/${encodeURIComponent(item.provider)}/${encodeURIComponent(item.externalId)}`
+          : '/api/favorites/external',
+        {
+          method: isFavorite ? 'DELETE' : 'PUT',
+          credentials: 'same-origin',
+          headers: isFavorite ? undefined : { 'Content-Type': 'application/json' },
+          body: isFavorite ? undefined : JSON.stringify({
+            provider: item.provider,
+            externalId: item.externalId,
+            title: item.title,
+            artist: item.artist ?? item.subtitle ?? '',
+            album: item.album ?? null,
+            artworkUrl: item.artworkUrl ?? null,
+            duration: item.duration ?? 0,
+            externalUrl: item.externalUrl ?? null,
+          }),
+        },
+      );
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(payload?.message || 'Unable to update favourites');
+      setExternalFavoriteKeys(prev => {
+        const next = new Set(prev);
+        if (isFavorite) next.delete(key);
+        else next.add(key);
+        return next;
+      });
+      showToast(isFavorite ? `Removed "${item.title}" from favourites.` : `Added "${item.title}" to favourites.`, 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to update favourites', 'error');
+    } finally {
+      setBusyDiscoveryKeys(prev => {
+        const next = new Set(prev);
+        next.delete(key);
+        return next;
+      });
     }
   };
 
@@ -629,7 +763,7 @@ export default function Library() {
     }
   };
 
-  const handleDownloadDiscoveryItem = async (item: DiscoveryItemDto) => {
+  const handleDownloadDiscoveryItem = async (item: DiscoveryItemDto, targetPlaylistId?: number) => {
     const key = `${item.provider}:${item.externalId}`;
     setBusyDiscoveryKeys(prev => new Set(prev).add(key));
     try {
@@ -645,6 +779,7 @@ export default function Library() {
           artist: item.artist ?? item.subtitle ?? '',
           artworkUrl: item.artworkUrl ?? null,
           saveCollectionToLibrary: true,
+          ...(targetPlaylistId ? { targetPlaylistId } : {}),
           tracks: [{
             provider: item.provider,
             externalId: item.externalId,
@@ -664,8 +799,15 @@ export default function Library() {
       if (!res.ok) throw new Error(payload?.message || 'Download request failed');
       const reused = Array.isArray(payload.reusedLocalSongIds) ? payload.reusedLocalSongIds.length : 0;
       const queued = Number(payload.queuedCount ?? 0);
-      if (queued === 0 && reused > 0) {
+      const alreadyQueued = Array.isArray(payload.tracks) && payload.tracks.some((track: any) => track.action === 'already_queued');
+      if (targetPlaylistId && queued === 0 && reused > 0) {
+        showToast(`"${item.title}" was added to the selected playlist.`, 'success');
+      } else if (targetPlaylistId && alreadyQueued && queued === 0) {
+        showToast(`"${item.title}" is already downloading and will be added to the selected playlist when ready.`, 'success');
+      } else if (queued === 0 && reused > 0) {
         showToast(`"${item.title}" already exists locally and was linked cleanly.`, 'success');
+      } else if (targetPlaylistId && queued > 0) {
+        showToast(`Queued "${item.title}". It will be added to the selected playlist when the download is ready.`, 'success');
       } else {
         showToast(`Queued "${item.title}" for download.`, 'success');
       }
@@ -770,6 +912,34 @@ export default function Library() {
         return;
       }
 
+      if (tab === 'artists') {
+        setArtists([]);
+        setHasMoreArtists(false);
+        await Promise.all([loadDiscoveryHome(), loadRecommendedArtists()]);
+        setLoading(false);
+        return;
+      }
+
+      if (tab === 'albums') {
+        setAlbums([]);
+        setHasMoreAlbums(false);
+        await loadLatestAlbums();
+        setLoading(false);
+        return;
+      }
+
+      if (tab === 'songs') {
+        setSongs([]);
+        setHasMoreSongs(false);
+        await loadDiscoveryHome();
+        setLoading(false);
+        return;
+      }
+
+      if (tab === 'playlists') {
+        void loadDiscoveryHome();
+      }
+
       if (tab === 'home') {
         const [songsRes, artistsRes, albumsRes, playlistsRes, favsRes, entriesRes] = await Promise.all([
           fetchWithRetry('/api/songs', 1, 300),
@@ -809,13 +979,7 @@ export default function Library() {
           void loadDiscoveryHome();
         }
       } else {
-        const endpoint =
-          tab === 'artists' ? `/api/artists?limit=${ARTISTS_PAGE_SIZE}` :
-          tab === 'albums' ? `/api/albums?limit=${ALBUMS_PAGE_SIZE}` :
-          tab === 'songs' ? `/api/songs?limit=${SONGS_PAGE_SIZE}&offset=0&${songsSortQuery}` :
-          '/api/playlists';
-
-        const dataRes = await fetchWithRetry(endpoint, 2, 500);
+        const dataRes = await fetchWithRetry('/api/playlists', 2, 500);
         if (!dataRes.ok) {
           if (dataRes.status === 401) {
             clearAuthToken();
@@ -828,53 +992,15 @@ export default function Library() {
             const errJson = await dataRes.json().catch(() => ({}));
             serverError = errJson.error || errJson.message || '';
           }
-          throw new Error(serverError || `Failed to fetch ${tab} catalog (${dataRes.status})`);
+          throw new Error(serverError || 'Failed to fetch playlists (' + dataRes.status + ')');
         }
 
         if (!dataRes.headers.get('content-type')?.includes('application/json')) {
-          throw new Error(`Invalid response format received for ${tab}`);
+          throw new Error('Invalid response format received for playlists');
         }
 
         const data = await dataRes.json();
-
-        if (tab === 'artists') {
-          const rawItems = Array.isArray(data)
-            ? data
-            : (Array.isArray(data?.items) ? data.items : (Array.isArray(data?.artists) ? data.artists : []));
-          const firstPage = rawItems.map((artist: any) => ({
-            ...artist,
-            hasArtwork: Boolean(artist.artistArtworkUrl ?? artist.artworkUrl),
-          }));
-          setArtists(firstPage);
-          artistsNextCursorRef.current = typeof data?.nextCursor === 'string' ? data.nextCursor : null;
-          setHasMoreArtists(Boolean(data?.nextCursor ?? data?.hasMore));
-        } else if (tab === 'albums') {
-          const rawItems = Array.isArray(data)
-            ? data
-            : (Array.isArray(data?.items) ? data.items : (Array.isArray(data?.albums) ? data.albums : []));
-          const firstPage = rawItems.map((album: any) => ({
-            ...album,
-            artist: album.artistName,
-            hasArtwork: Boolean(album.artworkPath || album.artworkUrl),
-          }));
-          setAlbums(firstPage);
-          albumsNextCursorRef.current = typeof data?.nextCursor === 'string' ? data.nextCursor : null;
-          setHasMoreAlbums(Boolean(data?.nextCursor ?? data?.hasMore));
-        } else if (tab === 'songs') {
-          const firstPage = Array.isArray(data?.items) ? data.items : [];
-          setSongs(firstPage);
-          setHasMoreSongs(Number(data?.total) > firstPage.length);
-          songsRequestOffsetRef.current = firstPage.length;
-          try {
-            const favsRes = await fetchWithRetry('/api/favorites', 1, 300);
-            if (favsRes.ok) {
-              const favs = await favsRes.json().catch(() => ({}));
-              if (Array.isArray(favs?.songIds)) setFavoriteIds(new Set(favs.songIds));
-            }
-          } catch {}
-        } else if (tab === 'playlists') {
-          setPlaylists(Array.isArray(data?.playlists) ? data.playlists : []);
-        }
+        setPlaylists(Array.isArray(data?.playlists) ? data.playlists : []);
       }
 
       setLoading(false);
@@ -1009,58 +1135,6 @@ export default function Library() {
     observer.observe(target);
     return () => observer.disconnect();
   }, [tab, hasMoreAlbums, loading, loadingMoreAlbums, albums.length]);
-
-  const jumpKey = (name: string) => {
-    const first = name.trim().charAt(0).toLocaleUpperCase();
-    return /^[A-Z]$/.test(first) ? first : '#';
-  };
-  const jumpItems = tab === 'artists' ? artists : albums;
-  const jumpGroups = new Set(jumpItems.map(item => jumpKey(tab === 'artists' ? item.name : item.title)));
-  const jumpToLetter = async (letter: string) => {
-    setActiveJumpLetter(letter);
-    const getKey = (item: any) => jumpKey(tab === 'artists' ? item.name : item.title);
-    let availableItems = tab === 'artists' ? artists : albums;
-    let cursor = tab === 'artists' ? artistsNextCursorRef.current : albumsNextCursorRef.current;
-    while (cursor && !availableItems.some(item => getKey(item) >= letter)) {
-      const endpoint = tab === 'artists'
-        ? `/api/artists?limit=${ARTISTS_PAGE_SIZE}&cursor=${encodeURIComponent(cursor)}`
-        : `/api/albums?limit=${ALBUMS_PAGE_SIZE}&cursor=${encodeURIComponent(cursor)}`;
-      try {
-        const response = await fetch(endpoint, { credentials: 'same-origin' });
-        if (!response.ok) break;
-        const payload = await response.json();
-        const rawPage = Array.isArray(payload)
-          ? payload
-          : (Array.isArray(payload?.items) ? payload.items : (Array.isArray(payload?.artists) ? payload.artists : Array.isArray(payload?.albums) ? payload.albums : []));
-        if (!rawPage.length) break;
-        cursor = typeof payload?.nextCursor === 'string' ? payload.nextCursor : null;
-        if (tab === 'artists') {
-          const mapped = rawPage.map((artist: any) => ({ ...artist, hasArtwork: Boolean(artist.artistArtworkUrl ?? artist.artworkUrl) }));
-          setArtists(previous => {
-            const ids = new Set(previous.map(item => item.id));
-            return [...previous, ...mapped.filter((item: any) => !ids.has(item.id))];
-          });
-          artistsNextCursorRef.current = cursor;
-          setHasMoreArtists(Boolean(cursor));
-          availableItems = [...availableItems, ...mapped];
-        } else {
-          const mapped = rawPage.map((album: any) => ({ ...album, artist: album.artistName, hasArtwork: Boolean(album.artworkPath || album.artworkUrl) }));
-          setAlbums(previous => {
-            const ids = new Set(previous.map(item => item.id));
-            return [...previous, ...mapped.filter((item: any) => !ids.has(item.id))];
-          });
-          albumsNextCursorRef.current = cursor;
-          setHasMoreAlbums(Boolean(cursor));
-          availableItems = [...availableItems, ...mapped];
-        }
-      } catch (error) {
-        console.error('Failed to jump to catalogue letter:', error);
-        break;
-      }
-    }
-    const item = availableItems.find(entry => getKey(entry) >= letter);
-    if (item) requestAnimationFrame(() => document.getElementById(`library-card-${tab}-${item.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
-  };
 
   const handleDeleteSong = async (song: any) => {
     const songTitle = song.title || 'this song';
@@ -1240,57 +1314,24 @@ export default function Library() {
 
     let cancelled = false;
     const timer = window.setTimeout(async () => {
+      setDiscoverySearchLoading(true);
       try {
-        if (isDiscoverRoute) {
-          setDiscoverySearchLoading(true);
-          const res = await fetch(`/api/discovery/search?q=${encodeURIComponent(query)}`, {
-            credentials: 'same-origin',
-          });
-          if (!cancelled && res.ok) {
-            const payload = await res.json();
-            setDiscoverySearch(payload);
-          }
-          if (!cancelled) setDiscoverySearchLoading(false);
-        }
-
-        const searchRequest = fetch(`/api/songs?query=${encodeURIComponent(query)}&limit=100`, {
+        const res = await fetch('/api/discovery/search?q=' + encodeURIComponent(query), {
           credentials: 'same-origin',
-        }).then(async res => {
-          if (res.ok && res.headers.get('content-type')?.includes('application/json')) {
-            const payload = await res.json();
-            return Array.isArray(payload?.items)
-              ? payload.items.map((song: any) => ({ ...song, type: 'song' }))
-              : [];
-          }
-          return [];
         });
-
-        const playlistRequest = (tab === 'home' || tab === 'playlists')
-          ? fetch('/api/playlists', { credentials: 'same-origin' })
-              .then(async res => res.ok && res.headers.get('content-type')?.includes('application/json')
-                ? (await res.json())?.playlists ?? []
-                : [])
-              .catch(() => [])
-          : Promise.resolve([]);
-
-        const [catalogueResults, accessiblePlaylists] = await Promise.all([searchRequest, playlistRequest]);
-        if (cancelled) return;
-
-        const matchingPlaylists = Array.isArray(accessiblePlaylists)
-          ? accessiblePlaylists
-              .filter((playlist: Playlist) => playlist.name?.toLocaleLowerCase().includes(query.toLocaleLowerCase()))
-              .map((playlist: Playlist) => ({ ...playlist, type: 'playlist' }))
-          : [];
-
-        setSearchResults([
-          ...(Array.isArray(catalogueResults) ? catalogueResults : []),
-          ...matchingPlaylists,
-        ]);
+        if (!cancelled && res.ok) {
+          const payload = await res.json();
+          setDiscoverySearch(payload);
+        } else if (!cancelled) {
+          setDiscoverySearch(null);
+        }
       } catch (err) {
         if (!cancelled) {
-          setDiscoverySearchLoading(false);
-          console.error('Search failed:', err);
+          setDiscoverySearch(null);
+          console.error('External catalogue search failed:', err);
         }
+      } finally {
+        if (!cancelled) setDiscoverySearchLoading(false);
       }
     }, 220);
 
@@ -1298,15 +1339,8 @@ export default function Library() {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [search, tab, isDiscoverRoute]);
+  }, [search]);
 
-  const visibleSearchResults = searchResults.filter((item: any) => {
-    if (tab === 'home') return ['playlist', 'artist', 'album', 'song'].includes(item.type);
-    if (tab === 'playlists') return ['playlist', 'song'].includes(item.type);
-    if (tab === 'artists') return ['artist', 'song'].includes(item.type);
-    if (tab === 'albums') return ['album', 'song'].includes(item.type);
-    return item.type === 'song';
-  });
 
   const triggerScan = async () => {
     try {
@@ -2237,7 +2271,7 @@ export default function Library() {
             <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400" />
             <input 
               type="text" 
-              placeholder={isDiscoverRoute ? 'Search songs, albums, artists, or playlists...' : 'Search playlists, artists, albums, or songs...'}
+              placeholder="Search external songs, albums, and artists..."
               value={search}
               onChange={e => setSearch(e.target.value)}
               className="w-full pl-10 pr-4 py-2.5 bg-[#141622] border border-white/10 rounded-full text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-[var(--accent)] focus:ring-1 focus:ring-[var(--accent)] transition-all"
@@ -2283,8 +2317,8 @@ export default function Library() {
         </div>
       )}
 
-      {/* Unified Discover search results */}
-      {isDiscoverRoute && search.trim() && !loading && !error && (
+      {/* External catalogue search results */}
+      {search.trim() && !loading && !error && (
         <YimlyDiscoverySection
           home={discoveryHome}
           loading={discoveryLoading}
@@ -2296,84 +2330,14 @@ export default function Library() {
           onPlayLocalSong={handlePlayLocalSongById}
           onSaveToLibrary={handleSaveDiscoveryEntry}
           onDownloadItem={handleDownloadDiscoveryItem}
+          availablePlaylists={playlists.filter((playlist) => playlist.canEdit !== false).map((playlist) => ({ id: playlist.id, name: playlist.name }))}
+          onAddToPlaylist={(item, playlistId) => handleDownloadDiscoveryItem(item, playlistId)}
+          externalFavoriteKeys={externalFavoriteKeys}
+          onToggleExternalFavorite={handleToggleExternalFavorite}
         />
       )}
 
-      {/* Local library search results view when searching outside Discover */}
-      {!isDiscoverRoute && search.trim() && !loading && (
-        <div className="space-y-4">
-          <h2 className="text-lg font-bold text-white">Search Results for "{search}"</h2>
-          <div className="min-w-0 w-full overflow-hidden rounded-xl border border-white/[0.06] bg-[#141416]">
-          <table className="w-full table-fixed text-left text-sm">
-              <thead className="hidden border-b border-white/[0.06] bg-[#17171B] text-[11px] font-medium uppercase tracking-wider text-zinc-500 sm:table-header-group">
-                <tr>
-                  <th className="px-5 py-3.5">Type</th>
-                  <th className="px-5 py-3.5">Name / Title</th>
-                  <th className="px-5 py-3.5">Details</th>
-                  <th className="px-5 py-3.5 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-white/5">
-                {visibleSearchResults.map((item: any, idx: number) => (
-                  item.type === 'playlist' ? (
-                    <tr key={`playlist-${item.id}`}>
-                      <td colSpan={4} className="px-3 py-1">
-                        <JukeboxPlaylistCard
-                          playlist={item}
-                          onOpen={() => openPlaylist(item.id)}
-                          layout="list"
-                        />
-                      </td>
-                    </tr>
-                  ) : item.type === 'song' ? (
-                    <tr key={`song-${item.id}`}>
-                      <td colSpan={4} className="px-3">
-                        <JukeboxSongCard
-                          song={item}
-                          {...getSongCardActions(item)}
-                          isCurrent={jukeboxCurrentSong?.id === item.id}
-                          isPlaying={jukeboxCurrentSong?.id === item.id && jukeboxIsPlaying}
-                          onPlay={() => handlePlayInJukebox(item)}
-                          onOpenDetail={() => handleOpenEntityRoute('song', 'local', String(item.id))}
-                          onOpenLyrics={(format) => setEditorState({ isOpen: true, songId: item.id, title: item.title, format })}
-                          artistContent={renderArtistLinks(item)}
-                        />
-                      </td>
-                    </tr>
-                  ) : item.type === 'artist' ? (
-                    <tr key={`artist-${item.id}`}>
-                      <td colSpan={4} className="px-3 py-1">
-                        <JukeboxArtistCard
-                          artist={item}
-                          onOpen={() => openArtist(item.id)}
-                          layout="list"
-                        />
-                      </td>
-                    </tr>
-                  ) : item.type === 'album' ? (
-                    <tr key={`album-${item.id}`}>
-                      <td colSpan={4} className="px-3 py-1">
-                        <JukeboxAlbumCard
-                          album={item}
-                          onOpen={() => openAlbum(item.id)}
-                          layout="list"
-                        />
-                      </td>
-                    </tr>
-                  ) : null
-                ))}
-                {visibleSearchResults.length === 0 && (
-                  <tr>
-                    <td colSpan={4} className="px-5 py-10 text-center text-zinc-500 text-sm">No matching items found.</td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {!loading && !error && !(isDiscoverRoute && search.trim()) && (
+      {!loading && !error && !search.trim() && (
 
         <>
 
@@ -2399,6 +2363,10 @@ export default function Library() {
                     onPlayLocalSong={handlePlayLocalSongById}
                     onSaveToLibrary={handleSaveDiscoveryEntry}
                     onDownloadItem={handleDownloadDiscoveryItem}
+          availablePlaylists={playlists.filter((playlist) => playlist.canEdit !== false).map((playlist) => ({ id: playlist.id, name: playlist.name }))}
+          onAddToPlaylist={(item, playlistId) => handleDownloadDiscoveryItem(item, playlistId)}
+          externalFavoriteKeys={externalFavoriteKeys}
+          onToggleExternalFavorite={handleToggleExternalFavorite}
                   />
                 )}
 
@@ -2541,25 +2509,139 @@ export default function Library() {
                 </div>
               </div>
               {tab === 'artists' && (
-                <div className={entityCardLayout === 'grid' ? 'grid grid-cols-3 justify-center gap-3 pb-4 [@media(orientation:landscape)]:grid-cols-4 sm:grid-cols-[repeat(auto-fill,minmax(140px,180px))] sm:gap-4' : 'flex flex-col gap-2 pb-4'}>
-                  {artists.map(artist => (
-                    <div id={`library-card-artists-${artist.id}`} key={artist.id}>
-                      <JukeboxArtistCard artist={artist} onOpen={() => openArtist(artist.id)} layout={entityCardLayout} artworkVersion={artistArtworkVersions[artist.id] || 0} artworkError={!!artistArtworkErrors[artist.id]} onArtworkError={() => setArtistArtworkErrors(prev => ({ ...prev, [artist.id]: true }))} />
+                <div className="space-y-9 pb-6">
+                  <section className="space-y-4">
+                    <div>
+                      <h2 className="text-xl font-bold text-white">Featured Artists</h2>
+                      <p className="mt-1 text-xs text-zinc-500">Featured external artists from Discover.</p>
                     </div>
-                  ))}
-                  {artists.length === 0 && !loading && <div className="col-span-full py-16 text-center text-zinc-500">No artists found. Run a library scan or configure a directory in Settings.</div>}
+                    <div className={entityCardLayout === 'grid' ? 'grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6' : 'flex flex-col gap-2'}>
+                      {(discoveryHome?.featuredArtists ?? []).map((artist) => (
+                        <button
+                          key={artist.id}
+                          type="button"
+                          onClick={() => handleOpenEntityRoute('artist', artist.provider, artist.externalId)}
+                          className={entityCardLayout === 'grid'
+                            ? 'group flex flex-col items-center rounded-xl border border-white/5 bg-[#141622] p-3 text-center transition hover:border-white/20 hover:bg-[#1A1C2C]'
+                            : 'group flex items-center gap-3 rounded-xl border border-white/5 bg-[#141622] p-2.5 text-left transition hover:border-white/20 hover:bg-[#1A1C2C]'}
+                        >
+                          <SafeArtwork src={artist.artworkUrl} kind="artist" className={entityCardLayout === 'grid' ? 'mb-2.5 aspect-square w-24 rounded-full border border-white/10' : 'h-12 w-12 shrink-0 rounded-full border border-white/10'} iconClassName="h-6 w-6 text-zinc-500" />
+                          <span className="min-w-0">
+                            <span className="block truncate text-sm font-semibold text-white group-hover:text-[var(--accent)]">{artist.title}</span>
+                            <span className="block truncate text-[11px] text-zinc-400">{artist.subtitle || 'Featured Artist'}</span>
+                          </span>
+                        </button>
+                      ))}
+                      {!discoveryLoading && (discoveryHome?.featuredArtists?.length ?? 0) === 0 && (
+                        <p className="col-span-full py-8 text-center text-sm text-zinc-500">Featured artists are unavailable right now.</p>
+                      )}
+                    </div>
+                  </section>
+
+                  <section className="space-y-4">
+                    <div>
+                      <h2 className="text-xl font-bold text-white">Recommended Artists</h2>
+                      <p className="mt-1 text-xs text-zinc-500">External artists selected from your 50 most recent plays, with recent listening weighted more heavily.</p>
+                    </div>
+                    <div className={entityCardLayout === 'grid' ? 'grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6' : 'flex flex-col gap-2'}>
+                      {recommendedArtists.map((artist) => (
+                        <button
+                          key={artist.id}
+                          type="button"
+                          onClick={() => handleOpenEntityRoute('artist', artist.provider, artist.externalId)}
+                          className={entityCardLayout === 'grid'
+                            ? 'group flex flex-col items-center rounded-xl border border-white/5 bg-[#141622] p-3 text-center transition hover:border-white/20 hover:bg-[#1A1C2C]'
+                            : 'group flex items-center gap-3 rounded-xl border border-white/5 bg-[#141622] p-2.5 text-left transition hover:border-white/20 hover:bg-[#1A1C2C]'}
+                        >
+                          <SafeArtwork src={artist.artworkUrl} kind="artist" className={entityCardLayout === 'grid' ? 'mb-2.5 aspect-square w-24 rounded-full border border-white/10' : 'h-12 w-12 shrink-0 rounded-full border border-white/10'} iconClassName="h-6 w-6 text-zinc-500" />
+                          <span className="min-w-0">
+                            <span className="block truncate text-sm font-semibold text-white group-hover:text-[var(--accent)]">{artist.title}</span>
+                            <span className="block truncate text-[11px] text-zinc-400">{artist.subtitle || 'Recommended Artist'}</span>
+                          </span>
+                        </button>
+                      ))}
+                      {recommendedArtistsLoading && <p className="col-span-full py-8 text-center text-sm text-zinc-500">Finding artists based on your listening…</p>}
+                      {!recommendedArtistsLoading && recommendedArtists.length === 0 && (
+                        <p className="col-span-full py-8 text-center text-sm text-zinc-500">Play some music to build your personalised artist recommendations.</p>
+                      )}
+                    </div>
+                  </section>
+
+                  <section className="space-y-4">
+                    <div>
+                      <h2 className="text-xl font-bold text-white">All Artists</h2>
+                      <p className="mt-1 text-xs text-zinc-500">Search the external artist catalogue. Artists already in your library remain visible and are marked Saved.</p>
+                    </div>
+                    <label className="relative block max-w-xl">
+                      <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
+                      <input
+                        type="search"
+                        value={artistCatalogueQuery}
+                        onChange={(event) => setArtistCatalogueQuery(event.target.value)}
+                        placeholder="Search artists…"
+                        aria-label="Search external artists"
+                        className="w-full rounded-xl border border-white/10 bg-[#141622] py-3 pl-10 pr-4 text-sm text-white outline-none placeholder:text-zinc-500 focus:border-[var(--accent)]"
+                      />
+                    </label>
+                    <div className={entityCardLayout === 'grid' ? 'grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6' : 'flex flex-col gap-2'}>
+                      {artistCatalogueResults.map((artist) => (
+                        <button
+                          key={artist.id}
+                          type="button"
+                          onClick={() => handleOpenEntityRoute('artist', artist.provider, artist.externalId)}
+                          className={entityCardLayout === 'grid'
+                            ? 'group flex flex-col items-center rounded-xl border border-white/5 bg-[#141622] p-3 text-center transition hover:border-white/20 hover:bg-[#1A1C2C]'
+                            : 'group flex items-center gap-3 rounded-xl border border-white/5 bg-[#141622] p-2.5 text-left transition hover:border-white/20 hover:bg-[#1A1C2C]'}
+                        >
+                          <SafeArtwork src={artist.artworkUrl} kind="artist" className={entityCardLayout === 'grid' ? 'mb-2.5 aspect-square w-24 rounded-full border border-white/10' : 'h-12 w-12 shrink-0 rounded-full border border-white/10'} iconClassName="h-6 w-6 text-zinc-500" />
+                          <span className="min-w-0">
+                            <span className="block truncate text-sm font-semibold text-white group-hover:text-[var(--accent)]">{artist.title}</span>
+                            <span className="block truncate text-[11px] text-zinc-400">{artist.inLibrary ? 'Saved in your library' : artist.subtitle || 'External artist'}</span>
+                          </span>
+                        </button>
+                      ))}
+                      {artistCatalogueLoading && <p className="col-span-full py-8 text-center text-sm text-zinc-500">Searching external artists…</p>}
+                      {!artistCatalogueLoading && artistCatalogueQuery.trim() && artistCatalogueResults.length === 0 && !artistCatalogueError && <p className="col-span-full py-8 text-center text-sm text-zinc-500">No matching external artists found.</p>}
+                      {artistCatalogueError && <p className="col-span-full py-8 text-center text-sm text-rose-300">{artistCatalogueError}</p>}
+                      {!artistCatalogueQuery.trim() && <p className="col-span-full py-8 text-center text-sm text-zinc-500">Search for any artist to browse the external catalogue.</p>}
+                    </div>
+                  </section>
                 </div>
               )}
               {tab === 'albums' && (
-                <div className={entityCardLayout === 'grid' ? 'grid grid-cols-3 justify-center gap-3 pb-4 [@media(orientation:landscape)]:grid-cols-4 sm:grid-cols-[repeat(auto-fill,minmax(140px,180px))] sm:gap-4' : 'flex flex-col gap-2 pb-4'}>
-                  {albums.map(album => (
-                    <div id={`library-card-albums-${album.id}`} key={album.id}>
-                      <JukeboxAlbumCard album={album} onOpen={() => openAlbum(album.id)} layout={entityCardLayout} />
-                    </div>
-                  ))}
-                  {albums.length === 0 && !loading && <div className="col-span-full py-16 text-center text-zinc-500">No albums found in media library.</div>}
+                <div className="space-y-4 pb-6">
+                  <div>
+                    <h2 className="text-xl font-bold text-white">Latest Albums</h2>
+                    <p className="mt-1 text-xs text-zinc-500">New releases from the external music catalogue.</p>
+                  </div>
+                  {latestAlbumsWarnings.length > 0 && <div className="rounded-xl border border-amber-500/20 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">{latestAlbumsWarnings.join(' ')}</div>}
+                  <div className={entityCardLayout === 'grid' ? 'grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6' : 'flex flex-col gap-2'}>
+                    {latestAlbums.map((album) => {
+                      const key = album.provider + ':' + album.externalId;
+                      const busy = busyDiscoveryKeys.has(key);
+                      return (
+                        <div key={album.id} className="group rounded-xl border border-white/5 bg-[#141622] p-3 transition hover:border-white/20">
+                          <button type="button" onClick={() => handleOpenEntityRoute('album', album.provider, album.externalId)} className={entityCardLayout === 'grid' ? 'block w-full text-left' : 'flex w-full items-center gap-3 text-left'}>
+                            <SafeArtwork src={album.artworkUrl} kind="album" className={entityCardLayout === 'grid' ? 'mb-2.5 aspect-square w-full rounded-lg border border-white/10' : 'h-16 w-16 shrink-0 rounded-lg border border-white/10'} iconClassName="h-7 w-7 text-zinc-500" />
+                            <span className="min-w-0">
+                              <span className="block truncate text-sm font-semibold text-white group-hover:text-[var(--accent)]">{album.title}</span>
+                              <span className="block truncate text-xs text-zinc-400">{album.artist || album.subtitle}</span>
+                              {album.releaseYear ? <span className="block text-[11px] text-zinc-500">{album.releaseYear}</span> : null}
+                            </span>
+                          </button>
+                          <button type="button" disabled={busy || album.inLibrary} onClick={() => void handleSaveDiscoveryEntry(album)} className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-2.5 py-1.5 text-xs font-medium text-zinc-200 hover:border-white/25 disabled:opacity-50">
+                            {album.inLibrary ? <BookmarkCheck className="h-3.5 w-3.5 text-[var(--accent)]" /> : <BookmarkPlus className="h-3.5 w-3.5" />}
+                            {album.inLibrary ? 'Saved' : 'Save album'}
+                          </button>
+                        </div>
+                      );
+                    })}
+                    {latestAlbumsLoading && <p className="col-span-full py-10 text-center text-sm text-zinc-500">Loading latest releases…</p>}
+                    {!latestAlbumsLoading && latestAlbums.length === 0 && <p className="col-span-full py-10 text-center text-sm text-zinc-500">No external album releases are available right now.</p>}
+                  </div>
                 </div>
               )}
+
             </section>
           )}
           {tab === 'artists' && hasMoreArtists && <div ref={artistsLoadMoreRef} className="flex min-h-16 items-center justify-center py-5 text-sm text-zinc-500" aria-live="polite">{loadingMoreArtists ? 'Loading more artists…' : 'Scroll for more artists'}</div>}
@@ -2567,105 +2649,109 @@ export default function Library() {
           {tab === 'albums' && hasMoreAlbums && <div ref={albumsLoadMoreRef} className="flex min-h-16 items-center justify-center py-5 text-sm text-zinc-500" aria-live="polite">{loadingMoreAlbums ? 'Loading more albums…' : 'Scroll for more albums'}</div>}
           {tab === 'albums' && !hasMoreAlbums && albums.length > 0 && <div className="py-5 text-center text-xs text-zinc-600">All albums loaded</div>}
 
-          {(tab === 'artists' || tab === 'albums') && (
-            <nav aria-label="Jump to artist or album letter" className="fixed right-1 top-[46%] z-30 flex max-h-[90vh] -translate-y-1/2 flex-col items-center overflow-y-auto rounded-full border border-white/10 bg-[#11121c]/90 px-1 py-1.5 shadow-lg backdrop-blur sm:right-3 sm:px-1.5 xl:right-[354px]">
-              {['#', ...["A","B","C","D","E","F","G","H","I","J","K","L","M","N","O","P","Q","R","S","T","U","V","W","X","Y","Z"]].map(letter => (
-                <button key={letter} type="button" onClick={() => jumpToLetter(letter)}
-                  disabled={!jumpGroups.has(letter) && !(tab === 'artists' ? hasMoreArtists : hasMoreAlbums)}
-                  className={`flex h-[clamp(14px,1.85vh,20px)] w-5 items-center justify-center rounded-full text-[10px] font-semibold transition-colors sm:w-6 sm:text-[11px] ${activeJumpLetter === letter ? 'bg-[var(--accent)] text-white' : jumpGroups.has(letter) ? 'text-zinc-300 hover:bg-white/10 hover:text-white' : 'cursor-default text-zinc-700'}`}
-                  aria-label={`Jump to ${letter === '#' ? 'numbers and symbols' : letter}`}>{letter}</button>
-              ))}
-            </nav>
-          )}
-
-          {/* Songs List — clean, borderless styling matching the Jukebox rows */}
+          {/* External chart songs */}
           {tab === 'songs' && (
-            <div className="min-w-0">
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 className="text-sm font-semibold text-white">All Songs</h2>
-                  <p className="mt-0.5 text-xs text-zinc-500">Sorted across the full catalogue before loading each page.</p>
-                </div>
-                <label className="flex items-center gap-2 text-xs text-zinc-400">
-                  <span>Sort by</span>
-                  <select
-                    value={songsSort}
-                    onChange={e => {
-                      const nextSort = e.target.value as typeof songsSort;
-                      window.localStorage.setItem('yimly-songs-sort', nextSort);
-                      setSongsSort(nextSort);
-                      document.querySelector('main')?.scrollTo({ top: 0, behavior: 'auto' });
-                    }}
-                    className="rounded-xl border border-white/10 bg-[#141622] px-3 py-2 text-sm text-white outline-none transition focus:border-[var(--accent)]"
-                    aria-label="Sort songs"
-                  >
-                    <option value="artist">Artist A–Z</option>
-                    <option value="title">Title A–Z</option>
-                    <option value="album">Album</option>
-                    <option value="recent">Recently added</option>
-                    <option value="oldest">Oldest added</option>
-                    <option value="duration">Duration</option>
-                  </select>
-                </label>
+            <section className="space-y-4">
+              <div>
+                <h2 className="text-xl font-bold text-white">Charts & Hits</h2>
+                <p className="mt-1 text-xs text-zinc-500">Popular external tracks. Download a track to add it to your playable collection.</p>
               </div>
-              <div className="divide-y divide-white/[0.04]">
-                {songs.map((song, idx) => {
-                  const isCurrent = jukeboxCurrentSong?.id === song.id;
-                  const isThisPlaying = isCurrent && jukeboxIsPlaying;
-
+              <div className="divide-y divide-white/5 rounded-2xl border border-white/10 bg-[#12131C]">
+                {(discoveryHome?.trendingTracks ?? []).map((item) => {
+                  const key = item.provider + ':' + item.externalId;
+                  const busy = busyDiscoveryKeys.has(key);
+                  const vis = getCatalogueStateVisual(item.state);
                   return (
-                    <JukeboxSongCard
-                      key={song.id}
-                      song={song}
-                          {...getSongCardActions(song)}
-                      isCurrent={isCurrent}
-                      isPlaying={isThisPlaying}
-                      onPlay={() => handlePlayInJukebox(song, songs, idx)}
-                      onOpenDetail={() => handleOpenEntityRoute('song', 'local', String(song.id))}
-                      onOpenLyrics={(format) => setEditorState({ isOpen: true, songId: song.id, title: song.title, format })}
-                      artistContent={renderArtistLinks(song)}
-                    >
-                      </JukeboxSongCard>
+                    <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 hover:bg-white/[0.02]">
+                      <div className="flex min-w-0 flex-1 items-center gap-3">
+                        <SafeArtwork src={item.artworkUrl} kind="song" className="h-12 w-12 shrink-0 rounded-lg border border-white/10" iconClassName="h-5 w-5 text-zinc-500" />
+                        <div className="min-w-0 flex-1">
+                          <button type="button" onClick={() => handleOpenEntityRoute('song', item.provider, item.externalId)} className="block max-w-full truncate text-left text-sm font-semibold text-white hover:underline">{item.title}</button>
+                          <p className="truncate text-xs text-zinc-400">{item.artist || item.subtitle}{item.album ? ' · ' + item.album : ''}</p>
+                          <span className={'mt-1 inline-flex items-center gap-1.5 text-[11px] font-medium ' + vis.textClass}>
+                            <span className={'h-1.5 w-1.5 rounded-full ' + vis.dotClass} />
+                            {vis.label}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2">
+                        {item.localSongId && vis.isPlayable ? (
+                          <button type="button" onClick={() => handlePlayLocalSongById(item.localSongId!)} className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[var(--accent-hover)]"><Play className="h-3.5 w-3.5 fill-current" />Play</button>
+                        ) : (
+                          <>
+                            <button type="button" disabled={busy || item.inLibrary} onClick={() => void handleSaveDiscoveryEntry(item)} className="inline-flex items-center gap-1 rounded-lg border border-white/10 px-2.5 py-1.5 text-xs font-medium text-zinc-200 hover:border-white/25 disabled:opacity-50">
+                              {item.inLibrary ? <BookmarkCheck className="h-3.5 w-3.5 text-[var(--accent)]" /> : <BookmarkPlus className="h-3.5 w-3.5" />}
+                              <span>{item.inLibrary ? 'Saved' : 'Save'}</span>
+                            </button>
+                            <button type="button" disabled={busy || vis.isActive} onClick={() => void handleDownloadDiscoveryItem(item)} className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[var(--accent-hover)] disabled:opacity-50">
+                              {busy || vis.isActive ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
+                              {vis.isActive ? vis.label : 'Download'}
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
                   );
-              })}
-                {songs.length === 0 && (
-                  <div className="py-12 text-center text-sm text-zinc-500">No songs found in library.</div>
-                )}
+                })}
+                {discoveryLoading && <div className="py-10 text-center text-sm text-zinc-500">Loading external charts…</div>}
+                {!discoveryLoading && (discoveryHome?.trendingTracks?.length ?? 0) === 0 && <div className="py-10 text-center text-sm text-zinc-500">No chart tracks are available right now.</div>}
               </div>
-              {hasMoreSongs && !search.trim() && (
-                <div ref={songsLoadMoreRef} className="flex min-h-16 items-center justify-center py-5 text-sm text-zinc-500" aria-live="polite">
-                  {loadingMoreSongs ? 'Loading more songs…' : 'Scroll for more songs'}
-                </div>
-              )}
-              {!hasMoreSongs && songs.length > 0 && (
-                <div className="py-5 text-center text-xs text-zinc-600">All songs loaded</div>
-              )}
-            </div>
+            </section>
           )}
 
           {/* Playlists Grid */}
           {tab === 'playlists' && (
-            <PlaylistsGrid
-              playlists={playlists}
-              currentUser={user}
-              onOpenPlaylist={openPlaylist}
-              onCreateNew={() => setIsCreatePlaylistOpen(true)}
-              onEdit={(playlist) => {
-                setActiveModalPlaylist(playlist);
-                setIsEditPlaylistOpen(true);
-              }}
-              onShare={(playlist) => {
-                setActiveModalPlaylist(playlist);
-                setIsSharePlaylistOpen(true);
-              }}
-              onDuplicate={handleDuplicatePlaylist}
-              onClear={handleClearPlaylist}
-              onDelete={handleDeletePlaylist}
-              onCoverUpload={handleCoverUpload}
-              onCoverRemove={handleCoverRemove}
-              onPlayAll={handlePlayAll}
-              layout="grid"
-            />
+            <div className="space-y-10">
+              <PlaylistsGrid
+                playlists={playlists}
+                currentUser={user}
+                onOpenPlaylist={openPlaylist}
+                onCreateNew={() => setIsCreatePlaylistOpen(true)}
+                onEdit={(playlist) => {
+                  setActiveModalPlaylist(playlist);
+                  setIsEditPlaylistOpen(true);
+                }}
+                onShare={(playlist) => {
+                  setActiveModalPlaylist(playlist);
+                  setIsSharePlaylistOpen(true);
+                }}
+                onDuplicate={handleDuplicatePlaylist}
+                onClear={handleClearPlaylist}
+                onDelete={handleDeletePlaylist}
+                onCoverUpload={handleCoverUpload}
+                onCoverRemove={handleCoverRemove}
+                onPlayAll={handlePlayAll}
+                layout="grid"
+              />
+
+              <section className="space-y-4">
+                <div>
+                  <h2 className="text-xl font-bold text-white">Discover Playlists</h2>
+                  <p className="mt-1 text-xs text-zinc-500">External playlists you can save to your catalogue.</p>
+                </div>
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
+                  {(discoveryHome?.curatedPlaylists ?? []).map((item) => {
+                    const key = item.provider + ':' + item.externalId;
+                    const busy = busyDiscoveryKeys.has(key);
+                    return (
+                      <div key={item.id} className="rounded-xl border border-white/5 bg-[#141622] p-3 transition hover:border-white/20">
+                        <button type="button" onClick={() => handleOpenEntityRoute('playlist', item.provider, item.externalId)} className="block w-full text-left">
+                          <SafeArtwork src={item.artworkUrl} kind="playlist" className="mb-2.5 aspect-square w-full rounded-lg border border-white/10" iconClassName="h-7 w-7 text-zinc-500" />
+                          <span className="block truncate text-sm font-semibold text-white">{item.title}</span>
+                          <span className="block truncate text-xs text-zinc-400">{item.subtitle || 'Curated Playlist'}</span>
+                        </button>
+                        <button type="button" disabled={busy || item.inLibrary} onClick={() => void handleSaveDiscoveryEntry(item)} className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-2.5 py-1.5 text-xs font-medium text-zinc-200 hover:border-white/25 disabled:opacity-50">
+                          {item.inLibrary ? <BookmarkCheck className="h-3.5 w-3.5 text-[var(--accent)]" /> : <BookmarkPlus className="h-3.5 w-3.5" />}
+                          {item.inLibrary ? 'Saved' : 'Save playlist'}
+                        </button>
+                      </div>
+                    );
+                  })}
+                  {discoveryLoading && <p className="col-span-full py-8 text-center text-sm text-zinc-500">Loading external playlists…</p>}
+                  {!discoveryLoading && (discoveryHome?.curatedPlaylists?.length ?? 0) === 0 && <p className="col-span-full py-8 text-center text-sm text-zinc-500">No external playlists are available right now.</p>}
+                </div>
+              </section>
+            </div>
           )}
         </>
       )}

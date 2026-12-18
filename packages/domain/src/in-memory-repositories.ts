@@ -1808,6 +1808,40 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
     return this.store.data.favorites.filter((f) => f.userId === userId).map((f) => f.songId);
   }
 
+  async listExternalFavorites(userId: number) {
+    return this.store.data.externalFavorites
+      .filter((entry) => entry.userId === userId)
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.id - a.id)
+      .map((entry) => structuredClone(entry));
+  }
+
+  async upsertExternalFavorite(params: Omit<import('@yimsta/db').ExternalFavoriteRecord, 'id' | 'createdAt' | 'updatedAt'>) {
+    const now = new Date();
+    const existing = this.store.data.externalFavorites.find((entry) =>
+      entry.userId === params.userId && entry.provider === params.provider && entry.externalId === params.externalId
+    );
+    if (existing) {
+      Object.assign(existing, params, { updatedAt: now });
+      return structuredClone(existing);
+    }
+    const created = {
+      ...structuredClone(params),
+      id: this.store.data.counters.externalFavorite++,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.store.data.externalFavorites.push(created);
+    return structuredClone(created);
+  }
+
+  async removeExternalFavorite(userId: number, provider: string, externalId: string): Promise<boolean> {
+    const before = this.store.data.externalFavorites.length;
+    this.store.data.externalFavorites = this.store.data.externalFavorites.filter((entry) =>
+      !(entry.userId === userId && entry.provider === provider && entry.externalId === externalId)
+    );
+    return before !== this.store.data.externalFavorites.length;
+  }
+
   async listLibraryEntries(userId: number) {
     return this.store.data.libraryEntries
       .filter((entry) => entry.userId === userId)
@@ -2159,6 +2193,14 @@ export class InMemoryPipelineRepository implements PipelineRepositoryPort {
     const job = this.store.data.downloadJobs.find((j) => j.id === track.downloadJobId);
     if (!job) return null;
     return { job, track };
+  }
+
+  async updateDownloadTrackMetadata(trackJobId: string, patch: Record<string, unknown>) {
+    const track = this.store.data.downloadTrackJobs.find((t) => t.id === trackJobId);
+    if (!track) return null;
+    track.metadata = { ...(track.metadata ?? {}), ...structuredClone(patch) };
+    track.updatedAt = new Date();
+    return structuredClone(track);
   }
 
   async retryDownloadTracks(params: {

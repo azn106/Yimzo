@@ -10,6 +10,7 @@ import type {
 import type {
   DownloadTrackJobRecord,
   LibraryEntryRecord,
+  ListenEventRecord,
 } from '@yimsta/db';
 import { isValidArtworkUrl, normalizeSearchText } from '@yimsta/shared';
 import type { CatalogService, CatalogRepositoryPort } from './catalog-service.js';
@@ -457,6 +458,147 @@ export class CatalogueDiscoveryService {
     });
   }
 
+  async getLatestAlbums(
+    userId: number,
+    options?: { blockedArtists?: Set<string>; limit?: number },
+  ): Promise<{ albums: DiscoveryItemDto[]; providerWarnings: string[]; cachedAt: string }> {
+    const limit = Math.max(1, Math.min(options?.limit ?? 48, 60));
+    const overlay = await this.getUserOverlayData(userId);
+    const cacheKey = 'discovery:latest-albums:v1';
+    let cached = this.getCached<{ albums: DiscoveryItemDto[]; providerWarnings: string[]; cachedAt: string }>(cacheKey);
+    if (!cached) {
+      const providerWarnings: string[] = [];
+      let rawAlbums: DiscoveryItemDto[] = [];
+      try {
+        const releases = await this.fetchJson('https://api.deezer.com/editorial/0/releases?limit=' + limit);
+        if (releases?.error) throw new Error('Deezer refused the latest releases request');
+        rawAlbums = (Array.isArray(releases?.data) ? releases.data : [])
+          .map((row: any) => this.mapDeezerAlbum(row))
+          .filter((item: DiscoveryItemDto | null): item is DiscoveryItemDto => Boolean(item));
+      } catch {
+        providerWarnings.push('Deezer latest releases are temporarily unavailable.');
+      }
+      if (rawAlbums.length === 0) {
+        try {
+          const chart = await this.fetchJson('https://api.deezer.com/chart/0/albums?limit=' + limit);
+          if (chart?.error) throw new Error('Deezer refused the album chart request');
+          rawAlbums = (Array.isArray(chart?.data) ? chart.data : [])
+            .map((row: any) => this.mapDeezerAlbum(row))
+            .filter((item: DiscoveryItemDto | null): item is DiscoveryItemDto => Boolean(item));
+          if (rawAlbums.length > 0) providerWarnings.push('Showing popular albums while latest releases are unavailable.');
+        } catch {
+          providerWarnings.push('No external album catalogue is available right now.');
+        }
+      }
+      cached = { albums: rawAlbums, providerWarnings, cachedAt: new Date().toISOString() };
+      if (rawAlbums.length > 0) this.setCached(cacheKey, cached, 60 * 60 * 1000);
+    }
+    return {
+      albums: this.filterBlockedEntities(cached.albums, options?.blockedArtists)
+        .slice(0, limit)
+        .map((item) => this.annotateEntityItem(item, overlay)),
+      providerWarnings: cached.providerWarnings,
+      cachedAt: cached.cachedAt,
+    };
+  }
+
+  async getRecommendedArtists(
+    userId: number,
+    options?: { blockedArtists?: Set<string>; limit?: number },
+  ): Promise<{ artists: DiscoveryItemDto[]; basedOn: number; cachedAt: string }> {
+    const limit = Math.max(1, Math.min(options?.limit ?? 36, 48));
+    const listens: ListenEventRecord[] = this.catalogRepo.listListenEvents
+      ? await this.catalogRepo.listListenEvents(userId)
+      : [];
+    const recent = [...listens]
+      .sort((a, b) => b.playedAt.getTime() - a.playedAt.getTime())
+      .slice(0, 50);
+    if (recent.length === 0) {
+      return { artists: [], basedOn: 0, cachedAt: new Date().toISOString() };
+    }
+
+    const now = Date.now();
+    const seedScores = new Map<string, { name: string; score: number; playedAt: number }>();
+    for (const listen of recent) {
+      const name = String(listen.artist ?? '').trim();
+      const key = normalizeSearchText(name);
+      if (!key) continue;
+      const playedAt = listen.playedAt.getTime();
+      const ageDays = Math.max(0, (now - playedAt) / 86_400_000);
+      const weight = Math.pow(0.5, ageDays / 45);
+      const previous = seedScores.get(key);
+      if (previous) {
+        previous.score += weight;
+        previous.playedAt = Math.max(previous.playedAt, playedAt);
+      } else {
+        seedScores.set(key, { name, score: weight, playedAt });
+      }
+    }
+
+    const seeds = [...seedScores.entries()]
+      .sort((a, b) => b[1].score - a[1].score || b[1].playedAt - a[1].playedAt)
+      .slice(0, 15);
+    const excluded = new Set(seedScores.keys());
+    const relatedBySeed: Array<{ seedKey: string; weight: number; items: DiscoveryItemDto[] }> = [];
+
+    // Keep provider traffic bounded while allowing several listening-history seeds.
+    for (let offset = 0; offset < seeds.length; offset += 4) {
+      const batch = seeds.slice(offset, offset + 4);
+      const results = await Promise.allSettled(batch.map(async ([seedKey, seed]) => {
+        const cacheKey = 'discovery:related-artists:' + seedKey;
+        const cachedItems = this.getCached<DiscoveryItemDto[]>(cacheKey);
+        let items: DiscoveryItemDto[];
+        if (cachedItems) {
+          items = cachedItems;
+        } else {
+          const search = await this.fetchJson(
+            'https://api.deezer.com/search/artist?q=' + encodeURIComponent(seed.name) + '&limit=8',
+          );
+          if (search?.error) throw new Error('Deezer refused the artist search request');
+          const exact = (Array.isArray(search?.data) ? search.data : []).find(
+            (row: any) => normalizeSearchText(String(row?.name ?? '')) === seedKey,
+          );
+          if (!exact?.id) return { seedKey, weight: seed.score, items: [] as DiscoveryItemDto[] };
+          const related = await this.fetchJson(
+            'https://api.deezer.com/artist/' + encodeURIComponent(String(exact.id)) + '/related?limit=20',
+          );
+          if (related?.error) throw new Error('Deezer refused the related artists request');
+          items = (Array.isArray(related?.data) ? related.data : [])
+            .map((row: any) => this.mapDeezerArtist(row))
+            .filter((item: DiscoveryItemDto | null): item is DiscoveryItemDto => Boolean(item));
+          this.setCached(cacheKey, items, 7 * 24 * 60 * 60 * 1000);
+        }
+        return { seedKey, weight: seed.score, items };
+      }));
+      for (const result of results) {
+        if (result.status === 'fulfilled') relatedBySeed.push(result.value);
+      }
+    }
+
+    const ranked = new Map<string, { item: DiscoveryItemDto; score: number; appearances: number; popularity: number }>();
+    for (const group of relatedBySeed) {
+      for (const item of group.items) {
+        const key = normalizeSearchText(item.title);
+        if (!key || excluded.has(key) || this.isArtistBlocked(item.title, options?.blockedArtists)) continue;
+        const popularity = Number(String(item.subtitle ?? '').replace(/[^0-9]/g, '')) || 0;
+        const current = ranked.get(item.externalId);
+        if (current) {
+          current.score += group.weight;
+          current.appearances += 1;
+          current.popularity = Math.max(current.popularity, popularity);
+        } else {
+          ranked.set(item.externalId, { item, score: group.weight, appearances: 1, popularity });
+        }
+      }
+    }
+
+    const artists = [...ranked.values()]
+      .sort((a, b) => b.score - a.score || b.appearances - a.appearances || b.popularity - a.popularity || a.item.title.localeCompare(b.item.title))
+      .slice(0, limit)
+      .map(({ item }) => item);
+    return { artists, basedOn: recent.length, cachedAt: new Date().toISOString() };
+  }
+
   async getDiscoveryHome(
     userId: number,
     options?: { blockedArtists?: Set<string> },
@@ -602,28 +744,6 @@ export class CatalogueDiscoveryService {
   }> {
     const trimmed = query.trim();
     const overlay = await this.getUserOverlayData(userId);
-    const needle = normalizeSearchText(trimmed);
-
-    const localSongs = trimmed
-      ? overlay.localSongs.filter((song) =>
-          normalizeSearchText(`${song.title} ${song.artist} ${song.album ?? ''}`).includes(needle),
-        ).slice(0, 25)
-      : [];
-
-    const localArtists = trimmed
-      ? overlay.localArtists
-          .filter((artist) => normalizeSearchText(artist.name).includes(needle))
-          .slice(0, 12)
-          .map((artist) => this.catalogService.toArtistDto(artist))
-      : [];
-
-    const artistById = new Map(overlay.localArtists.map((a) => [a.id, a]));
-    const localAlbums = trimmed
-      ? overlay.localAlbums
-          .filter((alb) => normalizeSearchText(`${alb.title} ${alb.artistName}`).includes(needle))
-          .slice(0, 12)
-          .map((alb) => this.catalogService.toAlbumDto(alb, artistById.get(alb.artistId) ?? null))
-      : [];
 
     if (!trimmed) {
       return {
@@ -719,9 +839,10 @@ export class CatalogueDiscoveryService {
     }
 
     return {
-      localSongs: localSongs.filter((song) => !this.isArtistBlocked(song.artist, options?.blockedArtists)),
-      localArtists: localArtists.filter((artist) => !this.isArtistBlocked(artist.name, options?.blockedArtists)),
-      localAlbums: localAlbums.filter((album) => !this.isArtistBlocked(album.artistName, options?.blockedArtists)),
+      // Search is an external catalogue experience; local media is managed separately.
+      localSongs: [],
+      localArtists: [],
+      localAlbums: [],
       catalogueSongs: this.filterBlockedSongs(cachedExt.songs, options?.blockedArtists).map((item) =>
         this.annotateSongItem(item, overlay),
       ),
@@ -1390,6 +1511,11 @@ export class CatalogueDiscoveryService {
     const overlay = await this.getUserOverlayData(params.userId);
     const { input } = params;
 
+    if (input.targetPlaylistId) {
+      const target = await this.catalogRepo.getPlaylistWithSongs(input.targetPlaylistId, params.userId);
+      if (!target) throw new Error('Target playlist not found or access denied');
+    }
+
     if (input.saveCollectionToLibrary && this.catalogRepo.upsertLibraryEntry) {
       await this.catalogRepo.upsertLibraryEntry({
         userId: params.userId,
@@ -1424,6 +1550,7 @@ export class CatalogueDiscoveryService {
       spotifyUrl?: string;
       youtubeUrl?: string;
       provenance?: string;
+      metadata?: Record<string, unknown>;
     }> = [];
 
     for (const track of input.tracks) {
@@ -1476,6 +1603,18 @@ export class CatalogueDiscoveryService {
         overlay.latestTrackJobs,
       );
       if (activeDownload && ['queued', 'downloading', 'processing'].includes(activeDownload.status)) {
+        if (input.targetPlaylistId && this.pipelineRepo.updateDownloadTrackMetadata) {
+          const updatedTrack = await this.pipelineRepo.updateDownloadTrackMetadata(activeDownload.id, {
+            targetPlaylistId: input.targetPlaylistId,
+            externalProvider: track.provider ?? input.provider,
+            externalId: track.externalId ?? null,
+          });
+          // If completion raced with this request, the persisted song can be
+          // attached immediately; otherwise the worker attaches it at ready.
+          if (updatedTrack?.status === 'ready' && updatedTrack.songId) {
+            await this.catalogRepo.addSongsToPlaylist(input.targetPlaylistId, params.userId, [updatedTrack.songId]);
+          }
+        }
         trackActions.push({
           title: track.title,
           artist: track.artist,
@@ -1498,12 +1637,27 @@ export class CatalogueDiscoveryService {
         spotifyUrl: track.spotifyUrl ?? undefined,
         youtubeUrl: track.youtubeUrl ?? undefined,
         provenance: track.provider ?? input.provider,
+        metadata: input.targetPlaylistId
+          ? {
+              targetPlaylistId: input.targetPlaylistId,
+              externalProvider: track.provider ?? input.provider,
+              externalId: track.externalId ?? null,
+            }
+          : undefined,
       });
       trackActions.push({
         title: track.title,
         artist: track.artist,
         action: 'queued',
       });
+    }
+
+    if (input.targetPlaylistId && reusedLocalSongIds.length > 0) {
+      await this.catalogRepo.addSongsToPlaylist(
+        input.targetPlaylistId,
+        params.userId,
+        [...new Set(reusedLocalSongIds)],
+      );
     }
 
     let localPlaylistId: number | null = null;

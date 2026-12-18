@@ -189,6 +189,19 @@ export type DiscoveryProvider = z.infer<typeof DiscoveryProviderSchema>;
 export const DiscoveryEntityTypeSchema = z.enum(['song', 'album', 'artist', 'playlist']);
 export type DiscoveryEntityType = z.infer<typeof DiscoveryEntityTypeSchema>;
 
+export const ExternalFavoriteSchema = z.object({
+  provider: DiscoveryProviderSchema,
+  externalId: z.string().trim().min(1).max(255),
+  title: z.string().trim().min(1).max(300),
+  artist: z.string().trim().max(300).optional().default(''),
+  album: z.string().trim().max(300).optional().nullable(),
+  artworkUrl: z.string().trim().max(2048).optional().nullable(),
+  duration: z.coerce.number().int().min(0).max(86400).optional().default(0),
+  externalUrl: z.string().trim().max(2048).optional().nullable(),
+  metadataJson: z.record(z.unknown()).optional().nullable(),
+});
+export type ExternalFavoriteRequest = z.infer<typeof ExternalFavoriteSchema>;
+
 export const DiscoveryItemDtoSchema = z.object({
   id: z.string(),
   type: DiscoveryEntityTypeSchema,
@@ -301,6 +314,7 @@ export const DownloadCollectionSchema = z.object({
   tracks: z.array(DownloadCollectionTrackSchema).min(1).max(200),
   saveCollectionToLibrary: z.boolean().optional().default(true),
   createLocalPlaylist: z.boolean().optional().default(false),
+  targetPlaylistId: z.coerce.number().int().positive().optional(),
 });
 export type DownloadCollectionRequest = z.infer<typeof DownloadCollectionSchema>;
 
