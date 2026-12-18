@@ -42,6 +42,12 @@ export default function ManagementLibrary() {
   const [elrc, setElrc] = useState('');
   const [replaceUrl, setReplaceUrl] = useState('');
   const [playlistId, setPlaylistId] = useState('');
+  const [artworkVersion, setArtworkVersion] = useState(0);
+
+  const withArtworkVersion = (src?: string | null) => {
+    if (!src) return null;
+    return `${src}${src.includes('?') ? '&' : '?'}v=${artworkVersion}`;
+  };
 
   const load = async () => {
     setLoading(true);
@@ -232,6 +238,37 @@ export default function ManagementLibrary() {
     }
   };
 
+
+  const refetchArtwork = async (kind: 'song' | 'album' | 'artist', id: number, title: string) => {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const response = await fetch(`/api/${kind}s/${id}/artwork/refetch`, {
+        method: 'POST',
+        credentials: 'include',
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload?.message || payload?.error || 'Artwork refetch failed');
+      if (payload.status === 'saved') {
+        const embedded = Number(payload.embedded ?? 0);
+        const skipped = Number(payload.skipped ?? 0);
+        const failed = Number(payload.failed ?? 0);
+        setNotice(`Deezer artwork refreshed for ${title}. Embedded in ${embedded} audio file(s)${skipped ? `; ${skipped} non-MP3 file(s) skipped` : ''}${failed ? `; ${failed} file(s) could not be updated` : ''}.`);
+        setArtworkVersion(Date.now());
+        await load();
+      } else if (payload.status === 'no-match') {
+        setNotice(`No exact Deezer artwork match found for ${title}; existing artwork and audio were left unchanged.`);
+      } else {
+        setNotice(`Deezer artwork is currently unavailable for ${title}; existing artwork and audio were left unchanged.`);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Artwork refetch failed');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const tabs: { id: Tab; label: string; icon: any; count: number }[] = [
     { id: 'songs', label: 'Songs', icon: Music2, count: songs.length },
     { id: 'artists', label: 'Artists', icon: Disc3, count: artists.length },
@@ -295,7 +332,7 @@ export default function ManagementLibrary() {
             {(filtered as Song[]).map((song) => (
               <div key={song.id} className="grid gap-4 border-b border-white/5 px-4 py-4 last:border-0 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_90px_280px] md:items-center md:px-5">
                 <div className="flex min-w-0 items-center gap-3">
-                  <img src={song.artworkUrl || `/api/songs/${song.id}/artwork`} alt="" className="h-12 w-12 rounded-lg bg-zinc-800 object-cover" onError={(event) => { (event.currentTarget as HTMLImageElement).style.visibility = 'hidden'; }} />
+                  <img src={withArtworkVersion(song.artworkUrl || `/api/songs/${song.id}/artwork`) || undefined} alt="" className="h-12 w-12 rounded-lg bg-zinc-800 object-cover" onError={(event) => { (event.currentTarget as HTMLImageElement).style.visibility = 'hidden'; }} />
                   <div className="min-w-0">
                     <p className="truncate text-sm font-bold text-white">{song.title}</p>
                     <p className="truncate text-xs text-zinc-400">{song.artist}</p>
@@ -320,6 +357,7 @@ export default function ManagementLibrary() {
                 <span className="truncate text-xs text-zinc-400">{song.album || '—'}</span>
                 <span className="text-xs tabular-nums text-zinc-400">{formatDuration(song.duration)}</span>
                 <div className="flex flex-wrap gap-2">
+                  <button onClick={() => void refetchArtwork('song', song.id, song.title)} disabled={busy} className="rounded-lg border border-white/10 px-2.5 py-2 text-[11px] font-semibold text-zinc-300 hover:border-white/30 hover:text-white disabled:opacity-40"><RefreshCw className="mr-1 inline h-3.5 w-3.5" />Artwork</button>
                   <button onClick={() => void openLyrics(song)} className="rounded-lg border border-white/10 px-2.5 py-2 text-[11px] font-semibold text-zinc-300 hover:border-white/30 hover:text-white"><Edit3 className="mr-1 inline h-3.5 w-3.5" />Lyrics</button>
                   <button onClick={() => { setSelectedSong(song); setModal('replace'); }} className="rounded-lg border border-white/10 px-2.5 py-2 text-[11px] font-semibold text-zinc-300 hover:border-white/30 hover:text-white"><Replace className="mr-1 inline h-3.5 w-3.5" />Replace audio</button>
                   <button
@@ -342,7 +380,7 @@ export default function ManagementLibrary() {
               <div key={artist.id} className="rounded-2xl border border-white/10 bg-[#141622] p-4">
                 <div className="flex items-center gap-3">
                   <SafeArtwork
-                    src={resolveArtistArtworkSrc(artist)}
+                    src={withArtworkVersion(resolveArtistArtworkSrc(artist))}
                     kind="artist"
                     className="h-14 w-14 shrink-0 rounded-xl border border-white/10"
                     iconClassName="h-6 w-6 text-zinc-500"
@@ -352,6 +390,7 @@ export default function ManagementLibrary() {
                     <p className="text-xs text-zinc-500">{artist.songCount ?? 0} songs</p>
                   </div>
                 </div>
+                <button onClick={() => void refetchArtwork('artist', artist.id, artist.name)} disabled={busy} className="mt-4 w-full rounded-lg border border-white/10 px-3 py-2 text-xs font-semibold text-zinc-300 hover:border-white/30 hover:text-white disabled:opacity-40"><RefreshCw className="mr-1 inline h-3.5 w-3.5" />Refetch & embed artwork</button>
               </div>
             ))}
           </div>
@@ -360,13 +399,14 @@ export default function ManagementLibrary() {
             {(filtered as AlbumItem[]).map((album) => (
               <div key={album.id} className="rounded-2xl border border-white/10 bg-[#141622] p-4">
                 <SafeArtwork
-                  src={resolveAlbumArtworkSrc(album)}
+                  src={withArtworkVersion(resolveAlbumArtworkSrc(album))}
                   kind="album"
                   className="aspect-square w-full rounded-xl border border-white/10"
                   iconClassName="h-10 w-10 text-zinc-500"
                 />
                 <p className="mt-3 truncate text-sm font-bold text-white">{album.title}</p>
                 <p className="truncate text-xs text-zinc-500">{album.artist || album.artistName || 'Unknown artist'}</p>
+                <button onClick={() => void refetchArtwork('album', album.id, album.title)} disabled={busy} className="mt-3 w-full rounded-lg border border-white/10 px-3 py-2 text-xs font-semibold text-zinc-300 hover:border-white/30 hover:text-white disabled:opacity-40"><RefreshCw className="mr-1 inline h-3.5 w-3.5" />Refetch & embed artwork</button>
               </div>
             ))}
           </div>
