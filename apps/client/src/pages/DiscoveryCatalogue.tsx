@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { Disc3, Loader2, Music2, RefreshCw, Search, Sparkles, Users } from 'lucide-react';
+import { Disc3, Download, ListPlus, Loader2, Music2, Play, RefreshCw, Search, Sparkles, Users } from 'lucide-react';
 import SafeArtwork from '../components/jukebox/SafeArtwork';
 import type { DiscoveryItemDto } from '../types/catalogue';
 
@@ -83,6 +83,11 @@ function ItemGrid({ items, kind }: { items: DiscoveryItemDto[]; kind: 'song' | '
             <p className="truncate text-sm font-semibold text-zinc-100" title={item.title}>{item.title}</p>
             <p className="mt-1 truncate text-xs text-zinc-500" title={item.subtitle}>{item.subtitle || item.artist || item.provider}</p>
             <div className="mt-2"><AvailabilityBadge item={item} compact /></div>
+            <div className="mt-3 flex items-center gap-1.5 border-t border-white/[0.06] pt-2.5">
+              <button type="button" disabled title="Playback will be connected in the next integration phase" aria-label={"Play " + item.title} className="inline-flex h-8 flex-1 items-center justify-center gap-1 rounded-lg border border-white/[0.08] bg-white/[0.035] text-[10px] font-semibold text-zinc-400 opacity-75"><Play className="h-3 w-3" />Play</button>
+              <button type="button" disabled title="Downloads will be connected in the next integration phase" aria-label={"Download " + item.title} className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/[0.08] bg-white/[0.035] text-zinc-400 opacity-75"><Download className="h-3.5 w-3.5" /></button>
+              <button type="button" disabled title="Playlist actions will be connected in the next integration phase" aria-label={"Add " + item.title + " to playlist"} className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/[0.08] bg-white/[0.035] text-zinc-400 opacity-75"><ListPlus className="h-3.5 w-3.5" /></button>
+            </div>
           </div>
         </article>
       ))}
@@ -104,7 +109,11 @@ function TrackList({ tracks }: { tracks: CatalogueTrack[] }) {
           </div>
           <span className="hidden shrink-0 text-xs text-zinc-600 sm:block">{formatDuration(track.duration)}</span>
           <div className="hidden sm:block"><AvailabilityBadge item={track} compact /></div>
-          <span className="shrink-0 rounded-full border border-white/[0.08] px-2 py-1 text-[10px] text-zinc-500">{track.provider}</span>
+          <div className="flex shrink-0 items-center gap-1">
+            <button type="button" disabled title="Playback will be connected in the next integration phase" aria-label={"Play " + track.title} className="grid h-8 w-8 place-items-center rounded-lg border border-white/[0.08] bg-white/[0.035] text-zinc-400 opacity-75"><Play className="h-3.5 w-3.5" /></button>
+            <button type="button" disabled title="Downloads will be connected in the next integration phase" aria-label={"Download " + track.title} className="grid h-8 w-8 place-items-center rounded-lg border border-white/[0.08] bg-white/[0.035] text-zinc-400 opacity-75"><Download className="h-3.5 w-3.5" /></button>
+            <button type="button" disabled title="Playlist actions will be connected in the next integration phase" aria-label={"Add " + track.title + " to playlist"} className="hidden h-8 w-8 place-items-center rounded-lg border border-white/[0.08] bg-white/[0.035] text-zinc-400 opacity-75 sm:grid"><ListPlus className="h-3.5 w-3.5" /></button>
+          </div>
         </div>
       ))}
     </div>
