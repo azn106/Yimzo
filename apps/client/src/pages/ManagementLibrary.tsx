@@ -284,7 +284,7 @@ export default function ManagementLibrary() {
       if (payload.status === 'no-artwork') {
         setNotice(`There is no cached artwork to embed for ${title}.`);
       } else {
-        setNotice(`Cached artwork embedded for ${title}: ${Number(payload.embedded ?? 0)} audio file(s)${payload.skipped ? `; ${payload.skipped} non-MP3 file(s) skipped` : ''}${payload.failed ? `; ${payload.failed} file(s) could not be updated` : ''}.`);
+        setNotice(`Cached artwork embedded for ${title}: ${Number(payload.embedded ?? 0)} audio file(s)${payload.skipped ? `; ${payload.skipped} file(s) skipped or left unchanged` : ''}${payload.failed ? `; ${payload.failed} file(s) could not be updated` : ''}.`);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Artwork embedding failed');
