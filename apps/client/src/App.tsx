@@ -4,23 +4,9 @@
  */
 
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 
-import Setup from './pages/Setup.tsx';
-import Login from './pages/Login.tsx';
-import Home from './pages/Home.tsx';
 import Layout from './components/Layout.tsx';
-import Settings from './pages/Settings.tsx';
-import Users from './pages/Users.tsx';
-import Library from './pages/Library.tsx';
-import KaraokeLibrary from './pages/KaraokeLibrary.tsx';
-import Rooms from './pages/Rooms.tsx';
-import RoomSession from './pages/RoomSession.tsx';
-import Join from './pages/Join.tsx';
-import Download from './pages/Download.tsx';
-import ManagementDashboard from './pages/ManagementDashboard.tsx';
-import ManagementLibrary from './pages/ManagementLibrary.tsx';
-import Pipelines from './pages/Pipelines.tsx';
 import type { AppExperience } from './types/app-experience.ts';
 
 import { PlaybackProvider } from './context/PlaybackContext.tsx';
@@ -31,6 +17,23 @@ import {
   resolveAppExperienceFromInputs,
   resolveInitialBrowserAppExperience,
 } from './lib/app-identity.ts';
+
+// Keep page code out of the initial bundle. React loads each page only when
+// its route is first visited, then the browser can reuse the downloaded chunk.
+const Setup = lazy(() => import('./pages/Setup.tsx'));
+const Login = lazy(() => import('./pages/Login.tsx'));
+const Home = lazy(() => import('./pages/Home.tsx'));
+const Settings = lazy(() => import('./pages/Settings.tsx'));
+const Users = lazy(() => import('./pages/Users.tsx'));
+const Library = lazy(() => import('./pages/Library.tsx'));
+const KaraokeLibrary = lazy(() => import('./pages/KaraokeLibrary.tsx'));
+const Rooms = lazy(() => import('./pages/Rooms.tsx'));
+const RoomSession = lazy(() => import('./pages/RoomSession.tsx'));
+const Join = lazy(() => import('./pages/Join.tsx'));
+const Download = lazy(() => import('./pages/Download.tsx'));
+const ManagementDashboard = lazy(() => import('./pages/ManagementDashboard.tsx'));
+const ManagementLibrary = lazy(() => import('./pages/ManagementLibrary.tsx'));
+const Pipelines = lazy(() => import('./pages/Pipelines.tsx'));
 
 async function resolveAppExperience(): Promise<AppExperience> {
   const initial = resolveInitialBrowserAppExperience();
@@ -56,6 +59,15 @@ async function resolveAppExperience(): Promise<AppExperience> {
   }
 }
 
+function PageLoading({ experience }: { experience: AppExperience }) {
+  const identity = APP_IDENTITIES[experience];
+  return (
+    <div className="flex min-h-[45vh] items-center justify-center bg-[#0A0B10] text-white" role="status">
+      <span className="text-sm text-zinc-400">Loading {identity.name} page...</span>
+    </div>
+  );
+}
+
 export default function App() {
   const [setupStatus, setSetupStatus] = useState<boolean | null>(null);
   const [setupError, setSetupError] = useState<string | null>(null);
@@ -69,7 +81,12 @@ export default function App() {
     setSetupStatus(null);
     setSetupError(null);
     try {
-      const response = await fetch('/api/setup/status', { credentials: 'include' });
+      // These requests are independent. Resolve the host/app identity while
+      // the setup status request is in flight instead of waiting for it first.
+      const [response, resolved] = await Promise.all([
+        fetch('/api/setup/status', { credentials: 'include' }),
+        resolveAppExperience(),
+      ]);
       if (!response.ok) {
         throw new Error(`${identity.name} API returned HTTP ${response.status}`);
       }
@@ -77,7 +94,6 @@ export default function App() {
       if (typeof data?.setupCompleted !== 'boolean') {
         throw new Error('The API returned an invalid setup status response');
       }
-      const resolved = await resolveAppExperience();
       setAppExperience(resolved);
       applyDocumentAppIdentity(resolved);
       setSetupStatus(data.setupCompleted);
@@ -145,60 +161,62 @@ export default function App() {
     <BrowserRouter>
       <PlaybackProvider>
         <ReplacementProvider>
-          <Routes>
-            {!setupStatus ? (
-              <>
-                <Route
-                  path="/setup"
-                  element={
-                    <Setup
-                      experience={appExperience}
-                      onComplete={() => {
-                        setSetupStatus(true);
-                        void resolveAppExperience().then((exp) => {
-                          setAppExperience(exp);
-                          applyDocumentAppIdentity(exp);
-                        });
-                      }}
-                    />
-                  }
-                />
-                <Route path="*" element={<Navigate to="/setup" replace />} />
-              </>
-            ) : (
-              <>
-                <Route path="/setup" element={<Navigate to="/login" replace />} />
-                <Route path="/login" element={<Login experience={appExperience} />} />
-                <Route path="/join" element={appExperience === 'yimsta' ? <Join /> : <Navigate to="/" replace />} />
-                <Route path="/rooms/:sessionId" element={appExperience === 'yimsta' ? <RoomSession /> : <Navigate to="/" replace />} />
-                <Route path="/" element={<Layout experience={appExperience} />}>
-                  <Route index element={rootPage} />
-                  <Route path="discover" element={appExperience === 'yimly' ? <Library /> : <Navigate to="/" replace />} />
-                  <Route path="artist/:id" element={appExperience === 'yimly' ? <Library /> : <Navigate to="/" replace />} />
-                  <Route path="artist/:provider/:externalId" element={appExperience === 'yimly' ? <Library /> : <Navigate to="/" replace />} />
-                  <Route path="album/:id" element={appExperience === 'yimly' ? <Library /> : <Navigate to="/" replace />} />
-                  <Route path="album/:provider/:externalId" element={appExperience === 'yimly' ? <Library /> : <Navigate to="/" replace />} />
-                  <Route path="playlist/:id" element={appExperience === 'yimly' ? <Library /> : <Navigate to="/" replace />} />
-                  <Route path="playlist/:provider/:externalId" element={appExperience === 'yimly' ? <Library /> : <Navigate to="/" replace />} />
-                  <Route path="song/:id" element={appExperience === 'yimly' ? <Library /> : <Navigate to="/" replace />} />
-                  <Route path="song/:provider/:externalId" element={appExperience === 'yimly' ? <Library /> : <Navigate to="/" replace />} />
-                  <Route path="settings" element={<Settings />} />
-                  <Route path="users" element={appExperience === 'yimzo' ? <Users /> : <Navigate to="/" replace />} />
-                  <Route path="library" element={
-                    appExperience === 'yimly'
-                      ? <Library />
-                      : appExperience === 'yimzo'
-                        ? <ManagementLibrary />
-                        : <KaraokeLibrary />
-                  } />
-                  <Route path="pipelines" element={appExperience === 'yimzo' ? <Pipelines /> : <Navigate to="/" replace />} />
-                  <Route path="download" element={appExperience === 'yimzo' ? <Download /> : <Navigate to="/" replace />} />
-                  <Route path="rooms" element={appExperience === 'yimsta' ? <Rooms /> : <Navigate to="/" replace />} />
-                </Route>
-                <Route path="*" element={<Navigate to="/" replace />} />
-              </>
-            )}
-          </Routes>
+          <Suspense fallback={<PageLoading experience={appExperience} />}>
+            <Routes>
+              {!setupStatus ? (
+                <>
+                  <Route
+                    path="/setup"
+                    element={
+                      <Setup
+                        experience={appExperience}
+                        onComplete={() => {
+                          setSetupStatus(true);
+                          void resolveAppExperience().then((exp) => {
+                            setAppExperience(exp);
+                            applyDocumentAppIdentity(exp);
+                          });
+                        }}
+                      />
+                    }
+                  />
+                  <Route path="*" element={<Navigate to="/setup" replace />} />
+                </>
+              ) : (
+                <>
+                  <Route path="/setup" element={<Navigate to="/login" replace />} />
+                  <Route path="/login" element={<Login experience={appExperience} />} />
+                  <Route path="/join" element={appExperience === 'yimsta' ? <Join /> : <Navigate to="/" replace />} />
+                  <Route path="/rooms/:sessionId" element={appExperience === 'yimsta' ? <RoomSession /> : <Navigate to="/" replace />} />
+                  <Route path="/" element={<Layout experience={appExperience} />}>
+                    <Route index element={rootPage} />
+                    <Route path="discover" element={appExperience === 'yimly' ? <Library /> : <Navigate to="/" replace />} />
+                    <Route path="artist/:id" element={appExperience === 'yimly' ? <Library /> : <Navigate to="/" replace />} />
+                    <Route path="artist/:provider/:externalId" element={appExperience === 'yimly' ? <Library /> : <Navigate to="/" replace />} />
+                    <Route path="album/:id" element={appExperience === 'yimly' ? <Library /> : <Navigate to="/" replace />} />
+                    <Route path="album/:provider/:externalId" element={appExperience === 'yimly' ? <Library /> : <Navigate to="/" replace />} />
+                    <Route path="playlist/:id" element={appExperience === 'yimly' ? <Library /> : <Navigate to="/" replace />} />
+                    <Route path="playlist/:provider/:externalId" element={appExperience === 'yimly' ? <Library /> : <Navigate to="/" replace />} />
+                    <Route path="song/:id" element={appExperience === 'yimly' ? <Library /> : <Navigate to="/" replace />} />
+                    <Route path="song/:provider/:externalId" element={appExperience === 'yimly' ? <Library /> : <Navigate to="/" replace />} />
+                    <Route path="settings" element={<Settings />} />
+                    <Route path="users" element={appExperience === 'yimzo' ? <Users /> : <Navigate to="/" replace />} />
+                    <Route path="library" element={
+                      appExperience === 'yimly'
+                        ? <Library />
+                        : appExperience === 'yimzo'
+                          ? <ManagementLibrary />
+                          : <KaraokeLibrary />
+                    } />
+                    <Route path="pipelines" element={appExperience === 'yimzo' ? <Pipelines /> : <Navigate to="/" replace />} />
+                    <Route path="download" element={appExperience === 'yimzo' ? <Download /> : <Navigate to="/" replace />} />
+                    <Route path="rooms" element={appExperience === 'yimsta' ? <Rooms /> : <Navigate to="/" replace />} />
+                  </Route>
+                  <Route path="*" element={<Navigate to="/" replace />} />
+                </>
+              )}
+            </Routes>
+          </Suspense>
         </ReplacementProvider>
       </PlaybackProvider>
     </BrowserRouter>
