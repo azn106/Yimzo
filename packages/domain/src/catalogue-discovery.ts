@@ -1842,7 +1842,7 @@ export class CatalogueDiscoveryService {
         entry.externalId,
         overlay.latestTrackJobs,
         overlay.downloadJobsByIdentity,
-        overlay.downloadJobsByTitleArtist,
+        overlay.downloadJobsByTitle,
       );
 
       let state = resolveCatalogueItemState({
@@ -2001,7 +2001,7 @@ export class CatalogueDiscoveryService {
         track.externalId ?? `${track.title}:${track.artist}`,
         overlay.latestTrackJobs,
         overlay.downloadJobsByIdentity,
-        overlay.downloadJobsByTitleArtist,
+        overlay.downloadJobsByTitle,
       );
       if (activeDownload && ['queued', 'downloading', 'processing'].includes(activeDownload.status)) {
         if (input.targetPlaylistId && this.pipelineRepo.updateDownloadTrackMetadata) {
