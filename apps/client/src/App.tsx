@@ -28,6 +28,7 @@ import { ReplacementProvider } from './context/ReplacementContext.tsx';
 import {
   APP_IDENTITIES,
   applyDocumentAppIdentity,
+  getAppExperienceBasePath,
   resolveAppExperienceFromInputs,
   resolveInitialBrowserAppExperience,
 } from './lib/app-identity.ts';
@@ -47,6 +48,7 @@ async function resolveAppExperience(): Promise<AppExperience> {
     return resolveAppExperienceFromInputs({
       host: window.location.host,
       hostname: window.location.hostname,
+      pathname: window.location.pathname,
       search: window.location.search,
       appUrls: payload?.appUrls,
       storedExperience: stored,
@@ -142,7 +144,7 @@ export default function App() {
       : <ManagementDashboard />;
 
   return (
-    <BrowserRouter>
+    <BrowserRouter basename={getAppExperienceBasePath(window.location.pathname)}>
       <PlaybackProvider>
         <ReplacementProvider>
           <Routes>
