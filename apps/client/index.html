@@ -17,6 +17,12 @@
     <script>
       (function () {
         var host = window.location.hostname.toLowerCase();
+        var path = window.location.pathname.toLowerCase().replace(/\\/+$/, '') || '/';
+        var pathApp = path === '/yimly' || path.indexOf('/yimly/') === 0
+          ? 'yimly'
+          : path === '/yimsta' || path.indexOf('/yimsta/') === 0
+            ? 'yimsta'
+            : '';
         var params = new URLSearchParams(window.location.search || '');
         var queryApp = (params.get('app') || '').toLowerCase();
         var validQueryApp = queryApp === 'yimly' || queryApp === 'yimsta' || queryApp === 'yimzo' ? queryApp : '';
@@ -25,13 +31,13 @@
           storedApp = window.sessionStorage.getItem('yim_active_app_experience') || '';
         } catch (e) {}
 
-        var app = host.indexOf('yimly') !== -1 || host.indexOf('jukebox') !== -1
+        var app = pathApp || (host.indexOf('yimly') !== -1 || host.indexOf('jukebox') !== -1
           ? 'yimly'
           : host.indexOf('yimsta') !== -1 || host.indexOf('karaoke') !== -1
             ? 'yimsta'
             : host.indexOf('yimzo') !== -1
               ? 'yimzo'
-              : validQueryApp || (storedApp === 'yimly' || storedApp === 'yimsta' || storedApp === 'yimzo' ? storedApp : 'yimzo');
+              : validQueryApp || (storedApp === 'yimly' || storedApp === 'yimsta' || storedApp === 'yimzo' ? storedApp : 'yimzo'));
 
         if (validQueryApp) {
           try { window.sessionStorage.setItem('yim_active_app_experience', validQueryApp); } catch (e) {}
