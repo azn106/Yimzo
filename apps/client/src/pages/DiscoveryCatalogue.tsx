@@ -106,6 +106,8 @@ function TrackList({ tracks }: { tracks: CatalogueTrack[] }) {
   const [jobIds, setJobIds] = useState<Record<string, string>>({});
   const [localSongIds, setLocalSongIds] = useState<Record<string, number | null>>({});
   const [favorites, setFavorites] = useState<Record<string, boolean>>({});
+  const [playlists, setPlaylists] = useState<Array<{ id: number; name: string }>>([]);
+  const [playlistChooserId, setPlaylistChooserId] = useState<string | null>(null);
   const getState = (track: CatalogueTrack) => states[track.id] ?? track.state;
 
   const request = async (url: string, init?: RequestInit) => {
@@ -134,6 +136,44 @@ function TrackList({ tracks }: { tracks: CatalogueTrack[] }) {
       .catch(() => {});
     return () => { active = false; };
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    void fetch('/api/playlists', { credentials: 'include', headers: { Accept: 'application/json' } })
+      .then(async (response) => {
+        if (!response.ok) return [];
+        const payload = await response.json().catch(() => ({}));
+        return Array.isArray(payload?.playlists) ? payload.playlists : [];
+      })
+      .then((items) => {
+        if (active) setPlaylists(items.filter((item: any) => Number.isSafeInteger(Number(item?.id)) && typeof item?.name === 'string').map((item: any) => ({ id: Number(item.id), name: item.name })));
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
+
+  const addToPlaylist = async (track: CatalogueTrack, playlistId: number) => {
+    const songId = localSongIds[track.id] ?? track.localSongId;
+    if (!songId) {
+      setErrors((value) => ({ ...value, [track.id]: 'Download this song before adding it to a local playlist.' }));
+      return;
+    }
+    setBusyIds((value) => ({ ...value, [track.id]: 'playlist' }));
+    setErrors((value) => ({ ...value, [track.id]: '' }));
+    try {
+      await request(`/api/playlists/${playlistId}/songs`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ songIds: [songId] }),
+      });
+      setPlaylistChooserId(null);
+      setOpenMenuId(null);
+    } catch (error) {
+      setErrors((value) => ({ ...value, [track.id]: error instanceof Error ? error.message : 'Could not add this song to the playlist.' }));
+    } finally {
+      setBusyIds((value) => { const next = { ...value }; delete next[track.id]; return next; });
+    }
+  };
 
   const saveToLibrary = async (track: CatalogueTrack, downloadJobId?: string) => {
     const payload = await request('/api/library/entries', {
@@ -321,6 +361,18 @@ function TrackList({ tracks }: { tracks: CatalogueTrack[] }) {
                       <button type="button" disabled={busy} onClick={() => void runAction(track, 'save')} className="w-full rounded-lg px-2 py-2 text-left text-xs font-medium text-zinc-200 hover:bg-white/[0.06] disabled:opacity-50">Add to Yimzo library</button>
                     ) : (
                       <button type="button" disabled={busy} onClick={() => void runAction(track, 'remove')} className="w-full rounded-lg px-2 py-2 text-left text-xs font-medium text-rose-300 hover:bg-white/[0.06] disabled:opacity-50">Remove from my library</button>
+                    )}
+                    {(localSongIds[track.id] ?? track.localSongId) && (
+                      <>
+                        <button type="button" onClick={() => setPlaylistChooserId(playlistChooserId === track.id ? null : track.id)} className="w-full rounded-lg px-2 py-2 text-left text-xs font-medium text-zinc-200 hover:bg-white/[0.06]">Add to playlist</button>
+                        {playlistChooserId === track.id && (
+                          <div className="max-h-40 overflow-y-auto rounded-lg border border-white/[0.07] bg-black/20 p-1">
+                            {playlists.length ? playlists.map((playlist) => (
+                              <button key={playlist.id} type="button" disabled={busy} onClick={() => void addToPlaylist(track, playlist.id)} className="w-full truncate rounded-md px-2 py-2 text-left text-[11px] text-zinc-300 hover:bg-white/[0.07] disabled:opacity-50">{playlist.name}</button>
+                            )) : <p className="px-2 py-2 text-[11px] text-zinc-500">No playlists available.</p>}
+                          </div>
+                        )}
+                      </>
                     )}
                     {track.externalUrl && <a href={track.externalUrl} target="_blank" rel="noreferrer" className="block rounded-lg px-2 py-2 text-xs font-medium text-[var(--yimzo-accent)] hover:bg-white/[0.06]">Open provider page</a>}
                   </div>
