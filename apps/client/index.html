@@ -17,7 +17,7 @@
     <script>
       (function () {
         var host = window.location.hostname.toLowerCase();
-        var path = window.location.pathname.toLowerCase().replace(/\\/+$/, '') || '/';
+        var path = window.location.pathname.toLowerCase().replace(/\/+$/, '') || '/';
         var pathApp = path === '/yimly' || path.indexOf('/yimly/') === 0
           ? 'yimly'
           : path === '/yimsta' || path.indexOf('/yimsta/') === 0
