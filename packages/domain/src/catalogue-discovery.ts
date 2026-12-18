@@ -44,7 +44,7 @@ type UserOverlayData = LocalCatalogueData & {
   localAlbumsByIdentity: Map<string, Awaited<ReturnType<CatalogRepositoryPort['listAlbums']>>[number]>;
   localAlbumsByTitle: Map<string, Awaited<ReturnType<CatalogRepositoryPort['listAlbums']>>[number]>;
   downloadJobsByIdentity: Map<string, DownloadTrackJobRecord>;
-  downloadJobsByTitleArtist: Map<string, DownloadTrackJobRecord>;
+  downloadJobsByTitle: Map<string, DownloadTrackJobRecord[]>;
 };
 
 // Cache only the shared catalogue scan. User-owned library entries and download
@@ -369,7 +369,7 @@ export class CatalogueDiscoveryService {
     }
 
     const downloadJobsByIdentity = new Map<string, DownloadTrackJobRecord>();
-    const downloadJobsByTitleArtist = new Map<string, DownloadTrackJobRecord>();
+    const downloadJobsByTitle = new Map<string, DownloadTrackJobRecord[]>();
     for (const track of latestTrackJobs) {
       const meta = (track.metadata ?? {}) as Record<string, unknown>;
       if (meta.provider && meta.externalId) {
@@ -381,10 +381,10 @@ export class CatalogueDiscoveryService {
         if (!downloadJobsByIdentity.has(key)) downloadJobsByIdentity.set(key, track);
       }
       const titleKey = normalizeSearchText(track.title);
-      const artistKey = normalizeSearchText(track.artist);
-      if (titleKey && artistKey) {
-        const key = identityKey(titleKey, artistKey);
-        if (!downloadJobsByTitleArtist.has(key)) downloadJobsByTitleArtist.set(key, track);
+      if (titleKey) {
+        const matchingTitleJobs = downloadJobsByTitle.get(titleKey);
+        if (matchingTitleJobs) matchingTitleJobs.push(track);
+        else downloadJobsByTitle.set(titleKey, [track]);
       }
     }
 
@@ -398,7 +398,7 @@ export class CatalogueDiscoveryService {
       localAlbumsByIdentity,
       localAlbumsByTitle,
       downloadJobsByIdentity,
-      downloadJobsByTitleArtist,
+      downloadJobsByTitle,
     };
   }
 
@@ -419,7 +419,7 @@ export class CatalogueDiscoveryService {
     externalId: string,
     trackJobs: DownloadTrackJobRecord[],
     trackJobsByIdentity: Map<string, DownloadTrackJobRecord>,
-    trackJobsByTitleArtist: Map<string, DownloadTrackJobRecord>,
+    trackJobsByTitle: Map<string, DownloadTrackJobRecord[]>,
   ): DownloadTrackJobRecord | null {
     const byExternal =
       trackJobsByIdentity.get(identityKey(provider, externalId)) ??
@@ -431,14 +431,13 @@ export class CatalogueDiscoveryService {
     const targetTitle = normalizeSearchText(candidate.title);
     const targetArtist = normalizeSearchText(candidate.artist);
     if (!targetTitle || !targetArtist) return null;
+    // Keep the old first-match behavior for partial artist matches while
+    // narrowing the scan to jobs with the same normalized title.
     return (
-      trackJobsByTitleArtist.get(identityKey(targetTitle, targetArtist)) ??
-      trackJobs.find((track) => {
-        const t = normalizeSearchText(track.title);
-        const a = normalizeSearchText(track.artist);
-        return t === targetTitle && (a === targetArtist || a.includes(targetArtist) || targetArtist.includes(a));
-      }) ??
-      null
+      trackJobsByTitle.get(targetTitle)?.find((track) => {
+        const artist = normalizeSearchText(track.artist);
+        return artist === targetArtist || artist.includes(targetArtist) || targetArtist.includes(artist);
+      }) ?? null
     );
   }
 
@@ -472,7 +471,7 @@ export class CatalogueDiscoveryService {
       raw.externalId,
       overlay.latestTrackJobs,
       overlay.downloadJobsByIdentity,
-      overlay.downloadJobsByTitleArtist,
+      overlay.downloadJobsByTitle,
     );
 
     const state = resolveCatalogueItemState({
