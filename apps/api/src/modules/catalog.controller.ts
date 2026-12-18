@@ -448,6 +448,7 @@ export class CatalogController {
       const exact = (candidate: any) =>
         normalizeDeezerMatch(candidate?.title) === normalizeDeezerMatch(song.title) &&
         normalizeDeezerMatch(candidate?.artist?.name) === normalizeDeezerMatch(artist.name);
+      if (track && song.isrc && normalizeDeezerMatch(track?.isrc) !== normalizeDeezerMatch(song.isrc)) track = null;
       if (!track || !exact(track)) {
         const search = await fetchDeezerJson('https://api.deezer.com/search?q=' + encodeURIComponent(artist.name + ' - ' + song.title));
         const candidates = (Array.isArray(search?.data) ? search.data : []).filter(exact);
