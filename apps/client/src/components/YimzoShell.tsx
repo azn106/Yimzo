@@ -23,7 +23,9 @@ function pageTitle(pathname: string) {
 }
 export default function YimzoShell({ user, onLogout, installPromptEvent, onInstall }: Props) {
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+    try { return window.localStorage.getItem('yimzo_sidebar_collapsed') === 'true'; } catch { return false; }
+  });
   const [downloadOverlayOpen, setDownloadOverlayOpen] = useState(false);
   const [downloadJobs, setDownloadJobs] = useState<QueueJob[]>([]);
   const [downloadError, setDownloadError] = useState('');
@@ -32,7 +34,10 @@ export default function YimzoShell({ user, onLogout, installPromptEvent, onInsta
   const navigate = useNavigate();
   const title = pageTitle(location.pathname);
   const closeMobile = () => setMobileOpen(false);
-  useEffect(() => { closeMobile(); }, [location.pathname]);
+  useEffect(() => { setMobileOpen(false); }, [location.pathname]);
+  useEffect(() => {
+    try { window.localStorage.setItem('yimzo_sidebar_collapsed', String(sidebarCollapsed)); } catch { /* Storage may be unavailable in private browsing. */ }
+  }, [sidebarCollapsed]);
   useEffect(() => {
     if (!downloadOverlayOpen) return;
     let active = true;
