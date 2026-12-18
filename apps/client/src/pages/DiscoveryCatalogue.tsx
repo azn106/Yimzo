@@ -158,7 +158,7 @@ function TrackList({ tracks }: { tracks: CatalogueTrack[] }) {
             setLocalSongIds((value) => ({ ...value, [track.id]: localId }));
             setStates((value) => ({ ...value, [track.id]: 'ready_for_playback' }));
           } else {
-            setStates((value) => ({ ...value, [track.id]: 'added_to_library' }));
+            setStates((value) => ({ ...value, [track.id]: (localSongIds[track.id] ?? track.localSongId) ? 'ready_for_playback' : 'added_to_library' }));
             setErrors((value) => ({ ...value, [track.id]: 'Download finished, but Yimzo has not linked a playable local song yet. Refresh the catalogue shortly.' }));
           }
           return;
@@ -191,7 +191,7 @@ function TrackList({ tracks }: { tracks: CatalogueTrack[] }) {
         if (!id) throw new Error('Could not identify the saved entry. Refresh the catalogue and try again.');
         await request(`/api/library/entries/${id}`, { method: 'DELETE' });
         setEntryIds((value) => ({ ...value, [track.id]: null }));
-        setStates((value) => ({ ...value, [track.id]: 'catalogue_only' }));
+        setStates((value) => ({ ...value, [track.id]: (localSongIds[track.id] ?? track.localSongId) ? 'ready_for_playback' : 'catalogue_only' }));
       } else if (action === 'retry') {
         const retryJobId = jobIds[track.id] ?? track.downloadJobId;
         if (!retryJobId) throw new Error('No previous download job is linked to this song. Start a new download instead.');
