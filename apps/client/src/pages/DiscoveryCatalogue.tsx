@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Disc3, Download, ListPlus, Loader2, MoreVertical, Music2, Play, RefreshCw, Search, Sparkles, Users } from 'lucide-react';
 import SafeArtwork from '../components/jukebox/SafeArtwork';
+import { usePlayback } from '../context/PlaybackContext';
 import type { DiscoveryItemDto } from '../types/catalogue';
 
 type CatalogueTrack = DiscoveryItemDto & { duration?: number; previewUrl?: string | null };
@@ -96,11 +97,13 @@ function ItemGrid({ items, kind }: { items: DiscoveryItemDto[]; kind: 'song' | '
 }
 
 function TrackList({ tracks }: { tracks: CatalogueTrack[] }) {
+  const { playSong } = usePlayback();
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [busyIds, setBusyIds] = useState<Record<string, string>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [states, setStates] = useState<Record<string, CatalogueTrack['state']>>({});
   const [entryIds, setEntryIds] = useState<Record<string, number | null>>({});
+  const [jobIds, setJobIds] = useState<Record<string, string>>({});
   const getState = (track: CatalogueTrack) => states[track.id] ?? track.state;
 
   const request = async (url: string, init?: RequestInit) => {
@@ -136,6 +139,32 @@ function TrackList({ tracks }: { tracks: CatalogueTrack[] }) {
     return id;
   };
 
+  const monitorJob = async (track: CatalogueTrack, jobId: string) => {
+    try {
+      for (let attempt = 0; attempt < 180; attempt += 1) {
+        await new Promise((resolve) => window.setTimeout(resolve, 2000));
+        const payload = await request(`/api/downloader/jobs/${encodeURIComponent(jobId)}`);
+        const status = String(payload?.status ?? payload?.job?.status ?? '').toLowerCase();
+        if (status === 'completed' || status === 'ready') {
+          setStates((value) => ({ ...value, [track.id]: 'ready_for_playback' }));
+          return;
+        }
+        if (status === 'failed' || status === 'cancelled') {
+          setStates((value) => ({ ...value, [track.id]: 'download_failed' }));
+          const message = payload?.errorMessage ?? payload?.job?.error ?? 'The download did not complete.';
+          setErrors((value) => ({ ...value, [track.id]: String(message) }));
+          return;
+        }
+        if (status === 'downloading') setStates((value) => ({ ...value, [track.id]: 'downloading' }));
+        else if (status === 'processing') setStates((value) => ({ ...value, [track.id]: 'processing' }));
+        else setStates((value) => ({ ...value, [track.id]: 'download_queued' }));
+      }
+      setErrors((value) => ({ ...value, [track.id]: 'Download is still running. Check the Downloads page for live progress.' }));
+    } catch (error) {
+      setErrors((value) => ({ ...value, [track.id]: error instanceof Error ? error.message : 'Could not refresh download status.' }));
+    }
+  };
+
   const runAction = async (track: CatalogueTrack, action: 'save' | 'remove' | 'download' | 'retry') => {
     setBusyIds((value) => ({ ...value, [track.id]: action }));
     setErrors((value) => ({ ...value, [track.id]: '' }));
@@ -150,13 +179,15 @@ function TrackList({ tracks }: { tracks: CatalogueTrack[] }) {
         setEntryIds((value) => ({ ...value, [track.id]: null }));
         setStates((value) => ({ ...value, [track.id]: 'catalogue_only' }));
       } else if (action === 'retry') {
-        if (!track.downloadJobId) throw new Error('No previous download job is linked to this song. Start a new download instead.');
-        await request(`/api/downloader/jobs/${encodeURIComponent(track.downloadJobId)}/retry`, {
+        const retryJobId = jobIds[track.id] ?? track.downloadJobId;
+        if (!retryJobId) throw new Error('No previous download job is linked to this song. Start a new download instead.');
+        await request(`/api/downloader/jobs/${encodeURIComponent(retryJobId)}/retry`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({}),
         });
         setStates((value) => ({ ...value, [track.id]: 'download_queued' }));
+        void monitorJob(track, retryJobId);
       } else {
         const query = `${track.title} ${track.artist || track.subtitle || ''}`.trim();
         const payload = await request('/api/downloader/jobs', {
@@ -167,7 +198,9 @@ function TrackList({ tracks }: { tracks: CatalogueTrack[] }) {
         const jobId = payload?.job?.id ?? payload?.jobId;
         if (!jobId) throw new Error('The download service did not return a job ID.');
         await saveToLibrary(track, String(jobId));
+        setJobIds((value) => ({ ...value, [track.id]: String(jobId) }));
         setStates((value) => ({ ...value, [track.id]: 'download_queued' }));
+        void monitorJob(track, String(jobId));
       }
     } catch (error) {
       setErrors((value) => ({ ...value, [track.id]: error instanceof Error ? error.message : 'The action failed.' }));
@@ -200,13 +233,15 @@ function TrackList({ tracks }: { tracks: CatalogueTrack[] }) {
             <div className="relative flex shrink-0 items-center gap-1">
               <button
                 type="button"
-                disabled={busy || isAvailable || isBusy}
-                onClick={() => void runAction(track, state === 'download_failed' ? 'retry' : 'download')}
-                title={isAvailable ? 'Local playback is not yet connected to the Yimzo player' : isBusy ? primaryLabel : primaryLabel}
+                disabled={busy || isBusy || (isAvailable && !track.localSongId)}
+                onClick={() => isAvailable && track.localSongId
+                  ? playSong({ id: track.localSongId, title: track.title, artist: track.artist || track.subtitle || '', album: track.album ?? undefined, duration: track.duration ?? 0 })
+                  : void runAction(track, state === 'download_failed' ? 'retry' : 'download')}
+                title={isAvailable ? (track.localSongId ? 'Play from Yimzo library' : 'Local song match is unavailable') : isBusy ? primaryLabel : primaryLabel}
                 aria-label={`${primaryLabel} ${track.title}`}
                 className={`inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-semibold ${isAvailable ? 'border-emerald-400/20 bg-emerald-400/10 text-emerald-300' : isBusy ? 'border-amber-300/20 bg-amber-300/10 text-amber-200' : 'border-[var(--yimzo-accent)]/25 bg-[var(--yimzo-accent)]/10 text-[var(--yimzo-accent)]'} disabled:cursor-not-allowed disabled:opacity-75`}
               >
-                {busy || isBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : isAvailable ? <Play className="h-3.5 w-3.5" /> : <Download className="h-3.5 w-3.5" />}
+                {busy || isBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : isAvailable ? <Play className="h-3.5 w-3.5" /> : state === 'download_failed' ? <RefreshCw className="h-3.5 w-3.5" /> : <Download className="h-3.5 w-3.5" />}
                 <span className="hidden sm:inline">{busy ? 'Starting…' : primaryLabel}</span>
               </button>
               <button type="button" onClick={() => setOpenMenuId(openMenuId === track.id ? null : track.id)} aria-label={`More options for ${track.title}`} aria-expanded={openMenuId === track.id} title="More options" className="grid h-8 w-8 place-items-center rounded-lg border border-white/[0.08] bg-white/[0.035] text-zinc-300 transition hover:bg-white/[0.09] hover:text-white">
