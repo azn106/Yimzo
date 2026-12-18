@@ -1,4 +1,4 @@
-import { useState, type CSSProperties } from 'react';
+import { Suspense, useState, type CSSProperties } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   Activity, AudioLines, ChevronRight, Download, LayoutDashboard,
@@ -171,7 +171,15 @@ export default function YimzoShell({ user, onLogout, installPromptEvent, onInsta
 
         <main className="min-h-0 flex-1 overflow-y-auto">
           <div className="mx-auto min-h-full w-full max-w-[1600px] px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
-            <Outlet context={{ user }} />
+            <Suspense
+              fallback={
+                <div className="flex min-h-64 items-center justify-center text-sm text-zinc-400" role="status" aria-live="polite">
+                  Loading page...
+                </div>
+              }
+            >
+              <Outlet context={{ user }} />
+            </Suspense>
           </div>
         </main>
       </div>
