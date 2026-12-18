@@ -254,7 +254,7 @@ export default function ManagementLibrary() {
         const embedded = Number(payload.embedded ?? 0);
         const skipped = Number(payload.skipped ?? 0);
         const failed = Number(payload.failed ?? 0);
-        setNotice(`Deezer artwork refreshed for ${title}. Embedded in ${embedded} audio file(s)${skipped ? `; ${skipped} non-MP3 file(s) skipped` : ''}${failed ? `; ${failed} file(s) could not be updated` : ''}.`);
+        setNotice(`Deezer artwork refreshed for ${title}. Embedded in ${embedded} audio file(s)${skipped ? `; ${skipped} file(s) skipped or left unchanged` : ''}${failed ? `; ${failed} file(s) could not be updated` : ''}.`);
         setArtworkVersion(Date.now());
         await load();
       } else if (payload.status === 'no-match') {
