@@ -108,6 +108,7 @@ function TrackList({ tracks }: { tracks: CatalogueTrack[] }) {
   const [favorites, setFavorites] = useState<Record<string, boolean>>({});
   const [playlists, setPlaylists] = useState<Array<{ id: number; name: string }>>([]);
   const [playlistChooserId, setPlaylistChooserId] = useState<string | null>(null);
+  const [messages, setMessages] = useState<Record<string, string>>({});
   const getState = (track: CatalogueTrack) => states[track.id] ?? track.state;
 
   const request = async (url: string, init?: RequestInit) => {
@@ -151,6 +152,23 @@ function TrackList({ tracks }: { tracks: CatalogueTrack[] }) {
       .catch(() => {});
     return () => { active = false; };
   }, []);
+
+  const fetchLyrics = async (track: CatalogueTrack) => {
+    const songId = localSongIds[track.id] ?? track.localSongId;
+    if (!songId) return;
+    setBusyIds((value) => ({ ...value, [track.id]: 'lyrics' }));
+    setErrors((value) => ({ ...value, [track.id]: '' }));
+    setMessages((value) => ({ ...value, [track.id]: '' }));
+    try {
+      const payload = await request(`/api/songs/${songId}/lyrics/fetch`, { method: 'POST' });
+      if (!payload?.success) throw new Error(payload?.message || 'No matching lyrics were found.');
+      setMessages((value) => ({ ...value, [track.id]: 'Lyrics updated successfully.' }));
+    } catch (error) {
+      setErrors((value) => ({ ...value, [track.id]: error instanceof Error ? error.message : 'Lyrics could not be fetched.' }));
+    } finally {
+      setBusyIds((value) => { const next = { ...value }; delete next[track.id]; return next; });
+    }
+  };
 
   const addToPlaylist = async (track: CatalogueTrack, playlistId: number) => {
     const songId = localSongIds[track.id] ?? track.localSongId;
@@ -325,6 +343,7 @@ function TrackList({ tracks }: { tracks: CatalogueTrack[] }) {
               <p className="truncate text-sm font-semibold text-zinc-100">{track.title}</p>
               <p className="mt-0.5 truncate text-xs text-zinc-500">{track.artist || track.subtitle}{track.album ? ` · ${track.album}` : ''}</p>
               {errors[track.id] && <p role="alert" className="mt-1 truncate text-[10px] text-rose-300">{errors[track.id]}</p>}
+              {messages[track.id] && <p role="status" className="mt-1 truncate text-[10px] text-emerald-300">{messages[track.id]}</p>}
             </div>
             <span className="hidden shrink-0 text-xs text-zinc-600 sm:block">{formatDuration(track.duration)}</span>
             <div className="hidden sm:block"><AvailabilityBadge item={{ ...track, state }} compact /></div>
@@ -364,6 +383,10 @@ function TrackList({ tracks }: { tracks: CatalogueTrack[] }) {
                     )}
                     {(localSongIds[track.id] ?? track.localSongId) && (
                       <>
+                        <button type="button" disabled={busy} onClick={() => void fetchLyrics(track)} className="w-full rounded-lg px-2 py-2 text-left text-xs font-medium text-zinc-200 hover:bg-white/[0.06] disabled:opacity-50">
+                          {track.hasLrc || track.hasElrc ? 'Refresh lyrics' : 'Fetch lyrics'}
+                          <span className="ml-2 text-[10px] text-zinc-500">{track.hasLrc ? 'LRC' : ''}{track.hasLrc && track.hasElrc ? ' · ' : ''}{track.hasElrc ? 'eLRC' : ''}</span>
+                        </button>
                         <button type="button" onClick={() => setPlaylistChooserId(playlistChooserId === track.id ? null : track.id)} className="w-full rounded-lg px-2 py-2 text-left text-xs font-medium text-zinc-200 hover:bg-white/[0.06]">Add to playlist</button>
                         {playlistChooserId === track.id && (
                           <div className="max-h-40 overflow-y-auto rounded-lg border border-white/[0.07] bg-black/20 p-1">
