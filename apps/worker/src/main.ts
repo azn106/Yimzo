@@ -690,15 +690,16 @@ async function bootstrap(): Promise<void> {
           : kind === 'albums'
             ? await recommendationDiscovery.getRecommendedAlbums(userId, { blockedArtists, limit: 48 })
             : await recommendationDiscovery.getRecommendedSongs(userId, { blockedArtists, limit: 60 });
-        const rows = kind === 'artists' ? result.artists : kind === 'albums' ? result.albums : result.songs;
+        const typedResult = result as { artists?: unknown[]; albums?: unknown[]; songs?: unknown[]; basedOn: number };
+        const rows = typedResult.artists ?? typedResult.albums ?? typedResult.songs ?? [];
         await redis!.set(
           `yimzo:discovery:recommendations:v1:user:${userId}:${kind}`,
           JSON.stringify(result),
           'EX',
           24 * 60 * 60,
         );
-        logger.info({ userId, kind, count: rows.length, basedOn: result.basedOn }, 'Refreshed user recommendations');
-        return { kind, count: rows.length, basedOn: result.basedOn };
+        logger.info({ userId, kind, count: rows.length, basedOn: typedResult.basedOn }, 'Refreshed user recommendations');
+        return { kind, count: rows.length, basedOn: typedResult.basedOn };
       },
       { connection: redis, concurrency: 2 },
     );

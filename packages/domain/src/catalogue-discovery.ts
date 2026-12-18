@@ -654,7 +654,7 @@ export class CatalogueDiscoveryService {
     for (const listen of recent) {
       const artist = String(listen.artist ?? '').trim();
       const key = normalizeSearchText(artist);
-      const albumKey = normalizeSearchText(String(listen.album ?? ''));
+      const albumKey = normalizeSearchText(String(listen.album ?? '') + ' ' + artist);
       if (albumKey) excludedAlbums.add(albumKey);
       if (!key) continue;
       const playedAt = listen.playedAt.getTime();
@@ -690,7 +690,7 @@ export class CatalogueDiscoveryService {
       for (const result of results) {
         if (result.status !== 'fulfilled') continue;
         for (const candidate of result.value) {
-          const albumKey = normalizeSearchText(candidate.item.title);
+          const albumKey = normalizeSearchText(candidate.item.title + ' ' + (candidate.item.artist ?? ''));
           if (excludedAlbums.has(albumKey) || this.isArtistBlocked(candidate.item.artist, options?.blockedArtists)) continue;
           const existing = ranked.get(candidate.item.externalId);
           if (existing) existing.score += candidate.score;
