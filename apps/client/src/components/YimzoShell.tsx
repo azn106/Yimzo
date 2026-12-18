@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useState, type CSSProperties, type FormEvent } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { Activity, AudioLines, ChevronLeft, ChevronRight, Download, LayoutDashboard, Library, LogOut, Menu, Search, Settings, Smartphone, Users, X, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { AudioLines, ChevronLeft, ChevronRight, Download, LayoutDashboard, Library, LogOut, Menu, Search, Settings, Smartphone, Users, X, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import PlayerBar from './PlayerBar';
 
 interface InstallPromptEvent extends Event { prompt: () => Promise<void>; userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>; }
