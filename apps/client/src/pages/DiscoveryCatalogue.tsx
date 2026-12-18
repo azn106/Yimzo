@@ -3,28 +3,16 @@ import { Disc3, Loader2, Music2, RefreshCw, Search, Sparkles, Users } from 'luci
 import SafeArtwork from '../components/jukebox/SafeArtwork';
 import type { DiscoveryItemDto } from '../types/catalogue';
 
-type CatalogueTrack = DiscoveryItemDto & {
-  duration?: number;
-  previewUrl?: string | null;
-};
-
+type CatalogueTrack = DiscoveryItemDto & { duration?: number; previewUrl?: string | null };
 type DiscoveryHome = {
   trendingTracks: CatalogueTrack[];
   popularAlbums: DiscoveryItemDto[];
   featuredArtists: DiscoveryItemDto[];
   curatedPlaylists: DiscoveryItemDto[];
-  recentlyAdded: Array<{
-    id: number;
-    title: string;
-    artist: string;
-    album?: string | null;
-    artworkUrl?: string | null;
-    duration?: number | null;
-  }>;
+  recentlyAdded: Array<{ id: number; title: string; artist: string; album?: string | null; artworkUrl?: string | null; duration?: number | null }>;
   providerWarnings: string[];
   cachedAt?: string;
 };
-
 type SearchResults = {
   catalogueSongs: CatalogueTrack[];
   catalogueAlbums: DiscoveryItemDto[];
@@ -32,14 +20,11 @@ type SearchResults = {
   cataloguePlaylists: DiscoveryItemDto[];
   providerWarnings: string[];
 };
-
 type CatalogueFilter = 'all' | 'song' | 'album' | 'artist' | 'playlist';
 
 const FILTERS: Array<{ value: CatalogueFilter; label: string }> = [
-  { value: 'all', label: 'All' },
-  { value: 'song', label: 'Songs' },
-  { value: 'album', label: 'Albums' },
-  { value: 'artist', label: 'Artists' },
+  { value: 'all', label: 'All results' }, { value: 'song', label: 'Songs' },
+  { value: 'album', label: 'Albums' }, { value: 'artist', label: 'Artists' },
   { value: 'playlist', label: 'Playlists' },
 ];
 
@@ -51,42 +36,53 @@ function formatDuration(seconds?: number | null): string {
 function isDiscoveryItem(value: unknown): value is DiscoveryItemDto {
   if (!value || typeof value !== 'object') return false;
   const item = value as Partial<DiscoveryItemDto>;
-  return typeof item.id === 'string' &&
-    typeof item.title === 'string' &&
-    typeof item.type === 'string' &&
-    typeof item.provider === 'string';
+  return typeof item.id === 'string' && typeof item.title === 'string' &&
+    typeof item.type === 'string' && typeof item.provider === 'string';
 }
 
-function ItemGrid({
-  items,
-  kind,
-}: {
-  items: DiscoveryItemDto[];
-  kind: 'song' | 'album' | 'artist' | 'playlist';
-}) {
-  if (!items.length) return <p className="py-5 text-sm text-zinc-500">Nothing to show yet.</p>;
+function availability(item: DiscoveryItemDto): { label: string; className: string; detail: string } {
+  switch (item.state) {
+    case 'ready_for_playback':
+    case 'available_locally':
+      return { label: 'Available on server', className: 'border-emerald-400/25 bg-emerald-400/10 text-emerald-300', detail: 'A matching local item is present on this Yimzo server.' };
+    case 'processing':
+      return { label: 'Processing', className: 'border-amber-300/25 bg-amber-300/10 text-amber-200', detail: 'This item is being processed on the server.' };
+    case 'download_queued':
+      return { label: 'Queued', className: 'border-amber-300/25 bg-amber-300/10 text-amber-200', detail: 'A download is queued on the server.' };
+    case 'downloading':
+      return { label: 'Downloading', className: 'border-sky-300/25 bg-sky-300/10 text-sky-200', detail: 'The server is downloading this item.' };
+    case 'download_failed':
+      return { label: 'Download failed', className: 'border-rose-300/25 bg-rose-300/10 text-rose-200', detail: item.downloadError || 'The latest download attempt failed.' };
+    case 'added_to_library':
+      return { label: 'In library · audio unverified', className: 'border-violet-300/25 bg-violet-300/10 text-violet-200', detail: 'This catalogue item is saved, but usable local audio has not been confirmed.' };
+    default:
+      return { label: 'Not on server', className: 'border-white/10 bg-white/[0.04] text-zinc-400', detail: 'Found in the external catalogue; no matching local audio is confirmed.' };
+  }
+}
 
+function AvailabilityBadge({ item, compact = false }: { item: DiscoveryItemDto; compact?: boolean }) {
+  const status = availability(item);
+  return (
+    <span title={status.detail} className={`inline-flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1 font-semibold ${compact ? 'text-[9px]' : 'text-[10px]'} ${status.className}`}>
+      <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" />
+      <span className="truncate">{status.label}</span>
+    </span>
+  );
+}
+
+function ItemGrid({ items, kind }: { items: DiscoveryItemDto[]; kind: 'song' | 'album' | 'artist' | 'playlist' }) {
+  if (!items.length) return <p className="py-5 text-sm text-zinc-500">Nothing to show yet.</p>;
   return (
     <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
       {items.map((item) => (
-        <article key={item.id} className="group min-w-0 rounded-2xl border border-white/[0.06] bg-[#121419] p-3 transition-colors hover:border-white/[0.14] hover:bg-[#171a20]">
+        <article key={item.id} className="group min-w-0 rounded-2xl border border-white/[0.06] bg-[#121419] p-3 transition duration-200 hover:-translate-y-0.5 hover:border-white/[0.14] hover:bg-[#171a20]">
           <div className={kind === 'artist' ? 'mx-auto aspect-square w-full max-w-[220px] overflow-hidden rounded-full' : 'aspect-square overflow-hidden rounded-xl'}>
-            <SafeArtwork
-              src={item.artworkUrl}
-              alt={item.title}
-              kind={kind}
-              className="h-full w-full transition-transform duration-300 group-hover:scale-[1.025]"
-              iconClassName="h-10 w-10 text-zinc-600"
-            />
+            <SafeArtwork src={item.artworkUrl} alt={item.title} kind={kind} className="h-full w-full transition-transform duration-300 group-hover:scale-[1.025]" iconClassName="h-10 w-10 text-zinc-600" />
           </div>
           <div className="mt-3 min-w-0">
             <p className="truncate text-sm font-semibold text-zinc-100" title={item.title}>{item.title}</p>
             <p className="mt-1 truncate text-xs text-zinc-500" title={item.subtitle}>{item.subtitle || item.artist || item.provider}</p>
-            {item.state && (
-              <span className="mt-2 inline-flex rounded-full border border-white/[0.08] px-2 py-0.5 text-[10px] text-zinc-500">
-                {item.state === 'catalogue_only' ? 'Deezer catalogue' : item.state.replaceAll('_', ' ')}
-              </span>
-            )}
+            <div className="mt-2"><AvailabilityBadge item={item} compact /></div>
           </div>
         </article>
       ))}
@@ -96,7 +92,6 @@ function ItemGrid({
 
 function TrackList({ tracks }: { tracks: CatalogueTrack[] }) {
   if (!tracks.length) return <p className="py-5 text-sm text-zinc-500">No tracks available.</p>;
-
   return (
     <div className="divide-y divide-white/[0.06] overflow-hidden rounded-2xl border border-white/[0.07] bg-[#121419]">
       {tracks.map((track, index) => (
@@ -108,9 +103,19 @@ function TrackList({ tracks }: { tracks: CatalogueTrack[] }) {
             <p className="mt-0.5 truncate text-xs text-zinc-500">{track.artist || track.subtitle}{track.album ? ` · ${track.album}` : ''}</p>
           </div>
           <span className="hidden shrink-0 text-xs text-zinc-600 sm:block">{formatDuration(track.duration)}</span>
+          <div className="hidden sm:block"><AvailabilityBadge item={track} compact /></div>
           <span className="shrink-0 rounded-full border border-white/[0.08] px-2 py-1 text-[10px] text-zinc-500">{track.provider}</span>
         </div>
       ))}
+    </div>
+  );
+}
+
+function CatalogueSkeleton() {
+  return (
+    <div className="space-y-8" aria-label="Loading external catalogue" aria-live="polite">
+      <section className="space-y-3"><div className="h-5 w-40 animate-pulse rounded bg-white/[0.07]" /><div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">{Array.from({ length: 6 }, (_, i) => <div key={i} className="space-y-3 rounded-2xl border border-white/[0.04] p-3"><div className="aspect-square animate-pulse rounded-xl bg-white/[0.06]" /><div className="h-3 w-4/5 animate-pulse rounded bg-white/[0.06]" /><div className="h-3 w-2/3 animate-pulse rounded bg-white/[0.04]" /><div className="h-5 w-28 animate-pulse rounded-full bg-white/[0.05]" /></div>)}</div></section>
+      <section className="space-y-3"><div className="h-5 w-36 animate-pulse rounded bg-white/[0.07]" />{Array.from({ length: 5 }, (_, i) => <div key={i} className="h-[66px] animate-pulse rounded-xl bg-white/[0.05]" />)}</section>
     </div>
   );
 }
@@ -127,14 +132,9 @@ export default function DiscoveryCatalogue() {
   const [lastSearch, setLastSearch] = useState('');
 
   const loadHome = useCallback(async (signal?: AbortSignal) => {
-    setHomeLoading(true);
-    setHomeError('');
+    setHomeLoading(true); setHomeError('');
     try {
-      const response = await fetch('/api/discovery/home', {
-        credentials: 'include',
-        headers: { Accept: 'application/json' },
-        signal,
-      });
+      const response = await fetch('/api/discovery/home', { credentials: 'include', headers: { Accept: 'application/json' }, signal });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload?.message || payload?.error || `Catalogue request failed (HTTP ${response.status})`);
       setHome({
@@ -149,9 +149,7 @@ export default function DiscoveryCatalogue() {
     } catch (error) {
       if (error instanceof Error && error.name === 'AbortError') return;
       setHomeError(error instanceof Error ? error.message : 'Unable to load the catalogue.');
-    } finally {
-      if (!signal?.aborted) setHomeLoading(false);
-    }
+    } finally { if (!signal?.aborted) setHomeLoading(false); }
   }, []);
 
   useEffect(() => {
@@ -163,20 +161,12 @@ export default function DiscoveryCatalogue() {
   const runSearch = async (event?: FormEvent) => {
     event?.preventDefault();
     const cleanQuery = query.trim();
-    if (cleanQuery.length < 2) {
-      setSearchError('Enter at least two characters to search the catalogue.');
-      return;
-    }
-    setSearching(true);
-    setSearchError('');
-    setLastSearch(cleanQuery);
+    if (cleanQuery.length < 2) { setSearchError('Enter at least two characters to search the catalogue.'); return; }
+    setSearching(true); setSearchError(''); setLastSearch(cleanQuery);
     try {
       const params = new URLSearchParams({ q: cleanQuery });
       if (filter !== 'all') params.set('type', filter);
-      const response = await fetch(`/api/discovery/search?${params.toString()}`, {
-        credentials: 'include',
-        headers: { Accept: 'application/json' },
-      });
+      const response = await fetch(`/api/discovery/search?${params.toString()}`, { credentials: 'include', headers: { Accept: 'application/json' } });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload?.message || payload?.error || `Search failed (HTTP ${response.status})`);
       setResults({
@@ -187,113 +177,79 @@ export default function DiscoveryCatalogue() {
         providerWarnings: Array.isArray(payload?.providerWarnings) ? payload.providerWarnings : [],
       });
     } catch (error) {
-      setSearchError(error instanceof Error ? error.message : 'Catalogue search failed.');
-      setResults(null);
-    } finally {
-      setSearching(false);
-    }
+      setSearchError(error instanceof Error ? error.message : 'Catalogue search failed.'); setResults(null);
+    } finally { setSearching(false); }
   };
 
-  const searchCount = useMemo(() => results
-    ? results.catalogueSongs.length + results.catalogueAlbums.length + results.catalogueArtists.length + results.cataloguePlaylists.length
-    : 0, [results]);
+  const searchCount = useMemo(() => results ? results.catalogueSongs.length + results.catalogueAlbums.length + results.catalogueArtists.length + results.cataloguePlaylists.length : 0, [results]);
   const hasSearch = Boolean(lastSearch && results);
   const allWarnings = hasSearch ? results?.providerWarnings ?? [] : home?.providerWarnings ?? [];
+  const currentItems = hasSearch && results ? [...results.catalogueSongs, ...results.catalogueAlbums, ...results.catalogueArtists, ...results.cataloguePlaylists] : home ? [...home.trendingTracks, ...home.popularAlbums, ...home.featuredArtists, ...home.curatedPlaylists] : [];
+  const availableCount = currentItems.filter((item) => item.state === 'available_locally' || item.state === 'ready_for_playback').length;
+  const externalCount = currentItems.filter((item) => item.state === 'catalogue_only').length;
 
   return (
-    <main className="space-y-8 pb-10" data-page="deezer-catalogue">
+    <main className="space-y-8 pb-12" data-page="deezer-catalogue">
       <header className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
         <div className="min-w-0">
-          <p className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.2em] text-[var(--yimzo-accent)]">
-            <Sparkles className="h-3.5 w-3.5" /> Discover
-          </p>
+          <p className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.2em] text-[var(--yimzo-accent)]"><Sparkles className="h-3.5 w-3.5" /> Discover · External catalogue</p>
           <h1 className="mt-2 text-3xl font-black tracking-tight text-white sm:text-4xl">Music catalogue</h1>
-          <p className="mt-2 max-w-2xl text-sm leading-6 text-zinc-400">Explore songs, albums, artists and playlists from Deezer.</p>
+          <p className="mt-2 max-w-2xl text-sm leading-6 text-zinc-400">Explore live catalogue information from Deezer, alongside verified availability on this Yimzo server.</p>
         </div>
-        <button
-          type="button"
-          onClick={() => { setResults(null); setLastSearch(''); void loadHome(); }}
-          disabled={homeLoading}
-          className="inline-flex h-10 items-center justify-center gap-2 self-start rounded-xl border border-white/10 bg-white/[0.035] px-4 text-xs font-semibold text-zinc-300 transition hover:bg-white/[0.07] disabled:opacity-50 lg:self-auto"
-        >
+        <button type="button" onClick={() => { setResults(null); setLastSearch(''); void loadHome(); }} disabled={homeLoading} className="inline-flex h-10 items-center justify-center gap-2 self-start rounded-xl border border-white/10 bg-white/[0.035] px-4 text-xs font-semibold text-zinc-300 transition hover:bg-white/[0.07] disabled:opacity-50 lg:self-auto">
           <RefreshCw className={`h-4 w-4 ${homeLoading ? 'animate-spin' : ''}`} /> Refresh catalogue
         </button>
       </header>
 
-      <form onSubmit={runSearch} className="flex flex-col gap-3 rounded-2xl border border-white/[0.07] bg-[#121419] p-3 sm:flex-row sm:p-4">
-        <div className="relative min-w-0 flex-1">
-          <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
-          <input
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search songs, albums, artists and playlists"
-            aria-label="Search Deezer catalogue"
-            className="h-12 w-full rounded-xl border border-white/[0.08] bg-[#0b0d11] pl-11 pr-4 text-sm text-white outline-none transition placeholder:text-zinc-600 focus:border-[var(--yimzo-accent)]"
-          />
+      <section className="rounded-2xl border border-white/[0.07] bg-[#121419] p-3 sm:p-4">
+        <form onSubmit={runSearch} className="flex flex-col gap-3 sm:flex-row">
+          <div className="relative min-w-0 flex-1">
+            <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
+            <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search songs, albums, artists and playlists" aria-label="Search external catalogue" className="h-12 w-full rounded-xl border border-white/[0.08] bg-[#0b0d11] pl-11 pr-4 text-sm text-white outline-none transition placeholder:text-zinc-600 focus:border-[var(--yimzo-accent)]" />
+          </div>
+          <select value={filter} onChange={(event) => setFilter(event.target.value as CatalogueFilter)} aria-label="Catalogue search type" className="h-12 rounded-xl border border-white/[0.08] bg-[#0b0d11] px-3 text-sm text-zinc-300 outline-none focus:border-[var(--yimzo-accent)]">
+            {FILTERS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+          </select>
+          <button type="submit" disabled={searching} className="inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-[var(--yimzo-accent)] px-6 text-sm font-bold text-[#180d14] transition hover:brightness-110 disabled:cursor-wait disabled:opacity-60">
+            {searching ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />} Search
+          </button>
+        </form>
+        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-white/[0.06] pt-3 text-[10px] text-zinc-500">
+          <span className="font-semibold uppercase tracking-[0.12em] text-zinc-400">Server status</span>
+          <span className="inline-flex items-center gap-1.5"><i className="h-1.5 w-1.5 rounded-full bg-emerald-300" /> Available on server ({availableCount})</span>
+          <span className="inline-flex items-center gap-1.5"><i className="h-1.5 w-1.5 rounded-full bg-zinc-500" /> External only ({externalCount})</span>
+          <span>Other states show queued, downloading, processing or failed.</span>
         </div>
-        <select
-          value={filter}
-          onChange={(event) => setFilter(event.target.value as CatalogueFilter)}
-          aria-label="Catalogue search type"
-          className="h-12 rounded-xl border border-white/[0.08] bg-[#0b0d11] px-3 text-sm text-zinc-300 outline-none focus:border-[var(--yimzo-accent)]"
-        >
-          {FILTERS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
-        </select>
-        <button type="submit" disabled={searching} className="inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-[var(--yimzo-accent)] px-6 text-sm font-bold text-[#180d14] transition hover:brightness-110 disabled:cursor-wait disabled:opacity-60">
-          {searching ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
-          Search
-        </button>
-      </form>
+      </section>
 
       {searchError && <p role="alert" className="rounded-xl border border-rose-400/20 bg-rose-400/[0.07] px-4 py-3 text-sm text-rose-200">{searchError}</p>}
+      {searching && <div className="flex items-center gap-2 text-xs text-zinc-400" role="status"><Loader2 className="h-4 w-4 animate-spin" /> Searching the external catalogue…</div>}
 
       {hasSearch ? (
         <section className="space-y-7">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-xl font-bold text-white">Results for “{lastSearch}”</h2>
-              <p className="mt-1 text-xs text-zinc-500">{searchCount} catalogue results</p>
-            </div>
+            <div><h2 className="text-xl font-bold text-white">Results for “{lastSearch}”</h2><p className="mt-1 text-xs text-zinc-500">{searchCount} external catalogue results · server status checked separately</p></div>
             <button type="button" onClick={() => { setResults(null); setLastSearch(''); }} className="text-xs font-semibold text-zinc-400 hover:text-white">Back to discovery</button>
           </div>
-          {searchCount === 0 ? (
-            <div className="rounded-2xl border border-dashed border-white/10 px-5 py-14 text-center text-sm text-zinc-500">No matching catalogue items were found.</div>
-          ) : (
-            <>
-              {results.catalogueSongs.length > 0 && <section className="space-y-3"><h3 className="flex items-center gap-2 text-base font-bold text-white"><Music2 className="h-4 w-4 text-[var(--yimzo-accent)]" /> Songs</h3><TrackList tracks={results.catalogueSongs} /></section>}
-              {results.catalogueAlbums.length > 0 && <section className="space-y-3"><h3 className="flex items-center gap-2 text-base font-bold text-white"><Disc3 className="h-4 w-4 text-[var(--yimzo-accent)]" /> Albums</h3><ItemGrid items={results.catalogueAlbums} kind="album" /></section>}
-              {results.catalogueArtists.length > 0 && <section className="space-y-3"><h3 className="flex items-center gap-2 text-base font-bold text-white"><Users className="h-4 w-4 text-[var(--yimzo-accent)]" /> Artists</h3><ItemGrid items={results.catalogueArtists} kind="artist" /></section>}
-              {results.cataloguePlaylists.length > 0 && <section className="space-y-3"><h3 className="text-base font-bold text-white">Playlists</h3><ItemGrid items={results.cataloguePlaylists} kind="playlist" /></section>}
-            </>
-          )}
+          {allWarnings.length > 0 && <p className="rounded-xl border border-amber-300/15 bg-amber-300/[0.05] px-4 py-3 text-xs text-amber-100/80">{allWarnings.join(' ')}</p>}
+          {searchCount === 0 ? <div className="rounded-2xl border border-dashed border-white/10 px-5 py-14 text-center text-sm text-zinc-500">No matching catalogue items were found.</div> : <>
+            {results.catalogueSongs.length > 0 && <section className="space-y-3"><h3 className="flex items-center gap-2 text-base font-bold text-white"><Music2 className="h-4 w-4 text-[var(--yimzo-accent)]" /> Songs</h3><TrackList tracks={results.catalogueSongs} /></section>}
+            {results.catalogueAlbums.length > 0 && <section className="space-y-3"><h3 className="flex items-center gap-2 text-base font-bold text-white"><Disc3 className="h-4 w-4 text-[var(--yimzo-accent)]" /> Albums</h3><ItemGrid items={results.catalogueAlbums} kind="album" /></section>}
+            {results.catalogueArtists.length > 0 && <section className="space-y-3"><h3 className="flex items-center gap-2 text-base font-bold text-white"><Users className="h-4 w-4 text-[var(--yimzo-accent)]" /> Artists</h3><ItemGrid items={results.catalogueArtists} kind="artist" /></section>}
+            {results.cataloguePlaylists.length > 0 && <section className="space-y-3"><h3 className="text-base font-bold text-white">Playlists</h3><ItemGrid items={results.cataloguePlaylists} kind="playlist" /></section>}
+          </>}
         </section>
       ) : (
         <>
-          {homeError && (
-            <div role="alert" className="rounded-2xl border border-rose-400/20 bg-rose-400/[0.07] px-5 py-4">
-              <p className="text-sm font-semibold text-rose-200">Catalogue could not load</p>
-              <p className="mt-1 text-xs text-rose-200/70">{homeError}</p>
-              <button type="button" onClick={() => void loadHome()} className="mt-3 text-xs font-bold text-rose-100 underline underline-offset-4">Try again</button>
-            </div>
-          )}
-          {homeLoading && !home ? (
-            <div className="space-y-7" aria-label="Loading Deezer catalogue" aria-live="polite">
-              <div className="space-y-3"><div className="h-5 w-40 animate-pulse rounded bg-white/[0.07]" /><div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">{Array.from({ length: 6 }, (_, i) => <div key={i} className="space-y-3"><div className="aspect-square animate-pulse rounded-xl bg-white/[0.06]" /><div className="h-3 w-4/5 animate-pulse rounded bg-white/[0.06]" /><div className="h-3 w-2/3 animate-pulse rounded bg-white/[0.04]" /></div>)}</div></div>
-              <div className="space-y-3"><div className="h-5 w-36 animate-pulse rounded bg-white/[0.07]" />{Array.from({ length: 5 }, (_, i) => <div key={i} className="h-[66px] animate-pulse rounded-xl bg-white/[0.05]" />)}</div>
-            </div>
-          ) : home ? (
+          {homeError && <div role="alert" className="rounded-2xl border border-rose-400/20 bg-rose-400/[0.07] px-5 py-4"><p className="text-sm font-semibold text-rose-200">Catalogue could not load</p><p className="mt-1 text-xs text-rose-200/70">{homeError}</p><button type="button" onClick={() => void loadHome()} className="mt-3 text-xs font-bold text-rose-100 underline underline-offset-4">Try again</button></div>}
+          {homeLoading && !home ? <CatalogueSkeleton /> : home ? (
             <div className="space-y-9">
               {allWarnings.length > 0 && <p className="rounded-xl border border-amber-300/15 bg-amber-300/[0.05] px-4 py-3 text-xs text-amber-100/80">{allWarnings.join(' ')}</p>}
-              <section className="space-y-4">
-                <div className="flex items-end justify-between gap-3"><div><h2 className="text-xl font-bold text-white">Trending songs</h2><p className="mt-1 text-xs text-zinc-500">Popular tracks on Deezer</p></div><span className="text-xs text-zinc-600">{home.trendingTracks.length} tracks</span></div>
-                <TrackList tracks={home.trendingTracks} />
-              </section>
+              <section className="space-y-4"><div className="flex items-end justify-between gap-3"><div><h2 className="text-xl font-bold text-white">Trending songs</h2><p className="mt-1 text-xs text-zinc-500">Popular tracks on Deezer</p></div><span className="text-xs text-zinc-600">{home.trendingTracks.length} tracks</span></div><TrackList tracks={home.trendingTracks} /></section>
               <section className="space-y-4"><div><h2 className="text-xl font-bold text-white">Popular albums</h2><p className="mt-1 text-xs text-zinc-500">Albums listeners are exploring</p></div><ItemGrid items={home.popularAlbums} kind="album" /></section>
               <section className="space-y-4"><div><h2 className="text-xl font-bold text-white">Featured artists</h2><p className="mt-1 text-xs text-zinc-500">Artists to discover</p></div><ItemGrid items={home.featuredArtists} kind="artist" /></section>
               <section className="space-y-4"><div><h2 className="text-xl font-bold text-white">Curated playlists</h2><p className="mt-1 text-xs text-zinc-500">Playlists from the Deezer catalogue</p></div><ItemGrid items={home.curatedPlaylists} kind="playlist" /></section>
-              {home.recentlyAdded.length > 0 && (
-                <section className="space-y-4"><div><h2 className="text-xl font-bold text-white">Recently added to Yimzo</h2><p className="mt-1 text-xs text-zinc-500">Your local collection, separate from Deezer discovery</p></div><div className="divide-y divide-white/[0.06] rounded-2xl border border-white/[0.07] bg-[#121419]">{home.recentlyAdded.map((song) => <div key={song.id} className="flex items-center gap-3 px-4 py-3"><SafeArtwork src={song.artworkUrl} alt={song.title} kind="song" className="h-10 w-10 shrink-0 rounded-lg" /><div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold text-zinc-100">{song.title}</p><p className="truncate text-xs text-zinc-500">{song.artist}</p></div><span className="text-xs text-zinc-600">{formatDuration(song.duration)}</span></div>)}</div></section>
-              )}
+              {home.recentlyAdded.length > 0 && <section className="space-y-4"><div><h2 className="text-xl font-bold text-white">Recently added to Yimzo</h2><p className="mt-1 text-xs text-zinc-500">Your local collection, separate from external discovery</p></div><div className="divide-y divide-white/[0.06] rounded-2xl border border-white/[0.07] bg-[#121419]">{home.recentlyAdded.map((song) => <div key={song.id} className="flex items-center gap-3 px-4 py-3"><SafeArtwork src={song.artworkUrl} alt={song.title} kind="song" className="h-10 w-10 shrink-0 rounded-lg" /><div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold text-zinc-100">{song.title}</p><p className="truncate text-xs text-zinc-500">{song.artist}</p></div><span className="text-xs text-zinc-600">{formatDuration(song.duration)}</span><span className="rounded-full border border-emerald-400/20 bg-emerald-400/10 px-2 py-1 text-[10px] font-semibold text-emerald-300">On server</span></div>)}</div></section>}
             </div>
           ) : null}
         </>
