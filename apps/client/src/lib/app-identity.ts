@@ -84,7 +84,7 @@ export function isAppExperience(value: unknown): value is AppExperience {
 
 /** Resolve the optional AI Studio path prefix used to preview each app on one host. */
 export function resolveAppExperienceFromPathname(pathname: string): AppExperience | null {
-  const path = pathname.toLowerCase().replace(/\\/+$/, '') || '/';
+  const path = pathname.toLowerCase().replace(/\/+$/, '') || '/';
   if (path === '/yimly' || path.startsWith('/yimly/')) return 'yimly';
   if (path === '/yimsta' || path.startsWith('/yimsta/')) return 'yimsta';
   return null;
