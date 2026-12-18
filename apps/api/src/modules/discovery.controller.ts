@@ -114,6 +114,7 @@ export class DiscoveryController {
     const user = await requireUser(this.ctx, req);
     const parsedLimit = limitRaw ? Number.parseInt(limitRaw, 10) : 36;
     const limit = Number.isFinite(parsedLimit) ? Math.max(1, Math.min(parsedLimit, 48)) : 36;
+    const { set: blockedArtists } = await this.getBlockedArtistsState(user.sub);
     if (this.ctx.redis && this.ctx.recommendationQueue) {
       const cacheKey = `yimzo:discovery:recommendations:v1:user:${user.sub}:artists`;
       try {
@@ -139,14 +140,19 @@ export class DiscoveryController {
           );
         }
         if (cached && Array.isArray(cached.artists)) {
-          return { ...cached, artists: cached.artists.slice(0, limit), refreshing: !isFresh };
+          return {
+            ...cached,
+            artists: cached.artists
+              .filter((item: any) => !blockedArtists.has(normalizeSearchText(String(item?.title ?? ''))))
+              .slice(0, limit),
+            refreshing: !isFresh,
+          };
         }
         return { artists: [], basedOn: 0, cachedAt: null, refreshing: true };
       } catch (error) {
         this.ctx.logger.warn({ error, userId: user.sub }, 'Could not read or queue cached artist recommendations; using synchronous fallback');
       }
     }
-    const { set: blockedArtists } = await this.getBlockedArtistsState(user.sub);
     return this.ctx.discoveryService.getRecommendedArtists(user.sub, { blockedArtists, limit });
   }
 
