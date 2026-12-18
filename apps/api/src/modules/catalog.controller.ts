@@ -391,9 +391,9 @@ export class CatalogController {
       const album = song.albumId ? await this.ctx.catalogRepo.getAlbumById(song.albumId) : null;
       const primaryArtist = artistRows.find((artist) => artist.id === song.artistId) ?? artistRows[0];
       const targets: Array<{ filePath: string | null; variant: 'original' | 'instrumental' | 'vocal' }> = [
-        { filePath: song.mainAudioPath, variant: 'original' },
-        { filePath: song.instrumentalAudioPath, variant: 'instrumental' },
-        { filePath: song.vocalAudioPath, variant: 'vocal' },
+        { filePath: song.mainAudioPath ?? null, variant: 'original' },
+        { filePath: song.instrumentalAudioPath ?? null, variant: 'instrumental' },
+        { filePath: song.vocalAudioPath ?? null, variant: 'vocal' },
       ];
       for (const target of targets) {
         if (!target.filePath) continue;
