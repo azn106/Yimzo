@@ -29,16 +29,21 @@ type CacheEntry<T> = {
   expiresAt: number;
 };
 
-type UserOverlayData = {
+type LocalCatalogueData = {
   localSongs: SongDto[];
   localArtists: Awaited<ReturnType<CatalogRepositoryPort['listArtists']>>;
   localAlbums: Awaited<ReturnType<CatalogRepositoryPort['listAlbums']>>;
+};
+
+type UserOverlayData = LocalCatalogueData & {
   entries: LibraryEntryRecord[];
   latestTrackJobs: DownloadTrackJobRecord[];
 };
 
-const USER_OVERLAY_CACHE_TTL_MS = 5_000;
-const MAX_USER_OVERLAY_CACHE_ENTRIES = 100;
+// Cache only the shared catalogue scan. User-owned library entries and download
+// jobs are deliberately reloaded on every request so manual relinks and worker
+// status transitions are visible immediately.
+const LOCAL_CATALOGUE_CACHE_TTL_MS = 2_000;
 
 export interface DiscoveryTrackRow extends DiscoveryItemDto {
   trackNumber?: number | null;
@@ -117,7 +122,7 @@ export interface CatalogueDiscoveryOptions {
 
 export class CatalogueDiscoveryService {
   private readonly cache = new Map<string, CacheEntry<unknown>>();
-  private readonly userOverlayCache = new Map<number, { expiresAt: number; value: Promise<UserOverlayData> }>();
+  private localCatalogueCache: { expiresAt: number; value: Promise<LocalCatalogueData> } | null = null;
   private readonly cacheTtlMs: number;
   private readonly fetchJson: (url: string) => Promise<any>;
 
@@ -151,52 +156,55 @@ export class CatalogueDiscoveryService {
     return value;
   }
 
-  private getUserOverlayData(userId: number): Promise<UserOverlayData> {
-    const cached = this.userOverlayCache.get(userId);
+  private getLocalCatalogueData(): Promise<LocalCatalogueData> {
+    const cached = this.localCatalogueCache;
     if (cached && cached.expiresAt > Date.now()) return cached.value;
 
-    const value = this.loadUserOverlayData(userId);
+    const value = this.loadLocalCatalogueData();
     const entry = { expiresAt: Number.POSITIVE_INFINITY, value };
-    this.userOverlayCache.set(userId, entry);
-    if (this.userOverlayCache.size > MAX_USER_OVERLAY_CACHE_ENTRIES) {
-      const oldestUserId = this.userOverlayCache.keys().next().value;
-      if (oldestUserId !== undefined && oldestUserId !== userId) this.userOverlayCache.delete(oldestUserId);
-    }
+    this.localCatalogueCache = entry;
     void value.then(
       () => {
-        if (this.userOverlayCache.get(userId)?.value === value) {
-          entry.expiresAt = Date.now() + USER_OVERLAY_CACHE_TTL_MS;
+        if (this.localCatalogueCache?.value === value) {
+          entry.expiresAt = Date.now() + LOCAL_CATALOGUE_CACHE_TTL_MS;
         }
       },
       () => {
-        if (this.userOverlayCache.get(userId)?.value === value) this.userOverlayCache.delete(userId);
+        if (this.localCatalogueCache?.value === value) this.localCatalogueCache = null;
       },
     );
     return value;
   }
 
-  private async loadUserOverlayData(userId: number): Promise<UserOverlayData> {
-    const [rawSongs, localArtists, localAlbums, entries, jobBundles] = await Promise.all([
-      this.catalogRepo.listSongs(),
-      this.catalogRepo.listArtists(),
-      this.catalogRepo.listAlbums(),
-      this.catalogRepo.listLibraryEntries ? this.catalogRepo.listLibraryEntries(userId) : Promise.resolve([]),
+  private async getUserOverlayData(userId: number): Promise<UserOverlayData> {
+    const [catalogue, entries, jobBundles] = await Promise.all([
+      this.getLocalCatalogueData(),
+      this.catalogRepo.listLibraryEntries
+        ? this.catalogRepo.listLibraryEntries(userId)
+        : Promise.resolve([]),
       this.pipelineRepo.listDownloadJobsForUser
         ? this.pipelineRepo.listDownloadJobsForUser(userId)
         : this.pipelineRepo.listDownloadJobs(),
     ]);
 
-    const availableSongs = rawSongs.filter((s) => !s.isHidden);
-    const localSongs = await this.catalogService.toSongDtos(availableSongs);
     const latestTrackJobs: DownloadTrackJobRecord[] = [];
     for (const bundle of jobBundles) {
-      for (const track of bundle.tracks) {
-        latestTrackJobs.push(track);
-      }
+      for (const track of bundle.tracks) latestTrackJobs.push(track);
     }
     latestTrackJobs.sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
 
-    return { localSongs, localArtists, localAlbums, entries, latestTrackJobs };
+    return { ...catalogue, entries, latestTrackJobs };
+  }
+
+  private async loadLocalCatalogueData(): Promise<LocalCatalogueData> {
+    const [rawSongs, localArtists, localAlbums] = await Promise.all([
+      this.catalogRepo.listSongs(),
+      this.catalogRepo.listArtists(),
+      this.catalogRepo.listAlbums(),
+    ]);
+    const availableSongs = rawSongs.filter((song) => !song.isHidden);
+    const localSongs = await this.catalogService.toSongDtos(availableSongs);
+    return { localSongs, localArtists, localAlbums };
   }
 
   private findMatchingDownloadTrack(
