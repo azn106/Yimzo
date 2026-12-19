@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import { ArrowLeft, ArrowUpRight, CheckCircle2, Disc3, Download, ExternalLink, Filter, Heart, Link2, ListMusic, MoreHorizontal, Music2, Plus, Search, Shuffle, Sparkles, UserRound, Youtube } from 'lucide-react';
 export default function LinkPage(){
- const [params]=useSearchParams();const navigate=useNavigate();const initial=params.get('url')||'';const [url,setUrl]=useState(initial);const [filter,setFilter]=useState('All');const [selected,setSelected]=useState<string[]>([]);
+ const [params]=useSearchParams();const navigate=useNavigate();const initial=params.get('url')||'';const [url,setUrl]=useState(initial);const [filter,setFilter]=useState('All');const selected:string[]=[];
  const resolved=Boolean(initial);const source=initial.includes('spotify')?'Spotify':initial.includes('deezer')?'Deezer':initial.includes('youtube')?'YouTube Music':initial.includes('soundcloud')?'SoundCloud':'Music link';
  const submit=(event:React.FormEvent)=>{event.preventDefault();if(url.trim())navigate('/link?url='+encodeURIComponent(url.trim()));};
  const filters=['All','New','Already in library','Unavailable'];
