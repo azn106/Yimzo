@@ -45,7 +45,6 @@ export default function Charts() {
     const controller = new AbortController();
     setRefreshing(true); setError('');
     void loadCharts(controller.signal).then(setData).catch((cause) => setError(cause instanceof Error ? cause.message : 'Charts could not be loaded.')).finally(() => setRefreshing(false));
-    return () => controller.abort();
   };
   useEffect(() => {
     const controller = new AbortController();
