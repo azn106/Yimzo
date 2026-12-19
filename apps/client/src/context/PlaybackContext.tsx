@@ -1122,22 +1122,23 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       const resumeAt = Number.isFinite(audio.currentTime) ? audio.currentTime : stateRef.current.currentTime;
       const shouldResume = !audio.paused && stateRef.current.isPlaying;
 
-      setCurrentSong(updatedSong);
-      setQueue(updatedQueue);
       setPlaybackError(null);
       isChangingTrackRef.current = true;
 
       const onLoaded = () => {
         audio.removeEventListener('error', onError);
+        const safeTime = Math.min(resumeAt, Number.isFinite(audio.duration) ? audio.duration : resumeAt);
         try {
-          audio.currentTime = Math.min(resumeAt, Number.isFinite(audio.duration) ? audio.duration : resumeAt);
+          audio.currentTime = safeTime;
         } catch {}
-        setCurrentTime(resumeAt);
+        setCurrentSong(updatedSong);
+        setQueue(updatedQueue);
+        setCurrentTime(safeTime);
         if (shouldResume) {
           audio.play().then(() => {
             isChangingTrackRef.current = false;
             setIsPlaying(true);
-            broadcastSync({ currentSong: updatedSong, queue: updatedQueue, currentTime: resumeAt, isPlaying: true });
+            broadcastSync({ currentSong: updatedSong, queue: updatedQueue, currentTime: safeTime, isPlaying: true });
           }).catch((error) => {
             isChangingTrackRef.current = false;
             setIsPlaying(false);
@@ -1147,15 +1148,20 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
         } else {
           isChangingTrackRef.current = false;
           setIsPlaying(false);
-          broadcastSync({ currentSong: updatedSong, queue: updatedQueue, currentTime: resumeAt, isPlaying: false });
+          broadcastSync({ currentSong: updatedSong, queue: updatedQueue, currentTime: safeTime, isPlaying: false });
         }
       };
       const onError = () => {
         audio.removeEventListener('loadedmetadata', onLoaded);
         isChangingTrackRef.current = false;
-        setIsPlaying(false);
-        setPlaybackError('The selected audio version could not be loaded.');
-        broadcastSync({ currentSong: updatedSong, queue: updatedQueue, isPlaying: false });
+        audio.src = getSongAudioUrl(activeSong);
+        audio.load();
+        audio.addEventListener('loadedmetadata', () => {
+          try { audio.currentTime = Math.min(resumeAt, Number.isFinite(audio.duration) ? audio.duration : resumeAt); } catch {}
+          if (shouldResume) audio.play().catch(() => setIsPlaying(false));
+        }, { once: true });
+        setPlaybackError('The selected audio version could not be loaded. The original version has been restored.');
+        setIsPlaying(shouldResume);
       };
       audio.addEventListener('loadedmetadata', onLoaded, { once: true });
       audio.addEventListener('error', onError, { once: true });
