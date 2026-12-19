@@ -42,6 +42,9 @@ const SearchPage = lazy(() => import('./pages/Search.tsx'));
 const LinkPage = lazy(() => import('./pages/Link.tsx'));
 const StatisticsPage = lazy(() => import('./pages/Statistics.tsx'));
 const QueuePage = lazy(() => import('./pages/Queue.tsx'));
+const CollectionDetailPage = lazy(() => import('./pages/DowntifyCollectionPages.tsx').then((m) => ({ default: m.CollectionDetailPage })));
+const FinderBrowsePage = lazy(() => import('./pages/DowntifyCollectionPages.tsx').then((m) => ({ default: m.FinderBrowsePage })));
+const TopSongsPage = lazy(() => import('./pages/DowntifyCollectionPages.tsx').then((m) => ({ default: m.TopSongsPage })));
 const StoragePage = lazy(() => import('./pages/DowntifyUtilityPages.tsx').then((m) => ({ default: m.StoragePage })));
 const TrashPage = lazy(() => import('./pages/DowntifyUtilityPages.tsx').then((m) => ({ default: m.TrashPage })));
 const MaintenancePage = lazy(() => import('./pages/DowntifyUtilityPages.tsx').then((m) => ({ default: m.MaintenancePage })));
@@ -216,6 +219,11 @@ export default function App() {
                     <Route path="catalogue" element={appExperience === 'yimzo' ? <DiscoveryCatalogue /> : <Navigate to="/" replace />} />
                     <Route path="search/:query?" element={appExperience === 'yimzo' ? <SearchPage /> : <Navigate to="/" replace />} />
                     <Route path="link" element={appExperience === 'yimzo' ? <LinkPage /> : <Navigate to="/" replace />} />
+                    <Route path="link/top-songs" element={appExperience === 'yimzo' ? <TopSongsPage /> : <Navigate to="/" replace />} />
+                    <Route path="discover/finder/browse" element={appExperience === 'yimzo' ? <FinderBrowsePage /> : <Navigate to="/" replace />} />
+                    <Route path="library/album" element={appExperience === 'yimzo' ? <CollectionDetailPage /> : <Navigate to="/" replace />} />
+                    <Route path="library/artist" element={appExperience === 'yimzo' ? <CollectionDetailPage /> : <Navigate to="/" replace />} />
+                    <Route path="library/playlist" element={appExperience === 'yimzo' ? <CollectionDetailPage /> : <Navigate to="/" replace />} />
                     <Route path="stats" element={appExperience === 'yimzo' ? <StatisticsPage /> : <Navigate to="/" replace />} />
                     <Route path="stats/year/:year?" element={appExperience === 'yimzo' ? <YearRecapPage /> : <Navigate to="/" replace />} />
                     <Route path="similar" element={appExperience === 'yimzo' ? <SimilarPage /> : <Navigate to="/" replace />} />
@@ -225,7 +233,7 @@ export default function App() {
                     <Route path="storage" element={appExperience === 'yimzo' ? <StoragePage /> : <Navigate to="/" replace />} />
                     <Route path="trash" element={appExperience === 'yimzo' ? <TrashPage /> : <Navigate to="/" replace />} />
                     <Route path="maintenance" element={appExperience === 'yimzo' ? <MaintenancePage /> : <Navigate to="/" replace />} />
-                    <Route path="charts" element={appExperience === 'yimzo' ? <Charts /> : <Navigate to="/" replace />} />
+                    <Route path="charts/:tab?" element={appExperience === 'yimzo' ? <Charts /> : <Navigate to="/" replace />} />
                     <Route path="users" element={appExperience === 'yimzo' ? <Users /> : <Navigate to="/" replace />} />
                     <Route path="library" element={
                       appExperience === 'yimly'
@@ -236,9 +244,9 @@ export default function App() {
                     } />
                     <Route path="pipelines" element={appExperience === 'yimzo' ? <Pipelines /> : <Navigate to="/" replace />} />
                     <Route path="download" element={appExperience === 'yimzo' ? <Download /> : <Navigate to="/" replace />} />
-                    <Route path="queue" element={appExperience === 'yimzo' ? <QueuePage /> : <Navigate to="/" replace />} />
+                    <Route path="queue/:tab?" element={appExperience === 'yimzo' ? <QueuePage /> : <Navigate to="/" replace />} />
                     <Route path="monitor/watch/:id" element={appExperience === 'yimzo' ? <MonitorWatch /> : <Navigate to="/" replace />} />
-                    <Route path="monitor" element={appExperience === 'yimzo' ? <Monitor /> : <Navigate to="/" replace />} />
+                    <Route path="monitor/:tab?" element={appExperience === 'yimzo' ? <Monitor /> : <Navigate to="/" replace />} />
                     <Route path="podcasts" element={appExperience === 'yimzo' ? <Podcasts /> : <Navigate to="/" replace />} />
                     <Route path="podcasts/show" element={appExperience === 'yimzo' ? <PodcastShow /> : <Navigate to="/" replace />} />
                     <Route path="rooms" element={appExperience === 'yimsta' ? <Rooms /> : <Navigate to="/" replace />} />
