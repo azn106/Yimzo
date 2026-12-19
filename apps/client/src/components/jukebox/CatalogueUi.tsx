@@ -1,4 +1,5 @@
-import { Disc3, Download, Music2, Play, Users } from 'lucide-react';
+import { Download, Music2, Play } from 'lucide-react';
+import type { ReactNode } from 'react';
 import SafeArtwork from './SafeArtwork';
 import type { DiscoveryItemDto } from '../../types/catalogue';
 
@@ -65,7 +66,7 @@ export function CatalogueTrackRows({ tracks, onOpen }: {
   </div>;
 }
 export function CatalogueSection({ title, subtitle, children, action }: {
-  title: string; subtitle?: string; children: React.ReactNode; action?: React.ReactNode;
+  title: string; subtitle?: string; children: ReactNode; action?: ReactNode;
 }) {
   return <section className="flex flex-col gap-4">
     <div className="flex items-end justify-between gap-3">
