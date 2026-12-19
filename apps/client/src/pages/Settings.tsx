@@ -173,6 +173,65 @@ function YouTubeCookiesCard() {
     </section>
   );
 }
+function SystemDoctorPanel() {
+  const [health, setHealth] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  const refresh = async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const response = await fetch('/api/health', { credentials: 'include', cache: 'no-store' });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.error || 'Health check failed (' + response.status + ')');
+      setHealth(payload);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Unable to load system health.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => { void refresh(); }, []);
+  const checks = [
+    { label: 'Database', value: health?.dependencies?.database },
+    { label: 'Redis', value: health?.dependencies?.redis },
+    { label: 'Storage', value: health?.dependencies?.storage },
+    { label: 'Audio engine', value: health?.dependencies?.audioEngine },
+  ];
+
+  return (
+    <section className="space-y-5">
+      <div className="flex flex-col gap-3 rounded-2xl border border-white/10 bg-[#12131D] p-5 sm:flex-row sm:items-center sm:justify-between">
+        <div><h3 className="text-base font-bold text-white">System health</h3><p className="mt-1 text-sm text-zinc-400">Live checks from Yimzo's API for its database, Redis, storage and audio engine.</p></div>
+        <button type="button" onClick={() => void refresh()} disabled={loading} className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/5 px-4 py-2 text-sm font-semibold text-white hover:bg-white/10 disabled:opacity-50"><RefreshCw className={'h-4 w-4 ' + (loading ? 'animate-spin' : '')} /> Refresh checks</button>
+      </div>
+      {error && <p role="alert" className="rounded-xl border border-rose-500/20 bg-rose-500/10 p-4 text-sm text-rose-300">{error}</p>}
+      {loading && !health && <p className="rounded-xl border border-white/10 bg-[#12131D] p-5 text-sm text-zinc-400">Checking Yimzo services…</p>}
+      {health && <>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {checks.map(({ label, value }) => {
+            const ok = Boolean(value?.ok);
+            return <div key={label} className="rounded-2xl border border-white/10 bg-[#12131D] p-4">
+              <div className="flex items-center justify-between gap-3"><span className="text-sm font-semibold text-white">{label}</span><span className={'rounded-full px-2.5 py-1 text-xs font-bold ' + (ok ? 'bg-emerald-400/10 text-emerald-300' : 'bg-rose-400/10 text-rose-300')}>{ok ? 'Healthy' : 'Unavailable'}</span></div>
+              {value?.error && <p className="mt-2 break-words text-xs text-rose-300">{value.error}</p>}
+              {value?.status && <p className="mt-2 text-xs text-zinc-500">Status: {value.status}</p>}
+              {value?.dataDir && <p className="mt-2 break-all font-mono text-xs text-zinc-500">{value.dataDir}</p>}
+            </div>;
+          })}
+        </div>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <div className="rounded-2xl border border-white/10 bg-[#12131D] p-4"><p className="text-xs text-zinc-500">API status</p><p className={'mt-1 text-lg font-bold ' + (health.ok ? 'text-emerald-300' : 'text-rose-300')}>{health.ok ? 'Operational' : 'Degraded'}</p></div>
+          <div className="rounded-2xl border border-white/10 bg-[#12131D] p-4"><p className="text-xs text-zinc-500">Pending outbox events</p><p className="mt-1 text-lg font-bold text-white tabular-nums">{health.outbox?.pendingCount ?? '—'}</p></div>
+          <div className="rounded-2xl border border-white/10 bg-[#12131D] p-4"><p className="text-xs text-zinc-500">Dead-letter events</p><p className="mt-1 text-lg font-bold text-white tabular-nums">{health.outbox?.deadLetterCount ?? '—'}</p></div>
+        </div>
+        <p className="text-xs text-zinc-500">Last checked: {health.timestamp ? new Date(health.timestamp).toLocaleString() : 'Unknown'} · Runtime mode: {health.mode ?? 'Unknown'}</p>
+      </>}
+    </section>
+  );
+}
+
 export default function Settings() {
   const context = useOutletContext<{ user: any }>();
   const user = context?.user;
@@ -1761,7 +1820,8 @@ export default function Settings() {
         </section>
       )}
 
-      {['navidrome', 'library', 'users', 'activity', 'doctor', 'notifications', 'server', 'about'].includes(activeSection) && <section className="rounded-2xl border border-white/10 bg-[#12131D] p-6 md:p-8"><div className="mb-3 flex items-center gap-2 text-[#1AD05C]"><Shield className="h-5 w-5" /><span className="text-sm font-semibold">Yimzo settings availability</span></div><h3 className="text-base font-semibold text-white">No Yimzo settings panel is connected to this section yet</h3><p className="mt-2 max-w-2xl text-sm leading-relaxed text-zinc-400">This section is retained to match Downtify’s Settings navigation. Yimzo does not currently expose equivalent settings here, so no unsupported controls or integrations have been added.</p></section>}
+      {activeSection === 'doctor' && <SystemDoctorPanel />}
+      {['navidrome', 'library', 'users', 'activity', 'notifications', 'server', 'about'].includes(activeSection) && <section className="rounded-2xl border border-white/10 bg-[#12131D] p-6 md:p-8"><div className="mb-3 flex items-center gap-2 text-[#1AD05C]"><Shield className="h-5 w-5" /><span className="text-sm font-semibold">Yimzo settings availability</span></div><h3 className="text-base font-semibold text-white">No Yimzo settings panel is connected to this section yet</h3><p className="mt-2 max-w-2xl text-sm leading-relaxed text-zinc-400">This section is retained to match Downtify’s Settings navigation. Yimzo does not currently expose equivalent settings here, so no unsupported controls or integrations have been added.</p></section>}
 
       {/* Confirmation Modal */}
       {libToRemove && (
