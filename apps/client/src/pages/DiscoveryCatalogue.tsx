@@ -66,6 +66,11 @@ export default function DiscoveryCatalogue() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
   const [detailError, setDetailError] = useState('');
+  const [hiddenOpen, setHiddenOpen] = useState(false);
+  const [blockedArtists, setBlockedArtists] = useState<string[]>([]);
+  const [blockedInput, setBlockedInput] = useState('');
+  const [blockedLoading, setBlockedLoading] = useState(false);
+  const [blockedError, setBlockedError] = useState('');
 
   const openItem = useCallback((item: DiscoveryItemDto) => {
     setParams((current) => {
@@ -103,6 +108,56 @@ export default function DiscoveryCatalogue() {
     }
   }, []);
   useEffect(() => { void loadHome(); }, [loadHome]);
+
+  const loadBlockedArtists = useCallback(async () => {
+    setBlockedLoading(true);
+    setBlockedError('');
+    try {
+      const data = await getJson<{ artists?: Array<{ artist?: string }> }>('/api/discovery/blocked');
+      setBlockedArtists((data.artists || []).map((item) => item.artist || '').filter(Boolean));
+    } catch (cause) {
+      setBlockedError(cause instanceof Error ? cause.message : 'Hidden artists could not be loaded.');
+    } finally {
+      setBlockedLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { void loadBlockedArtists(); }, [loadBlockedArtists]);
+
+  const blockArtist = async (artist: string) => {
+    const name = artist.trim();
+    if (!name) return;
+    setBlockedError('');
+    try {
+      const response = await fetch('/api/discovery/blocked', {
+        method: 'POST', credentials: 'include',
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ artist: name }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload?.message || payload?.error || `Request failed (HTTP ${response.status})`);
+      setBlockedArtists((payload.artists || []).map((item: { artist?: string }) => item.artist || '').filter(Boolean));
+      setBlockedInput('');
+      void loadHome(true);
+    } catch (cause) {
+      setBlockedError(cause instanceof Error ? cause.message : 'Artist could not be hidden.');
+    }
+  };
+
+  const unblockArtist = async (artist: string) => {
+    setBlockedError('');
+    try {
+      const response = await fetch('/api/discovery/blocked?artist=' + encodeURIComponent(artist), {
+        method: 'DELETE', credentials: 'include', headers: { Accept: 'application/json' },
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload?.message || payload?.error || `Request failed (HTTP ${response.status})`);
+      setBlockedArtists((payload.artists || []).map((item: { artist?: string }) => item.artist || '').filter(Boolean));
+      void loadHome(true);
+    } catch (cause) {
+      setBlockedError(cause instanceof Error ? cause.message : 'Artist could not be unhidden.');
+    }
+  };
 
   useEffect(() => {
     setInput(query);
@@ -217,7 +272,7 @@ export default function DiscoveryCatalogue() {
         {group.type === 'song' ? <CatalogueTrackRows tracks={group.items as CatalogueTrack[]} onOpen={(track) => openItem(track)} /> : <CatalogueGrid items={group.items} kind={group.type as 'album' | 'artist' | 'playlist'} onOpen={openItem} />}
       </CatalogueSection> : null)}
     </section> : <section className="space-y-9">
-      <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"><div><p className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.2em] text-[var(--yimzo-accent)]"><Sparkles className="h-3.5 w-3.5" /> Discover</p><h1 className="mt-2 text-3xl font-black tracking-tight text-white sm:text-4xl">Discover music</h1><p className="mt-2 text-sm text-zinc-400">Explore artists, albums, songs and playlists from the music catalogue.</p></div><button type="button" onClick={() => void loadHome(true)} disabled={refreshing} className="inline-flex h-10 items-center gap-2 self-start rounded-xl border border-white/10 bg-white/[0.035] px-4 text-xs font-semibold text-zinc-300 hover:bg-white/[0.07] disabled:opacity-50"><RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} /> Refresh</button></header>
+      <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"><div><p className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.2em] text-[var(--yimzo-accent)]"><Sparkles className="h-3.5 w-3.5" /> Discover</p><h1 className="mt-2 text-3xl font-black tracking-tight text-white sm:text-4xl">Discover music</h1><p className="mt-2 text-sm text-zinc-400">Explore artists, albums, songs and playlists from the music catalogue.</p></div><div className="flex flex-wrap items-center gap-2"><button type="button" onClick={() => setHiddenOpen(true)} className="inline-flex h-10 items-center gap-2 rounded-xl border border-white/10 bg-white/[0.035] px-3 text-xs font-semibold text-zinc-300 hover:bg-white/[0.07]"><Eye className="h-4 w-4" /> Hidden artists{blockedArtists.length > 0 ? ` (${blockedArtists.length})` : ''}</button><button type="button" onClick={() => void loadHome(true)} disabled={refreshing} className="inline-flex h-10 items-center gap-2 self-start rounded-xl border border-white/10 bg-white/[0.035] px-4 text-xs font-semibold text-zinc-300 hover:bg-white/[0.07] disabled:opacity-50"><RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} /> Refresh</button></div></header>
       {error && <CatalogueEmpty title="Discover data unavailable" body={error} />}
       {loadingHome && !home && <div className="flex min-h-48 items-center justify-center gap-2 text-sm text-zinc-400"><Loader2 className="h-4 w-4 animate-spin" /> Loading recommendations…</div>}
       {home && <>
@@ -228,5 +283,14 @@ export default function DiscoveryCatalogue() {
         {home.providerWarnings?.length ? <p className="text-xs text-amber-200/80">{home.providerWarnings.join(' ')}</p> : null}
       </>}
     </section>}
+    {hiddenOpen && <div className="fixed inset-0 z-[130] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="hidden-artists-title">
+      <button type="button" aria-label="Close hidden artists" onClick={() => setHiddenOpen(false)} className="absolute inset-0" />
+      <section className="relative z-10 flex max-h-[min(80vh,640px)] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#15171c] shadow-2xl">
+        <header className="flex items-start justify-between border-b border-white/[0.08] px-5 py-4"><div><h2 id="hidden-artists-title" className="text-base font-bold text-white">Hidden artists</h2><p className="mt-1 text-xs text-zinc-500">Artists hidden here will be excluded from your Discover recommendations.</p></div><button type="button" onClick={() => setHiddenOpen(false)} aria-label="Close" className="rounded-lg p-2 text-zinc-400 hover:bg-white/[0.06] hover:text-white"><X className="h-4 w-4" /></button></header>
+        <form onSubmit={(event) => { event.preventDefault(); void blockArtist(blockedInput); }} className="flex gap-2 border-b border-white/[0.06] p-4"><input value={blockedInput} onChange={(event) => setBlockedInput(event.target.value)} placeholder="Enter an artist name…" aria-label="Artist name to hide" className="h-10 min-w-0 flex-1 rounded-xl border border-white/10 bg-white/[0.04] px-3 text-sm text-white outline-none placeholder:text-zinc-600 focus:border-[var(--yimzo-accent-border)]" /><button type="submit" disabled={!blockedInput.trim()} className="rounded-xl bg-[var(--yimzo-accent)] px-4 text-xs font-bold text-[#07120b] disabled:opacity-40">Hide</button></form>
+        {blockedError && <p role="alert" className="mx-4 mt-3 rounded-lg bg-rose-400/10 px-3 py-2 text-xs text-rose-200">{blockedError}</p>}
+        <div className="min-h-0 flex-1 overflow-y-auto p-3">{blockedLoading ? <div className="py-10 text-center text-xs text-zinc-500">Loading hidden artists…</div> : blockedArtists.length ? <ul className="space-y-1">{blockedArtists.map((artist) => <li key={artist} className="flex items-center gap-3 rounded-xl px-3 py-2.5 hover:bg-white/[0.04]"><span className="min-w-0 flex-1 truncate text-sm font-semibold text-zinc-200">{artist}</span><button type="button" onClick={() => void unblockArtist(artist)} className="rounded-lg px-3 py-1.5 text-xs font-semibold text-zinc-400 hover:bg-white/[0.06] hover:text-white">Unhide</button></li>)}</ul> : <p className="py-10 text-center text-xs text-zinc-500">No hidden artists.</p>}</div>
+      </section>
+    </div>}
   </main>;
 }
