@@ -41,6 +41,7 @@ const MonitorWatch = lazy(() => import('./pages/MonitorWatch.tsx'));
 const SearchPage = lazy(() => import('./pages/Search.tsx'));
 const LinkPage = lazy(() => import('./pages/Link.tsx'));
 const StatisticsPage = lazy(() => import('./pages/Statistics.tsx'));
+const QueuePage = lazy(() => import('./pages/Queue.tsx'));
 const StoragePage = lazy(() => import('./pages/DowntifyUtilityPages.tsx').then((m) => ({ default: m.StoragePage })));
 const TrashPage = lazy(() => import('./pages/DowntifyUtilityPages.tsx').then((m) => ({ default: m.TrashPage })));
 const MaintenancePage = lazy(() => import('./pages/DowntifyUtilityPages.tsx').then((m) => ({ default: m.MaintenancePage })));
@@ -235,6 +236,7 @@ export default function App() {
                     } />
                     <Route path="pipelines" element={appExperience === 'yimzo' ? <Pipelines /> : <Navigate to="/" replace />} />
                     <Route path="download" element={appExperience === 'yimzo' ? <Download /> : <Navigate to="/" replace />} />
+                    <Route path="queue" element={appExperience === 'yimzo' ? <QueuePage /> : <Navigate to="/" replace />} />
                     <Route path="monitor/watch/:id" element={appExperience === 'yimzo' ? <MonitorWatch /> : <Navigate to="/" replace />} />
                     <Route path="monitor" element={appExperience === 'yimzo' ? <Monitor /> : <Navigate to="/" replace />} />
                     <Route path="podcasts" element={appExperience === 'yimzo' ? <Podcasts /> : <Navigate to="/" replace />} />
