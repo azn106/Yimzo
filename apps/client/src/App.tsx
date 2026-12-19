@@ -21,6 +21,7 @@ import {
 const Setup = lazy(() => import('./pages/Setup.tsx'));
 const Login = lazy(() => import('./pages/Login.tsx'));
 const Home = lazy(() => import('./pages/Home.tsx'));
+const DowntifyHome = lazy(() => import('./pages/DowntifyHome.tsx'));
 const Settings = lazy(() => import('./pages/Settings.tsx'));
 const Users = lazy(() => import('./pages/Users.tsx'));
 const Library = lazy(() => import('./pages/Library.tsx'));
@@ -166,7 +167,7 @@ export default function App() {
     ? <Library />
     : appExperience === 'yimsta'
       ? <Home />
-      : <ManagementDashboard />;
+      : <DowntifyHome />;
 
   return (
     <BrowserRouter>
@@ -217,6 +218,7 @@ export default function App() {
                     <Route path="song/:id" element={appExperience === 'yimly' ? <Library /> : <Navigate to="/" replace />} />
                     <Route path="song/:provider/:externalId" element={appExperience === 'yimly' ? <Library /> : <Navigate to="/" replace />} />
                     <Route path="settings" element={<Settings />} />
+                    <Route path="admin/overview" element={appExperience === 'yimzo' ? <ManagementDashboard /> : <Navigate to="/" replace />} />
                     <Route path="catalogue" element={appExperience === 'yimzo' ? <DiscoveryCatalogue /> : <Navigate to="/" replace />} />
                     <Route path="search/:query?" element={appExperience === 'yimzo' ? <SearchPage /> : <Navigate to="/" replace />} />
                     <Route path="link" element={appExperience === 'yimzo' ? <LinkPage /> : <Navigate to="/" replace />} />
