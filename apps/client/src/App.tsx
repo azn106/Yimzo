@@ -41,7 +41,14 @@ const MonitorWatch = lazy(() => import('./pages/MonitorWatch.tsx'));
 const SearchPage = lazy(() => import('./pages/Search.tsx'));
 const LinkPage = lazy(() => import('./pages/Link.tsx'));
 const StatisticsPage = lazy(() => import('./pages/Statistics.tsx'));
-const { StoragePage, TrashPage, MaintenancePage, SimilarPage, UpgradePage, LowBitratePage, YoutubeUpgradePage, YearRecapPage } = await import('./pages/DowntifyUtilityPages.tsx').then((m) => ({ StoragePage: m.StoragePage, TrashPage: m.TrashPage, MaintenancePage: m.MaintenancePage, SimilarPage: m.SimilarPage, UpgradePage: m.UpgradePage, LowBitratePage: m.LowBitratePage, YoutubeUpgradePage: m.YoutubeUpgradePage, YearRecapPage: m.YearRecapPage }));
+const StoragePage = lazy(() => import('./pages/DowntifyUtilityPages.tsx').then((m) => ({ default: m.StoragePage })));
+const TrashPage = lazy(() => import('./pages/DowntifyUtilityPages.tsx').then((m) => ({ default: m.TrashPage })));
+const MaintenancePage = lazy(() => import('./pages/DowntifyUtilityPages.tsx').then((m) => ({ default: m.MaintenancePage })));
+const SimilarPage = lazy(() => import('./pages/DowntifyUtilityPages.tsx').then((m) => ({ default: m.SimilarPage })));
+const UpgradePage = lazy(() => import('./pages/DowntifyUtilityPages.tsx').then((m) => ({ default: m.UpgradePage })));
+const LowBitratePage = lazy(() => import('./pages/DowntifyUtilityPages.tsx').then((m) => ({ default: m.LowBitratePage })));
+const YoutubeUpgradePage = lazy(() => import('./pages/DowntifyUtilityPages.tsx').then((m) => ({ default: m.YoutubeUpgradePage })));
+const YearRecapPage = lazy(() => import('./pages/DowntifyUtilityPages.tsx').then((m) => ({ default: m.YearRecapPage })));
 
 async function resolveAppExperience(): Promise<AppExperience> {
   const initial = resolveInitialBrowserAppExperience();
