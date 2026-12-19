@@ -1898,7 +1898,7 @@ export default function Settings() {
             </div>
             
             <p className="text-zinc-300 text-sm mb-4 leading-relaxed">
-              Yimly will stop scanning this location and remove it from the catalog configuration. 
+              Yimzo will stop scanning this location and remove it from the library configuration. 
             </p>
             <div className="bg-[#0A0B10] border border-white/10 rounded-xl p-3.5 mb-4">
               <div className="text-[11px] text-zinc-500 mb-1">Path:</div>
