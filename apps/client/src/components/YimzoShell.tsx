@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useState, type CSSProperties, type FormEvent } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { AudioLines, ChartNoAxesCombined, ChevronLeft, ChevronRight, Download, LayoutDashboard, Library, LogOut, Menu, Search, Settings, Smartphone, Users, X, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { AudioLines, ChartNoAxesCombined, ChevronLeft, ChevronRight, Download, LayoutDashboard, Library, LogOut, Menu, MoreHorizontal, Search, Settings, Smartphone, Users, X, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import YimzoMiniPlayer from './YimzoMiniPlayer';
 
 interface InstallPromptEvent extends Event { prompt: () => Promise<void>; userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>; }
@@ -26,6 +26,7 @@ function pageTitle(pathname: string) {
 }
 export default function YimzoShell({ user, onLogout, installPromptEvent, onInstall }: Props) {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
     try { return window.localStorage.getItem('yimzo_sidebar_collapsed') === 'true'; } catch { return false; }
   });
@@ -37,6 +38,7 @@ export default function YimzoShell({ user, onLogout, installPromptEvent, onInsta
   const navigate = useNavigate();
   const title = pageTitle(location.pathname);
   const closeMobile = () => setMobileOpen(false);
+  const closeMore = () => setMobileMoreOpen(false);
   useEffect(() => { setMobileOpen(false); }, [location.pathname]);
   useEffect(() => {
     try { window.localStorage.setItem('yimzo_sidebar_collapsed', String(sidebarCollapsed)); } catch { /* Storage may be unavailable in private browsing. */ }
@@ -89,6 +91,7 @@ export default function YimzoShell({ user, onLogout, installPromptEvent, onInsta
         </>}
       </nav>
       <div className={'shrink-0 border-t border-white/[0.07] p-3 ' + (sidebarCollapsed && !mobile ? 'space-y-2' : '')}>
+        {!mobile && <button type="button" onClick={() => setSidebarCollapsed((value) => !value)} title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'} className={'mb-2 flex w-full items-center gap-3 rounded-xl px-2 py-2 text-xs font-medium text-zinc-500 transition hover:bg-white/[0.05] hover:text-white ' + (sidebarCollapsed ? 'justify-center' : '')}>{sidebarCollapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}{!sidebarCollapsed && 'Collapse sidebar'}</button>}
         {installPromptEvent && <button type="button" onClick={onInstall} title="Install Yimzo" className={'mb-3 flex w-full items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2.5 text-xs font-semibold text-zinc-200 transition hover:bg-white/[0.08] ' + (sidebarCollapsed && !mobile ? 'px-1' : '')}><Smartphone className="h-4 w-4" />{(!sidebarCollapsed || mobile) && 'Install Yimzo'}</button>}
         <button type="button" onClick={() => { navigate('/settings'); closeMobile(); }} title="Account settings" className={'flex w-full items-center gap-3 rounded-xl px-2 py-2.5 text-left transition hover:bg-white/[0.05] ' + (sidebarCollapsed && !mobile ? 'justify-center' : '')}>
           <div className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-white/10 bg-white/[0.06] text-xs font-bold text-zinc-200">{(user?.username?.[0] || 'U').toUpperCase()}</div>
@@ -135,9 +138,20 @@ export default function YimzoShell({ user, onLogout, installPromptEvent, onInsta
         </header>
         <main className="min-h-0 flex-1 overflow-y-auto pb-2"><div className="mx-auto min-h-full w-full max-w-[1680px] px-4 py-6 pb-5 sm:px-6 sm:py-8 lg:px-10"><Suspense fallback={<div className="flex min-h-64 items-center justify-center text-sm text-zinc-400" role="status" aria-live="polite">Loading page...</div>}><Outlet context={{ user }} /></Suspense></div></main>
         <div className="sticky bottom-[calc(56px+env(safe-area-inset-bottom))] z-40 shrink-0 md:bottom-0"><YimzoMiniPlayer /></div>
-        <nav aria-label="Mobile navigation" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-6 border-t border-white/[0.08] bg-[#101115]/95 px-2 pb-[env(safe-area-inset-bottom)] pt-1.5 backdrop-blur-xl md:hidden">
-          {navigation.map((item) => { const Icon = item.icon; return <NavLink key={item.to} to={item.to} end={item.end} className={({ isActive }) => 'flex min-h-[50px] flex-col items-center justify-center gap-1 rounded-lg text-[9px] font-semibold transition ' + (isActive ? 'text-[var(--yimzo-accent)]' : 'text-zinc-500 hover:text-zinc-200')}><Icon className="h-[18px] w-[18px]" /><span>{item.label}</span></NavLink>; })}
+        <nav aria-label="Mobile navigation" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-white/[0.08] bg-[#101115]/95 px-2 pb-[env(safe-area-inset-bottom)] pt-1.5 backdrop-blur-xl md:hidden">
+          {navigation.filter((item) => ['/','/catalogue','/library','/download'].includes(item.to)).map((item) => { const Icon = item.icon; return <NavLink key={item.to} to={item.to} end={item.end} className={({ isActive }) => 'flex min-h-[50px] flex-col items-center justify-center gap-1 rounded-lg text-[10px] font-semibold transition ' + (isActive ? 'text-[var(--yimzo-accent)]' : 'text-zinc-500 hover:text-zinc-200')}><Icon className="h-[19px] w-[19px]" /><span>{item.label === 'Overview' ? 'Home' : item.label}</span></NavLink>; })}
+          <button type="button" onClick={() => setMobileMoreOpen(true)} aria-expanded={mobileMoreOpen} className="flex min-h-[50px] flex-col items-center justify-center gap-1 rounded-lg text-[10px] font-semibold text-zinc-500 hover:text-zinc-200"><MoreHorizontal className="h-[19px] w-[19px]" /><span>More</span></button>
         </nav>
+        {mobileMoreOpen && <div className="fixed inset-0 z-[90] md:hidden">
+          <button type="button" aria-label="Close more menu" onClick={closeMore} className="absolute inset-0 bg-black/60 backdrop-blur-sm" />
+          <section className="absolute inset-x-0 bottom-0 rounded-t-[22px] border-t border-white/10 bg-[#15171c] px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-3 shadow-2xl">
+            <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-white/20" />
+            <div className="mb-3 flex items-center justify-between"><p className="text-sm font-bold text-white">More</p><button type="button" onClick={closeMore} aria-label="Close more menu" className="rounded-lg p-2 text-zinc-400 hover:bg-white/[0.06]"><X className="h-4 w-4" /></button></div>
+            {navigation.filter((item) => ['/charts','/pipelines'].includes(item.to) || (item.to === '/users' && user?.role === 'admin')).map((item) => { const Icon = item.icon; return <NavLink key={item.to} to={item.to} onClick={closeMore} className="flex h-12 items-center gap-3 rounded-xl px-3 text-sm font-medium text-zinc-300 hover:bg-white/[0.05]"><Icon className="h-4 w-4 text-zinc-500" />{item.label}<ChevronRight className="ml-auto h-4 w-4 text-zinc-600" /></NavLink>; })}
+            <button type="button" onClick={() => { closeMore(); navigate('/settings'); }} className="flex h-12 w-full items-center gap-3 rounded-xl px-3 text-sm font-medium text-zinc-300 hover:bg-white/[0.05]"><Settings className="h-4 w-4 text-zinc-500" />Settings<ChevronRight className="ml-auto h-4 w-4 text-zinc-600" /></button>
+            <button type="button" onClick={() => { closeMore(); onLogout(); }} className="flex h-12 w-full items-center gap-3 rounded-xl px-3 text-sm font-medium text-zinc-400 hover:bg-rose-400/[0.07] hover:text-rose-300"><LogOut className="h-4 w-4" />Sign out</button>
+          </section>
+        </div>}
       </div>
     </div>
   );
