@@ -650,7 +650,37 @@ export default function Settings() {
       </header>
       <div className="grid min-w-0 items-start gap-6 lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-8">
         <nav aria-label="Settings sections" className="-mx-4 flex gap-1 overflow-x-auto px-4 pb-1 [scrollbar-width:none] lg:sticky lg:top-24 lg:mx-0 lg:flex-col lg:overflow-visible lg:px-0">
-          {settingsSections.map((item) => <button key={item.id} type="button" onClick={() => setActiveSection(item.id)} aria-current={activeSection === item.id ? 'page' : undefined} className={`flex h-10 shrink-0 items-center gap-2.5 rounded-xl px-3 text-sm whitespace-nowrap transition-colors lg:w-full lg:text-left ${activeSection === item.id ? 'bg-white/10 font-semibold text-white' : 'font-medium text-zinc-400 hover:bg-white/5 hover:text-white'}`}><span className={`h-1.5 w-1.5 rounded-full ${activeSection === item.id ? 'bg-[#1AD05C]' : 'bg-zinc-600'}`} />{item.label}</button>)}
+          {settingsSections.map((item) => {
+            const sectionIcons = {
+              general: Sliders,
+              sources: Download,
+              files: Folder,
+              tags: Type,
+              navidrome: Music,
+              library: Layers,
+              users: Shield,
+              activity: Volume2,
+              doctor: ShieldCheck,
+              notifications: AlertCircle,
+              server: HardDrive,
+              apps: ListMusic,
+              about: Sparkles,
+            };
+            const SectionIcon = sectionIcons[item.id as keyof typeof sectionIcons] || Sliders;
+            const active = activeSection === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setActiveSection(item.id)}
+                aria-current={active ? 'page' : undefined}
+                className={`flex h-10 shrink-0 items-center gap-2.5 rounded-xl px-3 text-sm whitespace-nowrap transition-colors lg:w-full lg:text-left ${active ? 'bg-white/10 font-semibold text-white' : 'font-medium text-zinc-400 hover:bg-white/5 hover:text-white'}`}
+              >
+                <SectionIcon className={`h-[17px] w-[17px] shrink-0 ${active ? 'text-[#1AD05C]' : 'text-zinc-500'}`} />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
         </nav>
         <main className="flex min-w-0 flex-col gap-8">
           <div className="flex flex-col gap-1"><h2 className="text-xl font-bold text-white">{settingsSections.find((item) => item.id === activeSection)?.label}</h2><p className="text-sm text-zinc-400">{settingsSections.find((item) => item.id === activeSection)?.description}</p></div>
