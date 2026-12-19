@@ -4,7 +4,7 @@ import SafeArtwork from '../components/jukebox/SafeArtwork';
 import { usePlayback } from '../context/PlaybackContext';
 import type { DiscoveryItemDto } from '../types/catalogue';
 
-type CatalogueTrack = DiscoveryItemDto & { duration?: number; previewUrl?: string | null; hasLrc?: boolean; hasElrc?: boolean };
+export type CatalogueTrack = DiscoveryItemDto & { duration?: number; previewUrl?: string | null; hasLrc?: boolean; hasElrc?: boolean };
 type DiscoveryHome = {
   trendingTracks: CatalogueTrack[];
   popularAlbums: DiscoveryItemDto[];
@@ -71,7 +71,7 @@ function AvailabilityBadge({ item, compact = false }: { item: DiscoveryItemDto; 
   );
 }
 
-function ItemGrid({ items, kind }: { items: DiscoveryItemDto[]; kind: 'song' | 'album' | 'artist' | 'playlist' }) {
+export function ItemGrid({ items, kind }: { items: DiscoveryItemDto[]; kind: 'song' | 'album' | 'artist' | 'playlist' }) {
   if (!items.length) return <p className="py-5 text-sm text-zinc-500">Nothing to show yet.</p>;
   return (
     <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
@@ -96,7 +96,7 @@ function ItemGrid({ items, kind }: { items: DiscoveryItemDto[]; kind: 'song' | '
   );
 }
 
-function TrackList({ tracks }: { tracks: CatalogueTrack[] }) {
+export function TrackList({ tracks }: { tracks: CatalogueTrack[] }) {
   const { playSong } = usePlayback();
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [busyIds, setBusyIds] = useState<Record<string, string>>({});
@@ -796,12 +796,12 @@ export default function DiscoveryCatalogue() {
     <main className="space-y-8 pb-12" data-page="deezer-catalogue">
       <header className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
         <div className="min-w-0">
-          <p className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.2em] text-[var(--yimzo-accent)]"><Sparkles className="h-3.5 w-3.5" /> Discover · External catalogue</p>
-          <h1 className="mt-2 text-3xl font-black tracking-tight text-white sm:text-4xl">Music catalogue</h1>
+          <p className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.2em] text-[var(--yimzo-accent)]"><Sparkles className="h-3.5 w-3.5" /> Discover</p>
+          <h1 className="mt-2 text-3xl font-black tracking-tight text-white sm:text-4xl">Discover music</h1>
           <p className="mt-2 max-w-2xl text-sm leading-6 text-zinc-400">Explore live catalogue information from Deezer, alongside verified availability on this Yimzo server.</p>
         </div>
         <button type="button" onClick={() => { setResults(null); setLastSearch(''); void loadHome(); }} disabled={homeLoading} className="inline-flex h-10 items-center justify-center gap-2 self-start rounded-xl border border-white/10 bg-white/[0.035] px-4 text-xs font-semibold text-zinc-300 transition hover:bg-white/[0.07] disabled:opacity-50 lg:self-auto">
-          <RefreshCw className={`h-4 w-4 ${homeLoading ? 'animate-spin' : ''}`} /> Refresh catalogue
+          <RefreshCw className={`h-4 w-4 ${homeLoading ? 'animate-spin' : ''}`} /> Refresh recommendations
         </button>
       </header>
 
@@ -849,10 +849,10 @@ export default function DiscoveryCatalogue() {
           {homeLoading && !home ? <CatalogueSkeleton /> : home ? (
             <div className="space-y-9">
               {allWarnings.length > 0 && <p className="rounded-xl border border-amber-300/15 bg-amber-300/[0.05] px-4 py-3 text-xs text-amber-100/80">{allWarnings.join(' ')}</p>}
-              <section className="space-y-4"><div className="flex items-end justify-between gap-3"><div><h2 className="text-xl font-bold text-white">Trending songs</h2><p className="mt-1 text-xs text-zinc-500">Popular tracks on Deezer</p></div><span className="text-xs text-zinc-600">{home.trendingTracks.length} tracks</span></div><TrackList tracks={home.trendingTracks} /></section>
-              <section className="space-y-4"><div><h2 className="text-xl font-bold text-white">Popular albums</h2><p className="mt-1 text-xs text-zinc-500">Albums listeners are exploring</p></div><ItemGrid items={home.popularAlbums} kind="album" /></section>
-              <section className="space-y-4"><div><h2 className="text-xl font-bold text-white">Featured artists</h2><p className="mt-1 text-xs text-zinc-500">Artists to discover</p></div><ItemGrid items={home.featuredArtists} kind="artist" /></section>
-              <section className="space-y-4"><div><h2 className="text-xl font-bold text-white">Curated playlists</h2><p className="mt-1 text-xs text-zinc-500">Playlists from the Deezer catalogue</p></div><ItemGrid items={home.curatedPlaylists} kind="playlist" /></section>
+              <section className="space-y-4"><div><h2 className="text-xl font-bold text-white">Artists for you</h2><p className="mt-1 text-xs text-zinc-500">Discover artists based on your music library and activity.</p></div><ItemGrid items={home.featuredArtists} kind="artist" /></section>
+              <section className="space-y-4"><div><h2 className="text-xl font-bold text-white">Albums for you</h2><p className="mt-1 text-xs text-zinc-500">Albums from artists you may enjoy.</p></div><ItemGrid items={home.popularAlbums} kind="album" /></section>
+              <section className="space-y-4"><div><h2 className="text-xl font-bold text-white">More from your artists</h2><p className="mt-1 text-xs text-zinc-500">More releases to explore from artists in your collection.</p></div><ItemGrid items={home.popularAlbums.slice(0, 12)} kind="album" /></section>
+              <section className="space-y-4"><div><h2 className="text-xl font-bold text-white">Playlists for you</h2><p className="mt-1 text-xs text-zinc-500">Curated playlists from the music catalogue.</p></div><ItemGrid items={home.curatedPlaylists} kind="playlist" /></section>
               {home.recentlyAdded.length > 0 && <section className="space-y-4"><div><h2 className="text-xl font-bold text-white">Recently added to Yimzo</h2><p className="mt-1 text-xs text-zinc-500">Your local collection, separate from external discovery</p></div><div className="divide-y divide-white/[0.06] rounded-2xl border border-white/[0.07] bg-[#121419]">{home.recentlyAdded.map((song) => <div key={song.id} className="flex items-center gap-3 px-4 py-3"><SafeArtwork src={song.artworkUrl} alt={song.title} kind="song" className="h-10 w-10 shrink-0 rounded-lg" /><div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold text-zinc-100">{song.title}</p><p className="truncate text-xs text-zinc-500">{song.artist}</p></div><span className="text-xs text-zinc-600">{formatDuration(song.duration)}</span><span className="rounded-full border border-emerald-400/20 bg-emerald-400/10 px-2 py-1 text-[10px] font-semibold text-emerald-300">On server</span></div>)}</div></section>}
             </div>
           ) : null}
