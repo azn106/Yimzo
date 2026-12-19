@@ -2,6 +2,22 @@ import { useEffect, useState } from 'react';
 import { ListMusic, Music2, Pause, Play, SkipBack, SkipForward, Trash2, X, Shuffle, Repeat, Volume2, VolumeX, ChevronDown, FileText } from 'lucide-react';
 import { usePlayback } from '../context/PlaybackContext';
 
+function parseLyricLines(value: string) {
+  return value.split(/\r?\n/).flatMap((rawLine) => {
+    const timestamps = [...rawLine.matchAll(/\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]/g)];
+    const text = rawLine
+      .replace(/\[(?:ar|ti|al|by|re|ve|length|offset):[^\]]*\]/gi, '')
+      .replace(/\[\d{1,2}:\d{2}(?:\.\d{1,3})?\]/g, '')
+      .replace(/<\d{1,2}:\d{2}(?:\.\d{1,3})?>/g, '')
+      .trim();
+    if (!text) return [];
+    if (!timestamps.length) return [{ time: null as number | null, text }];
+    return timestamps.map((match) => ({
+      time: Number(match[1]) * 60 + Number(match[2]) + (match[3] ? Number('0.' + match[3]) : 0),
+      text,
+    }));
+  }).sort((a, b) => (a.time ?? Number.POSITIVE_INFINITY) - (b.time ?? Number.POSITIVE_INFINITY));
+}
 function timeLabel(value: number) {
   if (!Number.isFinite(value) || value < 0) return '0:00';
   const minutes = Math.floor(value / 60);
@@ -22,6 +38,7 @@ export default function YimzoMiniPlayer() {
   useEffect(() => {
     if (!expanded || !lyricsOpen || !song) return;
     let active = true;
+    setLyrics(null);
     setLyricsLoading(true);
     setLyricsError('');
     fetch('/api/songs/' + song.id + '/lyrics', { credentials: 'include', headers: { Accept: 'application/json' } })
@@ -93,8 +110,13 @@ export default function YimzoMiniPlayer() {
           <button type="button" onClick={() => { setExpanded(false); setQueueOpen(true); }} className="inline-flex items-center gap-2 rounded-xl border border-white/10 px-3 py-2 text-xs font-semibold text-zinc-400 hover:bg-white/[0.05] hover:text-white"><ListMusic className="h-4 w-4" /> Up next</button>
         </div>
         {lyricsOpen && <section aria-label="Song lyrics" className="mt-4 max-h-64 overflow-y-auto rounded-2xl border border-white/[0.08] bg-white/[0.025] p-4">
-          <div className="mb-3 flex items-center justify-between"><p className="text-xs font-bold text-white">Lyrics</p>{lyrics?.elrc && <span className="rounded-full bg-[#1AD05C]/10 px-2 py-1 text-[9px] font-bold uppercase tracking-wider text-[#1AD05C]">Word synced</span>}</div>
-          {lyricsLoading ? <p className="py-5 text-center text-xs text-zinc-500">Loading lyrics…</p> : lyricsError ? <p role="alert" className="py-3 text-xs text-rose-300">{lyricsError}</p> : (lyrics?.elrc || lyrics?.lrc) ? <div className="space-y-2 text-sm leading-6 text-zinc-300">{(lyrics.elrc || lyrics.lrc || '').split(/\r?\n/).filter((line) => line.trim() && !/^\[(ar|ti|al|by|re|ve|length|offset):/i.test(line.trim())).map((line, index) => <p key={index}>{line.replace(/\[[0-9:.]+\]/g, '').replace(new RegExp(String.fromCharCode(60) + '[^>]+>', 'g'), '').trim()}</p>)}</div> : <p className="py-5 text-center text-xs text-zinc-500">No lyrics are available for this song yet.</p>}
+          <div className="mb-3 flex items-center justify-between"><p className="text-xs font-bold text-white">Lyrics</p>{lyrics?.lrc && <span className="rounded-full bg-[#1AD05C]/10 px-2 py-1 text-[9px] font-bold uppercase tracking-wider text-[#1AD05C]">Timed lyrics</span>}</div>
+          {lyricsLoading ? <p className="py-5 text-center text-xs text-zinc-500">Loading lyrics…</p> : lyricsError ? <p role="alert" className="py-3 text-xs text-rose-300">{lyricsError}</p> : (lyrics?.elrc || lyrics?.lrc) ? <div className="space-y-2 text-sm leading-6 text-zinc-300">{parseLyricLines(lyrics.lrc || lyrics.elrc || '').map((line, index, lines) => {
+             const timedLines = lines.filter((item) => item.time !== null);
+             const activeIndex = timedLines.reduce((active, item, itemIndex) => item.time !== null && item.time <= currentTime ? itemIndex : active, -1);
+             const isActive = line.time !== null && timedLines[activeIndex] === line;
+             return <p key={index} className={isActive ? 'font-semibold text-[#1AD05C]' : 'text-zinc-400'}>{line.text}</p>;
+           })}</div> : <p className="py-5 text-center text-xs text-zinc-500">No lyrics are available for this song yet.</p>}
         </section>}
         <div className="mt-8 flex items-center gap-3 text-zinc-500"><button type="button" onClick={toggleMute} aria-label={isMuted ? 'Unmute' : 'Mute'} className="rounded-lg p-2 hover:bg-white/[0.06] hover:text-white">{isMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}</button><input aria-label="Volume" type="range" min="0" max="1" step="0.01" value={isMuted ? 0 : volume} onChange={(event) => setVolume(Number(event.target.value))} className="h-1 flex-1 cursor-pointer accent-[#1AD05C]" /><span className="w-8 text-right text-[10px] tabular-nums">{Math.round((isMuted ? 0 : volume) * 100)}%</span></div>
       </div>
