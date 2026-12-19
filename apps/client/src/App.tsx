@@ -217,7 +217,7 @@ export default function App() {
                     <Route path="playlist/:provider/:externalId" element={appExperience === 'yimly' ? <Library /> : <Navigate to="/" replace />} />
                     <Route path="song/:id" element={appExperience === 'yimly' ? <Library /> : <Navigate to="/" replace />} />
                     <Route path="song/:provider/:externalId" element={appExperience === 'yimly' ? <Library /> : <Navigate to="/" replace />} />
-                    <Route path="settings" element={<Settings />} />
+                    <Route path="settings/:section?" element={<Settings />} />
                     <Route path="admin/overview" element={appExperience === 'yimzo' ? <ManagementDashboard /> : <Navigate to="/" replace />} />
                     <Route path="catalogue" element={appExperience === 'yimzo' ? <DiscoveryCatalogue /> : <Navigate to="/" replace />} />
                     <Route path="search/:query?" element={appExperience === 'yimzo' ? <SearchPage /> : <Navigate to="/" replace />} />
