@@ -134,7 +134,7 @@ export default function YimzoShell({ user, onLogout, installPromptEvent, onInsta
         </header>
         <main className="min-h-0 flex-1 overflow-y-auto pb-2"><div className="mx-auto min-h-full w-full max-w-[1680px] px-4 py-6 pb-5 sm:px-6 sm:py-8 lg:px-10"><Suspense fallback={<div className="flex min-h-64 items-center justify-center text-sm text-zinc-400" role="status" aria-live="polite">Loading page...</div>}><Outlet context={{ user }} /></Suspense></div></main>
         <div className="sticky bottom-[calc(56px+env(safe-area-inset-bottom))] z-40 shrink-0 md:bottom-0"><YimzoMiniPlayer /></div>
-        <nav aria-label="Mobile navigation" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-4 border-t border-white/[0.08] bg-[#101115]/95 px-2 pb-[env(safe-area-inset-bottom)] pt-1.5 backdrop-blur-xl md:hidden">
+        <nav aria-label="Mobile navigation" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-6 border-t border-white/[0.08] bg-[#101115]/95 px-2 pb-[env(safe-area-inset-bottom)] pt-1.5 backdrop-blur-xl md:hidden">
           {navigation.map((item) => { const Icon = item.icon; return <NavLink key={item.to} to={item.to} end={item.end} className={({ isActive }) => 'flex min-h-[50px] flex-col items-center justify-center gap-1 rounded-lg text-[9px] font-semibold transition ' + (isActive ? 'text-[var(--yimzo-accent)]' : 'text-zinc-500 hover:text-zinc-200')}><Icon className="h-[18px] w-[18px]" /><span>{item.label}</span></NavLink>; })}
         </nav>
       </div>
