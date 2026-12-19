@@ -32,6 +32,7 @@ const Download = lazy(() => import('./pages/Download.tsx'));
 const ManagementDashboard = lazy(() => import('./pages/ManagementDashboard.tsx'));
 const ManagementLibrary = lazy(() => import('./pages/ManagementLibrary.tsx'));
 const DiscoveryCatalogue = lazy(() => import('./pages/DiscoveryCatalogue.tsx'));
+const Charts = lazy(() => import('./pages/Charts.tsx'));
 const Pipelines = lazy(() => import('./pages/Pipelines.tsx'));
 
 async function resolveAppExperience(): Promise<AppExperience> {
@@ -197,6 +198,7 @@ export default function App() {
                     <Route path="song/:provider/:externalId" element={appExperience === 'yimly' ? <Library /> : <Navigate to="/" replace />} />
                     <Route path="settings" element={<Settings />} />
                     <Route path="catalogue" element={appExperience === 'yimzo' ? <DiscoveryCatalogue /> : <Navigate to="/" replace />} />
+                    <Route path="charts" element={appExperience === 'yimzo' ? <Charts /> : <Navigate to="/" replace />} />
                     <Route path="users" element={appExperience === 'yimzo' ? <Users /> : <Navigate to="/" replace />} />
                     <Route path="library" element={
                       appExperience === 'yimly'
