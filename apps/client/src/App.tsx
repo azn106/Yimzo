@@ -235,6 +235,12 @@ export default function App() {
                     <Route path="maintenance" element={appExperience === 'yimzo' ? <MaintenancePage /> : <Navigate to="/" replace />} />
                     <Route path="charts/:tab?" element={appExperience === 'yimzo' ? <Charts /> : <Navigate to="/" replace />} />
                     <Route path="users" element={appExperience === 'yimzo' ? <Users /> : <Navigate to="/" replace />} />
+                    <Route path="discover" element={appExperience === 'yimzo' ? <DiscoveryCatalogue /> : <Navigate to="/" replace />} />
+                    <Route path="library/upgrade" element={appExperience === 'yimzo' ? <UpgradePage /> : <Navigate to="/" replace />} />
+                    <Route path="library/low-bitrate" element={appExperience === 'yimzo' ? <LowBitratePage /> : <Navigate to="/" replace />} />
+                    <Route path="library/youtube-upgrade" element={appExperience === 'yimzo' ? <YoutubeUpgradePage /> : <Navigate to="/" replace />} />
+                    <Route path="library/storage" element={appExperience === 'yimzo' ? <StoragePage /> : <Navigate to="/" replace />} />
+                    <Route path="library/trash" element={appExperience === 'yimzo' ? <TrashPage /> : <Navigate to="/" replace />} />
                     <Route path="library" element={
                       appExperience === 'yimly'
                         ? <Library />
