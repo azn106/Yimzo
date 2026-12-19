@@ -568,7 +568,7 @@ export default function Library() {
         albumId: song.albumId,
         duration: song.duration,
         hasArtwork: song.hasArtwork,
-        variant: song.variant,
+        variant: song.variant === 'instrumental' || song.variant === 'vocal' ? song.variant : 'original',
       })), 0);
     } catch (err: any) {
       console.error('Could not play playlist in Jukebox:', err);
