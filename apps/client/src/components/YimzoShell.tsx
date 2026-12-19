@@ -9,6 +9,7 @@ type QueueJob = { id: string; status?: string; tracks?: Array<{ title?: string; 
 const navigation = [
   { label: 'Overview', description: 'Platform health and activity', to: '/', icon: LayoutDashboard, end: true },
   { label: 'Discover', description: 'Find artists, albums and playlists', to: '/catalogue', icon: Library, end: false },
+  { label: 'Library', description: 'Your music collection', to: '/library', icon: Library, end: false },
   { label: 'Charts', description: 'Trending tracks, albums, artists and playlists', to: '/charts', icon: ChartNoAxesCombined, end: false },
   { label: 'Downloads', description: 'Import and download music', to: '/download', icon: Download, end: false },
   { label: 'Audio Studio', description: 'Stems and processing jobs', to: '/pipelines', icon: AudioLines, end: false },
