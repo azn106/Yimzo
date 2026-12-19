@@ -52,7 +52,7 @@ export default function YimzoShell({ user, onLogout, installPromptEvent, onInsta
   const submitGlobalSearch = (event: FormEvent) => {
     event.preventDefault();
     const value = globalSearch.trim();
-    navigate(value ? '/catalogue?search=' + encodeURIComponent(value) : '/catalogue');
+    navigate(value ? '/search/' + encodeURIComponent(value) : '/search');
   };
   const sidebar = (mobile = false) => (
     <div className="flex h-full min-h-0 flex-col">
