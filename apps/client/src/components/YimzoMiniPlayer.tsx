@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ListMusic, Music2, Pause, Play, SkipBack, SkipForward, Trash2, X, Shuffle, Repeat, Volume2, VolumeX, ChevronDown, ChevronUp, FileText } from 'lucide-react';
+import { ListMusic, Music2, Pause, Play, SkipBack, SkipForward, Trash2, X, Shuffle, Repeat, Volume2, VolumeX, AlertCircle, ChevronDown, ChevronUp, FileText } from 'lucide-react';
 import { usePlayback } from '../context/PlaybackContext';
 
 function parseLyricLines(value: string) {
@@ -25,7 +25,7 @@ function timeLabel(value: number) {
 }
 
 export default function YimzoMiniPlayer() {
-  const { currentSong, isPlaying, currentTime, duration, volume, isMuted, queue, queueIndex, isShuffle, repeatMode, togglePlay, previous, next, seek, setVolume, toggleMute, toggleShuffle, cycleRepeat, jumpToQueueIndex, removeFromQueue, moveQueueItem, clearQueue, toggleInstrumental } = usePlayback();
+  const { currentSong, isPlaying, currentTime, duration, volume, isMuted, queue, queueIndex, isShuffle, repeatMode, togglePlay, previous, next, seek, setVolume, toggleMute, toggleShuffle, cycleRepeat, jumpToQueueIndex, removeFromQueue, moveQueueItem, clearQueue, toggleInstrumental, playbackError, resume } = usePlayback();
   const [queueOpen, setQueueOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [lyricsOpen, setLyricsOpen] = useState(false);
@@ -70,10 +70,25 @@ export default function YimzoMiniPlayer() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [expanded, queueOpen]);
 
+  useEffect(() => {
+    const onPlaybackShortcut = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (event.code !== 'Space' || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || tag === 'button' || target?.isContentEditable) return;
+      if (!currentSong) return;
+      event.preventDefault();
+      togglePlay();
+    };
+    window.addEventListener('keydown', onPlaybackShortcut);
+    return () => window.removeEventListener('keydown', onPlaybackShortcut);
+  }, [currentSong, togglePlay]);
+
   if (!song) return null;
 
   return <>
     <div className="relative mx-2 mb-2 overflow-hidden rounded-2xl border border-white/[0.09] bg-[#17191f]/95 shadow-2xl shadow-black/30 backdrop-blur-xl sm:mx-5 md:mx-6">
+      {playbackError && <div role="alert" className="flex items-center justify-between gap-3 border-b border-rose-400/20 bg-rose-400/[0.08] px-3 py-2 text-[11px] text-rose-200"><span className="flex min-w-0 items-center gap-2"><AlertCircle className="h-3.5 w-3.5 shrink-0" /><span className="truncate">{playbackError}</span></span><button type="button" onClick={resume} className="shrink-0 font-semibold underline underline-offset-2 hover:text-white">Retry</button></div>}
       <div className="absolute inset-x-0 top-0 h-[2px] bg-white/[0.06]"><div className="h-full bg-[#1AD05C] transition-[width] duration-300" style={{ width: progress + '%' }} /></div>
       <div className="flex min-h-[68px] items-center gap-2 px-2.5 py-2 sm:gap-4 sm:px-4">
         <button type="button" onClick={() => setExpanded(true)} aria-label="Open now playing" className="h-11 w-11 shrink-0 overflow-hidden rounded-xl border border-white/10 bg-white/[0.04]">
@@ -91,7 +106,7 @@ export default function YimzoMiniPlayer() {
           <button type="button" onClick={() => setQueueOpen(true)} aria-label="Open playback queue" title="Playback queue" className="relative ml-1 grid h-9 w-9 place-items-center rounded-lg border border-white/[0.08] text-zinc-400 transition hover:bg-white/[0.06] hover:text-white"><ListMusic className="h-4 w-4" />{queue.length > 0 && <span className="absolute -right-1 -top-1 grid h-4 min-w-4 place-items-center rounded-full bg-[#1AD05C] px-1 text-[9px] font-bold text-[#1a0d15]">{queue.length}</span>}</button>
         </div>
       </div>
-      <input aria-label="Seek playback" type="range" min="0" max={duration || 100} step="0.5" value={Math.min(currentTime, duration || 100)} onChange={(event) => seek(Number(event.target.value))} className="absolute inset-x-0 bottom-0 h-1 w-full cursor-pointer appearance-none bg-transparent opacity-0 transition-opacity hover:opacity-100 focus:opacity-100 accent-[#1AD05C]" />
+      <input aria-label="Seek playback" type="range" min="0" max={duration || 100} step="0.5" value={Math.min(currentTime, duration || 100)} onChange={(event) => seek(Number(event.target.value))} className="absolute inset-x-0 bottom-0 h-1.5 w-full cursor-pointer appearance-none bg-white/10 opacity-100 accent-[#1AD05C] touch-pan-y" />
     </div>
 
     {expanded && <div className="fixed inset-0 z-[115] flex flex-col overflow-y-auto bg-[#0b0e12] text-white">
