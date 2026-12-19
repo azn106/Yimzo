@@ -25,7 +25,7 @@ function timeLabel(value: number) {
 }
 
 export default function YimzoMiniPlayer() {
-  const { currentSong, isPlaying, currentTime, duration, volume, isMuted, queue, queueIndex, isShuffle, repeatMode, togglePlay, previous, next, seek, setVolume, toggleMute, toggleShuffle, cycleRepeat, jumpToQueueIndex, removeFromQueue, moveQueueItem, clearQueue } = usePlayback();
+  const { currentSong, isPlaying, currentTime, duration, volume, isMuted, queue, queueIndex, isShuffle, repeatMode, togglePlay, previous, next, seek, setVolume, toggleMute, toggleShuffle, cycleRepeat, jumpToQueueIndex, removeFromQueue, moveQueueItem, clearQueue, toggleInstrumental } = usePlayback();
   const [queueOpen, setQueueOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [lyricsOpen, setLyricsOpen] = useState(false);
@@ -114,6 +114,7 @@ export default function YimzoMiniPlayer() {
           <button type="button" onClick={cycleRepeat} aria-label={'Repeat ' + repeatMode} className={repeatMode !== 'off' ? 'rounded-full p-3 text-[#1AD05C]' : 'rounded-full p-3 text-zinc-500 hover:text-white'}><Repeat className="h-5 w-5" /><span className="block text-[9px]">{repeatMode === 'off' ? '' : repeatMode === 'one' ? '1' : 'ALL'}</span></button>
         </div>
         <div className="mt-5 flex items-center justify-between gap-3">
+          {song.hasInstrumental && <button type="button" onClick={toggleInstrumental} aria-pressed={song.variant === 'instrumental'} className={song.variant === 'instrumental' ? 'inline-flex items-center gap-2 rounded-xl bg-[#1AD05C]/10 px-3 py-2 text-xs font-semibold text-[#1AD05C]' : 'inline-flex items-center gap-2 rounded-xl border border-white/10 px-3 py-2 text-xs font-semibold text-zinc-400 hover:bg-white/[0.05] hover:text-white'}><Music2 className="h-4 w-4" />{song.variant === 'instrumental' ? 'Instrumental' : 'Original'}</button>}
           <button type="button" onClick={() => setLyricsOpen((open) => !open)} aria-expanded={lyricsOpen} className={lyricsOpen ? 'inline-flex items-center gap-2 rounded-xl bg-[#1AD05C]/10 px-3 py-2 text-xs font-semibold text-[#1AD05C]' : 'inline-flex items-center gap-2 rounded-xl border border-white/10 px-3 py-2 text-xs font-semibold text-zinc-400 hover:bg-white/[0.05] hover:text-white'}><FileText className="h-4 w-4" /> {lyricsOpen ? 'Hide lyrics' : 'Show lyrics'}</button>
           <button type="button" onClick={() => { setExpanded(false); setQueueOpen(true); }} className="inline-flex items-center gap-2 rounded-xl border border-white/10 px-3 py-2 text-xs font-semibold text-zinc-400 hover:bg-white/[0.05] hover:text-white"><ListMusic className="h-4 w-4" /> Up next</button>
         </div>
