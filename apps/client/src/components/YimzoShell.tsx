@@ -9,6 +9,7 @@ type QueueJob = { id: string; status?: string; tracks?: Array<{ title?: string; 
 const navigation = [
   { label: 'Home', to: '/', icon: LayoutDashboard, end: true },
   { label: 'Discover', to: '/catalogue', icon: Library, end: false },
+  { label: 'Search', to: '/search', icon: Search, end: false },
   { label: 'Library', to: '/library', icon: Library, end: false },
   { label: 'Downloads', to: '/download', icon: Download, end: false },
   { label: 'Queue', to: '/queue', icon: ListTodo, end: false },
@@ -143,7 +144,7 @@ export default function YimzoShell({ user, onLogout, installPromptEvent, onInsta
           <section className="absolute inset-x-0 bottom-0 rounded-t-[22px] border-t border-white/10 bg-[#15171c] px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-3 shadow-2xl">
             <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-white/20" />
             <div className="mb-3 flex items-center justify-between"><p className="text-sm font-bold text-white">More</p><button type="button" onClick={closeMore} aria-label="Close more menu" className="rounded-lg p-2 text-zinc-400 hover:bg-white/[0.06]"><X className="h-4 w-4" /></button></div>
-            {navigation.filter((item) => ['/queue','/monitor','/podcasts','/charts','/stats','/similar','/maintenance','/pipelines'].includes(item.to) || (item.to === '/users' && user?.role === 'admin')).map((item) => { const Icon = item.icon; return <NavLink key={item.to} to={item.to} onClick={closeMore} className="flex h-12 items-center gap-3 rounded-xl px-3 text-sm font-medium text-zinc-300 hover:bg-white/[0.05]"><Icon className="h-4 w-4 text-zinc-500" />{item.label}<ChevronRight className="ml-auto h-4 w-4 text-zinc-600" /></NavLink>; })}
+            {navigation.filter((item) => ['/search','/queue','/monitor','/podcasts','/charts','/stats','/similar','/maintenance','/pipelines'].includes(item.to) || (item.to === '/users' && user?.role === 'admin')).map((item) => { const Icon = item.icon; return <NavLink key={item.to} to={item.to} onClick={closeMore} className="flex h-12 items-center gap-3 rounded-xl px-3 text-sm font-medium text-zinc-300 hover:bg-white/[0.05]"><Icon className="h-4 w-4 text-zinc-500" />{item.label}<ChevronRight className="ml-auto h-4 w-4 text-zinc-600" /></NavLink>; })}
             <button type="button" onClick={() => { closeMore(); navigate('/settings'); }} className="flex h-12 w-full items-center gap-3 rounded-xl px-3 text-sm font-medium text-zinc-300 hover:bg-white/[0.05]"><Settings className="h-4 w-4 text-zinc-500" />Settings<ChevronRight className="ml-auto h-4 w-4 text-zinc-600" /></button>
             <button type="button" onClick={() => { closeMore(); onLogout(); }} className="flex h-12 w-full items-center gap-3 rounded-xl px-3 text-sm font-medium text-zinc-400 hover:bg-rose-400/[0.07] hover:text-rose-300"><LogOut className="h-4 w-4" />Sign out</button>
           </section>
