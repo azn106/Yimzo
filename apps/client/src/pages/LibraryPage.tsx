@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Album, ArrowDownToLine, ArrowUpDown, Grid2X2, HardDrive, List, ListMusic, Music2, Plus, RefreshCw, Search, Trash2, Users, Video, WandSparkles } from 'lucide-react';
+import { Album, ArrowUpDown, Grid2X2, HardDrive, List, ListMusic, Music2, Plus, RefreshCw, Search, Trash2, Users, Video, WandSparkles } from 'lucide-react';
 type Tab='tracks'|'albums'|'artists'|'playlists'|'videos';
 const tabs:{id:Tab;label:string;icon:typeof Music2}[]=[{id:'tracks',label:'Tracks',icon:Music2},{id:'albums',label:'Albums',icon:Album},{id:'artists',label:'Artists',icon:Users},{id:'playlists',label:'Playlists',icon:ListMusic},{id:'videos',label:'Videos',icon:Video}];
 export default function LibraryPage(){
