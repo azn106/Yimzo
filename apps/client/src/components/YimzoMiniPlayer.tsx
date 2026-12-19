@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ListMusic, Music2, Pause, Play, SkipBack, SkipForward, Trash2, X } from 'lucide-react';
+import { ListMusic, Music2, Pause, Play, SkipBack, SkipForward, Trash2, X, Shuffle, Repeat, Volume2, VolumeX, ChevronDown } from 'lucide-react';
 import { usePlayback } from '../context/PlaybackContext';
 
 function timeLabel(value: number) {
@@ -9,8 +9,9 @@ function timeLabel(value: number) {
 }
 
 export default function YimzoMiniPlayer() {
-  const { currentSong, isPlaying, currentTime, duration, queue, queueIndex, togglePlay, previous, next, seek, jumpToQueueIndex, removeFromQueue, clearQueue } = usePlayback();
+  const { currentSong, isPlaying, currentTime, duration, volume, isMuted, queue, queueIndex, isShuffle, repeatMode, togglePlay, previous, next, seek, setVolume, toggleMute, toggleShuffle, cycleRepeat, jumpToQueueIndex, removeFromQueue, clearQueue } = usePlayback();
   const [queueOpen, setQueueOpen] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const song = currentSong || queue[queueIndex] || queue[0] || null;
   if (!song) return null;
   const progress = duration > 0 ? Math.min(100, Math.max(0, currentTime / duration * 100)) : 0;
@@ -19,13 +20,13 @@ export default function YimzoMiniPlayer() {
     <div className="relative mx-2 mb-2 overflow-hidden rounded-2xl border border-white/[0.09] bg-[#17191f]/95 shadow-2xl shadow-black/30 backdrop-blur-xl sm:mx-5 md:mx-6">
       <div className="absolute inset-x-0 top-0 h-[2px] bg-white/[0.06]"><div className="h-full bg-[#1AD05C] transition-[width] duration-300" style={{ width: progress + '%' }} /></div>
       <div className="flex min-h-[68px] items-center gap-2 px-2.5 py-2 sm:gap-4 sm:px-4">
-        <div className="h-11 w-11 shrink-0 overflow-hidden rounded-xl border border-white/10 bg-white/[0.04]">
+        <button type="button" onClick={() => setExpanded(true)} aria-label="Open now playing" className="h-11 w-11 shrink-0 overflow-hidden rounded-xl border border-white/10 bg-white/[0.04]">
           {song.hasArtwork ? <img src={'/api/songs/' + song.id + '/artwork'} alt="" className="h-full w-full object-cover" /> : <div className="grid h-full w-full place-items-center"><Music2 className="h-5 w-5 text-zinc-500" /></div>}
-        </div>
-        <div className="min-w-0 flex-1">
+        </button>
+        <button type="button" onClick={() => setExpanded(true)} className="min-w-0 flex-1 text-left">
           <p className="truncate text-xs font-bold text-white sm:text-sm">{song.title}</p>
           <p className="mt-0.5 truncate text-[10px] text-zinc-500 sm:text-xs">{song.artist}{song.album ? ' · ' + song.album : ''}</p>
-        </div>
+        </button>
         <span className="hidden shrink-0 text-[10px] tabular-nums text-zinc-500 sm:block">{timeLabel(currentTime)} / {timeLabel(duration)}</span>
         <div className="flex shrink-0 items-center gap-0.5 sm:gap-2">
           <button type="button" onClick={previous} aria-label="Previous track" title="Previous track" className="grid h-9 w-8 place-items-center rounded-lg text-zinc-400 transition hover:bg-white/[0.06] hover:text-white"><SkipBack className="h-4 w-4" /></button>
@@ -36,6 +37,29 @@ export default function YimzoMiniPlayer() {
       </div>
       <input aria-label="Seek playback" type="range" min="0" max={duration || 100} step="0.5" value={Math.min(currentTime, duration || 100)} onChange={(event) => seek(Number(event.target.value))} className="absolute inset-x-0 bottom-0 h-1 w-full cursor-pointer appearance-none bg-transparent opacity-0 transition-opacity hover:opacity-100 focus:opacity-100 accent-[#1AD05C]" />
     </div>
+
+    {expanded && <div className="fixed inset-0 z-[115] flex flex-col overflow-y-auto bg-[#0b0e12] text-white">
+      <div className="flex items-center justify-between px-4 py-4 sm:px-8">
+        <button type="button" onClick={() => setExpanded(false)} aria-label="Close now playing" className="rounded-full p-2 text-zinc-400 hover:bg-white/[0.07] hover:text-white"><ChevronDown className="h-6 w-6" /></button>
+        <span className="text-[11px] font-semibold uppercase tracking-[0.2em] text-zinc-500">Now playing</span>
+        <button type="button" onClick={() => { setExpanded(false); setQueueOpen(true); }} aria-label="Open queue" className="rounded-full p-2 text-zinc-400 hover:bg-white/[0.07] hover:text-white"><ListMusic className="h-5 w-5" /></button>
+      </div>
+      <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col justify-center px-6 pb-10">
+        <div className="mx-auto aspect-square w-full max-w-[min(72vw,440px)] overflow-hidden rounded-2xl border border-white/10 bg-white/[0.04] shadow-2xl shadow-black/40">
+          {song.hasArtwork ? <img src={'/api/songs/' + song.id + '/artwork'} alt={song.title + ' artwork'} className="h-full w-full object-cover" /> : <div className="grid h-full w-full place-items-center"><Music2 className="h-24 w-24 text-zinc-600" /></div>}
+        </div>
+        <div className="mt-8 min-w-0"><p className="truncate text-2xl font-bold sm:text-3xl">{song.title}</p><p className="mt-2 truncate text-sm text-zinc-400">{song.artist}{song.album ? ' · ' + song.album : ''}</p></div>
+        <div className="mt-8"><input aria-label="Seek playback" type="range" min="0" max={duration || 100} step="0.5" value={Math.min(currentTime, duration || 100)} onChange={(event) => seek(Number(event.target.value))} className="h-1.5 w-full cursor-pointer accent-[#1AD05C]" /><div className="mt-2 flex justify-between text-[11px] tabular-nums text-zinc-500"><span>{timeLabel(currentTime)}</span><span>{timeLabel(duration)}</span></div></div>
+        <div className="mt-7 flex items-center justify-between">
+          <button type="button" onClick={toggleShuffle} aria-label="Toggle shuffle" className={isShuffle ? 'rounded-full p-3 text-[#1AD05C]' : 'rounded-full p-3 text-zinc-500 hover:text-white'}><Shuffle className="h-5 w-5" /></button>
+          <button type="button" onClick={previous} aria-label="Previous track" className="rounded-full p-3 text-zinc-200 hover:bg-white/[0.06]"><SkipBack className="h-7 w-7" /></button>
+          <button type="button" onClick={togglePlay} aria-label={isPlaying ? 'Pause' : 'Play'} className="grid h-16 w-16 place-items-center rounded-full bg-[#1AD05C] text-[#07120b] shadow-lg shadow-emerald-500/20">{isPlaying ? <Pause className="h-7 w-7" /> : <Play className="ml-1 h-7 w-7" />}</button>
+          <button type="button" onClick={next} aria-label="Next track" className="rounded-full p-3 text-zinc-200 hover:bg-white/[0.06]"><SkipForward className="h-7 w-7" /></button>
+          <button type="button" onClick={cycleRepeat} aria-label={'Repeat ' + repeatMode} className={repeatMode !== 'off' ? 'rounded-full p-3 text-[#1AD05C]' : 'rounded-full p-3 text-zinc-500 hover:text-white'}><Repeat className="h-5 w-5" /><span className="block text-[9px]">{repeatMode === 'off' ? '' : repeatMode === 'one' ? '1' : 'ALL'}</span></button>
+        </div>
+        <div className="mt-8 flex items-center gap-3 text-zinc-500"><button type="button" onClick={toggleMute} aria-label={isMuted ? 'Unmute' : 'Mute'} className="rounded-lg p-2 hover:bg-white/[0.06] hover:text-white">{isMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}</button><input aria-label="Volume" type="range" min="0" max="1" step="0.01" value={isMuted ? 0 : volume} onChange={(event) => setVolume(Number(event.target.value))} className="h-1 flex-1 cursor-pointer accent-[#1AD05C]" /><span className="w-8 text-right text-[10px] tabular-nums">{Math.round((isMuted ? 0 : volume) * 100)}%</span></div>
+      </div>
+    </div>}
     {queueOpen && <div className="fixed inset-0 z-[120] flex justify-end bg-black/65 backdrop-blur-sm">
       <button type="button" aria-label="Close playback queue" onClick={() => setQueueOpen(false)} className="absolute inset-0" />
       <aside className="relative z-10 flex h-full w-full max-w-md flex-col border-l border-white/10 bg-[#121419] p-5 shadow-2xl">
