@@ -88,9 +88,9 @@ export default function DiscoveryCatalogue() {
     try {
       const [base, artists, latest, more] = await Promise.all([
         getJson<HomePayload>('/api/discovery/home'),
-        getJson<{ artists?: unknown[] }>('/api/discovery/recommended-artists?limit=36'),
-        getJson<{ albums?: unknown[] }>('/api/discovery/latest-albums?limit=36'),
-        getJson<{ albums?: unknown[] }>('/api/discovery/recommended-albums?limit=36'),
+        getJson<{ artists?: unknown[] }>('/api/discovery/recommended-artists?limit=36').catch(() => ({ artists: [] })),
+        getJson<{ albums?: unknown[] }>('/api/discovery/latest-albums?limit=36').catch(() => ({ albums: [] })),
+        getJson<{ albums?: unknown[] }>('/api/discovery/recommended-albums?limit=36').catch(() => ({ albums: [] })),
       ]);
       setHome(base);
       setArtistsForYou(Array.isArray(artists.artists) ? artists.artists.filter(isItem) : []);
