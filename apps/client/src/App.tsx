@@ -37,6 +37,7 @@ const Pipelines = lazy(() => import('./pages/Pipelines.tsx'));
 const Monitor = lazy(() => import('./pages/Monitor.tsx'));
 const Podcasts = lazy(() => import('./pages/Podcasts.tsx'));
 const PodcastShow = lazy(() => import('./pages/PodcastShow.tsx'));
+const MonitorWatch = lazy(() => import('./pages/MonitorWatch.tsx'));
 
 async function resolveAppExperience(): Promise<AppExperience> {
   const initial = resolveInitialBrowserAppExperience();
@@ -212,6 +213,7 @@ export default function App() {
                     } />
                     <Route path="pipelines" element={appExperience === 'yimzo' ? <Pipelines /> : <Navigate to="/" replace />} />
                     <Route path="download" element={appExperience === 'yimzo' ? <Download /> : <Navigate to="/" replace />} />
+                    <Route path="monitor/watch/:id" element={appExperience === 'yimzo' ? <MonitorWatch /> : <Navigate to="/" replace />} />
                     <Route path="monitor" element={appExperience === 'yimzo' ? <Monitor /> : <Navigate to="/" replace />} />
                     <Route path="podcasts" element={appExperience === 'yimzo' ? <Podcasts /> : <Navigate to="/" replace />} />
                     <Route path="podcasts/show" element={appExperience === 'yimzo' ? <PodcastShow /> : <Navigate to="/" replace />} />
