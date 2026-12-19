@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ListMusic, Music2, Pause, Play, SkipBack, SkipForward, Trash2, X, Shuffle, Repeat, Volume2, VolumeX, ChevronDown, FileText } from 'lucide-react';
 import { usePlayback } from '../context/PlaybackContext';
 
@@ -34,6 +34,14 @@ export default function YimzoMiniPlayer() {
   const [lyricsError, setLyricsError] = useState('');
   const song = currentSong || queue[queueIndex] || queue[0] || null;
   const progress = duration > 0 ? Math.min(100, Math.max(0, currentTime / duration * 100)) : 0;
+  const lyricLines = useMemo(() => parseLyricLines(lyrics?.lrc || lyrics?.elrc || ''), [lyrics]);
+  const activeLyricIndex = useMemo(() => {
+    let active = -1;
+    lyricLines.forEach((line, index) => {
+      if (line.time !== null && line.time <= currentTime) active = index;
+    });
+    return active;
+  }, [currentTime, lyricLines]);
 
   useEffect(() => {
     if (!expanded || !lyricsOpen || !song) return;
@@ -111,12 +119,7 @@ export default function YimzoMiniPlayer() {
         </div>
         {lyricsOpen && <section aria-label="Song lyrics" className="mt-4 max-h-64 overflow-y-auto rounded-2xl border border-white/[0.08] bg-white/[0.025] p-4">
           <div className="mb-3 flex items-center justify-between"><p className="text-xs font-bold text-white">Lyrics</p>{lyrics?.lrc && <span className="rounded-full bg-[#1AD05C]/10 px-2 py-1 text-[9px] font-bold uppercase tracking-wider text-[#1AD05C]">Timed lyrics</span>}</div>
-          {lyricsLoading ? <p className="py-5 text-center text-xs text-zinc-500">Loading lyrics…</p> : lyricsError ? <p role="alert" className="py-3 text-xs text-rose-300">{lyricsError}</p> : (lyrics?.elrc || lyrics?.lrc) ? <div className="space-y-2 text-sm leading-6 text-zinc-300">{parseLyricLines(lyrics.lrc || lyrics.elrc || '').map((line, index, lines) => {
-             const timedLines = lines.filter((item) => item.time !== null);
-             const activeIndex = timedLines.reduce((active, item, itemIndex) => item.time !== null && item.time <= currentTime ? itemIndex : active, -1);
-             const isActive = line.time !== null && timedLines[activeIndex] === line;
-             return <p key={index} className={isActive ? 'font-semibold text-[#1AD05C]' : 'text-zinc-400'}>{line.text}</p>;
-           })}</div> : <p className="py-5 text-center text-xs text-zinc-500">No lyrics are available for this song yet.</p>}
+          {lyricsLoading ? <p className="py-5 text-center text-xs text-zinc-500">Loading lyrics…</p> : lyricsError ? <p role="alert" className="py-3 text-xs text-rose-300">{lyricsError}</p> : (lyrics?.elrc || lyrics?.lrc) ? <div className="space-y-2 text-sm leading-6 text-zinc-300">{lyricLines.map((line, index) => <p key={index} className={index === activeLyricIndex ? 'font-semibold text-[#1AD05C]' : 'text-zinc-400'}>{line.text}</p>)}</div> : <p className="py-5 text-center text-xs text-zinc-500">No lyrics are available for this song yet.</p>}
         </section>}
         <div className="mt-8 flex items-center gap-3 text-zinc-500"><button type="button" onClick={toggleMute} aria-label={isMuted ? 'Unmute' : 'Mute'} className="rounded-lg p-2 hover:bg-white/[0.06] hover:text-white">{isMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}</button><input aria-label="Volume" type="range" min="0" max="1" step="0.01" value={isMuted ? 0 : volume} onChange={(event) => setVolume(Number(event.target.value))} className="h-1 flex-1 cursor-pointer accent-[#1AD05C]" /><span className="w-8 text-right text-[10px] tabular-nums">{Math.round((isMuted ? 0 : volume) * 100)}%</span></div>
       </div>
