@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useState, type CSSProperties, type FormEvent } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { AudioLines, ChartNoAxesCombined, ChevronLeft, ChevronRight, Download, LayoutDashboard, Library, LogOut, Menu, MoreHorizontal, Search, Settings, Smartphone, Users, X, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { Activity, AudioLines, ChartNoAxesCombined, ChevronLeft, ChevronRight, Download, LayoutDashboard, Library, LogOut, Menu, MoreHorizontal, Search, Settings, Smartphone, Users, X, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import YimzoMiniPlayer from './YimzoMiniPlayer';
 
 interface InstallPromptEvent extends Event { prompt: () => Promise<void>; userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>; }
@@ -11,6 +11,7 @@ const navigation = [
   { label: 'Discover', to: '/catalogue', icon: Library, end: false },
   { label: 'Library', to: '/library', icon: Library, end: false },
   { label: 'Downloads', to: '/download', icon: Download, end: false },
+  { label: 'Monitor', to: '/monitor', icon: Activity, end: false },
   { label: 'Charts', to: '/charts', icon: ChartNoAxesCombined, end: false },
   { label: 'Audio Studio', to: '/pipelines', icon: AudioLines, end: false },
 ];
