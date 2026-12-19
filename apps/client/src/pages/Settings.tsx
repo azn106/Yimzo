@@ -299,6 +299,7 @@ export default function Settings() {
   const [activeSection, setActiveSection] = useState('general');
   const [settingsSearch, setSettingsSearch] = useState('');
   const [settingsSearchOpen, setSettingsSearchOpen] = useState(false);
+  const [activeSuggestionIndex, setActiveSuggestionIndex] = useState(0);
   const settingsSections = [
     { id: 'general', label: 'General', description: 'YouTube session cookies upload renew playback preferences account theme language.' },
     { id: 'sources', label: 'Sources', description: 'Download processing bitrate audio separation instrumental vocal lyrics automatic fetch.' },
@@ -561,36 +562,57 @@ export default function Settings() {
               role="combobox"
               aria-autocomplete="list"
               aria-expanded={settingsSearchOpen && Boolean(settingsSearch.trim())}
+              aria-controls="settings-search-results"
+              aria-activedescendant={settingsSearchOpen && filteredSettingsSections.length ? `settings-search-option-${activeSuggestionIndex}` : undefined}
               value={settingsSearch}
               onFocus={() => setSettingsSearchOpen(true)}
-              onChange={(event) => setSettingsSearch(event.target.value)}
+              onChange={(event) => { setSettingsSearch(event.target.value); setActiveSuggestionIndex(0); setSettingsSearchOpen(true); }}
               onKeyDown={(event) => {
-                if (event.key === 'Escape') { setSettingsSearchOpen(false); event.currentTarget.blur(); }
-                if (event.key === 'Enter' && filteredSettingsSections.length) {
+                if (event.key === 'Escape') {
                   event.preventDefault();
-                  setActiveSection(filteredSettingsSections[0].id);
+                  setSettingsSearchOpen(false);
+                  event.currentTarget.blur();
+                } else if (event.key === 'ArrowDown' && filteredSettingsSections.length) {
+                  event.preventDefault();
+                  setSettingsSearchOpen(true);
+                  setActiveSuggestionIndex((index) => (index + 1) % filteredSettingsSections.length);
+                } else if (event.key === 'ArrowUp' && filteredSettingsSections.length) {
+                  event.preventDefault();
+                  setSettingsSearchOpen(true);
+                  setActiveSuggestionIndex((index) => (index - 1 + filteredSettingsSections.length) % filteredSettingsSections.length);
+                } else if (event.key === 'Enter' && filteredSettingsSections.length) {
+                  event.preventDefault();
+                  setActiveSection(filteredSettingsSections[activeSuggestionIndex]?.id || filteredSettingsSections[0].id);
                   setSettingsSearchOpen(false);
                 }
               }}
-              placeholder="Search settings sections…"
-              className="w-full rounded-xl border border-white/10 bg-[#12131D] py-2.5 pl-9 pr-3.5 text-sm text-white placeholder-zinc-500 outline-none transition focus:border-[#1AD05C]"
+              placeholder="Search settings…"
+              className="w-full rounded-xl border border-white/10 bg-[#12131D] py-2.5 pl-9 pr-9 text-sm text-white placeholder-zinc-500 outline-none transition focus:border-[#1AD05C]"
             />
+            {settingsSearch && (
+              <button type="button" aria-label="Clear settings search" onClick={() => { setSettingsSearch(''); setActiveSuggestionIndex(0); setSettingsSearchOpen(true); document.getElementById('settings-search')?.focus(); }} className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-500 transition hover:text-white">
+                <span aria-hidden="true">×</span>
+              </button>
+            )}
           </div>
           {settingsSearchOpen && settingsSearch.trim() && (
             <div
+              id="settings-search-results"
               role="listbox"
               aria-label="Matching settings sections"
               onMouseDown={(event) => event.preventDefault()}
-              className="absolute right-0 top-full z-40 mt-2 max-h-72 w-full overflow-y-auto rounded-xl border border-white/10 bg-[#171821] p-1.5 shadow-2xl"
+              className="absolute right-0 top-full z-40 mt-2 max-h-[min(60vh,480px)] w-full overflow-y-auto rounded-xl border border-white/10 bg-[#171821] p-1.5 shadow-2xl sm:w-[420px]"
             >
-              {filteredSettingsSections.length ? filteredSettingsSections.map((item) => (
+              {filteredSettingsSections.length ? filteredSettingsSections.map((item, index) => (
                 <button
+                  id={`settings-search-option-${index}`}
                   key={item.id}
                   type="button"
                   role="option"
-                  aria-selected={activeSection === item.id}
+                  aria-selected={activeSuggestionIndex === index}
+                  onMouseEnter={() => setActiveSuggestionIndex(index)}
                   onClick={() => { setActiveSection(item.id); setSettingsSearchOpen(false); }}
-                  className="flex w-full flex-col rounded-lg px-3 py-2 text-left transition hover:bg-white/10"
+                  className={`flex w-full flex-col rounded-lg px-3 py-2 text-left transition ${activeSuggestionIndex === index ? 'bg-white/10' : 'hover:bg-white/5'}`}
                 >
                   <span className="text-sm font-semibold text-white">{item.label}</span>
                   <span className="mt-0.5 line-clamp-1 text-xs text-zinc-400">{item.description}</span>
