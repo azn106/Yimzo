@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
-import { ArrowLeft, Eye, Loader2, RefreshCw, Search, Sparkles } from 'lucide-react';
+import { ArrowLeft, Eye, Loader2, RefreshCw, Search, Sparkles, X } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import SafeArtwork from '../components/jukebox/SafeArtwork';
 import {
