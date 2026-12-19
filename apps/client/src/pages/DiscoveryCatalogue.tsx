@@ -716,6 +716,8 @@ function CatalogueSkeleton() {
 
 export default function DiscoveryCatalogue() {
   const [home, setHome] = useState<DiscoveryHome | null>(null);
+  const [recommendedArtists, setRecommendedArtists] = useState<DiscoveryItemDto[]>([]);
+  const [recommendedAlbums, setRecommendedAlbums] = useState<DiscoveryItemDto[]>([]);
   const [homeLoading, setHomeLoading] = useState(true);
   const [homeError, setHomeError] = useState('');
   const [query, setQuery] = useState(() => new URLSearchParams(window.location.search).get('search') || '');
@@ -729,9 +731,19 @@ export default function DiscoveryCatalogue() {
   const loadHome = useCallback(async (signal?: AbortSignal) => {
     setHomeLoading(true); setHomeError('');
     try {
-      const response = await fetch('/api/discovery/home', { credentials: 'include', headers: { Accept: 'application/json' }, signal });
+      const [response, artistsResponse, albumsResponse] = await Promise.all([
+        fetch('/api/discovery/home', { credentials: 'include', headers: { Accept: 'application/json' }, signal }),
+        fetch('/api/discovery/recommended-artists?limit=36', { credentials: 'include', headers: { Accept: 'application/json' }, signal }).catch(() => null),
+        fetch('/api/discovery/recommended-albums?limit=24', { credentials: 'include', headers: { Accept: 'application/json' }, signal }).catch(() => null),
+      ]);
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload?.message || payload?.error || `Catalogue request failed (HTTP ${response.status})`);
+      const artistsPayload = artistsResponse?.ok ? await artistsResponse.json().catch(() => ({})) : {};
+      const albumsPayload = albumsResponse?.ok ? await albumsResponse.json().catch(() => ({})) : {};
+      if (!signal?.aborted) {
+        setRecommendedArtists(Array.isArray(artistsPayload?.artists) ? artistsPayload.artists.filter(isDiscoveryItem) : []);
+        setRecommendedAlbums(Array.isArray(albumsPayload?.albums) ? albumsPayload.albums.filter(isDiscoveryItem) : []);
+      }
       setHome({
         trendingTracks: Array.isArray(payload?.trendingTracks) ? payload.trendingTracks.filter(isDiscoveryItem) as CatalogueTrack[] : [],
         popularAlbums: Array.isArray(payload?.popularAlbums) ? payload.popularAlbums.filter(isDiscoveryItem) : [],
@@ -849,9 +861,9 @@ export default function DiscoveryCatalogue() {
           {homeLoading && !home ? <CatalogueSkeleton /> : home ? (
             <div className="space-y-9">
               {allWarnings.length > 0 && <p className="rounded-xl border border-amber-300/15 bg-amber-300/[0.05] px-4 py-3 text-xs text-amber-100/80">{allWarnings.join(' ')}</p>}
-              <section className="space-y-4"><div><h2 className="text-xl font-bold text-white">Artists for you</h2><p className="mt-1 text-xs text-zinc-500">Discover artists based on your music library and activity.</p></div><ItemGrid items={home.featuredArtists} kind="artist" /></section>
+              <section className="space-y-4"><div><h2 className="text-xl font-bold text-white">Artists for you</h2><p className="mt-1 text-xs text-zinc-500">Discover artists based on your music library and activity.</p></div><ItemGrid items={recommendedArtists.length ? recommendedArtists : home.featuredArtists} kind="artist" /></section>
               <section className="space-y-4"><div><h2 className="text-xl font-bold text-white">Albums for you</h2><p className="mt-1 text-xs text-zinc-500">Albums from artists you may enjoy.</p></div><ItemGrid items={home.popularAlbums} kind="album" /></section>
-              <section className="space-y-4"><div><h2 className="text-xl font-bold text-white">More from your artists</h2><p className="mt-1 text-xs text-zinc-500">More releases to explore from artists in your collection.</p></div><ItemGrid items={home.popularAlbums.slice(0, 12)} kind="album" /></section>
+              <section className="space-y-4"><div><h2 className="text-xl font-bold text-white">More from your artists</h2><p className="mt-1 text-xs text-zinc-500">More releases to explore from artists in your collection.</p></div><ItemGrid items={recommendedAlbums} kind="album" /></section>
               <section className="space-y-4"><div><h2 className="text-xl font-bold text-white">Playlists for you</h2><p className="mt-1 text-xs text-zinc-500">Curated playlists from the music catalogue.</p></div><ItemGrid items={home.curatedPlaylists} kind="playlist" /></section>
               {home.recentlyAdded.length > 0 && <section className="space-y-4"><div><h2 className="text-xl font-bold text-white">Recently added to Yimzo</h2><p className="mt-1 text-xs text-zinc-500">Your local collection, separate from external discovery</p></div><div className="divide-y divide-white/[0.06] rounded-2xl border border-white/[0.07] bg-[#121419]">{home.recentlyAdded.map((song) => <div key={song.id} className="flex items-center gap-3 px-4 py-3"><SafeArtwork src={song.artworkUrl} alt={song.title} kind="song" className="h-10 w-10 shrink-0 rounded-lg" /><div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold text-zinc-100">{song.title}</p><p className="truncate text-xs text-zinc-500">{song.artist}</p></div><span className="text-xs text-zinc-600">{formatDuration(song.duration)}</span><span className="rounded-full border border-emerald-400/20 bg-emerald-400/10 px-2 py-1 text-[10px] font-semibold text-emerald-300">On server</span></div>)}</div></section>}
             </div>
