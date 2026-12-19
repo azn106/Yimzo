@@ -73,7 +73,7 @@ export default function Charts() {
     {data && <>
       {data.providerWarnings?.length ? <p role="status" className="text-xs text-amber-200/80">{data.providerWarnings.join(' ')}</p> : null}
       {tab === 'tracks' ? <CatalogueSection title="Trending tracks" subtitle="Deezer global track chart"><CatalogueTrackRows tracks={data.trendingTracks} onOpen={(track) => openItem(track)} /></CatalogueSection>
-      : <CatalogueSection title={tab === 'albums' ? 'Trending albums' : tab === 'artists' ? 'Trending artists' : 'Trending playlists'} subtitle="Deezer global chart"><CatalogueGrid items={active} kind={tab === 'albums' ? 'album' : tab === 'artists' ? 'artist' : 'playlist'} onOpen={openItem} /></CatalogueSection>}
+      : <CatalogueSection title={tab === 'albums' ? 'Trending albums' : tab === 'artists' ? 'Trending artists' : 'Trending playlists'} subtitle="Deezer global chart"><CatalogueGrid items={active} kind={tab === 'albums' ? 'album' : tab === 'artists' ? 'artist' : 'playlist'} ranked onOpen={openItem} /></CatalogueSection>}
     </>}
 
   </main>;
