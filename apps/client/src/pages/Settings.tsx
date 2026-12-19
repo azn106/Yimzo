@@ -299,19 +299,19 @@ export default function Settings() {
   const [activeSection, setActiveSection] = useState('general');
   const [settingsSearch, setSettingsSearch] = useState('');
   const settingsSections = [
-    { id: 'general', label: 'General', description: 'YouTube session and playback settings.' },
-    { id: 'sources', label: 'Sources', description: 'Download and audio processing behaviour.' },
-    { id: 'files', label: 'Files', description: 'Media library directories and scanning.' },
-    { id: 'tags', label: 'Tags', description: 'Lyrics presentation and typography.' },
-    { id: 'navidrome', label: 'Navidrome', description: 'External Navidrome integration settings.' },
-    { id: 'library', label: 'Library', description: 'Library indexing and catalogue preferences.' },
-    { id: 'users', label: 'Users', description: 'User and account administration.' },
-    { id: 'activity', label: 'Activity', description: 'Recent system and account activity.' },
-    { id: 'doctor', label: 'Doctor', description: 'System diagnostics and health checks.' },
-    { id: 'notifications', label: 'Notifications', description: 'Notification delivery preferences.' },
-    { id: 'server', label: 'Server', description: 'Server configuration and maintenance.' },
-    { id: 'apps', label: 'Apps', description: 'Yimzo karaoke and background music settings.' },
-    { id: 'about', label: 'About', description: 'Yimzo version and project information.' },
+    { id: 'general', label: 'General', description: 'YouTube session cookies upload renew playback preferences account theme language.' },
+    { id: 'sources', label: 'Sources', description: 'Download processing bitrate audio separation instrumental vocal lyrics automatic fetch.' },
+    { id: 'files', label: 'Files', description: 'Media library directories folders paths scanning storage files.' },
+    { id: 'tags', label: 'Tags', description: 'Lyrics appearance font typography colour color weight alignment layout text.' },
+    { id: 'navidrome', label: 'Navidrome', description: 'External Navidrome integration settings and sync.' },
+    { id: 'library', label: 'Library', description: 'Library indexing catalogue preferences metadata artists albums songs.' },
+    { id: 'users', label: 'Users', description: 'User and account administration roles access permissions.' },
+    { id: 'activity', label: 'Activity', description: 'Recent listening history plays statistics tracks.' },
+    { id: 'doctor', label: 'Doctor', description: 'System diagnostics health database Redis storage audio engine checks.' },
+    { id: 'notifications', label: 'Notifications', description: 'Notification delivery preferences alerts.' },
+    { id: 'server', label: 'Server', description: 'Server configuration maintenance runtime.' },
+    { id: 'apps', label: 'Apps', description: 'Yimzo karaoke background music startup defaults audio mode lyrics mode.' },
+    { id: 'about', label: 'About', description: 'Yimzo version and project information release.' },
   ];
   const filteredSettingsSections = settingsSections.filter((item) => `${item.label} ${item.description}`.toLowerCase().includes(settingsSearch.toLowerCase()));
 
@@ -551,7 +551,7 @@ export default function Settings() {
     <div className="mx-auto flex w-full max-w-[1280px] flex-col gap-6 px-4 pb-12 pt-6 font-sans sm:px-6 md:pt-8 lg:px-10">
       <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div><h1 className="text-3xl font-bold tracking-tight text-white">Settings</h1><p className="text-sm text-zinc-400">Manage your Yimzo experience, audio processing, karaoke and media libraries.</p></div>
-        <div className="w-full sm:max-w-xs"><label htmlFor="settings-search" className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-zinc-500">Search settings</label><input id="settings-search" value={settingsSearch} onChange={(event) => setSettingsSearch(event.target.value)} placeholder="Search sections…" className="w-full rounded-xl border border-white/10 bg-[#12131D] px-3.5 py-2.5 text-sm text-white placeholder-zinc-500 outline-none transition focus:border-[#1AD05C]" /></div>
+        <div className="w-full sm:max-w-xs"><label htmlFor="settings-search" className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-zinc-500">Search settings</label><input id="settings-search" value={settingsSearch} onChange={(event) => { const query = event.target.value; setSettingsSearch(query); if (query.trim()) { const match = settingsSections.find((item) => `${item.label} ${item.description}`.toLowerCase().includes(query.trim().toLowerCase())); if (match) setActiveSection(match.id); } }} placeholder="Search sections…" className="w-full rounded-xl border border-white/10 bg-[#12131D] px-3.5 py-2.5 text-sm text-white placeholder-zinc-500 outline-none transition focus:border-[#1AD05C]" /></div>
       </header>
       <div className="grid min-w-0 items-start gap-6 lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-8">
         <nav aria-label="Settings sections" className="-mx-4 flex gap-1 overflow-x-auto px-4 pb-1 [scrollbar-width:none] lg:sticky lg:top-24 lg:mx-0 lg:flex-col lg:overflow-visible lg:px-0">
