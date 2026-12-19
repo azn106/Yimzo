@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useState, type CSSProperties, type FormEvent } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { AudioLines, ChevronLeft, ChevronRight, Download, LayoutDashboard, Library, LogOut, Menu, Search, Settings, Smartphone, Users, X, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { AudioLines, ChartNoAxesCombined, ChevronLeft, ChevronRight, Download, LayoutDashboard, Library, LogOut, Menu, Search, Settings, Smartphone, Users, X, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import YimzoMiniPlayer from './YimzoMiniPlayer';
 
 interface InstallPromptEvent extends Event { prompt: () => Promise<void>; userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>; }
@@ -8,12 +8,14 @@ type Props = { user: { username?: string; role?: string } | null; onLogout: () =
 type QueueJob = { id: string; status?: string; tracks?: Array<{ title?: string; artist?: string; status?: string; progress?: number }>; job?: { title?: string; totalTracks?: number; completedTracks?: number }; errorMessage?: string };
 const navigation = [
   { label: 'Overview', description: 'Platform health and activity', to: '/', icon: LayoutDashboard, end: true },
-  { label: 'Catalogue', description: 'Songs, artists and playlists', to: '/catalogue', icon: Library, end: false },
+  { label: 'Discover', description: 'Find artists, albums and playlists', to: '/catalogue', icon: Library, end: false },
+  { label: 'Charts', description: 'Trending tracks, albums, artists and playlists', to: '/charts', icon: ChartNoAxesCombined, end: false },
   { label: 'Downloads', description: 'Import and download music', to: '/download', icon: Download, end: false },
   { label: 'Audio Studio', description: 'Stems and processing jobs', to: '/pipelines', icon: AudioLines, end: false },
 ];
 function pageTitle(pathname: string) {
-  if (pathname.startsWith('/catalogue')) return 'Catalogue';
+  if (pathname.startsWith('/catalogue')) return 'Discover';
+  if (pathname.startsWith('/charts')) return 'Charts';
   if (pathname.startsWith('/library')) return 'Library management';
   if (pathname.startsWith('/download')) return 'Downloads';
   if (pathname.startsWith('/pipelines')) return 'Audio Studio';
