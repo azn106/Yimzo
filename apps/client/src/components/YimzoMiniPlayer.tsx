@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { ListMusic, Music2, Pause, Play, SkipBack, SkipForward, Trash2, X, Shuffle, Repeat, Volume2, VolumeX, ChevronDown } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { ListMusic, Music2, Pause, Play, SkipBack, SkipForward, Trash2, X, Shuffle, Repeat, Volume2, VolumeX, ChevronDown, FileText } from 'lucide-react';
 import { usePlayback } from '../context/PlaybackContext';
 
 function timeLabel(value: number) {
@@ -12,9 +12,39 @@ export default function YimzoMiniPlayer() {
   const { currentSong, isPlaying, currentTime, duration, volume, isMuted, queue, queueIndex, isShuffle, repeatMode, togglePlay, previous, next, seek, setVolume, toggleMute, toggleShuffle, cycleRepeat, jumpToQueueIndex, removeFromQueue, clearQueue } = usePlayback();
   const [queueOpen, setQueueOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const [lyricsOpen, setLyricsOpen] = useState(false);
+  const [lyrics, setLyrics] = useState<{ lrc: string | null; elrc: string | null } | null>(null);
+  const [lyricsLoading, setLyricsLoading] = useState(false);
+  const [lyricsError, setLyricsError] = useState('');
   const song = currentSong || queue[queueIndex] || queue[0] || null;
   if (!song) return null;
   const progress = duration > 0 ? Math.min(100, Math.max(0, currentTime / duration * 100)) : 0;
+
+  useEffect(() => {
+    if (!expanded || !lyricsOpen || !song) return;
+    let active = true;
+    setLyricsLoading(true);
+    setLyricsError('');
+    fetch('/api/songs/' + song.id + '/lyrics', { credentials: 'include', headers: { Accept: 'application/json' } })
+      .then(async (response) => {
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(payload?.message || payload?.error || `Lyrics request failed (HTTP ${response.status})`);
+        return payload as { lrc?: string | null; elrc?: string | null };
+      })
+      .then((payload) => { if (active) setLyrics({ lrc: payload.lrc || null, elrc: payload.elrc || null }); })
+      .catch((cause) => { if (active) setLyricsError(cause instanceof Error ? cause.message : 'Lyrics could not be loaded.'); })
+      .finally(() => { if (active) setLyricsLoading(false); });
+    return () => { active = false; };
+  }, [expanded, lyricsOpen, song?.id]);
+
+  useEffect(() => {
+    if (!expanded && !queueOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { setExpanded(false); setQueueOpen(false); setLyricsOpen(false); }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [expanded, queueOpen]);
 
   return <>
     <div className="relative mx-2 mb-2 overflow-hidden rounded-2xl border border-white/[0.09] bg-[#17191f]/95 shadow-2xl shadow-black/30 backdrop-blur-xl sm:mx-5 md:mx-6">
@@ -57,6 +87,14 @@ export default function YimzoMiniPlayer() {
           <button type="button" onClick={next} aria-label="Next track" className="rounded-full p-3 text-zinc-200 hover:bg-white/[0.06]"><SkipForward className="h-7 w-7" /></button>
           <button type="button" onClick={cycleRepeat} aria-label={'Repeat ' + repeatMode} className={repeatMode !== 'off' ? 'rounded-full p-3 text-[#1AD05C]' : 'rounded-full p-3 text-zinc-500 hover:text-white'}><Repeat className="h-5 w-5" /><span className="block text-[9px]">{repeatMode === 'off' ? '' : repeatMode === 'one' ? '1' : 'ALL'}</span></button>
         </div>
+        <div className="mt-5 flex items-center justify-between gap-3">
+          <button type="button" onClick={() => setLyricsOpen((open) => !open)} aria-expanded={lyricsOpen} className={lyricsOpen ? 'inline-flex items-center gap-2 rounded-xl bg-[#1AD05C]/10 px-3 py-2 text-xs font-semibold text-[#1AD05C]' : 'inline-flex items-center gap-2 rounded-xl border border-white/10 px-3 py-2 text-xs font-semibold text-zinc-400 hover:bg-white/[0.05] hover:text-white'}><FileText className="h-4 w-4" /> {lyricsOpen ? 'Hide lyrics' : 'Show lyrics'}</button>
+          <button type="button" onClick={() => { setExpanded(false); setQueueOpen(true); }} className="inline-flex items-center gap-2 rounded-xl border border-white/10 px-3 py-2 text-xs font-semibold text-zinc-400 hover:bg-white/[0.05] hover:text-white"><ListMusic className="h-4 w-4" /> Up next</button>
+        </div>
+        {lyricsOpen && <section aria-label="Song lyrics" className="mt-4 max-h-64 overflow-y-auto rounded-2xl border border-white/[0.08] bg-white/[0.025] p-4">
+          <div className="mb-3 flex items-center justify-between"><p className="text-xs font-bold text-white">Lyrics</p>{lyrics?.elrc && <span className="rounded-full bg-[#1AD05C]/10 px-2 py-1 text-[9px] font-bold uppercase tracking-wider text-[#1AD05C]">Word synced</span>}</div>
+          {lyricsLoading ? <p className="py-5 text-center text-xs text-zinc-500">Loading lyrics…</p> : lyricsError ? <p role="alert" className="py-3 text-xs text-rose-300">{lyricsError}</p> : (lyrics?.elrc || lyrics?.lrc) ? <div className="space-y-2 text-sm leading-6 text-zinc-300">{(lyrics.elrc || lyrics.lrc || '').split(/\\r?\\n/).filter((line) => line.trim() && !/^\\[(ar|ti|al|by|re|ve|length|offset):/i.test(line.trim())).map((line, index) => <p key={index}>{line.replace(/\\[[0-9:.]+\\]/g, '').replace(/<[^>]+>/g, '').trim()}</p>)}</div> : <p className="py-5 text-center text-xs text-zinc-500">No lyrics are available for this song yet.</p>}
+        </section>}
         <div className="mt-8 flex items-center gap-3 text-zinc-500"><button type="button" onClick={toggleMute} aria-label={isMuted ? 'Unmute' : 'Mute'} className="rounded-lg p-2 hover:bg-white/[0.06] hover:text-white">{isMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}</button><input aria-label="Volume" type="range" min="0" max="1" step="0.01" value={isMuted ? 0 : volume} onChange={(event) => setVolume(Number(event.target.value))} className="h-1 flex-1 cursor-pointer accent-[#1AD05C]" /><span className="w-8 text-right text-[10px] tabular-nums">{Math.round((isMuted ? 0 : volume) * 100)}%</span></div>
       </div>
     </div>}
