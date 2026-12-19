@@ -288,6 +288,8 @@ export default function Library() {
       duration: song.duration,
       genre: song.genre ?? null,
       hasArtwork: song.hasArtwork ?? Boolean(song.artworkUrl),
+      hasInstrumental: song.hasInstrumental,
+      hasVocal: song.hasVocal,
       artworkPath: song.artworkPath,
       variant: song.variant,
     };
@@ -301,6 +303,8 @@ export default function Library() {
       duration: s.duration,
       genre: s.genre ?? null,
       hasArtwork: s.hasArtwork ?? Boolean(s.artworkUrl),
+      hasInstrumental: s.hasInstrumental,
+      hasVocal: s.hasVocal,
       artworkPath: s.artworkPath,
       variant: s.variant,
     }));
@@ -342,6 +346,8 @@ export default function Library() {
       duration: song.duration,
       genre: song.genre ?? null,
       hasArtwork: song.hasArtwork ?? Boolean(song.artworkUrl),
+      hasInstrumental: song.hasInstrumental,
+      hasVocal: song.hasVocal,
       artworkPath: song.artworkPath,
       variant: song.variant,
     });
@@ -568,6 +574,8 @@ export default function Library() {
         albumId: song.albumId,
         duration: song.duration,
         hasArtwork: song.hasArtwork,
+        hasInstrumental: song.hasInstrumental,
+        hasVocal: song.hasVocal,
         variant: song.variant === 'instrumental' || song.variant === 'vocal' ? song.variant : 'original',
       })), 0);
     } catch (err: any) {
@@ -2138,6 +2146,8 @@ export default function Library() {
                     album: s.album,
                     duration: s.duration,
                     hasArtwork: s.hasArtwork,
+                    hasInstrumental: s.hasInstrumental,
+                    hasVocal: s.hasVocal,
                     variant: s.variant,
                   })), 0)}
                   className="px-4 py-2 bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-bold rounded-xl transition-all flex items-center gap-2 shadow-lg active:scale-95"
@@ -2256,6 +2266,8 @@ export default function Library() {
                   album: selectedAlbum.title,
                   duration: s.duration,
                   hasArtwork: s.hasArtwork,
+                  hasInstrumental: s.hasInstrumental,
+                  hasVocal: s.hasVocal,
                   variant: s.variant,
                 })), 0)}
                 className="px-4 py-2 bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-bold rounded-xl transition-all inline-flex items-center gap-2 shadow-lg active:scale-95"
