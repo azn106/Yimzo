@@ -27,8 +27,10 @@ export interface PlaylistSongItem {
   album?: string;
   albumId?: number | null;
   duration?: number;
-  variant?: string;
+  variant?: 'original' | 'instrumental' | 'vocal';
   hasArtwork?: boolean;
+  hasInstrumental?: boolean;
+  hasVocal?: boolean;
   hasLrc?: boolean;
   hasElrc?: boolean;
   isUnavailable?: boolean;
