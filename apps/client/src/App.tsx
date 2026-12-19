@@ -42,6 +42,7 @@ const SearchPage = lazy(() => import('./pages/Search.tsx'));
 const LinkPage = lazy(() => import('./pages/Link.tsx'));
 const StatisticsPage = lazy(() => import('./pages/Statistics.tsx'));
 const QueuePage = lazy(() => import('./pages/Queue.tsx'));
+const LibraryPage = lazy(() => import('./pages/LibraryPage.tsx'));
 const CollectionDetailPage = lazy(() => import('./pages/DowntifyCollectionPages.tsx').then((m) => ({ default: m.CollectionDetailPage })));
 const FinderBrowsePage = lazy(() => import('./pages/DowntifyCollectionPages.tsx').then((m) => ({ default: m.FinderBrowsePage })));
 const TopSongsPage = lazy(() => import('./pages/DowntifyCollectionPages.tsx').then((m) => ({ default: m.TopSongsPage })));
@@ -241,13 +242,14 @@ export default function App() {
                     <Route path="library/youtube-upgrade" element={appExperience === 'yimzo' ? <YoutubeUpgradePage /> : <Navigate to="/" replace />} />
                     <Route path="library/storage" element={appExperience === 'yimzo' ? <StoragePage /> : <Navigate to="/" replace />} />
                     <Route path="library/trash" element={appExperience === 'yimzo' ? <TrashPage /> : <Navigate to="/" replace />} />
-                    <Route path="library" element={
+                    <Route path="library/:tab?" element={
                       appExperience === 'yimly'
                         ? <Library />
                         : appExperience === 'yimzo'
-                          ? <ManagementLibrary />
+                          ? <LibraryPage />
                           : <KaraokeLibrary />
                     } />
+                    <Route path="library/manage" element={appExperience === 'yimzo' ? <ManagementLibrary /> : <Navigate to="/" replace />} />
                     <Route path="pipelines" element={appExperience === 'yimzo' ? <Pipelines /> : <Navigate to="/" replace />} />
                     <Route path="download" element={appExperience === 'yimzo' ? <Download /> : <Navigate to="/" replace />} />
                     <Route path="queue/:tab?" element={appExperience === 'yimzo' ? <QueuePage /> : <Navigate to="/" replace />} />
