@@ -267,7 +267,7 @@ function ListeningActivityPanel() {
       </div>
       <div className="overflow-hidden rounded-2xl border border-white/10 bg-[#12131D]">
         <div className="border-b border-white/10 px-5 py-4"><h4 className="text-sm font-bold text-white">Recently played</h4></div>
-        {(stats.recentListens ?? []).length ? <div className="divide-y divide-white/5">{stats.recentListens.map((item: any) => <div key={item.id} className="flex items-center justify-between gap-4 px-5 py-3"><div className="min-w-0"><p className="truncate text-sm font-semibold text-white">{item.title}</p><p className="truncate text-xs text-zinc-400">{item.artist}{item.album ? ' · ' + item.album : ''}</p></div><time className="shrink-0 text-right text-xs text-zinc-500">{item.playedAt ? new Date(item.playedAt).toLocaleString() : 'Unknown'}</time></div>)}</div> : <p className="px-5 py-8 text-center text-sm text-zinc-500">No listening activity has been recorded yet.</p>}
+        {(stats.recentListens ?? []).length ? <div className="divide-y divide-white/5">{stats.recentListens.map((item: any) => <div key={`${item.id}-${item.kind}-${item.label}`} className="flex items-center justify-between gap-4 px-5 py-3"><div className="min-w-0"><p className="truncate text-sm font-semibold text-white">{item.title}</p><p className="truncate text-xs text-zinc-400">{item.artist}{item.album ? ' · ' + item.album : ''}</p></div><time className="shrink-0 text-right text-xs text-zinc-500">{item.playedAt ? new Date(item.playedAt).toLocaleString() : 'Unknown'}</time></div>)}</div> : <p className="px-5 py-8 text-center text-sm text-zinc-500">No listening activity has been recorded yet.</p>}
       </div>
     </>}
   </section>;
