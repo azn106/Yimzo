@@ -315,7 +315,27 @@ export default function Settings() {
     { id: 'apps', label: 'Apps', description: 'Yimzo karaoke background music startup defaults audio mode lyrics mode.' },
     { id: 'about', label: 'About', description: 'Yimzo version and project information release.' },
   ];
-  const filteredSettingsSections = settingsSections.filter((item) => `${item.label} ${item.description}`.toLowerCase().includes(settingsSearch.toLowerCase()));
+  // UI-only search catalogue: each result points to an existing Yimzo section.
+  // Keep this index descriptive; selecting a row never changes a setting or calls an API.
+  const settingsSearchEntries = [
+    ...settingsSections.map((item) => ({ ...item, kind: 'section', where: 'Settings section' })),
+    { id: 'general', label: 'YouTube Cookies', description: 'Signed-in session status, cookie file upload, renewal and removal', kind: 'group', where: 'General' },
+    { id: 'sources', label: 'Automatic instrumental separation', description: 'Automatically generate instrumental and vocal audio after downloads', kind: 'row', where: 'Sources' },
+    { id: 'sources', label: 'Automatic lyrics fetching', description: 'Fetch synchronized lyrics automatically for downloaded songs', kind: 'row', where: 'Sources' },
+    { id: 'sources', label: 'Audio bitrate', description: 'Choose the audio quality and bitrate used for downloads', kind: 'row', where: 'Sources' },
+    { id: 'files', label: 'Media libraries', description: 'Library display name, host folder path, scan and remove library', kind: 'group', where: 'Files' },
+    { id: 'tags', label: 'Lyrics appearance', description: 'Highlight colour, font family, size, weight and alignment', kind: 'group', where: 'Tags' },
+    { id: 'tags', label: 'Live lyrics preview', description: 'Preview highlighted and unhighlighted lyric styles and layout', kind: 'row', where: 'Tags' },
+    { id: 'users', label: 'User accounts', description: 'Registered accounts, roles, passwords and access management', kind: 'group', where: 'Users' },
+    { id: 'activity', label: 'Listening activity', description: 'Recent plays, listening time and unique tracks', kind: 'group', where: 'Activity' },
+    { id: 'doctor', label: 'System health', description: 'Database, Redis, storage and audio engine checks', kind: 'group', where: 'Doctor' },
+    { id: 'apps', label: 'Background music', description: 'Playlist, crossfade duration and audio mode', kind: 'group', where: 'Apps' },
+    { id: 'apps', label: 'Karaoke startup defaults', description: 'Default audio mode and lyrics mode for new karaoke rooms', kind: 'group', where: 'Apps' },
+  ];
+  const normalizedSettingsQuery = settingsSearch.trim().toLowerCase();
+  const filteredSettingsSections = normalizedSettingsQuery
+    ? settingsSearchEntries.filter((item) => `${item.label} ${item.description} ${item.where}`.toLowerCase().includes(normalizedSettingsQuery))
+    : settingsSections.map((item) => ({ ...item, kind: 'section', where: 'Settings section' }));
 
   // Media Libraries State
   const [libraries, setLibraries] = useState<any[]>([]);
@@ -599,7 +619,7 @@ export default function Settings() {
             <div
               id="settings-search-results"
               role="listbox"
-              aria-label="Matching settings sections"
+              aria-label="Matching settings"
               onMouseDown={(event) => event.preventDefault()}
               className="absolute right-0 top-full z-40 mt-2 max-h-[min(60vh,480px)] w-full overflow-y-auto rounded-xl border border-white/10 bg-[#171821] p-1.5 shadow-2xl sm:w-[420px]"
             >
@@ -614,11 +634,15 @@ export default function Settings() {
                   onClick={() => { setActiveSection(item.id); setSettingsSearchOpen(false); }}
                   className={`flex w-full flex-col rounded-lg px-3 py-2 text-left transition ${activeSuggestionIndex === index ? 'bg-white/10' : 'hover:bg-white/5'}`}
                 >
-                  <span className="text-sm font-semibold text-white">{item.label}</span>
+                  <span className="flex min-w-0 items-center gap-2 text-sm font-semibold text-white">
+                    <span className="shrink-0 rounded-md border border-white/10 bg-white/5 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-zinc-400">{item.kind}</span>
+                    <span className="truncate">{item.label}</span>
+                  </span>
                   <span className="mt-0.5 line-clamp-1 text-xs text-zinc-400">{item.description}</span>
+                  {item.kind !== 'section' && <span className="text-[11px] text-zinc-500">{item.where}</span>}
                 </button>
               )) : (
-                <p role="status" className="px-3 py-3 text-xs text-zinc-400">No matching settings sections.</p>
+                <p role="status" className="px-3 py-3 text-xs text-zinc-400">No matching settings.</p>
               )}
             </div>
           )}
