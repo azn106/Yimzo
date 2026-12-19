@@ -410,14 +410,12 @@ export default function Settings() {
   }
 
   return (
-    <div className="p-4 md:p-10 max-w-5xl mx-auto space-y-10 font-sans select-none">
+    <div className="mx-auto flex w-full max-w-[1280px] flex-col gap-8 px-4 pb-12 pt-6 font-sans sm:px-6 md:pt-8 lg:px-10">
       {/* Settings Title */}
-      <div>
-        <h1 className="text-3xl md:text-4xl font-black text-white tracking-tight">Settings</h1>
-        <p className="text-xs md:text-sm text-zinc-400 mt-1">
-          Customize live lyrics appearance, text styles, and media library configurations.
-        </p>
-      </div>
+      <header className="flex flex-col gap-1">
+        <h1 className="text-3xl font-bold tracking-tight text-white">Settings</h1>
+        <p className="text-sm text-zinc-400">Manage your Yimzo experience, audio processing, karaoke and media libraries.</p>
+      </header>
 
       <YouTubeCookiesCard />
 
@@ -427,7 +425,7 @@ export default function Settings() {
       <section className="space-y-6">
         <div className="flex items-center justify-between border-b border-white/5 pb-3">
           <div className="flex items-center gap-2.5">
-            <div className="p-2 bg-[#F472B6]/15 border border-[#F472B6]/30 text-[#F472B6] rounded-xl">
+            <div className="p-2 bg-[#1AD05C]/15 border border-[#1AD05C]/30 text-[#1AD05C] rounded-xl">
               <Type className="w-5 h-5" />
             </div>
             <div>
@@ -448,7 +446,7 @@ export default function Settings() {
 
         {/* Live Preview Box */}
         <div className="bg-[#08090E] border border-white/10 rounded-2xl p-6 flex flex-col items-center justify-center min-h-[220px] shadow-2xl relative overflow-hidden">
-          <div className="absolute top-3 left-4 flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-[#F472B6]">
+          <div className="absolute top-3 left-4 flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-[#1AD05C]">
             <Sparkles className="w-3 h-3" />
             <span>LIVE PREVIEW</span>
           </div>
@@ -493,7 +491,7 @@ export default function Settings() {
             onClick={() => setActiveTab('highlighted')}
             className={`px-4 py-2 rounded-xl text-xs font-extrabold uppercase tracking-wider transition-all whitespace-nowrap ${
               activeTab === 'highlighted'
-                ? 'bg-[#F472B6] text-white shadow-lg shadow-[#F472B6]/25'
+                ? 'bg-[#1AD05C] text-white shadow-lg shadow-[#1AD05C]/25'
                 : 'bg-white/5 text-zinc-400 hover:text-white hover:bg-white/10'
             }`}
           >
@@ -503,7 +501,7 @@ export default function Settings() {
             onClick={() => setActiveTab('unhighlighted')}
             className={`px-4 py-2 rounded-xl text-xs font-extrabold uppercase tracking-wider transition-all whitespace-nowrap ${
               activeTab === 'unhighlighted'
-                ? 'bg-[#F472B6] text-white shadow-lg shadow-[#F472B6]/25'
+                ? 'bg-[#1AD05C] text-white shadow-lg shadow-[#1AD05C]/25'
                 : 'bg-white/5 text-zinc-400 hover:text-white hover:bg-white/10'
             }`}
           >
@@ -513,7 +511,7 @@ export default function Settings() {
             onClick={() => setActiveTab('layout')}
             className={`px-4 py-2 rounded-xl text-xs font-extrabold uppercase tracking-wider transition-all whitespace-nowrap ${
               activeTab === 'layout'
-                ? 'bg-[#F472B6] text-white shadow-lg shadow-[#F472B6]/25'
+                ? 'bg-[#1AD05C] text-white shadow-lg shadow-[#1AD05C]/25'
                 : 'bg-white/5 text-zinc-400 hover:text-white hover:bg-white/10'
             }`}
           >
@@ -534,7 +532,7 @@ export default function Settings() {
                   </label>
                   <div className="flex items-center gap-2 flex-wrap">
                     {[
-                      { name: 'Neon Pink', hex: '#F472B6' },
+                      { name: 'Neon Pink', hex: '#1AD05C' },
                       { name: 'Cyber Cyan', hex: '#00F5D4' },
                       { name: 'Gold Yellow', hex: '#FFD166' },
                       { name: 'Electric Purple', hex: '#A78BFA' },
@@ -551,7 +549,7 @@ export default function Settings() {
                           }))
                         }
                         className={`w-7 h-7 rounded-full border-2 transition-transform ${
-                          (lyricsSettings.highlighted.color || '#F472B6').toLowerCase() === col.hex.toLowerCase()
+                          (lyricsSettings.highlighted.color || '#1AD05C').toLowerCase() === col.hex.toLowerCase()
                             ? 'border-white scale-110 shadow-lg shadow-white/20'
                             : 'border-transparent hover:scale-105 opacity-80 hover:opacity-100'
                         }`}
@@ -561,7 +559,7 @@ export default function Settings() {
                     ))}
                     <input
                       type="color"
-                      value={lyricsSettings.highlighted.color || '#F472B6'}
+                      value={lyricsSettings.highlighted.color || '#1AD05C'}
                       onChange={(e) =>
                         updateSetting((prev) => ({
                           ...prev,
@@ -591,7 +589,7 @@ export default function Settings() {
                         unhighlighted: { ...prev.unhighlighted, font: val }
                       }));
                     }}
-                    className="w-full bg-[#08090E] border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-[#F472B6]"
+                    className="w-full bg-[#08090E] border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-[#1AD05C]"
                   >
                     {LYRICS_FONT_OPTIONS.map((opt) => (
                       <option key={opt.value} value={opt.value}>
@@ -679,7 +677,7 @@ export default function Settings() {
                             alert(err.message || 'Failed to upload custom font file. Please ensure it is a valid TTF, OTF, WOFF, or WOFF2 file.');
                           }
                         }}
-                        className="block w-full text-xs text-zinc-400 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-[#F472B6] file:text-white hover:file:bg-[#e03d90] cursor-pointer"
+                        className="block w-full text-xs text-zinc-400 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-[#1AD05C] file:text-white hover:file:bg-[#e03d90] cursor-pointer"
                       />
                     </div>
                   )}
@@ -698,7 +696,7 @@ export default function Settings() {
                         highlighted: { ...prev.highlighted, weight: e.target.value }
                       }))
                     }
-                    className="w-full bg-[#08090E] border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-[#F472B6]"
+                    className="w-full bg-[#08090E] border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-[#1AD05C]"
                   >
                     {(LYRIC_FONT_WEIGHTS[lyricsSettings.highlighted.font] || LYRIC_FONT_WEIGHTS.ltkaraoke).map((weight) => (
                       <option key={weight.value} value={weight.value}>{weight.label}</option>
@@ -712,7 +710,7 @@ export default function Settings() {
                     <label className="text-xs font-bold text-zinc-300 uppercase tracking-wider">
                       Font Size
                     </label>
-                    <span className="text-xs font-mono text-[#F472B6] font-bold">
+                    <span className="text-xs font-mono text-[#1AD05C] font-bold">
                       {lyricsSettings.highlighted.size}px
                     </span>
                   </div>
@@ -727,7 +725,7 @@ export default function Settings() {
                         highlighted: { ...prev.highlighted, size: Number(e.target.value) }
                       }))
                     }
-                    className="w-full h-2 bg-white/10 rounded-lg appearance-none cursor-pointer accent-[#F472B6]"
+                    className="w-full h-2 bg-white/10 rounded-lg appearance-none cursor-pointer accent-[#1AD05C]"
                   />
                 </div>
 
@@ -737,7 +735,7 @@ export default function Settings() {
                     <label className="text-xs font-bold text-zinc-300 uppercase tracking-wider">
                       Opacity
                     </label>
-                    <span className="text-xs font-mono text-[#F472B6] font-bold">
+                    <span className="text-xs font-mono text-[#1AD05C] font-bold">
                       {Math.round((lyricsSettings.highlighted.opacity ?? 1.0) * 100)}%
                     </span>
                   </div>
@@ -753,7 +751,7 @@ export default function Settings() {
                         highlighted: { ...prev.highlighted, opacity: Number(e.target.value) }
                       }))
                     }
-                    className="w-full h-2 bg-white/10 rounded-lg appearance-none cursor-pointer accent-[#F472B6]"
+                    className="w-full h-2 bg-white/10 rounded-lg appearance-none cursor-pointer accent-[#1AD05C]"
                   />
                 </div>
 
@@ -773,7 +771,7 @@ export default function Settings() {
                         }
                       }))
                     }
-                    className="w-full bg-[#08090E] border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-[#F472B6]"
+                    className="w-full bg-[#08090E] border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-[#1AD05C]"
                   >
                     <option value="original">Original</option>
                     <option value="lowercase">lowercase</option>
@@ -788,7 +786,7 @@ export default function Settings() {
                     <label className="text-xs font-bold text-zinc-300 uppercase tracking-wider">
                       Letter Spacing
                     </label>
-                    <span className="text-xs font-mono text-[#F472B6] font-bold">
+                    <span className="text-xs font-mono text-[#1AD05C] font-bold">
                       {lyricsSettings.highlighted.letterSpacing}px
                     </span>
                   </div>
@@ -803,7 +801,7 @@ export default function Settings() {
                         highlighted: { ...prev.highlighted, letterSpacing: Number(e.target.value) }
                       }))
                     }
-                    className="w-full h-2 bg-white/10 rounded-lg appearance-none cursor-pointer accent-[#F472B6]"
+                    className="w-full h-2 bg-white/10 rounded-lg appearance-none cursor-pointer accent-[#1AD05C]"
                   />
                 </div>
 
@@ -813,7 +811,7 @@ export default function Settings() {
                     <label className="text-xs font-bold text-zinc-300 uppercase tracking-wider">
                       Line Spacing (Height)
                     </label>
-                    <span className="text-xs font-mono text-[#F472B6] font-bold">
+                    <span className="text-xs font-mono text-[#1AD05C] font-bold">
                       {lyricsSettings.highlighted.lineSpacing}x
                     </span>
                   </div>
@@ -829,7 +827,7 @@ export default function Settings() {
                         highlighted: { ...prev.highlighted, lineSpacing: Number(e.target.value) }
                       }))
                     }
-                    className="w-full h-2 bg-white/10 rounded-lg appearance-none cursor-pointer accent-[#F472B6]"
+                    className="w-full h-2 bg-white/10 rounded-lg appearance-none cursor-pointer accent-[#1AD05C]"
                   />
                 </div>
               </div>
@@ -899,7 +897,7 @@ export default function Settings() {
                     <label className="text-xs font-bold text-zinc-300 uppercase tracking-wider">
                       Opacity
                     </label>
-                    <span className="text-xs font-mono text-[#F472B6] font-bold">
+                    <span className="text-xs font-mono text-[#1AD05C] font-bold">
                       {Math.round((lyricsSettings.unhighlighted.opacity ?? 0.8) * 100)}%
                     </span>
                   </div>
@@ -915,7 +913,7 @@ export default function Settings() {
                         unhighlighted: { ...prev.unhighlighted, opacity: Number(e.target.value) }
                       }))
                     }
-                    className="w-full h-2 bg-white/10 rounded-lg appearance-none cursor-pointer accent-[#F472B6]"
+                    className="w-full h-2 bg-white/10 rounded-lg appearance-none cursor-pointer accent-[#1AD05C]"
                   />
                 </div>
 
@@ -935,7 +933,7 @@ export default function Settings() {
                         }
                       }))
                     }
-                    className="w-full bg-[#08090E] border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-[#F472B6]"
+                    className="w-full bg-[#08090E] border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-[#1AD05C]"
                   >
                     <option value="original">Original</option>
                     <option value="lowercase">lowercase</option>
@@ -963,7 +961,7 @@ export default function Settings() {
                     }
                     className={`py-3.5 px-4 rounded-2xl border font-bold text-xs flex flex-col items-center gap-2 transition-all ${
                       lyricsSettings.alignment === 'left'
-                        ? 'bg-[#F472B6] text-white border-[#F472B6] shadow-lg shadow-[#F472B6]/25'
+                        ? 'bg-[#1AD05C] text-white border-[#1AD05C] shadow-lg shadow-[#1AD05C]/25'
                         : 'bg-[#08090E] text-zinc-400 border-white/10 hover:text-white hover:border-white/20'
                     }`}
                   >
@@ -978,7 +976,7 @@ export default function Settings() {
                     }
                     className={`py-3.5 px-4 rounded-2xl border font-bold text-xs flex flex-col items-center gap-2 transition-all ${
                       lyricsSettings.alignment === 'center'
-                        ? 'bg-[#F472B6] text-white border-[#F472B6] shadow-lg shadow-[#F472B6]/25'
+                        ? 'bg-[#1AD05C] text-white border-[#1AD05C] shadow-lg shadow-[#1AD05C]/25'
                         : 'bg-[#08090E] text-zinc-400 border-white/10 hover:text-white hover:border-white/20'
                     }`}
                   >
@@ -993,7 +991,7 @@ export default function Settings() {
                     }
                     className={`py-3.5 px-4 rounded-2xl border font-bold text-xs flex flex-col items-center gap-2 transition-all ${
                       lyricsSettings.alignment === 'right'
-                        ? 'bg-[#F472B6] text-white border-[#F472B6] shadow-lg shadow-[#F472B6]/25'
+                        ? 'bg-[#1AD05C] text-white border-[#1AD05C] shadow-lg shadow-[#1AD05C]/25'
                         : 'bg-[#08090E] text-zinc-400 border-white/10 hover:text-white hover:border-white/20'
                     }`}
                   >
@@ -1019,7 +1017,7 @@ export default function Settings() {
                     }
                     className={`py-3.5 px-4 rounded-2xl border font-bold text-xs flex flex-col items-center gap-2 transition-all ${
                       lyricsSettings.verticalAlignment === 'top'
-                        ? 'bg-[#F472B6] text-white border-[#F472B6] shadow-lg shadow-[#F472B6]/25'
+                        ? 'bg-[#1AD05C] text-white border-[#1AD05C] shadow-lg shadow-[#1AD05C]/25'
                         : 'bg-[#08090E] text-zinc-400 border-white/10 hover:text-white hover:border-white/20'
                     }`}
                   >
@@ -1034,7 +1032,7 @@ export default function Settings() {
                     }
                     className={`py-3.5 px-4 rounded-2xl border font-bold text-xs flex flex-col items-center gap-2 transition-all ${
                       lyricsSettings.verticalAlignment === 'center'
-                        ? 'bg-[#F472B6] text-white border-[#F472B6] shadow-lg shadow-[#F472B6]/25'
+                        ? 'bg-[#1AD05C] text-white border-[#1AD05C] shadow-lg shadow-[#1AD05C]/25'
                         : 'bg-[#08090E] text-zinc-400 border-white/10 hover:text-white hover:border-white/20'
                     }`}
                   >
@@ -1053,7 +1051,7 @@ export default function Settings() {
                     }
                     className={`py-3.5 px-4 rounded-2xl border font-bold text-xs flex flex-col items-center gap-2 transition-all ${
                       lyricsSettings.verticalAlignment === 'bottom'
-                        ? 'bg-[#F472B6] text-white border-[#F472B6] shadow-lg shadow-[#F472B6]/25'
+                        ? 'bg-[#1AD05C] text-white border-[#1AD05C] shadow-lg shadow-[#1AD05C]/25'
                         : 'bg-[#08090E] text-zinc-400 border-white/10 hover:text-white hover:border-white/20'
                     }`}
                   >
@@ -1093,7 +1091,7 @@ export default function Settings() {
                         }
                         className={`py-3 px-3 rounded-2xl border font-bold text-xs flex flex-col items-center gap-1 transition-all ${
                           (lyricsSettings[sectionSetting.key] ?? lyricsSettings.visibleLines ?? 2) === item.count
-                            ? 'bg-[#F472B6] text-white border-[#F472B6] shadow-lg shadow-[#F472B6]/25'
+                            ? 'bg-[#1AD05C] text-white border-[#1AD05C] shadow-lg shadow-[#1AD05C]/25'
                             : 'bg-[#08090E] text-zinc-400 border-white/10 hover:text-white hover:border-white/20'
                         }`}
                       >
@@ -1121,7 +1119,7 @@ export default function Settings() {
       <section className="space-y-6 pt-6 border-t border-white/10">
         <div className="flex items-center justify-between border-b border-white/5 pb-3">
           <div className="flex items-center gap-2.5">
-            <div className="p-2 bg-[#F472B6]/15 border border-[#F472B6]/30 text-[#F472B6] rounded-xl">
+            <div className="p-2 bg-[#1AD05C]/15 border border-[#1AD05C]/30 text-[#1AD05C] rounded-xl">
               <Download className="w-5 h-5" />
             </div>
             <div>
@@ -1141,7 +1139,7 @@ export default function Settings() {
               type="checkbox"
               checked={dlSettings.autoSeparateInstrumental}
               onChange={(e) => setDlSettings({ ...dlSettings, autoSeparateInstrumental: e.target.checked })}
-              className="w-4 h-4 rounded text-[#F472B6] focus:ring-[#F472B6] accent-[#F472B6]"
+              className="w-4 h-4 rounded text-[#1AD05C] focus:ring-[#1AD05C] accent-[#1AD05C]"
             />
           </label>
 
@@ -1154,7 +1152,7 @@ export default function Settings() {
               type="checkbox"
               checked={dlSettings.autoFetchLyrics}
               onChange={(e) => setDlSettings({ ...dlSettings, autoFetchLyrics: e.target.checked })}
-              className="w-4 h-4 rounded text-[#F472B6] focus:ring-[#F472B6] accent-[#F472B6]"
+              className="w-4 h-4 rounded text-[#1AD05C] focus:ring-[#1AD05C] accent-[#1AD05C]"
             />
           </label>
 
@@ -1163,7 +1161,7 @@ export default function Settings() {
             <select
               value={dlSettings.audioBitrateKbps}
               onChange={(e) => setDlSettings({ ...dlSettings, audioBitrateKbps: Number(e.target.value) })}
-              className="w-full md:max-w-sm bg-[#08090E] border border-white/10 rounded-xl px-4 py-3 text-xs text-white focus:outline-none focus:border-[#F472B6] font-mono"
+              className="w-full md:max-w-sm bg-[#08090E] border border-white/10 rounded-xl px-4 py-3 text-xs text-white focus:outline-none focus:border-[#1AD05C] font-mono"
             >
               <option value={320}>320 kbps</option>
               <option value={256}>256 kbps</option>
@@ -1183,7 +1181,7 @@ export default function Settings() {
             <button
               type="submit"
               disabled={savingDlSettings}
-              className="ml-auto px-6 py-2.5 bg-[#F472B6] hover:bg-[#DB2777] text-white font-bold text-xs rounded-xl shadow-lg shadow-[#F472B6]/20 flex items-center gap-2 transition-all"
+              className="ml-auto px-6 py-2.5 bg-[#1AD05C] hover:bg-[#16A34A] text-white font-bold text-xs rounded-xl shadow-lg shadow-[#1AD05C]/20 flex items-center gap-2 transition-all"
             >
               <Save className="w-4 h-4" />
               <span>{savingDlSettings ? 'Saving...' : 'Save Processing Settings'}</span>
@@ -1198,7 +1196,7 @@ export default function Settings() {
       <section className="space-y-6 pt-6 border-t border-white/10" id="section-background-music">
         <div className="flex items-center justify-between border-b border-white/5 pb-3">
           <div className="flex items-center gap-2.5">
-            <div className="p-2 bg-[#F472B6]/15 border border-[#F472B6]/30 text-[#F472B6] rounded-xl">
+            <div className="p-2 bg-[#1AD05C]/15 border border-[#1AD05C]/30 text-[#1AD05C] rounded-xl">
               <Music className="w-5 h-5" />
             </div>
             <div>
@@ -1225,7 +1223,7 @@ export default function Settings() {
                   onChange={(e) => saveBgm({ ...bgmSettings, enabled: e.target.checked })}
                   className="sr-only peer"
                 />
-                <div className="w-11 h-6 bg-zinc-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-zinc-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#F472B6]"></div>
+                <div className="w-11 h-6 bg-zinc-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-zinc-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#1AD05C]"></div>
               </label>
             </div>
 
@@ -1233,7 +1231,7 @@ export default function Settings() {
             <div className="p-4 bg-[#08090E] border border-white/5 rounded-xl space-y-3">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3">
-                  <ListMusic className="w-4 h-4 text-[#F472B6]" />
+                  <ListMusic className="w-4 h-4 text-[#1AD05C]" />
                   <div>
                     <span className="text-xs font-bold text-zinc-300 uppercase tracking-wider block">Music Source</span>
                     <span className="text-xs text-zinc-400">
@@ -1254,7 +1252,7 @@ export default function Settings() {
                   setBgmSettings(updated);
                   saveBgm(updated);
                 }}
-                className="w-full bg-[#141622] text-white text-xs font-medium border border-white/10 rounded-xl px-3.5 py-2.5 focus:outline-none focus:ring-2 focus:ring-[#F472B6] cursor-pointer"
+                className="w-full bg-[#141622] text-white text-xs font-medium border border-white/10 rounded-xl px-3.5 py-2.5 focus:outline-none focus:ring-2 focus:ring-[#1AD05C] cursor-pointer"
               >
                 <option value="">All Local Music</option>
                 {playlists.map((pl) => (
@@ -1269,7 +1267,7 @@ export default function Settings() {
             <div className="p-4 bg-[#08090E] border border-white/5 rounded-xl space-y-3" id="bgm-audio-mode-setting">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3">
-                  <Music className="w-4 h-4 text-[#F472B6]" />
+                  <Music className="w-4 h-4 text-[#1AD05C]" />
                   <div>
                     <span className="text-xs font-bold text-zinc-300 uppercase tracking-wider block">Background Music Audio Mode</span>
                     <span className="text-xs text-zinc-400">
@@ -1295,7 +1293,7 @@ export default function Settings() {
                   }}
                   className={`px-3 py-2.5 rounded-xl text-xs font-bold transition-all border flex items-center justify-center gap-2 cursor-pointer ${
                     bgmSettings.audioMode === 'instrumental'
-                      ? 'bg-[#F472B6] text-white border-[#F472B6] shadow-lg shadow-[#F472B6]/25'
+                      ? 'bg-[#1AD05C] text-white border-[#1AD05C] shadow-lg shadow-[#1AD05C]/25'
                       : 'bg-[#141622] text-zinc-400 border-white/10 hover:bg-white/5 hover:text-white'
                   }`}
                 >
@@ -1312,7 +1310,7 @@ export default function Settings() {
                   }}
                   className={`px-3 py-2.5 rounded-xl text-xs font-bold transition-all border flex items-center justify-center gap-2 cursor-pointer ${
                     bgmSettings.audioMode === 'original'
-                      ? 'bg-[#F472B6] text-white border-[#F472B6] shadow-lg shadow-[#F472B6]/25'
+                      ? 'bg-[#1AD05C] text-white border-[#1AD05C] shadow-lg shadow-[#1AD05C]/25'
                       : 'bg-[#141622] text-zinc-400 border-white/10 hover:bg-white/5 hover:text-white'
                   }`}
                 >
@@ -1331,7 +1329,7 @@ export default function Settings() {
                   setBgmSettings(updated);
                   saveBgm(updated);
                 }}
-                className="w-full bg-[#141622] text-white text-xs font-medium border border-white/10 rounded-xl px-3.5 py-2.5 focus:outline-none focus:ring-2 focus:ring-[#F472B6] cursor-pointer"
+                className="w-full bg-[#141622] text-white text-xs font-medium border border-white/10 rounded-xl px-3.5 py-2.5 focus:outline-none focus:ring-2 focus:ring-[#1AD05C] cursor-pointer"
               >
                 <option value="instrumental">Instrumental Only</option>
                 <option value="original">Original Only</option>
@@ -1343,7 +1341,7 @@ export default function Settings() {
               {/* Shuffle Mode */}
               <div className="p-4 bg-[#08090E] border border-white/5 rounded-xl flex items-center justify-between">
                 <div className="flex items-center gap-3">
-                  <Shuffle className="w-4 h-4 text-[#F472B6]" />
+                  <Shuffle className="w-4 h-4 text-[#1AD05C]" />
                   <div>
                     <span className="text-xs font-bold text-zinc-300 uppercase tracking-wider block">Playback Mode</span>
                     <span className="text-xs text-zinc-400">Continuous shuffle without repeats until all eligible library tracks have played</span>
@@ -1356,10 +1354,10 @@ export default function Settings() {
               <div className="p-4 bg-[#08090E] border border-white/5 rounded-xl space-y-2">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <Volume2 className="w-4 h-4 text-[#F472B6]" />
+                    <Volume2 className="w-4 h-4 text-[#1AD05C]" />
                     <span className="text-xs font-bold text-zinc-300 uppercase tracking-wider">Background Music Volume</span>
                   </div>
-                  <span className="text-xs font-mono font-bold text-[#F472B6]">{bgmSettings.volume}%</span>
+                  <span className="text-xs font-mono font-bold text-[#1AD05C]">{bgmSettings.volume}%</span>
                 </div>
                 <input
                   type="range"
@@ -1379,7 +1377,7 @@ export default function Settings() {
                     const val = parseInt((e.target as HTMLInputElement).value, 10);
                     saveBgm({ ...bgmSettings, volume: val });
                   }}
-                  className="w-full h-1.5 bg-white/10 rounded-lg appearance-none cursor-pointer accent-[#F472B6] focus:outline-none focus:ring-2 focus:ring-[#F472B6]"
+                  className="w-full h-1.5 bg-white/10 rounded-lg appearance-none cursor-pointer accent-[#1AD05C] focus:outline-none focus:ring-2 focus:ring-[#1AD05C]"
                 />
                 <p className="text-[11px] text-zinc-500">
                   Independent volume control for ambient background music. Does not affect host karaoke volume. Default is 25%.
@@ -1390,7 +1388,7 @@ export default function Settings() {
               <div className="p-4 bg-[#08090E] border border-white/5 rounded-xl space-y-4">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-3">
-                    <Shuffle className="w-4 h-4 text-[#F472B6]" />
+                    <Shuffle className="w-4 h-4 text-[#1AD05C]" />
                     <div>
                       <span className="text-xs font-bold text-zinc-300 uppercase tracking-wider block">Enable Crossfade</span>
                       <span className="text-xs text-zinc-400">Smoothly transition between ambient tracks.</span>
@@ -1407,7 +1405,7 @@ export default function Settings() {
                       }}
                       className="sr-only peer"
                     />
-                    <div className="w-11 h-6 bg-zinc-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-zinc-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#F472B6]"></div>
+                    <div className="w-11 h-6 bg-zinc-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-zinc-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#1AD05C]"></div>
                   </label>
                 </div>
                 {bgmSettings.crossfadeEnabled && (
@@ -1433,7 +1431,7 @@ export default function Settings() {
                         const val = parseInt((e.target as HTMLInputElement).value, 10);
                         saveBgm({ ...bgmSettings, crossfadeDuration: val });
                       }}
-                      className="w-full h-1.5 bg-white/10 rounded-lg appearance-none cursor-pointer accent-[#F472B6] focus:outline-none focus:ring-2 focus:ring-[#F472B6]"
+                      className="w-full h-1.5 bg-white/10 rounded-lg appearance-none cursor-pointer accent-[#1AD05C] focus:outline-none focus:ring-2 focus:ring-[#1AD05C]"
                     />
                   </div>
                 )}
@@ -1443,7 +1441,7 @@ export default function Settings() {
               <div className="p-4 bg-[#08090E] border border-white/5 rounded-xl space-y-2">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <Music className="w-4 h-4 text-[#F472B6]" />
+                    <Music className="w-4 h-4 text-[#1AD05C]" />
                     <span className="text-xs font-bold text-zinc-300 uppercase tracking-wider">Audio Mode</span>
                   </div>
                 </div>
@@ -1452,7 +1450,7 @@ export default function Settings() {
                   onChange={(e) => {
                     setBgmSettings({ ...bgmSettings, audioMode: e.target.value as BackgroundMusicAudioMode });
                   }}
-                  className="w-full bg-[#1A1C24] text-white text-xs p-2 rounded-lg border border-white/10 focus:outline-none focus:ring-2 focus:ring-[#F472B6]"
+                  className="w-full bg-[#1A1C24] text-white text-xs p-2 rounded-lg border border-white/10 focus:outline-none focus:ring-2 focus:ring-[#1AD05C]"
                 >
                   <option value="instrumental">Instrumental Only</option>
                   <option value="original">Original Only</option>
@@ -1474,7 +1472,7 @@ export default function Settings() {
                 type="button"
                 onClick={() => saveBgm(bgmSettings)}
                 disabled={savingBgmSettings}
-                className="ml-auto px-6 py-2.5 bg-[#F472B6] hover:bg-[#DB2777] text-white font-bold text-xs rounded-xl shadow-lg shadow-[#F472B6]/20 flex items-center gap-2 transition-all disabled:opacity-50"
+                className="ml-auto px-6 py-2.5 bg-[#1AD05C] hover:bg-[#16A34A] text-white font-bold text-xs rounded-xl shadow-lg shadow-[#1AD05C]/20 flex items-center gap-2 transition-all disabled:opacity-50"
               >
                 <Save className="w-4 h-4" />
                 <span>{savingBgmSettings ? 'Saving...' : 'Save Background Music Settings'}</span>
@@ -1490,7 +1488,7 @@ export default function Settings() {
       <section className="space-y-6 pt-6 border-t border-white/10" id="section-karaoke-defaults">
         <div className="flex items-center justify-between border-b border-white/5 pb-3">
           <div className="flex items-center gap-2.5">
-            <div className="p-2 bg-[#F472B6]/15 border border-[#F472B6]/30 text-[#F472B6] rounded-xl">
+            <div className="p-2 bg-[#1AD05C]/15 border border-[#1AD05C]/30 text-[#1AD05C] rounded-xl">
               <Zap className="w-5 h-5" />
             </div>
             <div>
@@ -1506,7 +1504,7 @@ export default function Settings() {
             <div className="p-4 bg-[#08090E] border border-white/5 rounded-xl space-y-3">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3">
-                  <Music className="w-4 h-4 text-[#F472B6]" />
+                  <Music className="w-4 h-4 text-[#1AD05C]" />
                   <div>
                     <span className="text-xs font-bold text-zinc-300 uppercase tracking-wider block">Default Audio Mode</span>
                     <span className="text-xs text-zinc-400">
@@ -1532,7 +1530,7 @@ export default function Settings() {
                   }}
                   className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all border flex items-center justify-center gap-2 cursor-pointer ${
                     karaokeDefaults.audioMode === 'instrumental'
-                      ? 'bg-[#F472B6] text-white border-[#F472B6] shadow-lg shadow-[#F472B6]/25'
+                      ? 'bg-[#1AD05C] text-white border-[#1AD05C] shadow-lg shadow-[#1AD05C]/25'
                       : 'bg-[#141622] text-zinc-400 border-white/10 hover:bg-white/5 hover:text-white'
                   }`}
                 >
@@ -1549,7 +1547,7 @@ export default function Settings() {
                   }}
                   className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all border flex items-center justify-center gap-2 cursor-pointer ${
                     karaokeDefaults.audioMode === 'original'
-                      ? 'bg-[#F472B6] text-white border-[#F472B6] shadow-lg shadow-[#F472B6]/25'
+                      ? 'bg-[#1AD05C] text-white border-[#1AD05C] shadow-lg shadow-[#1AD05C]/25'
                       : 'bg-[#141622] text-zinc-400 border-white/10 hover:bg-white/5 hover:text-white'
                   }`}
                 >
@@ -1564,7 +1562,7 @@ export default function Settings() {
             <div className="p-4 bg-[#08090E] border border-white/5 rounded-xl space-y-3">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3">
-                  <Sliders className="w-4 h-4 text-[#F472B6]" />
+                  <Sliders className="w-4 h-4 text-[#1AD05C]" />
                   <div>
                     <span className="text-xs font-bold text-zinc-300 uppercase tracking-wider block">Default Lyrics Mode</span>
                     <span className="text-xs text-zinc-400">
@@ -1630,7 +1628,7 @@ export default function Settings() {
               type="button"
               onClick={() => saveKaraokeDefaults(karaokeDefaults)}
               disabled={savingDefaults}
-              className="ml-auto px-6 py-2.5 bg-[#F472B6] hover:bg-[#DB2777] text-white font-bold text-xs rounded-xl shadow-lg shadow-[#F472B6]/20 flex items-center gap-2 transition-all disabled:opacity-50"
+              className="ml-auto px-6 py-2.5 bg-[#1AD05C] hover:bg-[#16A34A] text-white font-bold text-xs rounded-xl shadow-lg shadow-[#1AD05C]/20 flex items-center gap-2 transition-all disabled:opacity-50"
             >
               <Save className="w-4 h-4" />
               <span>{savingDefaults ? 'Saving...' : 'Save Karaoke Defaults'}</span>
@@ -1645,14 +1643,14 @@ export default function Settings() {
       {user?.role === 'admin' && (
         <section className="space-y-4 pt-6 border-t border-white/10">
           <div className="flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 text-[#F472B6]" />
-            <h2 className="text-sm font-bold text-[#F472B6] uppercase tracking-wider">
+            <ShieldCheck className="w-4 h-4 text-[#1AD05C]" />
+            <h2 className="text-sm font-bold text-[#1AD05C] uppercase tracking-wider">
               System Administration
             </h2>
           </div>
 
           <div className="flex items-center gap-2 border-b border-white/5 pb-3">
-            <HardDrive className="w-5 h-5 text-[#F472B6]" />
+            <HardDrive className="w-5 h-5 text-[#1AD05C]" />
             <h3 className="text-lg font-bold text-white">Media Library Directories</h3>
           </div>
           
@@ -1670,7 +1668,7 @@ export default function Settings() {
                 {libraries.map(lib => (
                   <tr key={lib.id} className="hover:bg-[#1A1C2C]/60 transition-colors">
                     <td className="px-5 py-3.5 font-medium text-white flex items-center gap-2.5">
-                      <Folder className="w-4 h-4 text-[#F472B6]" />
+                      <Folder className="w-4 h-4 text-[#1AD05C]" />
                       <span>{lib.name}</span>
                     </td>
                     <td className="px-5 py-3.5 text-zinc-400 font-mono text-xs">{lib.path}</td>
@@ -1684,7 +1682,7 @@ export default function Settings() {
                           disabled={scanningId === lib.id}
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#1C1E2D] hover:bg-[#25283C] text-white rounded-lg text-xs font-medium border border-white/5 transition-colors disabled:opacity-50"
                         >
-                          <RefreshCw className={`w-3.5 h-3.5 ${scanningId === lib.id ? 'animate-spin text-[#F472B6]' : ''}`} />
+                          <RefreshCw className={`w-3.5 h-3.5 ${scanningId === lib.id ? 'animate-spin text-[#1AD05C]' : ''}`} />
                           <span>{scanningId === lib.id ? 'Scanning' : 'Scan'}</span>
                         </button>
                         <button 
@@ -1716,7 +1714,7 @@ export default function Settings() {
               <input 
                 value={newLibName} onChange={e => setNewLibName(e.target.value)}
                 placeholder="e.g. Main Karaoke Collection"
-                className="w-full px-3.5 py-2.5 bg-[#0A0B10] border border-white/10 rounded-xl text-white placeholder-zinc-600 focus:outline-none focus:border-[#F472B6] focus:ring-1 focus:ring-[#F472B6] text-sm"
+                className="w-full px-3.5 py-2.5 bg-[#0A0B10] border border-white/10 rounded-xl text-white placeholder-zinc-600 focus:outline-none focus:border-[#1AD05C] focus:ring-1 focus:ring-[#1AD05C] text-sm"
                 required
               />
             </div>
@@ -1725,13 +1723,13 @@ export default function Settings() {
               <input 
                 value={newLibPath} onChange={e => setNewLibPath(e.target.value)}
                 placeholder="e.g. /media"
-                className="w-full px-3.5 py-2.5 bg-[#0A0B10] border border-white/10 rounded-xl text-white placeholder-zinc-600 font-mono text-sm focus:outline-none focus:border-[#F472B6] focus:ring-1 focus:ring-[#F472B6]"
+                className="w-full px-3.5 py-2.5 bg-[#0A0B10] border border-white/10 rounded-xl text-white placeholder-zinc-600 font-mono text-sm focus:outline-none focus:border-[#1AD05C] focus:ring-1 focus:ring-[#1AD05C]"
                 required
               />
             </div>
             <button 
               type="submit" 
-              className="w-full md:w-auto px-5 py-2.5 bg-[#F472B6] hover:bg-[#DB2777] text-white text-sm font-semibold rounded-xl transition-all shadow-lg shadow-[#F472B6]/25 flex items-center justify-center gap-2 h-[42px] shrink-0"
+              className="w-full md:w-auto px-5 py-2.5 bg-[#1AD05C] hover:bg-[#16A34A] text-white text-sm font-semibold rounded-xl transition-all shadow-lg shadow-[#1AD05C]/25 flex items-center justify-center gap-2 h-[42px] shrink-0"
             >
               <Plus className="w-4 h-4" />
               <span>Add Library</span>
@@ -1756,7 +1754,7 @@ export default function Settings() {
             </p>
             <div className="bg-[#0A0B10] border border-white/10 rounded-xl p-3.5 mb-4">
               <div className="text-[11px] text-zinc-500 mb-1">Path:</div>
-              <code className="text-[#F472B6] font-mono text-xs">{libToRemove.path}</code>
+              <code className="text-[#1AD05C] font-mono text-xs">{libToRemove.path}</code>
             </div>
             <p className="text-zinc-400 text-xs mb-6">
               Your audio and video files will <strong className="text-white">NOT</strong> be deleted.
