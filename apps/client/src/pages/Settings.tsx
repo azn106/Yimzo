@@ -232,6 +232,47 @@ function SystemDoctorPanel() {
   );
 }
 
+function ListeningActivityPanel() {
+  const [stats, setStats] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const refresh = async () => {
+    setLoading(true); setError('');
+    try {
+      const response = await fetch('/api/stats?limit=12', { credentials: 'include', cache: 'no-store' });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.error || 'Unable to load listening activity.');
+      setStats(payload);
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Unable to load listening activity.'); }
+    finally { setLoading(false); }
+  };
+  useEffect(() => { void refresh(); }, []);
+  const duration = (seconds: number) => {
+    const total = Math.max(0, Number(seconds) || 0);
+    const hours = Math.floor(total / 3600); const minutes = Math.floor((total % 3600) / 60);
+    return hours ? hours + 'h ' + minutes + 'm' : minutes + 'm';
+  };
+  return <section className="space-y-5">
+    <div className="flex flex-col gap-3 rounded-2xl border border-white/10 bg-[#12131D] p-5 sm:flex-row sm:items-center sm:justify-between">
+      <div><h3 className="text-base font-bold text-white">Listening activity</h3><p className="mt-1 text-sm text-zinc-400">Recent plays and listening totals recorded for your Yimzo account.</p></div>
+      <button type="button" onClick={() => void refresh()} disabled={loading} className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/5 px-4 py-2 text-sm font-semibold text-white hover:bg-white/10 disabled:opacity-50"><RefreshCw className={'h-4 w-4 ' + (loading ? 'animate-spin' : '')} /> Refresh activity</button>
+    </div>
+    {error && <p role="alert" className="rounded-xl border border-rose-500/20 bg-rose-500/10 p-4 text-sm text-rose-300">{error}</p>}
+    {loading && !stats && <p className="rounded-xl border border-white/10 bg-[#12131D] p-5 text-sm text-zinc-400">Loading listening activity…</p>}
+    {stats && <>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <div className="rounded-2xl border border-white/10 bg-[#12131D] p-4"><p className="text-xs text-zinc-500">Total plays</p><p className="mt-1 text-xl font-bold text-white tabular-nums">{stats.totalPlays ?? 0}</p></div>
+        <div className="rounded-2xl border border-white/10 bg-[#12131D] p-4"><p className="text-xs text-zinc-500">Listening time</p><p className="mt-1 text-xl font-bold text-white">{duration(stats.totalListeningSeconds)}</p></div>
+        <div className="rounded-2xl border border-white/10 bg-[#12131D] p-4"><p className="text-xs text-zinc-500">Unique tracks</p><p className="mt-1 text-xl font-bold text-white tabular-nums">{stats.uniqueTracks ?? 0}</p></div>
+      </div>
+      <div className="overflow-hidden rounded-2xl border border-white/10 bg-[#12131D]">
+        <div className="border-b border-white/10 px-5 py-4"><h4 className="text-sm font-bold text-white">Recently played</h4></div>
+        {(stats.recentListens ?? []).length ? <div className="divide-y divide-white/5">{stats.recentListens.map((item: any) => <div key={item.id} className="flex items-center justify-between gap-4 px-5 py-3"><div className="min-w-0"><p className="truncate text-sm font-semibold text-white">{item.title}</p><p className="truncate text-xs text-zinc-400">{item.artist}{item.album ? ' · ' + item.album : ''}</p></div><time className="shrink-0 text-right text-xs text-zinc-500">{item.playedAt ? new Date(item.playedAt).toLocaleString() : 'Unknown'}</time></div>)}</div> : <p className="px-5 py-8 text-center text-sm text-zinc-500">No listening activity has been recorded yet.</p>}
+      </div>
+    </>}
+  </section>;
+}
+
 export default function Settings() {
   const context = useOutletContext<{ user: any }>();
   const user = context?.user;
@@ -1821,7 +1862,8 @@ export default function Settings() {
       )}
 
       {activeSection === 'doctor' && <SystemDoctorPanel />}
-      {['navidrome', 'library', 'users', 'activity', 'notifications', 'server', 'about'].includes(activeSection) && <section className="rounded-2xl border border-white/10 bg-[#12131D] p-6 md:p-8"><div className="mb-3 flex items-center gap-2 text-[#1AD05C]"><Shield className="h-5 w-5" /><span className="text-sm font-semibold">Yimzo settings availability</span></div><h3 className="text-base font-semibold text-white">No Yimzo settings panel is connected to this section yet</h3><p className="mt-2 max-w-2xl text-sm leading-relaxed text-zinc-400">This section is retained to match Downtify’s Settings navigation. Yimzo does not currently expose equivalent settings here, so no unsupported controls or integrations have been added.</p></section>}
+      {activeSection === 'activity' && <ListeningActivityPanel />}
+      {['navidrome', 'library', 'users', 'notifications', 'server', 'about'].includes(activeSection) && <section className="rounded-2xl border border-white/10 bg-[#12131D] p-6 md:p-8"><div className="mb-3 flex items-center gap-2 text-[#1AD05C]"><Shield className="h-5 w-5" /><span className="text-sm font-semibold">Yimzo settings availability</span></div><h3 className="text-base font-semibold text-white">No Yimzo settings panel is connected to this section yet</h3><p className="mt-2 max-w-2xl text-sm leading-relaxed text-zinc-400">This section is retained to match Downtify’s Settings navigation. Yimzo does not currently expose equivalent settings here, so no unsupported controls or integrations have been added.</p></section>}
 
       {/* Confirmation Modal */}
       {libToRemove && (
