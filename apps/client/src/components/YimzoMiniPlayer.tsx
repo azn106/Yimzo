@@ -17,7 +17,6 @@ export default function YimzoMiniPlayer() {
   const [lyricsLoading, setLyricsLoading] = useState(false);
   const [lyricsError, setLyricsError] = useState('');
   const song = currentSong || queue[queueIndex] || queue[0] || null;
-  if (!song) return null;
   const progress = duration > 0 ? Math.min(100, Math.max(0, currentTime / duration * 100)) : 0;
 
   useEffect(() => {
@@ -45,6 +44,8 @@ export default function YimzoMiniPlayer() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [expanded, queueOpen]);
+
+  if (!song) return null;
 
   return <>
     <div className="relative mx-2 mb-2 overflow-hidden rounded-2xl border border-white/[0.09] bg-[#17191f]/95 shadow-2xl shadow-black/30 backdrop-blur-xl sm:mx-5 md:mx-6">
