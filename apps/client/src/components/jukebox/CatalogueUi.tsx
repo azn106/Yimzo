@@ -22,6 +22,14 @@ export function formatTrackDuration(seconds?: number | null) {
   if (!seconds || !Number.isFinite(seconds)) return '';
   return `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 }
+function statePresentation(state: DiscoveryItemDto['state']) {
+  if (state === 'ready_for_playback' || state === 'available_locally') return { label: 'Available on server', style: 'border-emerald-400/20 bg-emerald-400/[0.07] text-emerald-300' };
+  if (state === 'processing' || state === 'download_queued') return { label: state === 'processing' ? 'Processing' : 'Queued', style: 'border-amber-300/20 bg-amber-300/[0.07] text-amber-200' };
+  if (state === 'downloading') return { label: 'Downloading', style: 'border-sky-300/20 bg-sky-300/[0.07] text-sky-200' };
+  if (state === 'download_failed') return { label: 'Download failed', style: 'border-rose-300/20 bg-rose-300/[0.07] text-rose-200' };
+  if (state === 'added_to_library') return { label: 'In library', style: 'border-violet-300/20 bg-violet-300/[0.07] text-violet-200' };
+  return { label: 'Not on server', style: 'border-white/[0.07] bg-white/[0.025] text-zinc-500' };
+}
 export function CatalogueArtworkCard({ item, kind, onOpen, rank }: {
   item: DiscoveryItemDto; kind?: 'artist' | 'album' | 'playlist'; onOpen: () => void; rank?: number;
 }) {
@@ -41,7 +49,7 @@ export function CatalogueGrid({ items, kind, onOpen }: {
 }) {
   if (!items.length) return <p className="py-5 text-sm text-zinc-500">No catalogue results available.</p>;
   return <div className="grid grid-cols-2 gap-x-5 gap-y-7 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 2xl:grid-cols-6">
-    {items.map((item) => <CatalogueArtworkCard key={item.id} item={item} kind={kind} onOpen={() => onOpen(item)} />)}
+    {items.map((item, index) => <CatalogueArtworkCard key={item.id} item={item} kind={kind} rank={ranked ? index + 1 : undefined} onOpen={() => onOpen(item)} />)}
   </div>;
 }
 export function CatalogueTrackRows({ tracks, onOpen }: {
@@ -58,7 +66,7 @@ export function CatalogueTrackRows({ tracks, onOpen }: {
         <span className="block truncate text-sm font-medium text-zinc-100">{track.title}</span>
         <span className="mt-0.5 block truncate text-xs text-zinc-500">{track.artist || track.subtitle}{track.album ? ` · ${track.album}` : ''}</span>
       </button>
-      {track.state && <span className="hidden rounded-full border border-white/[0.07] px-2 py-1 text-[9px] text-zinc-500 sm:inline-flex">{track.state.replaceAll('_', ' ')}</span>}
+      {track.state && <span className={\`hidden rounded-full border px-2 py-1 text-[9px] sm:inline-flex \${statePresentation(track.state).style}\`}>{statePresentation(track.state).label}</span>}
       <span className="w-10 shrink-0 text-right text-xs tabular-nums text-zinc-600">{formatTrackDuration(track.duration)}</span>
       <button type="button" disabled title="Playback will be connected in a later integration phase" aria-label={`Play ${track.title}`} className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-zinc-600 opacity-70"><Play className="h-3.5 w-3.5" /></button>
       <button type="button" disabled title="Downloads will be connected in a later integration phase" aria-label={`Download ${track.title}`} className="hidden h-8 w-8 shrink-0 place-items-center rounded-full text-zinc-600 opacity-70 sm:grid"><Download className="h-3.5 w-3.5" /></button>
