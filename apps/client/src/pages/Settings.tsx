@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, FormEvent } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import { 
-  Plus, Folder, RefreshCw, Trash2, AlertCircle, HardDrive, 
+  Plus, Folder, RefreshCw, Trash2, AlertCircle, HardDrive, Search, 
   ShieldCheck, Type, AlignLeft, AlignCenter, AlignRight, RotateCcw, Sparkles, Download, Save, Check,
   Layers, Zap, Sliders, Eye, Shield, Music, Volume2, Shuffle, ListMusic, ChevronUp, ChevronDown
 } from 'lucide-react';
@@ -298,6 +298,7 @@ export default function Settings() {
   const user = context?.user;
   const [activeSection, setActiveSection] = useState('general');
   const [settingsSearch, setSettingsSearch] = useState('');
+  const [settingsSearchOpen, setSettingsSearchOpen] = useState(false);
   const settingsSections = [
     { id: 'general', label: 'General', description: 'YouTube session cookies upload renew playback preferences account theme language.' },
     { id: 'sources', label: 'Sources', description: 'Download processing bitrate audio separation instrumental vocal lyrics automatic fetch.' },
@@ -551,7 +552,55 @@ export default function Settings() {
     <div className="mx-auto flex w-full max-w-[1280px] flex-col gap-6 px-4 pb-12 pt-6 font-sans sm:px-6 md:pt-8 lg:px-10">
       <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div><h1 className="text-3xl font-bold tracking-tight text-white">Settings</h1><p className="text-sm text-zinc-400">Manage your Yimzo experience, audio processing, karaoke and media libraries.</p></div>
-        <div className="w-full sm:max-w-xs"><label htmlFor="settings-search" className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-zinc-500">Search settings</label><input id="settings-search" value={settingsSearch} onChange={(event) => { const query = event.target.value; setSettingsSearch(query); if (query.trim()) { const match = settingsSections.find((item) => `${item.label} ${item.description}`.toLowerCase().includes(query.trim().toLowerCase())); if (match) setActiveSection(match.id); } }} placeholder="Search sections…" className="w-full rounded-xl border border-white/10 bg-[#12131D] px-3.5 py-2.5 text-sm text-white placeholder-zinc-500 outline-none transition focus:border-[#1AD05C]" /></div>
+        <div className="relative w-full sm:max-w-xs">
+          <label htmlFor="settings-search" className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-zinc-500">Search settings</label>
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
+            <input
+              id="settings-search"
+              role="combobox"
+              aria-autocomplete="list"
+              aria-expanded={settingsSearchOpen && Boolean(settingsSearch.trim())}
+              value={settingsSearch}
+              onFocus={() => setSettingsSearchOpen(true)}
+              onChange={(event) => setSettingsSearch(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') { setSettingsSearchOpen(false); event.currentTarget.blur(); }
+                if (event.key === 'Enter' && filteredSettingsSections.length) {
+                  event.preventDefault();
+                  setActiveSection(filteredSettingsSections[0].id);
+                  setSettingsSearchOpen(false);
+                }
+              }}
+              placeholder="Search settings sections…"
+              className="w-full rounded-xl border border-white/10 bg-[#12131D] py-2.5 pl-9 pr-3.5 text-sm text-white placeholder-zinc-500 outline-none transition focus:border-[#1AD05C]"
+            />
+          </div>
+          {settingsSearchOpen && settingsSearch.trim() && (
+            <div
+              role="listbox"
+              aria-label="Matching settings sections"
+              onMouseDown={(event) => event.preventDefault()}
+              className="absolute right-0 top-full z-40 mt-2 max-h-72 w-full overflow-y-auto rounded-xl border border-white/10 bg-[#171821] p-1.5 shadow-2xl"
+            >
+              {filteredSettingsSections.length ? filteredSettingsSections.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="option"
+                  aria-selected={activeSection === item.id}
+                  onClick={() => { setActiveSection(item.id); setSettingsSearchOpen(false); }}
+                  className="flex w-full flex-col rounded-lg px-3 py-2 text-left transition hover:bg-white/10"
+                >
+                  <span className="text-sm font-semibold text-white">{item.label}</span>
+                  <span className="mt-0.5 line-clamp-1 text-xs text-zinc-400">{item.description}</span>
+                </button>
+              )) : (
+                <p role="status" className="px-3 py-3 text-xs text-zinc-400">No matching settings sections.</p>
+              )}
+            </div>
+          )}
+        </div>
       </header>
       <div className="grid min-w-0 items-start gap-6 lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-8">
         <nav aria-label="Settings sections" className="-mx-4 flex gap-1 overflow-x-auto px-4 pb-1 [scrollbar-width:none] lg:sticky lg:top-24 lg:mx-0 lg:flex-col lg:overflow-visible lg:px-0">
