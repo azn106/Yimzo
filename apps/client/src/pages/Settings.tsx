@@ -176,6 +176,24 @@ function YouTubeCookiesCard() {
 export default function Settings() {
   const context = useOutletContext<{ user: any }>();
   const user = context?.user;
+  const [activeSection, setActiveSection] = useState('general');
+  const [settingsSearch, setSettingsSearch] = useState('');
+  const settingsSections = [
+    { id: 'general', label: 'General', description: 'YouTube session and playback settings.' },
+    { id: 'sources', label: 'Sources', description: 'Download and audio processing behaviour.' },
+    { id: 'files', label: 'Files', description: 'Media library directories and scanning.' },
+    { id: 'tags', label: 'Tags', description: 'Lyrics presentation and typography.' },
+    { id: 'navidrome', label: 'Navidrome', description: 'External Navidrome integration settings.' },
+    { id: 'library', label: 'Library', description: 'Library indexing and catalogue preferences.' },
+    { id: 'users', label: 'Users', description: 'User and account administration.' },
+    { id: 'activity', label: 'Activity', description: 'Recent system and account activity.' },
+    { id: 'doctor', label: 'Doctor', description: 'System diagnostics and health checks.' },
+    { id: 'notifications', label: 'Notifications', description: 'Notification delivery preferences.' },
+    { id: 'server', label: 'Server', description: 'Server configuration and maintenance.' },
+    { id: 'apps', label: 'Apps', description: 'Yimzo karaoke and background music settings.' },
+    { id: 'about', label: 'About', description: 'Yimzo version and project information.' },
+  ];
+  const filteredSettingsSections = settingsSections.filter((item) => `${item.label} ${item.description}`.toLowerCase().includes(settingsSearch.toLowerCase()));
 
   // Media Libraries State
   const [libraries, setLibraries] = useState<any[]>([]);
@@ -410,19 +428,24 @@ export default function Settings() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-[1280px] flex-col gap-8 px-4 pb-12 pt-6 font-sans sm:px-6 md:pt-8 lg:px-10">
-      {/* Settings Title */}
-      <header className="flex flex-col gap-1">
-        <h1 className="text-3xl font-bold tracking-tight text-white">Settings</h1>
-        <p className="text-sm text-zinc-400">Manage your Yimzo experience, audio processing, karaoke and media libraries.</p>
+    <div className="mx-auto flex w-full max-w-[1280px] flex-col gap-6 px-4 pb-12 pt-6 font-sans sm:px-6 md:pt-8 lg:px-10">
+      <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div><h1 className="text-3xl font-bold tracking-tight text-white">Settings</h1><p className="text-sm text-zinc-400">Manage your Yimzo experience, audio processing, karaoke and media libraries.</p></div>
+        <div className="w-full sm:max-w-xs"><label htmlFor="settings-search" className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-zinc-500">Search settings</label><input id="settings-search" value={settingsSearch} onChange={(event) => setSettingsSearch(event.target.value)} placeholder="Search sections…" className="w-full rounded-xl border border-white/10 bg-[#12131D] px-3.5 py-2.5 text-sm text-white placeholder-zinc-500 outline-none transition focus:border-[#1AD05C]" /></div>
       </header>
-
-      <YouTubeCookiesCard />
+      <div className="grid min-w-0 items-start gap-6 lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-8">
+        <nav aria-label="Settings sections" className="-mx-4 flex gap-1 overflow-x-auto px-4 pb-1 [scrollbar-width:none] lg:sticky lg:top-24 lg:mx-0 lg:flex-col lg:overflow-visible lg:px-0">
+          {filteredSettingsSections.map((item) => <button key={item.id} type="button" onClick={() => setActiveSection(item.id)} aria-current={activeSection === item.id ? 'page' : undefined} className={`flex h-10 shrink-0 items-center gap-2.5 rounded-xl px-3 text-sm whitespace-nowrap transition-colors lg:w-full lg:text-left ${activeSection === item.id ? 'bg-white/10 font-semibold text-white' : 'font-medium text-zinc-400 hover:bg-white/5 hover:text-white'}`}><span className={`h-1.5 w-1.5 rounded-full ${activeSection === item.id ? 'bg-[#1AD05C]' : 'bg-zinc-600'}`} />{item.label}</button>)}
+          {filteredSettingsSections.length === 0 && <p className="px-3 py-2 text-xs text-zinc-500">No matching sections.</p>}
+        </nav>
+        <main className="flex min-w-0 flex-col gap-8">
+          <div className="flex flex-col gap-1"><h2 className="text-xl font-bold text-white">{settingsSections.find((item) => item.id === activeSection)?.label}</h2><p className="text-sm text-zinc-400">{settingsSections.find((item) => item.id === activeSection)?.description}</p></div>
+          {activeSection === 'general' && <YouTubeCookiesCard />}
 
       {/* ========================================================= */}
       {/* SECTION: LYRICS APPEARANCE SETTINGS                       */}
       {/* ========================================================= */}
-      <section className="space-y-6">
+      {activeSection === 'tags' && (<section className="space-y-6">
         <div className="flex items-center justify-between border-b border-white/5 pb-3">
           <div className="flex items-center gap-2.5">
             <div className="p-2 bg-[#1AD05C]/15 border border-[#1AD05C]/30 text-[#1AD05C] rounded-xl">
@@ -1111,12 +1134,12 @@ export default function Settings() {
             </div>
           )}
         </div>
-      </section>
+      </section>)}
 
       {/* ========================================================= */}
       {/* SECTION: DOWNLOAD MUSIC CONFIGURATION                     */}
       {/* ========================================================= */}
-      <section className="space-y-6 pt-6 border-t border-white/10">
+      {activeSection === 'sources' && (<section className="space-y-6 pt-6 border-t border-white/10">
         <div className="flex items-center justify-between border-b border-white/5 pb-3">
           <div className="flex items-center gap-2.5">
             <div className="p-2 bg-[#1AD05C]/15 border border-[#1AD05C]/30 text-[#1AD05C] rounded-xl">
@@ -1188,12 +1211,12 @@ export default function Settings() {
             </button>
           </div>
         </form>
-      </section>
+      </section>)}
 
       {/* ========================================================= */}
       {/* SECTION: BACKGROUND MUSIC                                 */}
       {/* ========================================================= */}
-      <section className="space-y-6 pt-6 border-t border-white/10" id="section-background-music">
+      {activeSection === 'apps' && (<section className="space-y-6 pt-6 border-t border-white/10" id="section-background-music">
         <div className="flex items-center justify-between border-b border-white/5 pb-3">
           <div className="flex items-center gap-2.5">
             <div className="p-2 bg-[#1AD05C]/15 border border-[#1AD05C]/30 text-[#1AD05C] rounded-xl">
@@ -1480,12 +1503,12 @@ export default function Settings() {
             </div>
           </div>
         </div>
-      </section>
+      </section>)}
 
       {/* ========================================================= */}
       {/* SECTION: KARAOKE STARTUP DEFAULTS                         */}
       {/* ========================================================= */}
-      <section className="space-y-6 pt-6 border-t border-white/10" id="section-karaoke-defaults">
+      {activeSection === 'apps' && (<section className="space-y-6 pt-6 border-t border-white/10" id="section-karaoke-defaults">
         <div className="flex items-center justify-between border-b border-white/5 pb-3">
           <div className="flex items-center gap-2.5">
             <div className="p-2 bg-[#1AD05C]/15 border border-[#1AD05C]/30 text-[#1AD05C] rounded-xl">
@@ -1635,12 +1658,12 @@ export default function Settings() {
             </button>
           </div>
         </div>
-      </section>
+      </section>)}
 
       {/* ========================================================= */}
       {/* SECTION: SYSTEM ADMINISTRATION (ADMINISTRATORS ONLY)      */}
       {/* ========================================================= */}
-      {user?.role === 'admin' && (
+      {user?.role === 'admin' && activeSection === 'files' && (
         <section className="space-y-4 pt-6 border-t border-white/10">
           <div className="flex items-center gap-2">
             <ShieldCheck className="w-4 h-4 text-[#1AD05C]" />
@@ -1738,6 +1761,8 @@ export default function Settings() {
         </section>
       )}
 
+      {['navidrome', 'library', 'users', 'activity', 'doctor', 'notifications', 'server', 'about'].includes(activeSection) && <section className="rounded-2xl border border-white/10 bg-[#12131D] p-6 md:p-8"><div className="mb-3 flex items-center gap-2 text-[#1AD05C]"><Shield className="h-5 w-5" /><span className="text-sm font-semibold">Yimzo settings availability</span></div><h3 className="text-base font-semibold text-white">No Yimzo settings panel is connected to this section yet</h3><p className="mt-2 max-w-2xl text-sm leading-relaxed text-zinc-400">This section is retained to match Downtify’s Settings navigation. Yimzo does not currently expose equivalent settings here, so no unsupported controls or integrations have been added.</p></section>}
+
       {/* Confirmation Modal */}
       {libToRemove && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
@@ -1777,6 +1802,8 @@ export default function Settings() {
           </div>
         </div>
       )}
+        </main>
+      </div>
     </div>
   );
 }
