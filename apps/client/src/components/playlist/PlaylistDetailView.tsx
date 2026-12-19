@@ -213,8 +213,10 @@ export default function PlaylistDetailView({
       album: song.album,
       albumId: song.albumId,
       duration: song.duration,
-      variant: song.variant,
+      variant: song.variant === 'instrumental' || song.variant === 'vocal' ? song.variant : 'original',
       hasArtwork: song.hasArtwork,
+      hasInstrumental: song.hasInstrumental,
+      hasVocal: song.hasVocal,
       hasLrc: song.hasLrc,
       hasElrc: song.hasElrc,
     } as PlaylistSongItem);
