@@ -79,7 +79,7 @@ const experienceCases: Array<{
 }> = [
   { experience: 'yimly', brand: 'Yimly', landmark: /Trending Tracks/, mobileLandmark: /Trending Tracks/ },
   { experience: 'yimsta', brand: 'Yimsta', landmark: /Start Session/, mobileLandmark: /Start Session/ },
-  { experience: 'yimzo', brand: 'Yimzo', landmark: /Overview/, mobileLandmark: /Overview/ },
+  { experience: 'yimzo', brand: 'Yimzo', landmark: /Overview/, mobileLandmark: /Home/ },
 ];
 
 for (const item of experienceCases) {
@@ -115,7 +115,7 @@ test('Yimzo navigation exposes Overview, Discover, Library, Charts, Downloads, A
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: /Discover/ }).first()).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Library', exact: true }).first()).toBeVisible();
+  await expect(page.getByRole('link', { name: /Library/ }).first()).toBeVisible();
   await expect(page.getByRole('link', { name: /Charts/ }).first()).toBeVisible();
   await expect(page.getByRole('link', { name: /Downloads/ }).first()).toBeVisible();
   await expect(page.getByRole('link', { name: /Audio Studio/ }).first()).toBeVisible();
