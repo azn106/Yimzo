@@ -1,8 +1,8 @@
-import { useState } from 'react';
-import { ArrowLeft, Database, HardDrive, RefreshCw, Trash2, Wrench, Gauge, Youtube, WandSparkles, Activity, Search, ChevronRight, AlertTriangle } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
+import { ArrowLeft, Gauge, Youtube, Search, ChevronRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
-type PanelProps={title:string;description?:string;children?:React.ReactNode};
+type PanelProps={title:string;description?:string;children?:ReactNode};
 function Panel({title,description,children}:PanelProps){return <section className="rounded-2xl border border-white/[0.08] bg-[#141619] p-5"><h2 className="text-sm font-semibold text-white">{title}</h2>{description&&<p className="mt-1 text-xs text-zinc-500">{description}</p>}<div className="mt-4">{children}</div></section>}
 function Header({title,subtitle,back='/library'}:{title:string;subtitle:string;back?:string}){return <header className="flex flex-wrap items-start justify-between gap-3"><div><h1 className="text-2xl font-bold tracking-tight text-white">{title}</h1><p className="mt-1 text-sm text-zinc-400">{subtitle}</p></div><Link to={back} className="inline-flex h-9 items-center gap-2 rounded-xl border border-white/[0.08] px-3 text-xs font-semibold text-zinc-400 hover:text-white"><ArrowLeft size={14}/>Back</Link></header>}
 function Empty({children='Data and actions will be connected after the UI rebuild.'}:{children?:string}){return <div className="flex min-h-24 items-center justify-center rounded-xl border border-dashed border-white/[0.09] px-4 text-center text-xs text-zinc-500">{children}</div>}
