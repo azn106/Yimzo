@@ -110,13 +110,15 @@ export default function DiscoveryCatalogue() {
     const controller = new AbortController();
     setLoadingSearch(true); setError('');
     const timer = window.setTimeout(() => {
-      void getJson<SearchPayload>('/api/discovery/search?q=' + encodeURIComponent(query), controller.signal)
+      const searchParams = new URLSearchParams({ q: query });
+      if (filter !== 'all') searchParams.set('type', filter);
+      void getJson<SearchPayload>('/api/discovery/search?' + searchParams.toString(), controller.signal)
         .then((data) => setSearchResults(data))
         .catch((cause) => { if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Search failed.'); })
         .finally(() => { if (!controller.signal.aborted) setLoadingSearch(false); });
     }, 180);
     return () => { controller.abort(); window.clearTimeout(timer); };
-  }, [query]);
+  }, [query, filter]);
 
   useEffect(() => {
     if (!selectedType || !selectedProvider || !selectedId) { setDetail(null); setDetailError(''); return; }
