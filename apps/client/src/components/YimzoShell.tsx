@@ -14,16 +14,6 @@ const navigation = [
   { label: 'Charts', to: '/charts', icon: ChartNoAxesCombined, end: false },
   { label: 'Audio Studio', to: '/pipelines', icon: AudioLines, end: false },
 ];
-function pageTitle(pathname: string) {
-  if (pathname.startsWith('/catalogue')) return 'Discover';
-  if (pathname.startsWith('/charts')) return 'Charts';
-  if (pathname.startsWith('/library')) return 'Library management';
-  if (pathname.startsWith('/download')) return 'Downloads';
-  if (pathname.startsWith('/pipelines')) return 'Audio Studio';
-  if (pathname.startsWith('/users')) return 'Users';
-  if (pathname.startsWith('/settings')) return 'Settings';
-  return 'Overview';
-}
 export default function YimzoShell({ user, onLogout, installPromptEvent, onInstall }: Props) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
@@ -36,7 +26,6 @@ export default function YimzoShell({ user, onLogout, installPromptEvent, onInsta
   const [globalSearch, setGlobalSearch] = useState('');
   const location = useLocation();
   const navigate = useNavigate();
-  const title = pageTitle(location.pathname);
   const closeMobile = () => setMobileOpen(false);
   const closeMore = () => setMobileMoreOpen(false);
   useEffect(() => { setMobileOpen(false); }, [location.pathname]);
