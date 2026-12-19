@@ -1,0 +1,80 @@
+import { Disc3, Download, Music2, Play, Users } from 'lucide-react';
+import SafeArtwork from './SafeArtwork';
+import type { DiscoveryItemDto } from '../../types/catalogue';
+
+export type CatalogueTrack = DiscoveryItemDto & {
+  duration?: number;
+  previewUrl?: string | null;
+  trackNumber?: number | null;
+  discNumber?: number | null;
+};
+export type CatalogueDetail = {
+  entity: DiscoveryItemDto;
+  tracks: CatalogueTrack[];
+  albums?: DiscoveryItemDto[];
+  relatedArtists?: DiscoveryItemDto[];
+  bio?: string | null;
+  fans?: number | null;
+  providerWarnings?: string[];
+};
+export function formatTrackDuration(seconds?: number | null) {
+  if (!seconds || !Number.isFinite(seconds)) return '';
+  return `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
+}
+export function CatalogueArtworkCard({ item, kind, onOpen, rank }: {
+  item: DiscoveryItemDto; kind?: 'artist' | 'album' | 'playlist'; onOpen: () => void; rank?: number;
+}) {
+  const type = kind ?? (item.type === 'song' ? 'album' : item.type);
+  return <button type="button" onClick={onOpen} className="group min-w-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--yimzo-accent)]">
+    <div className={`relative aspect-square w-full overflow-hidden bg-white/[0.035] ${type === 'artist' ? 'rounded-full' : 'rounded-xl'}`}>
+      <SafeArtwork src={item.artworkUrl} alt={item.title} kind={type} className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.035]" />
+      {rank != null && <span className="absolute left-2.5 top-2.5 rounded-full bg-black/65 px-2 py-1 text-[11px] font-bold text-white backdrop-blur">{rank}</span>}
+      <span className="pointer-events-none absolute inset-0 bg-black/0 transition group-hover:bg-black/10" />
+    </div>
+    <span className={`mt-2 block truncate text-sm font-semibold text-zinc-100 group-hover:text-[var(--yimzo-accent)] ${type === 'artist' ? 'text-center' : ''}`}>{item.title}</span>
+    <span className={`mt-0.5 block truncate text-xs text-zinc-500 ${type === 'artist' ? 'text-center' : ''}`}>{item.subtitle || item.artist || (type === 'artist' ? 'Artist' : '')}</span>
+  </button>;
+}
+export function CatalogueGrid({ items, kind, onOpen }: {
+  items: DiscoveryItemDto[]; kind: 'artist' | 'album' | 'playlist'; onOpen: (item: DiscoveryItemDto) => void;
+}) {
+  if (!items.length) return <p className="py-5 text-sm text-zinc-500">No catalogue results available.</p>;
+  return <div className="grid grid-cols-2 gap-x-5 gap-y-7 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 2xl:grid-cols-6">
+    {items.map((item) => <CatalogueArtworkCard key={item.id} item={item} kind={kind} onOpen={() => onOpen(item)} />)}
+  </div>;
+}
+export function CatalogueTrackRows({ tracks, onOpen }: {
+  tracks: CatalogueTrack[]; onOpen?: (track: CatalogueTrack) => void;
+}) {
+  if (!tracks.length) return <p className="py-6 text-sm text-zinc-500">No tracks found.</p>;
+  return <div className="divide-y divide-white/[0.055]">
+    {tracks.map((track, index) => <div key={track.id} className="group flex min-w-0 items-center gap-3 rounded-lg px-2 py-2 transition hover:bg-white/[0.035]">
+      <span className="w-5 shrink-0 text-right text-xs tabular-nums text-zinc-600">{track.trackNumber ?? index + 1}</span>
+      <div className="h-11 w-11 shrink-0 overflow-hidden rounded-md bg-white/[0.04]">
+        <SafeArtwork src={track.artworkUrl} alt={track.title} kind="album" className="h-full w-full object-cover" />
+      </div>
+      <button type="button" onClick={() => onOpen?.(track)} className="min-w-0 flex-1 text-left" disabled={!onOpen}>
+        <span className="block truncate text-sm font-medium text-zinc-100">{track.title}</span>
+        <span className="mt-0.5 block truncate text-xs text-zinc-500">{track.artist || track.subtitle}{track.album ? ` · ${track.album}` : ''}</span>
+      </button>
+      {track.state && <span className="hidden rounded-full border border-white/[0.07] px-2 py-1 text-[9px] text-zinc-500 sm:inline-flex">{track.state.replaceAll('_', ' ')}</span>}
+      <span className="w-10 shrink-0 text-right text-xs tabular-nums text-zinc-600">{formatTrackDuration(track.duration)}</span>
+      <button type="button" disabled title="Playback will be connected in a later integration phase" aria-label={`Play ${track.title}`} className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-zinc-600 opacity-70"><Play className="h-3.5 w-3.5" /></button>
+      <button type="button" disabled title="Downloads will be connected in a later integration phase" aria-label={`Download ${track.title}`} className="hidden h-8 w-8 shrink-0 place-items-center rounded-full text-zinc-600 opacity-70 sm:grid"><Download className="h-3.5 w-3.5" /></button>
+    </div>)}
+  </div>;
+}
+export function CatalogueSection({ title, subtitle, children, action }: {
+  title: string; subtitle?: string; children: React.ReactNode; action?: React.ReactNode;
+}) {
+  return <section className="flex flex-col gap-4">
+    <div className="flex items-end justify-between gap-3">
+      <div><h2 className="text-xl font-semibold tracking-tight text-white">{title}</h2>{subtitle && <p className="mt-1 text-[13px] text-zinc-500">{subtitle}</p>}</div>
+      {action}
+    </div>
+    {children}
+  </section>;
+}
+export function CatalogueEmpty({ title, body }: { title: string; body?: string }) {
+  return <div className="flex min-h-48 flex-col items-center justify-center rounded-2xl border border-dashed border-white/10 bg-white/[0.015] px-6 text-center"><Music2 className="h-7 w-7 text-zinc-600" /><p className="mt-3 text-sm font-semibold text-zinc-300">{title}</p>{body && <p className="mt-1 max-w-md text-xs leading-5 text-zinc-500">{body}</p>}</div>;
+}
