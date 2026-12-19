@@ -38,6 +38,7 @@ const Monitor = lazy(() => import('./pages/Monitor.tsx'));
 const Podcasts = lazy(() => import('./pages/Podcasts.tsx'));
 const PodcastShow = lazy(() => import('./pages/PodcastShow.tsx'));
 const MonitorWatch = lazy(() => import('./pages/MonitorWatch.tsx'));
+const SearchPage = lazy(() => import('./pages/Search.tsx'));
 
 async function resolveAppExperience(): Promise<AppExperience> {
   const initial = resolveInitialBrowserAppExperience();
@@ -202,6 +203,7 @@ export default function App() {
                     <Route path="song/:provider/:externalId" element={appExperience === 'yimly' ? <Library /> : <Navigate to="/" replace />} />
                     <Route path="settings" element={<Settings />} />
                     <Route path="catalogue" element={appExperience === 'yimzo' ? <DiscoveryCatalogue /> : <Navigate to="/" replace />} />
+                    <Route path="search/:query?" element={appExperience === 'yimzo' ? <SearchPage /> : <Navigate to="/" replace />} />
                     <Route path="charts" element={appExperience === 'yimzo' ? <Charts /> : <Navigate to="/" replace />} />
                     <Route path="users" element={appExperience === 'yimzo' ? <Users /> : <Navigate to="/" replace />} />
                     <Route path="library" element={
