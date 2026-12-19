@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ListMusic, Music2, Pause, Play, SkipBack, SkipForward, Trash2, X, Shuffle, Repeat, Volume2, VolumeX, ChevronDown, FileText } from 'lucide-react';
+import { ListMusic, Music2, Pause, Play, SkipBack, SkipForward, Trash2, X, Shuffle, Repeat, Volume2, VolumeX, ChevronDown, ChevronUp, FileText } from 'lucide-react';
 import { usePlayback } from '../context/PlaybackContext';
 
 function parseLyricLines(value: string) {
@@ -25,7 +25,7 @@ function timeLabel(value: number) {
 }
 
 export default function YimzoMiniPlayer() {
-  const { currentSong, isPlaying, currentTime, duration, volume, isMuted, queue, queueIndex, isShuffle, repeatMode, togglePlay, previous, next, seek, setVolume, toggleMute, toggleShuffle, cycleRepeat, jumpToQueueIndex, removeFromQueue, clearQueue } = usePlayback();
+  const { currentSong, isPlaying, currentTime, duration, volume, isMuted, queue, queueIndex, isShuffle, repeatMode, togglePlay, previous, next, seek, setVolume, toggleMute, toggleShuffle, cycleRepeat, jumpToQueueIndex, removeFromQueue, moveQueueItem, clearQueue } = usePlayback();
   const [queueOpen, setQueueOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [lyricsOpen, setLyricsOpen] = useState(false);
@@ -128,7 +128,7 @@ export default function YimzoMiniPlayer() {
       <button type="button" aria-label="Close playback queue" onClick={() => setQueueOpen(false)} className="absolute inset-0" />
       <aside className="relative z-10 flex h-full w-full max-w-md flex-col border-l border-white/10 bg-[#121419] p-5 shadow-2xl">
         <div className="flex items-center justify-between border-b border-white/[0.08] pb-4"><div><p className="text-sm font-bold text-white">Playback queue</p><p className="mt-1 text-[11px] text-zinc-500">{queue.length} tracks</p></div><div className="flex items-center gap-2">{queue.length > 0 && <button type="button" onClick={clearQueue} className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] text-zinc-500 hover:bg-white/[0.06] hover:text-rose-300"><Trash2 className="h-3.5 w-3.5" />Clear</button>}<button type="button" onClick={() => setQueueOpen(false)} aria-label="Close queue" className="rounded-lg p-2 text-zinc-400 hover:bg-white/[0.06] hover:text-white"><X className="h-4 w-4" /></button></div></div>
-        <div className="flex-1 space-y-1 overflow-y-auto py-3">{queue.length === 0 ? <p className="py-12 text-center text-xs text-zinc-500">Your queue is empty.</p> : queue.map((track, index) => <div key={track.id + '-' + index} className={'flex items-center gap-3 rounded-xl px-2 py-2 ' + (index === queueIndex ? 'bg-[#1AD05C]/10 ring-1 ring-inset ring-[#1AD05C]/20' : 'hover:bg-white/[0.04]')}><button type="button" onClick={() => { jumpToQueueIndex(index); setQueueOpen(false); }} className="min-w-0 flex-1 text-left"><p className="truncate text-xs font-semibold text-zinc-100">{track.title}</p><p className="mt-0.5 truncate text-[10px] text-zinc-500">{track.artist}</p></button><button type="button" onClick={() => removeFromQueue(index)} aria-label={'Remove ' + track.title + ' from queue'} className="rounded-lg p-2 text-zinc-500 hover:bg-rose-400/10 hover:text-rose-300"><X className="h-3.5 w-3.5" /></button></div>)}</div>
+        <div className="flex-1 space-y-1 overflow-y-auto py-3">{queue.length === 0 ? <p className="py-12 text-center text-xs text-zinc-500">Your queue is empty.</p> : queue.map((track, index) => <div key={track.id + '-' + index} className={'flex items-center gap-3 rounded-xl px-2 py-2 ' + (index === queueIndex ? 'bg-[#1AD05C]/10 ring-1 ring-inset ring-[#1AD05C]/20' : 'hover:bg-white/[0.04]')}><button type="button" onClick={() => { jumpToQueueIndex(index); setQueueOpen(false); }} className="min-w-0 flex-1 text-left"><p className="truncate text-xs font-semibold text-zinc-100">{track.title}</p><p className="mt-0.5 truncate text-[10px] text-zinc-500">{track.artist}</p></button><div className="flex shrink-0 items-center gap-0.5"><div className="flex flex-col"><button type="button" disabled={index === 0} onClick={() => moveQueueItem(index, index - 1)} aria-label={'Move ' + track.title + ' up'} className="rounded-md p-1 text-zinc-500 hover:bg-white/[0.06] hover:text-white disabled:opacity-20"><ChevronUp className="h-3.5 w-3.5" /></button><button type="button" disabled={index === queue.length - 1} onClick={() => moveQueueItem(index, index + 1)} aria-label={'Move ' + track.title + ' down'} className="rounded-md p-1 text-zinc-500 hover:bg-white/[0.06] hover:text-white disabled:opacity-20"><ChevronDown className="h-3.5 w-3.5" /></button></div><button type="button" onClick={() => removeFromQueue(index)} aria-label={'Remove ' + track.title + ' from queue'} className="rounded-lg p-2 text-zinc-500 hover:bg-rose-400/10 hover:text-rose-300"><X className="h-3.5 w-3.5" /></button></div></div>)}</div>
       </aside>
     </div>}
   </>;
