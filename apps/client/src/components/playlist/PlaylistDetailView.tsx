@@ -329,7 +329,9 @@ export default function PlaylistDetailView({
       albumId: s.albumId,
       duration: s.duration,
       hasArtwork: s.hasArtwork,
-      variant: s.variant,
+      hasInstrumental: s.hasInstrumental,
+      hasVocal: s.hasVocal,
+      variant: s.variant === 'instrumental' || s.variant === 'vocal' ? s.variant : 'original',
     }));
     playJukeboxQueue(formatted, 0);
   };
@@ -349,7 +351,9 @@ export default function PlaylistDetailView({
       albumId: song.albumId,
       duration: song.duration,
       hasArtwork: song.hasArtwork,
-      variant: song.variant,
+      hasInstrumental: song.hasInstrumental,
+      hasVocal: song.hasVocal,
+      variant: song.variant === 'instrumental' || song.variant === 'vocal' ? song.variant : 'original',
     };
     const playableSongs = songs.filter(s => !s.isUnavailable && s.id > 0);
     const playableIndex = playableSongs.findIndex(s => s.playlistSongId === song.playlistSongId);
