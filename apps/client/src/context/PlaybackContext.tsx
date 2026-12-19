@@ -53,6 +53,7 @@ export interface PlaybackContextType {
   toggleMute: () => void;
   addToQueue: (song: PlaybackSong | PlaybackSong[]) => void;
   removeFromQueue: (index: number) => void;
+  moveQueueItem: (fromIndex: number, toIndex: number) => void;
   clearQueue: () => void;
   jumpToQueueIndex: (index: number) => void;
   toggleShuffle: () => void;
@@ -697,6 +698,9 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       case 'removeFromQueue':
         if (typeof payload === 'number') removeFromQueue(payload);
         break;
+      case 'moveQueueItem':
+        if (typeof payload?.fromIndex === 'number' && typeof payload?.toIndex === 'number') moveQueueItem(payload.fromIndex, payload.toIndex);
+        break;
       case 'clearQueue':
         clearQueue();
         break;
@@ -1037,6 +1041,24 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     });
   }, [broadcastSync, dispatchOrExecute, queueIndex]);
 
+  const moveQueueItem = useCallback((fromIndex: number, toIndex: number) => {
+    dispatchOrExecute('moveQueueItem', { fromIndex, toIndex }, () => {
+      setQueue((prev) => {
+        if (fromIndex < 0 || toIndex < 0 || fromIndex >= prev.length || toIndex >= prev.length || fromIndex === toIndex) return prev;
+        const updated = [...prev];
+        const [moved] = updated.splice(fromIndex, 1);
+        updated.splice(toIndex, 0, moved);
+        let nextIndex = queueIndex;
+        if (queueIndex === fromIndex) nextIndex = toIndex;
+        else if (fromIndex < queueIndex && toIndex >= queueIndex) nextIndex = queueIndex - 1;
+        else if (fromIndex > queueIndex && toIndex <= queueIndex) nextIndex = queueIndex + 1;
+        setQueueIndex(nextIndex);
+        broadcastSync({ queue: updated, queueIndex: nextIndex });
+        return updated;
+      });
+    });
+  }, [broadcastSync, dispatchOrExecute, queueIndex]);
+
   const clearQueue = useCallback(() => {
     dispatchOrExecute('clearQueue', undefined, () => {
       if (currentSong) {
@@ -1251,6 +1273,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     toggleMute,
     addToQueue,
     removeFromQueue,
+    moveQueueItem,
     clearQueue,
     jumpToQueueIndex,
     toggleShuffle,
