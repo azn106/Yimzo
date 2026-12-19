@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   Activity, ArrowDown, ArrowUp, Clock3, Filter, Info, Link2, MoreHorizontal,
@@ -26,6 +26,7 @@ export default function Monitor() {
   const navigate = useNavigate();
   const requestedTab = params.tab as MonitorTab | undefined;
   const [tab, setTab] = useState<MonitorTab>(requestedTab && ['playlists','artists','wanted'].includes(requestedTab) ? requestedTab : 'playlists');
+  useEffect(() => { if (requestedTab && ['playlists','artists','wanted'].includes(requestedTab)) setTab(requestedTab); else if (!requestedTab) setTab('playlists'); }, [requestedTab]);
   const [addInput, setAddInput] = useState('');
   const [interval, setInterval] = useState('6');
   const [selectionMode, setSelectionMode] = useState(false);
