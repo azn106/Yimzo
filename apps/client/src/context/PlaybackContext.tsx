@@ -20,8 +20,10 @@ export interface PlaybackSong {
   duration?: number;
   genre?: string | null;
   hasArtwork?: boolean;
+  hasInstrumental?: boolean;
+  hasVocal?: boolean;
   artworkPath?: string | null;
-  variant?: string;
+  variant?: 'original' | 'instrumental' | 'vocal';
 }
 
 export interface PlaybackContextType {
@@ -58,6 +60,12 @@ export interface PlaybackContextType {
   jumpToQueueIndex: (index: number) => void;
   toggleShuffle: () => void;
   cycleRepeat: () => void;
+  toggleInstrumental: () => void;
+}
+
+function getSongAudioUrl(song: PlaybackSong) {
+  const variant = song.variant && song.variant !== 'original' ? `?variant=${song.variant}` : '';
+  return `/api/songs/${song.id}/audio${variant}`;
 }
 
 const PlaybackContext = createContext<PlaybackContextType | null>(null);
@@ -272,7 +280,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
         pAudio.volume = 0;
         preloadAudioRef.current = pAudio;
       }
-      const preloadUrl = `/api/songs/${nextSong.id}/audio`;
+      const preloadUrl = getSongAudioUrl(nextSong);
       const fullUrl = window.location.origin + preloadUrl;
       if (preloadAudioRef.current.src !== fullUrl) {
         console.log(`[PlaybackContext] Preloading upcoming track: "${nextSong.title}" (ID: ${nextSong.id})`);
@@ -713,6 +721,9 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       case 'cycleRepeat':
         cycleRepeat();
         break;
+      case 'toggleInstrumental':
+        toggleInstrumental();
+        break;
     }
   };
 
@@ -779,7 +790,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       }
     }
 
-    const audioUrl = `/api/songs/${song.id}/audio`;
+    const audioUrl = getSongAudioUrl(song);
     audio.src = audioUrl;
 
     const playPromise = audio.play();
@@ -830,7 +841,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
         return;
       }
 
-      const expectedUrl = `/api/songs/${currentSong.id}/audio`;
+      const expectedUrl = getSongAudioUrl(currentSong);
       if (!audio.src || !audio.src.endsWith(expectedUrl)) {
         isChangingTrackRef.current = true;
         audio.src = expectedUrl;
@@ -1098,6 +1109,61 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     });
   }, [broadcastSync, dispatchOrExecute, repeatMode]);
 
+  const toggleInstrumental = useCallback(() => {
+    dispatchOrExecute('toggleInstrumental', undefined, () => {
+      const activeSong = stateRef.current.currentSong;
+      const audio = audioRef.current;
+      if (!activeSong?.hasInstrumental || !audio) return;
+
+      const nextVariant = activeSong.variant === 'instrumental' ? 'original' : 'instrumental';
+      const updatedSong: PlaybackSong = { ...activeSong, variant: nextVariant };
+      const activeIndex = stateRef.current.queueIndex;
+      const updatedQueue = stateRef.current.queue.map((item, index) => index === activeIndex ? updatedSong : item);
+      const resumeAt = Number.isFinite(audio.currentTime) ? audio.currentTime : stateRef.current.currentTime;
+      const shouldResume = !audio.paused && stateRef.current.isPlaying;
+
+      setCurrentSong(updatedSong);
+      setQueue(updatedQueue);
+      setPlaybackError(null);
+      isChangingTrackRef.current = true;
+
+      const onLoaded = () => {
+        audio.removeEventListener('error', onError);
+        try {
+          audio.currentTime = Math.min(resumeAt, Number.isFinite(audio.duration) ? audio.duration : resumeAt);
+        } catch {}
+        setCurrentTime(resumeAt);
+        if (shouldResume) {
+          audio.play().then(() => {
+            isChangingTrackRef.current = false;
+            setIsPlaying(true);
+            broadcastSync({ currentSong: updatedSong, queue: updatedQueue, currentTime: resumeAt, isPlaying: true });
+          }).catch((error) => {
+            isChangingTrackRef.current = false;
+            setIsPlaying(false);
+            setPlaybackError('Unable to switch audio version: ' + (error?.message || 'playback failed'));
+            broadcastSync({ currentSong: updatedSong, queue: updatedQueue, isPlaying: false });
+          });
+        } else {
+          isChangingTrackRef.current = false;
+          setIsPlaying(false);
+          broadcastSync({ currentSong: updatedSong, queue: updatedQueue, currentTime: resumeAt, isPlaying: false });
+        }
+      };
+      const onError = () => {
+        audio.removeEventListener('loadedmetadata', onLoaded);
+        isChangingTrackRef.current = false;
+        setIsPlaying(false);
+        setPlaybackError('The selected audio version could not be loaded.');
+        broadcastSync({ currentSong: updatedSong, queue: updatedQueue, isPlaying: false });
+      };
+      audio.addEventListener('loadedmetadata', onLoaded, { once: true });
+      audio.addEventListener('error', onError, { once: true });
+      audio.src = getSongAudioUrl(updatedSong);
+      audio.load();
+    });
+  }, [broadcastSync, dispatchOrExecute]);
+
   // Keep a stable ref of playback actions so Media Session action handlers can be registered
   // once on mount without constant teardown and re-registration churn.
   const actionsRef = useRef({
@@ -1278,6 +1344,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     jumpToQueueIndex,
     toggleShuffle,
     cycleRepeat,
+    toggleInstrumental,
   };
 
   return <PlaybackContext.Provider value={value}>{children}</PlaybackContext.Provider>;
