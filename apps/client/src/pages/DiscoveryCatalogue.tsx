@@ -48,6 +48,7 @@ export default function DiscoveryCatalogue() {
   const selectedType = params.get('type') || '';
   const selectedProvider = params.get('provider') || '';
   const selectedId = params.get('id') || '';
+  const selectedAlbumId = params.get('album') || '';
   const [input, setInput] = useState(query);
   const [filter, setFilter] = useState<Filter>('all');
   const [recent, setRecent] = useState<string[]>(readRecent);
@@ -57,6 +58,8 @@ export default function DiscoveryCatalogue() {
   const [moreFromArtists, setMoreFromArtists] = useState<DiscoveryItemDto[]>([]);
   const [searchResults, setSearchResults] = useState<SearchPayload | null>(null);
   const [detail, setDetail] = useState<CatalogueDetail | null>(null);
+  const [selectedAlbumDetail, setSelectedAlbumDetail] = useState<CatalogueDetail | null>(null);
+  const [selectedAlbumLoading, setSelectedAlbumLoading] = useState(false);
   const [loadingHome, setLoadingHome] = useState(true);
   const [loadingSearch, setLoadingSearch] = useState(false);
   const [loadingDetail, setLoadingDetail] = useState(false);
@@ -126,6 +129,21 @@ export default function DiscoveryCatalogue() {
     return () => controller.abort();
   }, [selectedType, selectedProvider, selectedId]);
 
+  useEffect(() => {
+    if (selectedType !== 'artist' || !selectedProvider || !selectedAlbumId) {
+      setSelectedAlbumDetail(null);
+      setSelectedAlbumLoading(false);
+      return;
+    }
+    const controller = new AbortController();
+    setSelectedAlbumLoading(true);
+    void getJson<CatalogueDetail>(`/api/discovery/albums/${encodeURIComponent(selectedProvider)}/${encodeURIComponent(selectedAlbumId)}`, controller.signal)
+      .then(setSelectedAlbumDetail)
+      .catch(() => { if (!controller.signal.aborted) setSelectedAlbumDetail(null); })
+      .finally(() => { if (!controller.signal.aborted) setSelectedAlbumLoading(false); });
+    return () => controller.abort();
+  }, [selectedType, selectedProvider, selectedAlbumId]);
+
   const submitSearch = (event: FormEvent) => {
     event.preventDefault();
     const value = input.trim();
@@ -175,11 +193,18 @@ export default function DiscoveryCatalogue() {
           <div className="min-w-0 flex-1"><p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[var(--yimzo-accent)]">{detail.entity.type} · {detail.entity.provider}</p><h1 className="mt-2 text-3xl font-black tracking-tight text-white sm:text-4xl">{detail.entity.title}</h1><p className="mt-2 text-sm text-zinc-400">{detail.entity.subtitle || detail.entity.artist || ''}{detail.entity.releaseYear ? ` · ${detail.entity.releaseYear}` : ''}{detail.entity.trackCount ? ` · ${detail.entity.trackCount} tracks` : ''}{detail.fans ? ` · ${detail.fans.toLocaleString()} fans` : ''}</p>{detail.bio && <p className="mt-3 max-w-3xl text-sm leading-6 text-zinc-400">{detail.bio}</p>}</div>
         </header>
         {detail.providerWarnings?.length ? <p className="text-xs text-amber-200/80">{detail.providerWarnings.join(' ')}</p> : null}
-        {detail.entity.type === 'artist' ? <div className="grid gap-7 xl:grid-cols-[minmax(250px,0.85fr)_minmax(260px,1fr)_minmax(320px,1.2fr)]">
-          <CatalogueSection title="Popular tracks" subtitle="Top tracks from this artist"><CatalogueTrackRows tracks={detail.tracks.slice(0, 10)} onOpen={(track) => openItem(track)} /></CatalogueSection>
-          <CatalogueSection title="Discography" subtitle="Albums by this artist"><CatalogueGrid items={detail.albums || []} kind="album" onOpen={openItem} /></CatalogueSection>
-          <CatalogueSection title="Related artists" subtitle="More artists to explore"><CatalogueGrid items={detail.relatedArtists || []} kind="artist" onOpen={openItem} /></CatalogueSection>
-        </div> : <CatalogueSection title={detail.entity.type === 'song' ? 'Track information' : 'Tracklist'} subtitle={detail.entity.type === 'playlist' ? 'Tracks in this playlist' : detail.entity.type === 'album' ? 'Album songs in catalogue order' : undefined}><CatalogueTrackRows tracks={detail.tracks} onOpen={(track) => openItem(track)} /></CatalogueSection>}
+        {detail.entity.type === 'artist' ? <>
+          <div className="grid gap-6 xl:grid-cols-[minmax(250px,0.85fr)_minmax(280px,1fr)_minmax(320px,1.25fr)]">
+            <CatalogueSection title="Popular tracks" subtitle="The artist's most popular songs"><CatalogueTrackRows tracks={detail.tracks.slice(0, 12)} onOpen={(track) => openItem(track)} /></CatalogueSection>
+            <CatalogueSection title="Discography" subtitle="Select an album to view its full tracklist">
+              {(detail.albums || []).length ? <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-2">{(detail.albums || []).map((album) => <CatalogueArtworkCard key={album.id} item={album} kind="album" onOpen={() => setParams((current) => { const next = new URLSearchParams(current); next.set('album', album.externalId); return next; })} />)}</div> : <CatalogueEmpty title="No albums listed" />}
+            </CatalogueSection>
+            <CatalogueSection title={selectedAlbumDetail?.entity.title || 'Album tracklist'} subtitle={selectedAlbumDetail ? selectedAlbumDetail.entity.subtitle || 'Selected album' : 'Choose an album from the discography'}>
+              {selectedAlbumLoading ? <div className="flex min-h-40 items-center justify-center gap-2 text-xs text-zinc-400"><Loader2 className="h-4 w-4 animate-spin" /> Loading album…</div> : selectedAlbumDetail ? <CatalogueTrackRows tracks={selectedAlbumDetail.tracks} onOpen={(track) => openItem(track)} /> : <CatalogueEmpty title="Select an album" body="Its songs will appear here." />}
+            </CatalogueSection>
+          </div>
+          {(detail.relatedArtists || []).length > 0 && <CatalogueSection title="Related artists" subtitle="Artists with a similar sound"><CatalogueGrid items={detail.relatedArtists || []} kind="artist" onOpen={openItem} /></CatalogueSection>}
+        </> : <CatalogueSection title={detail.entity.type === 'song' ? 'Track information' : 'Tracklist'} subtitle={detail.entity.type === 'playlist' ? 'Tracks in this playlist' : detail.entity.type === 'album' ? 'Album songs in catalogue order' : undefined}><CatalogueTrackRows tracks={detail.tracks} onOpen={(track) => openItem(track)} /></CatalogueSection>}
       </div>}
     </section> : query ? <section className="space-y-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"><div><p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[var(--yimzo-accent)]">Finder</p><h1 className="mt-1 text-2xl font-bold text-white">Results for “{query}”</h1><p className="mt-1 text-xs text-zinc-500">{loadingSearch ? 'Searching catalogue…' : 'Browse matching songs, albums, artists and playlists.'}</p></div><div className="flex flex-wrap gap-1.5">{filters.map((item) => <button key={item.id} type="button" onClick={() => setFilter(item.id)} className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${filter === item.id ? 'bg-[var(--yimzo-accent)] text-[#180d14]' : 'border border-white/[0.08] bg-white/[0.025] text-zinc-400 hover:text-white'}`}>{item.label}</button>)}</div></div>
