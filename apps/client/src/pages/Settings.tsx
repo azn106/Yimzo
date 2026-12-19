@@ -626,7 +626,7 @@ export default function Settings() {
               {filteredSettingsSections.length ? filteredSettingsSections.map((item, index) => (
                 <button
                   id={`settings-search-option-${index}`}
-                  key={item.id}
+                  key={`${item.id}-${item.kind}-${item.label}`}
                   type="button"
                   role="option"
                   aria-selected={activeSuggestionIndex === index}
@@ -650,8 +650,7 @@ export default function Settings() {
       </header>
       <div className="grid min-w-0 items-start gap-6 lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-8">
         <nav aria-label="Settings sections" className="-mx-4 flex gap-1 overflow-x-auto px-4 pb-1 [scrollbar-width:none] lg:sticky lg:top-24 lg:mx-0 lg:flex-col lg:overflow-visible lg:px-0">
-          {filteredSettingsSections.map((item) => <button key={item.id} type="button" onClick={() => setActiveSection(item.id)} aria-current={activeSection === item.id ? 'page' : undefined} className={`flex h-10 shrink-0 items-center gap-2.5 rounded-xl px-3 text-sm whitespace-nowrap transition-colors lg:w-full lg:text-left ${activeSection === item.id ? 'bg-white/10 font-semibold text-white' : 'font-medium text-zinc-400 hover:bg-white/5 hover:text-white'}`}><span className={`h-1.5 w-1.5 rounded-full ${activeSection === item.id ? 'bg-[#1AD05C]' : 'bg-zinc-600'}`} />{item.label}</button>)}
-          {filteredSettingsSections.length === 0 && <p className="px-3 py-2 text-xs text-zinc-500">No matching sections.</p>}
+          {settingsSections.map((item) => <button key={item.id} type="button" onClick={() => setActiveSection(item.id)} aria-current={activeSection === item.id ? 'page' : undefined} className={`flex h-10 shrink-0 items-center gap-2.5 rounded-xl px-3 text-sm whitespace-nowrap transition-colors lg:w-full lg:text-left ${activeSection === item.id ? 'bg-white/10 font-semibold text-white' : 'font-medium text-zinc-400 hover:bg-white/5 hover:text-white'}`}><span className={`h-1.5 w-1.5 rounded-full ${activeSection === item.id ? 'bg-[#1AD05C]' : 'bg-zinc-600'}`} />{item.label}</button>)}
         </nav>
         <main className="flex min-w-0 flex-col gap-8">
           <div className="flex flex-col gap-1"><h2 className="text-xl font-bold text-white">{settingsSections.find((item) => item.id === activeSection)?.label}</h2><p className="text-sm text-zinc-400">{settingsSections.find((item) => item.id === activeSection)?.description}</p></div>
