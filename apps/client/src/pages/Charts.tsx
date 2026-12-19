@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ChartNoAxesCombined, Disc3, Loader2, Music2, RefreshCw, Users } from 'lucide-react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { CatalogueEmpty, CatalogueGrid, CatalogueSection, CatalogueTrackRows, type CatalogueTrack } from '../components/jukebox/CatalogueUi';
 import type { DiscoveryItemDto } from '../types/catalogue';
 
@@ -32,13 +32,14 @@ async function loadCharts(signal: AbortSignal): Promise<ChartData> {
 }
 export default function Charts() {
   const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
   const rawTab = params.get('tab') || 'tracks';
   const tab: Tab = tabs.some((item) => item.id === rawTab) ? rawTab as Tab : 'tracks';
   const [data, setData] = useState<ChartData | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
-  const [selected, setSelected] = useState<DiscoveryItemDto | null>(null);
+
   const setTab = (value: Tab) => setParams((current) => { const next = new URLSearchParams(current); next.set('tab', value); return next; });
   const refresh = () => {
     const controller = new AbortController();
@@ -59,7 +60,7 @@ export default function Charts() {
     if (tab === 'playlists') return data.curatedPlaylists;
     return [];
   }, [data, tab]);
-  const openItem = (item: DiscoveryItemDto) => setSelected(item);
+  const openItem = (item: DiscoveryItemDto) => navigate('/catalogue?type=' + encodeURIComponent(item.type) + '&provider=' + encodeURIComponent(item.provider) + '&id=' + encodeURIComponent(item.externalId));
   return <main className="mx-auto flex w-full max-w-[1680px] flex-col gap-7 pb-12" data-page="charts">
     <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
       <div><p className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.2em] text-[var(--yimzo-accent)]"><ChartNoAxesCombined className="h-3.5 w-3.5" /> Music charts</p><h1 className="mt-2 text-3xl font-black tracking-tight text-white sm:text-4xl">Charts</h1><p className="mt-2 text-sm text-zinc-400">Explore the most popular tracks, albums, artists and playlists.</p></div>
@@ -75,6 +76,6 @@ export default function Charts() {
       {tab === 'tracks' ? <CatalogueSection title="Trending tracks" subtitle="Deezer global track chart"><CatalogueTrackRows tracks={data.trendingTracks} onOpen={(track) => openItem(track)} /></CatalogueSection>
       : <CatalogueSection title={tab === 'albums' ? 'Trending albums' : tab === 'artists' ? 'Trending artists' : 'Trending playlists'} subtitle="Deezer global chart"><CatalogueGrid items={active} kind={tab === 'albums' ? 'album' : tab === 'artists' ? 'artist' : 'playlist'} onOpen={openItem} /></CatalogueSection>}
     </>}
-    {selected && <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/75 p-4" role="dialog" aria-modal="true" aria-label={selected.title} onClick={() => setSelected(null)}><div className="w-full max-w-md rounded-2xl border border-white/10 bg-[#15171c] p-5 shadow-2xl" onClick={(event) => event.stopPropagation()}><p className="text-xs font-semibold uppercase tracking-widest text-[var(--yimzo-accent)]">{selected.type}</p><h2 className="mt-2 text-xl font-bold text-white">{selected.title}</h2><p className="mt-1 text-sm text-zinc-400">{selected.subtitle}</p><p className="mt-4 text-xs text-zinc-500">Catalogue browsing will open this item from Discover. Playback and download actions are not connected in this UI phase.</p><div className="mt-5 flex justify-end"><button type="button" onClick={() => setSelected(null)} className="rounded-lg border border-white/10 px-4 py-2 text-xs font-semibold text-zinc-300 hover:bg-white/[0.05]">Close</button></div></div></div>}
+
   </main>;
 }
