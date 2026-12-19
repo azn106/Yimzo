@@ -70,7 +70,7 @@ export default function DiscoveryCatalogue() {
   const openItem = useCallback((item: DiscoveryItemDto) => {
     setParams((current) => {
       const next = new URLSearchParams(current);
-      next.delete('q'); next.delete('search');
+      next.delete('q'); next.delete('search'); next.delete('album');
       next.set('type', item.type); next.set('provider', item.provider); next.set('id', item.externalId);
       return next;
     });
@@ -78,7 +78,7 @@ export default function DiscoveryCatalogue() {
   const clearDetail = useCallback(() => {
     setParams((current) => {
       const next = new URLSearchParams(current);
-      next.delete('type'); next.delete('provider'); next.delete('id');
+      next.delete('type'); next.delete('provider'); next.delete('id'); next.delete('album');
       return next;
     });
   }, [setParams]);
