@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useState, type CSSProperties, type FormEvent } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { Activity, AudioLines, ChartNoAxesCombined, Mic2, ChartNoAxesColumn, ListTodo, WandSparkles, Gauge, ChevronLeft, ChevronRight, Download, LayoutDashboard, Library, LogOut, Menu, MoreHorizontal, Search, Settings, Smartphone, Users, X, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { Activity, AudioLines, ChartNoAxesCombined, Mic2, ChartNoAxesColumn, ListTodo, WandSparkles, Gauge, ChevronLeft, ChevronRight, Download, LayoutDashboard, Library, LogOut, Menu, MoreHorizontal, Search, Settings, Keyboard, Smartphone, Users, X, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import YimzoMiniPlayer from './YimzoMiniPlayer';
 
 interface InstallPromptEvent extends Event { prompt: () => Promise<void>; userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>; }
@@ -28,6 +28,7 @@ export default function YimzoShell({ user, onLogout, installPromptEvent, onInsta
     try { return window.localStorage.getItem('yimzo_sidebar_collapsed') === 'true'; } catch { return false; }
   });
   const [downloadOverlayOpen, setDownloadOverlayOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [downloadJobs, setDownloadJobs] = useState<QueueJob[]>([]);
   const [downloadError, setDownloadError] = useState('');
   const [globalSearch, setGlobalSearch] = useState('');
@@ -113,6 +114,7 @@ export default function YimzoShell({ user, onLogout, installPromptEvent, onInsta
             <Search className="pointer-events-none absolute left-3 h-4 w-4 text-zinc-500" />
             <input value={globalSearch} onChange={(event) => setGlobalSearch(event.target.value)} aria-label="Search music catalogue" placeholder="Search songs, artists, albums…" className="h-10 w-full rounded-xl border border-white/[0.08] bg-white/[0.035] pl-9 pr-3 text-xs text-zinc-100 outline-none transition placeholder:text-zinc-600 focus:border-[var(--yimzo-accent-border)] focus:bg-white/[0.055]" />
           </form>
+          <button type="button" onClick={() => setShortcutsOpen(true)} aria-label="Keyboard shortcuts" title="Keyboard shortcuts" className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/[0.08] text-zinc-500 transition hover:bg-white/[0.05] hover:text-white lg:inline-flex"><Keyboard className="h-4 w-4"/></button>
           <div className="relative">
             <button type="button" onClick={() => setDownloadOverlayOpen((open) => !open)} aria-expanded={downloadOverlayOpen} aria-label="Open download panel" className="inline-flex h-10 shrink-0 items-center gap-2 rounded-xl border border-white/[0.09] bg-white/[0.04] px-3 text-xs font-semibold text-zinc-200 transition hover:border-[var(--yimzo-accent-border)] hover:bg-[var(--yimzo-accent-soft)]">
               <Download className="h-4 w-4 text-[var(--yimzo-accent)]" /><span className="hidden sm:inline">Downloads</span>
@@ -133,6 +135,7 @@ export default function YimzoShell({ user, onLogout, installPromptEvent, onInsta
             </div>}
           </div>
         </header>
+        {shortcutsOpen && <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts" onMouseDown={(event) => { if (event.target === event.currentTarget) setShortcutsOpen(false); }}><section className="w-full max-w-lg rounded-2xl border border-white/10 bg-[#17191e] p-5 shadow-2xl"><div className="flex items-center justify-between"><div><h2 className="text-base font-bold text-white">Keyboard shortcuts</h2><p className="mt-1 text-xs text-zinc-500">Quick navigation and playback controls</p></div><button type="button" onClick={() => setShortcutsOpen(false)} className="rounded-lg px-2 py-1 text-xs text-zinc-500 hover:bg-white/[0.06] hover:text-white">Close</button></div><div className="mt-4 divide-y divide-white/[0.06]">{[['/','Go to Home'],['S','Focus search'],['Space','Play or pause'],['← / →','Seek backward or forward'],['N','Next track'],['P','Previous track'],['L','Toggle lyrics'],['Esc','Close current overlay']].map(([key,label])=><div key={key} className="flex items-center justify-between gap-3 py-3"><span className="text-xs text-zinc-300">{label}</span><kbd className="rounded-md border border-white/[0.1] bg-white/[0.04] px-2 py-1 text-[11px] font-semibold text-zinc-400">{key}</kbd></div>)}</div></section></div>}
         <main className="min-h-0 flex-1 overflow-y-auto pb-2"><div className="mx-auto min-h-full w-full max-w-[1680px] px-4 py-6 pb-5 sm:px-6 sm:py-8 lg:px-10"><Suspense fallback={<div className="flex min-h-64 items-center justify-center text-sm text-zinc-400" role="status" aria-live="polite">Loading page...</div>}><Outlet context={{ user }} /></Suspense></div></main>
         <div className="sticky bottom-[calc(56px+env(safe-area-inset-bottom))] z-40 shrink-0 md:bottom-0"><YimzoMiniPlayer /></div>
         <nav aria-label="Mobile navigation" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-white/[0.08] bg-[#101115]/95 px-2 pb-[env(safe-area-inset-bottom)] pt-1.5 backdrop-blur-xl md:hidden">
