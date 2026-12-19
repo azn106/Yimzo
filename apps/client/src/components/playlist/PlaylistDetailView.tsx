@@ -368,7 +368,9 @@ export default function PlaylistDetailView({
       albumId: s.albumId,
       duration: s.duration,
       hasArtwork: s.hasArtwork,
-      variant: s.variant,
+      hasInstrumental: s.hasInstrumental,
+      hasVocal: s.hasVocal,
+      variant: s.variant === 'instrumental' || s.variant === 'vocal' ? s.variant : 'original',
     }));
     playJukeboxSong(formatted, formattedList, playableIndex >= 0 ? playableIndex : 0);
   };
