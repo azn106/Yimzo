@@ -6,7 +6,7 @@ export function CollectionDetailPage(){
  const p=useParams();const location=useLocation();const [params]=useSearchParams();
  const kind=location.pathname.includes('/artist')?'Artist':location.pathname.includes('/album')?'Album':'Playlist';
  const name=kind==='Artist'?params.get('name')||p.id||'Artist':kind==='Album'?params.get('title')||p.id||'Album':params.get('name')||p.id||'Playlist';
- const [tab,setTab]=useState('Tracks');const [filter,setFilter]=useState('');const [moreOpen,setMoreOpen]=useState(false);\n const [editingMetadata,setEditingMetadata]=useState(false);const [completing,setCompleting]=useState(false);const [editorTitle,setEditorTitle]=useState('');const [editorArtist,setEditorArtist]=useState('');const [editorYear,setEditorYear]=useState('');
+ const [tab,setTab]=useState('Tracks');const [filter,setFilter]=useState('');const [moreOpen,setMoreOpen]=useState(false);\n const [editingMetadata,setEditingMetadata]=useState(false);const [completing,setCompleting]=useState(false);const [editorTitle,setEditorTitle]=useState(name);const [editorArtist,setEditorArtist]=useState(params.get('artist')||'');const [editorYear,setEditorYear]=useState(params.get('year')||'');
  const artist=kind==='Artist';
  const tabs=artist?['Tracks','Albums','Top songs','Related','Bio','Links']:kind==='Album'?['Tracks','More by artist']:['Tracks','About'];
  if(kind==='Album'){
