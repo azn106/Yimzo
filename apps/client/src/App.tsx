@@ -209,8 +209,8 @@ export default function App() {
                   <Route path="/" element={<Layout experience={appExperience} />}>
                     <Route index element={rootPage} />
                     <Route path="discover" element={appExperience === 'yimly' ? <Library /> : appExperience === 'yimzo' ? <DiscoveryCatalogue /> : <Navigate to="/" replace />} />
-                    <Route path="artist/:id" element={appExperience === 'yimly' ? <Library /> : <Navigate to="/" replace />} />
-                    <Route path="artist/:provider/:externalId" element={appExperience === 'yimly' ? <Library /> : <Navigate to="/" replace />} />
+                    <Route path="artist/:id" element={appExperience === 'yimly' ? <Library /> : appExperience === 'yimzo' ? <CollectionDetailPage /> : <Navigate to="/" replace />} />
+                    <Route path="artist/:provider/:externalId" element={appExperience === 'yimly' ? <Library /> : appExperience === 'yimzo' ? <CollectionDetailPage /> : <Navigate to="/" replace />} />
                     <Route path="album/:id" element={appExperience === 'yimly' ? <Library /> : <Navigate to="/" replace />} />
                     <Route path="album/:provider/:externalId" element={appExperience === 'yimly' ? <Library /> : <Navigate to="/" replace />} />
                     <Route path="playlist/:id" element={appExperience === 'yimly' ? <Library /> : <Navigate to="/" replace />} />
