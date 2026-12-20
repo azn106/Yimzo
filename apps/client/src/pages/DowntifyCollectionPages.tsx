@@ -37,7 +37,7 @@ export function CollectionDetailPage(){
   const isAdmin=Boolean((location.state as any)?.isAdmin);
   const albumHiddenBy=(location.state as any)?.albumHiddenBy;
   const playlistMenuItems=Array.isArray((location.state as any)?.playlistMenuItems)?(location.state as any).playlistMenuItems:[];
-  const menuItems:Array<{label?:string;icon?:any;divider?:boolean;danger?:boolean;hidden?:boolean;action?:()=>void}>=[
+  const menuItems:Array<{label?:string;icon?:any;divider?:boolean;danger?:boolean;hidden?:boolean;heading?:string;icon?:any;action?:()=>void}>=[
    {label:'Play next',icon:Play},
    ...(playlistMenuItems.length?[{divider:true},...playlistMenuItems,{divider:true}]:[]),
    {label:'Download album as ZIP',icon:Archive},
@@ -67,7 +67,7 @@ export function CollectionDetailPage(){
        <button type="button" onClick={()=>{setSelectedMetadata([]);setMetadataError('');const propsByField:Record<string,string>={album_artist:"albumArtist",track_number:"trackNumber",release_date:"releaseDate"};const values=Object.fromEntries(metadataFields.filter(field=>!field.single||albumTracks.length===1).map(field=>{const prop=propsByField[field.key]||field.key;const first=albumTracks[0]?.[prop]??"";const same=albumTracks.every((track:any)=>(track[prop]??"")===first);return [field.key,same?(field.boolean?String(Boolean(first)):String(first)):""]}));setMetadataValues(values);setEditingMetadata(true)}} className="flex h-10 items-center rounded-full px-3 text-xs font-semibold text-zinc-300 transition-colors hover:bg-white/[0.07]">Edit metadata</button>
        <div className="relative">
         <button type="button" onClick={()=>setMenuOpen(v=>!v)} aria-expanded={menuOpen} aria-label="More album actions" className="flex size-10 items-center justify-center rounded-full border border-white/[0.12] text-zinc-200 hover:bg-white/[0.07]"><MoreHorizontal size={19}/></button>
-        {menuOpen&&<div role="menu" className="absolute right-0 top-12 z-30 min-w-56 overflow-hidden rounded-xl border border-white/[0.1] bg-[#1b1d21] p-1 shadow-2xl">{menuItems.filter(item=>!item.hidden).map((item,index)=>item.divider?<div key={"divider-"+index} className="my-1 border-t border-white/[0.08]"/>:(()=>{const Icon=item.icon;return <button key={item.label} type="button" role="menuitem" onClick={()=>{setMenuOpen(false);item.action?.()}} className={'flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-xs transition-colors hover:bg-white/[0.07] '+(item.danger?'text-rose-400':'text-zinc-200')}><Icon size={15}/>{item.label}</button>})())}</div>}
+        {menuOpen&&<div role="menu" className="absolute right-0 top-12 z-30 min-w-56 overflow-hidden rounded-xl border border-white/[0.1] bg-[#1b1d21] p-1 shadow-2xl">{menuItems.filter(item=>!item.hidden).map((item,index)=>item.divider?<div key={"divider-"+index} className="my-1 border-t border-white/[0.08]"/>:item.heading?<p key={"heading-"+index} className="px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-zinc-500">{item.heading}</p>:(()=>{const Icon=typeof item.icon==='function'?item.icon:Plus;return <button key={item.label||index} type="button" role="menuitem" onClick={()=>{setMenuOpen(false);item.action?.()}} className={'flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-xs transition-colors hover:bg-white/[0.07] '+(item.danger?'text-rose-400':'text-zinc-200')}><Icon size={15}/>{item.label}</button>})())}</div>}
        </div>
       </div>
      </div>
