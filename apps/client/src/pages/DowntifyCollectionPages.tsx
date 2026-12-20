@@ -11,7 +11,6 @@ export function CollectionDetailPage(){
  const tabs=artist?['Tracks','Albums','Top songs','Related','Bio','Links']:kind==='Album'?['Tracks','More by artist']:['Tracks','About'];
  if(kind==='Album'){
   const albumArtist=params.get('artist')||'';
-  const facts=['— tracks','— min','—'];
   return <main className="mx-auto flex max-w-[1680px] flex-col gap-8 pb-28">
    <header className="relative isolate flex min-h-[300px] flex-col justify-end overflow-hidden sm:min-h-[380px] lg:min-h-[440px]">
     <div className="absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_top_left,rgba(236,72,153,.22),transparent_58%),linear-gradient(180deg,rgba(11,12,14,.08),#0b0c0e_94%)]" aria-hidden="true"/>
@@ -20,7 +19,7 @@ export function CollectionDetailPage(){
      <div className="flex min-w-0 flex-col gap-3 max-md:items-center max-md:text-center">
       <span className="text-[11px] font-bold uppercase tracking-[.16em] text-zinc-400">Album</span>
       <h1 className="line-clamp-2 break-words text-4xl font-bold leading-[1.05] tracking-tight text-white sm:text-5xl xl:text-[64px]">{name}</h1>
-      <p className="text-[15px] text-zinc-400">{albumArtist||'Album artist'} <span className="text-zinc-600">·</span> {facts.join(' · ')}</p>
+      <p className="text-[15px] text-zinc-400">{albumArtist?<Link to={'/artist/'+encodeURIComponent(albumArtist)} className="font-semibold text-zinc-200 hover:underline">{albumArtist}</Link>:null}</p>
       <div className="mt-3 flex flex-wrap items-center gap-2.5 max-md:justify-center">
        <button type="button" className="flex size-14 shrink-0 items-center justify-center rounded-full bg-[var(--yimzo-accent)] text-black shadow-lg transition-transform hover:scale-105" aria-label="Play album"><Play size={20} fill="currentColor"/></button>
        <button type="button" className="flex size-10 items-center justify-center rounded-full border border-white/[0.12] text-zinc-200 transition-colors hover:bg-white/[0.07]" aria-label="Shuffle album"><Shuffle size={17}/></button>
@@ -35,11 +34,8 @@ export function CollectionDetailPage(){
     </div>
    </header>
    <section className="mx-auto w-full max-w-[1680px] px-4 sm:px-6 lg:px-10">
-    <div className="grid h-9 grid-cols-[42px_minmax(0,1fr)_minmax(100px,.7fr)_76px] items-center gap-3 border-b border-white/[0.09] px-3 text-[11px] font-semibold uppercase tracking-[.06em] text-zinc-500">
-     <span className="text-center">#</span><span>Title</span><span className="max-md:hidden">Format</span><span className="text-right"><span className="sr-only">Duration</span>◷</span>
-    </div>
-    <div className="flex min-h-36 flex-col items-center justify-center gap-2 py-8 text-center">
-     <Disc3 size={22} className="text-zinc-600"/><p className="text-xs text-zinc-500">Album tracks will appear here</p>
+    <div className="grid h-9 grid-cols-[42px_minmax(0,1fr)_minmax(90px,.65fr)_minmax(100px,.7fr)_76px] items-center gap-3 border-b border-white/[0.09] px-3 text-[11px] font-semibold uppercase tracking-[.06em] text-zinc-500">
+     <span className="text-center">#</span><span>Title</span><span className="max-xl:hidden">Format</span><span className="max-xl:hidden">Release date</span><span className="text-right"><span className="sr-only">Duration</span>◷</span>
     </div>
    </section>
    <section className="mx-auto w-full max-w-[1680px] px-4 sm:px-6 lg:px-10">
