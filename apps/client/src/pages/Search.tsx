@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   AlertCircle, Clock3, Disc3, Music2, Search as SearchIcon, Sparkles, Users, X,
@@ -12,8 +12,8 @@ const filters: Array<{ id: Filter; label: string }> = [
 ];
 const tips = [
   { icon: Music2, title: 'Find songs', body: 'Search by track title, artist, album or a line you remember from the song.', tone: 'bg-[var(--yimzo-accent)]/10 text-[var(--yimzo-accent)]' },
-  { icon: Disc3, title: 'Explore albums', body: 'Find albums and browse their track listings, release details and artwork.', tone: 'bg-sky-400/10 text-sky-300' },
-  { icon: Users, title: 'Discover artists', body: 'Find artists and explore their releases, popular tracks and related music.', tone: 'bg-violet-400/10 text-violet-300' },
+  { icon: Disc3, title: 'Explore albums', body: 'Find albums and browse their track listings, release details and artwork.', tone: 'bg-[var(--yimzo-accent)]/10 text-[var(--yimzo-accent)]' },
+  { icon: Users, title: 'Discover artists', body: 'Find artists and explore their releases, popular tracks and related music.', tone: 'bg-[var(--yimzo-accent)]/10 text-[var(--yimzo-accent)]' },
 ];
 
 function SearchBox({ value, onChange, onSubmit, compact = false }: {
@@ -67,7 +67,6 @@ export default function SearchPage() {
       navigate('/search/' + encodeURIComponent(value));
     }
   };
-  const visibleFilters = useMemo(() => filters, []);
 
   return <main className="mx-auto flex w-full max-w-[1680px] flex-col gap-8 px-4 pb-28 pt-6 sm:px-6 md:pt-8 lg:px-10" data-page="search">
     {!normalized ? <>
@@ -96,7 +95,7 @@ export default function SearchPage() {
         <div><p className="text-[10px] font-bold uppercase tracking-[.18em] text-[var(--yimzo-accent)]">Search results</p><h1 className="mt-1 break-words text-2xl font-bold tracking-tight text-white sm:text-3xl">Results for “{normalized}”</h1><p className="mt-1 text-sm text-zinc-500">Browse matching songs, albums, artists and videos.</p></div>
         <SearchBox value={term} onChange={setTerm} onSubmit={submit} compact />
         <div className="flex gap-2 overflow-x-auto border-b border-white/[0.08] pb-3" role="group" aria-label="Filter results">
-          {visibleFilters.map(item => <button key={item.id} type="button" aria-pressed={filter === item.id} onClick={() => setFilter(item.id)} className={'shrink-0 rounded-full px-4 py-2 text-xs font-semibold transition-colors ' + (filter === item.id ? 'bg-[var(--yimzo-accent)] text-black' : 'bg-white/[0.055] text-zinc-400 hover:bg-white/[0.09] hover:text-white')}>{item.label}{item.id !== 'all' && <span className={'ml-2 ' + (filter === item.id ? 'text-black/60' : 'text-zinc-600')}>—</span>}</button>)}
+          {filters.map(item => <button key={item.id} type="button" aria-pressed={filter === item.id} onClick={() => setFilter(item.id)} className={'shrink-0 rounded-full px-4 py-2 text-xs font-semibold transition-colors ' + (filter === item.id ? 'bg-[var(--yimzo-accent)] text-black' : 'bg-white/[0.055] text-zinc-400 hover:bg-white/[0.09] hover:text-white')}>{item.label}{item.id !== 'all' && <span className={'ml-2 ' + (filter === item.id ? 'text-black/60' : 'text-zinc-600')}>—</span>}</button>)}
         </div>
       </header>
       <div className="flex flex-col gap-8">
