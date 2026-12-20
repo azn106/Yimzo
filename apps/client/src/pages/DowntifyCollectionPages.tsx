@@ -6,7 +6,8 @@ export function CollectionDetailPage(){
  const p=useParams();const location=useLocation();const [params]=useSearchParams();
  const kind=location.pathname.includes('/artist')?'Artist':location.pathname.includes('/album')?'Album':'Playlist';
  const name=kind==='Artist'?params.get('name')||p.id||'Artist':kind==='Album'?params.get('title')||p.id||'Album':params.get('name')||p.id||'Playlist';
- const [tab,setTab]=useState('Tracks');const [filter,setFilter]=useState('');const [moreOpen,setMoreOpen]=useState(false);\n const [editingMetadata,setEditingMetadata]=useState(false);const [completing,setCompleting]=useState(false);const [editorTitle,setEditorTitle]=useState(name);const [editorArtist,setEditorArtist]=useState(params.get('artist')||'');const [editorYear,setEditorYear]=useState(params.get('year')||'');
+ const [tab,setTab]=useState('Tracks');const [filter,setFilter]=useState('');const [moreOpen,setMoreOpen]=useState(false);
+ const [editingMetadata,setEditingMetadata]=useState(false);const [completing,setCompleting]=useState(false);const [editorTitle,setEditorTitle]=useState(name);const [editorArtist,setEditorArtist]=useState(params.get('artist')||'');const [editorYear,setEditorYear]=useState(params.get('year')||'');
  const artist=kind==='Artist';
  const tabs=artist?['Tracks','Albums','Top songs','Related','Bio','Links']:kind==='Album'?['Tracks','More by artist']:['Tracks','About'];
  if(kind==='Album'){
@@ -14,15 +15,10 @@ export function CollectionDetailPage(){
   const cover=params.get('cover')||'';
   const year=params.get('year')||'';
   const releaseDate=params.get('releaseDate')||'';
-  const [editingMetadata,setEditingMetadata]=useState(false);
-  const [completing,setCompleting]=useState(false);
-
-  const [editorTitle,setEditorTitle]=useState(name);
-  const [editorArtist,setEditorArtist]=useState(albumArtist);
-  const [editorYear,setEditorYear]=useState(year);
+  const menuOpen=moreOpen;
+  const setMenuOpen=setMoreOpen;
   const menuItems=[
    {label:'Play next',icon:'play'},
-   {label:'Add to playlist',icon:'list-plus'},
    {label:'Download album as ZIP',icon:'archive'},
    {label:'Buy album',icon:'tag'},
    {label:'Complete album',icon:'download',action:()=>setCompleting(true)},
