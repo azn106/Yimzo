@@ -53,11 +53,11 @@ export function CollectionDetailPage(){
     </div>
    </header>
    <section className="mx-auto w-full max-w-[1680px] px-4 sm:px-6 lg:px-10" role="table" aria-label="Album tracks">
-    <div role="row" className="grid h-9 grid-cols-[32px_minmax(0,1fr)_72px_120px_64px_28px] items-center gap-3 border-b border-white/[0.09] px-3 text-[11px] font-semibold tracking-[.06em] text-zinc-500 uppercase max-md:hidden">
+    <div role="row" className="grid h-9 grid-cols-[minmax(0,1fr)_28px] md:grid-cols-[32px_minmax(0,1fr)_64px_28px] xl:grid-cols-[32px_minmax(0,1fr)_72px_120px_64px_28px] items-center gap-3 border-b border-white/[0.09] px-3 text-[11px] font-semibold tracking-[.06em] text-zinc-500 uppercase max-md:hidden">
      <span role="columnheader" className="text-center">#</span><span role="columnheader">Title</span><span role="columnheader" className="max-xl:hidden">Format</span><span role="columnheader" className="max-xl:hidden">Release date</span><span role="columnheader" className="text-right"><Clock3 size={14} className="inline"/></span><span/>
     </div>
     {albumTracks.map((track:any,index:number)=><div key={track.id||track.file||index} role="row" className="group grid h-14 grid-cols-[32px_minmax(0,1fr)_72px_120px_64px_28px] items-center gap-3 rounded-[10px] px-3 transition-colors hover:bg-white/[0.045]">
-     <span role="cell" className="flex items-center justify-center text-[13px] text-zinc-500"><span className="group-hover:hidden">{track.trackNumber||index+1}</span><Play size={14} className="hidden group-hover:block"/></span>
+     <span role="cell" className="max-md:hidden flex items-center justify-center text-[13px] text-zinc-500"><span className="group-hover:hidden">{track.trackNumber||index+1}</span><Play size={14} className="hidden group-hover:block"/></span>
      <div role="cell" className="min-w-0"><p className="truncate text-sm font-semibold text-white">{track.title}</p><p className="truncate text-[13px] text-zinc-500">{track.artist||albumArtist}</p></div>
      <span role="cell" className="max-xl:hidden"><span className="rounded-[5px] border border-white/10 px-1.5 py-0.5 text-[11px] font-semibold text-zinc-400">{track.format||''}</span></span>
      <span role="cell" className="truncate text-[13px] text-zinc-500 max-xl:hidden">{track.releaseDate||''}</span>
