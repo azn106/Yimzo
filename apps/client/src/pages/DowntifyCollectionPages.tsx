@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useLocation, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, ChevronLeft, ChevronRight, Archive, Clock3, Disc3, Download, EyeOff, Heart, MoreHorizontal, Play, Plus, Search, Shuffle, Tag, Trash2, UserRound, Users, Music2, X } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, ChevronRight, Archive, Clock3, Disc3, Download, EyeOff, Heart, MoreHorizontal, Pause, Play, Plus, Search, Shuffle, Tag, Trash2, UserRound, Users, Music2, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 export function CollectionDetailPage(){
  const p=useParams();const location=useLocation();const [params]=useSearchParams();
@@ -57,7 +57,7 @@ export function CollectionDetailPage(){
       <h1 className="line-clamp-2 break-words text-4xl font-bold leading-[1.05] tracking-tight text-white sm:text-5xl xl:text-[64px]">{name}</h1>
       <p className="text-[15px] text-zinc-400">{albumArtist?(isCompilation?<span className="font-semibold text-zinc-200">{albumArtist}</span>:<Link to={'/artist/'+encodeURIComponent(albumArtist)} className="font-semibold text-zinc-200 hover:underline">{albumArtist}</Link>):null}{facts.map((fact:string)=><span key={fact}> · {fact}</span>)}{releaseDate&&!facts.length?<span> · {releaseDate}</span>:null}</p>
       <div className="mt-3 flex flex-wrap items-center gap-2.5 max-md:justify-center">
-       <button type="button" aria-label={albumPlaying?"Pause album":"Play album"} onClick={()=>setAlbumPlaying(value=>!value)} className="flex size-14 shrink-0 items-center justify-center rounded-full bg-[var(--yimzo-accent)] text-black shadow-lg transition-transform hover:scale-105 active:scale-95"><Play size={20} fill="currentColor"/></button>
+       <button type="button" aria-label={albumPlaying?"Pause album":"Play album"} onClick={()=>setAlbumPlaying(value=>!value)} className="flex size-14 shrink-0 items-center justify-center rounded-full bg-[var(--yimzo-accent)] text-black shadow-lg transition-transform hover:scale-105 active:scale-95">{albumPlaying?<Pause size={20} fill="currentColor"/>:<Play size={20} fill="currentColor"/>}</button>
        <button type="button" aria-label="Shuffle album" className="flex size-10 items-center justify-center rounded-full border border-white/[0.12] text-zinc-200 transition-colors hover:bg-white/[0.07]"><Shuffle size={17}/></button>
        <button type="button" className="flex h-10 items-center gap-2 rounded-full px-3 text-xs font-semibold text-zinc-300 transition-colors hover:bg-white/[0.07]"><Plus size={15}/>Add to queue</button>
        <button type="button" onClick={()=>{setSelectedMetadata([]);setMetadataValues({});setMetadataError('');setEditingMetadata(true)}} className="flex h-10 items-center rounded-full px-3 text-xs font-semibold text-zinc-300 transition-colors hover:bg-white/[0.07]">Edit metadata</button>
@@ -96,7 +96,7 @@ export function CollectionDetailPage(){
      </div>}</span>
     </div>)}
    </section>
-   {moreByArtist.length>0&&<section className="mx-auto mt-4 flex w-full max-w-[1680px] flex-col gap-4 px-4 sm:px-6 lg:px-10">
+   {moreByArtist.length>0&&<section className="mx-auto mt-12 flex w-full max-w-[1680px] flex-col gap-4 px-4 sm:px-6 lg:px-10">
     <div className="flex items-baseline justify-between"><h2 className="text-xl font-semibold text-white">More by {albumArtist}</h2><Link to={'/artist/'+encodeURIComponent(albumArtist)} className="text-[13px] font-semibold text-zinc-500 hover:text-white">See all</Link></div>
     <div className="grid grid-cols-2 gap-x-5 gap-y-7 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 2xl:grid-cols-6">
      {moreByArtist.slice(0,6).map((other:any,index:number)=><article key={other.id||other.title||index} className="group relative flex min-w-0 flex-col gap-2.5"><Link to={'/library/album?artist='+encodeURIComponent(other.artist||albumArtist)+'&title='+encodeURIComponent(other.title||'')} className="block aspect-square overflow-hidden rounded-xl bg-[#17191c]">{other.cover?<img src={other.cover} alt={other.title||''} className="size-full object-cover transition-transform group-hover:scale-[1.03]"/>:<div className="grid size-full place-items-center text-[var(--yimzo-accent)]"><Disc3 size={42}/></div>}</Link><button type="button" aria-label={"Play "+other.title} className="absolute right-3 bottom-[4.25rem] grid size-11 place-items-center rounded-full bg-[var(--yimzo-accent)] text-black opacity-0 shadow-lg transition-all hover:scale-105 group-hover:opacity-100"><Play size={16} fill="currentColor"/></button><Link to={'/library/album?artist='+encodeURIComponent(other.artist||albumArtist)+'&title='+encodeURIComponent(other.title||'')} className="min-w-0"><span className="block truncate text-sm font-semibold text-white">{other.title}</span><span className="block truncate text-[13px] text-zinc-500">{other.year||''}</span></Link></article>)}
