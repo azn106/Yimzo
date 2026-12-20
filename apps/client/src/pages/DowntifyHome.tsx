@@ -32,7 +32,7 @@ export default function DowntifyHome() {
     const hour = new Date().getHours();
     return hour < 5 ? 'Good night' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
   }, []);
-  const link = /^(https?:\\/\\/)?(open\\.spotify\\.com|music\\.youtube\\.com|deezer\\.com|soundcloud\\.com)/i.test(text.trim());
+  const link = /^(https?:\/\/)?(open\.spotify\.com|music\.youtube\.com|deezer\.com|soundcloud\.com)/i.test(text.trim());
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
     if (!text.trim()) return;
