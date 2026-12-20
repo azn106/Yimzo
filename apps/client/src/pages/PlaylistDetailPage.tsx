@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
-import { ArrowLeft, ArrowUpDown, Check, Clock3, Disc3, Download, GripVertical, Heart, ListMusic, MoreHorizontal, Pause, Play, Plus, Search, Shuffle, SlidersHorizontal, Users, X } from 'lucide-react';
+import { ArrowUpDown, Clock3, Disc3, Download, GripVertical, Heart, ListMusic, MoreHorizontal, Pause, Play, Plus, Search, Shuffle, X } from 'lucide-react';
 
 type PlaylistTrack = {
   id?: string | number;
