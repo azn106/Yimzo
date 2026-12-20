@@ -43,7 +43,8 @@ export default function PlaylistDetailPage() {
   const [reordering, setReordering] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [showAddSongs, setShowAddSongs] = useState(false);
-  const [showDescription, setShowDescription] = useState(false);\n  const [showShare, setShowShare] = useState(false);
+  const [showDescription, setShowDescription] = useState(false);
+  const [showShare, setShowShare] = useState(false);
   const [showDiagnostics, setShowDiagnostics] = useState(false);
   const [showHidden, setShowHidden] = useState(false);
   const loaded = state.loaded !== false;
