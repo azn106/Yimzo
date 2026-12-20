@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useLocation, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, ChevronLeft, ChevronRight, Disc3, Heart, MoreHorizontal, Play, Plus, Search, Shuffle, UserRound, Users, Music2 } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, ChevronRight, Clock3, Disc3, Heart, MoreHorizontal, Play, Plus, Search, Shuffle, UserRound, Users, Music2, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 export function CollectionDetailPage(){
  const p=useParams();const location=useLocation();const [params]=useSearchParams();
@@ -11,34 +11,56 @@ export function CollectionDetailPage(){
  const tabs=artist?['Tracks','Albums','Top songs','Related','Bio','Links']:kind==='Album'?['Tracks','More by artist']:['Tracks','About'];
  if(kind==='Album'){
   const albumArtist=params.get('artist')||'';
+  const cover=params.get('cover')||'';
+  const year=params.get('year')||'';
+  const releaseDate=params.get('releaseDate')||'';
+  const [editingMetadata,setEditingMetadata]=useState(false);
+  const [completing,setCompleting]=useState(false);
+  const [menuOpen,setMenuOpen]=useState(false);
+  const [editorTitle,setEditorTitle]=useState(name);
+  const [editorArtist,setEditorArtist]=useState(albumArtist);
+  const [editorYear,setEditorYear]=useState(year);
+  const menuItems=[
+   {label:'Play next',icon:'play'},
+   {label:'Add to playlist',icon:'list-plus'},
+   {label:'Download album as ZIP',icon:'archive'},
+   {label:'Buy album',icon:'tag'},
+   {label:'Complete album',icon:'download',action:()=>setCompleting(true)},
+   {label:'Search for more',icon:'search'},
+   {label:'Delete album',icon:'trash',danger:true}
+  ];
   return <main className="mx-auto flex max-w-[1680px] flex-col gap-8 pb-28">
    <header className="relative isolate flex min-h-[300px] flex-col justify-end overflow-hidden sm:min-h-[380px] lg:min-h-[440px]">
-    <div className="absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_top_left,rgba(236,72,153,.22),transparent_58%),linear-gradient(180deg,rgba(11,12,14,.08),#0b0c0e_94%)]" aria-hidden="true"/>
-    <div className="mx-auto flex w-full max-w-[1680px] flex-col gap-6 px-4 pt-6 pb-6 sm:px-6 md:flex-row md:items-end md:gap-8 md:pt-10 lg:px-10">
-     <div className="grid size-48 shrink-0 place-items-center self-center overflow-hidden rounded-2xl border border-white/[0.08] bg-[#17191c] text-[var(--yimzo-accent)] shadow-2xl sm:size-56 md:self-auto lg:size-[232px]"><Disc3 size={64}/></div>
+    {cover?<img src={cover} alt="" className="absolute inset-0 -z-20 size-full object-cover object-[center_20%]"/>:null}
+    <div className="absolute inset-0 -z-10" aria-hidden="true" style={{background:cover?'linear-gradient(180deg,rgba(11,12,14,.05) 0%,rgba(11,12,14,.55) 65%,rgba(11,12,14,.92) 100%)':'linear-gradient(180deg,rgba(236,72,153,.20) 0%,transparent 100%)'}}/>
+    <div className="mr-auto flex w-full max-w-[1680px] flex-col gap-6 px-4 pt-6 pb-6 sm:px-6 md:flex-row md:items-end md:gap-8 md:pt-10 lg:px-10">
+     <div className="relative size-48 shrink-0 self-center overflow-hidden rounded-2xl border border-white/[0.08] bg-[#17191c] shadow-[0_24px_60px_rgba(0,0,0,.45)] sm:size-56 md:self-auto lg:size-[232px]">
+      {cover?<img src={cover} alt={name} className="size-full object-cover"/>:<div className="grid size-full place-items-center text-[var(--yimzo-accent)]"><Disc3 size={64}/></div>}
+     </div>
      <div className="flex min-w-0 flex-col gap-3 max-md:items-center max-md:text-center">
-      <span className="text-[11px] font-bold uppercase tracking-[.16em] text-zinc-400">Album</span>
+      <span className="text-[11px] font-bold uppercase tracking-[.16em] text-zinc-400">Album{year? ' · '+year:''}</span>
       <h1 className="line-clamp-2 break-words text-4xl font-bold leading-[1.05] tracking-tight text-white sm:text-5xl xl:text-[64px]">{name}</h1>
-      <p className="text-[15px] text-zinc-400">{albumArtist?<Link to={'/artist/'+encodeURIComponent(albumArtist)} className="font-semibold text-zinc-200 hover:underline">{albumArtist}</Link>:null}</p>
+      <p className="text-[15px] text-zinc-400">{albumArtist?<Link to={'/artist/'+encodeURIComponent(albumArtist)} className="font-semibold text-zinc-200 hover:underline">{albumArtist}</Link>:null}{releaseDate?<span> · {releaseDate}</span>:null}</p>
       <div className="mt-3 flex flex-wrap items-center gap-2.5 max-md:justify-center">
-       <button type="button" className="flex size-14 shrink-0 items-center justify-center rounded-full bg-[var(--yimzo-accent)] text-black shadow-lg transition-transform hover:scale-105" aria-label="Play album"><Play size={20} fill="currentColor"/></button>
-       <button type="button" className="flex size-10 items-center justify-center rounded-full border border-white/[0.12] text-zinc-200 transition-colors hover:bg-white/[0.07]" aria-label="Shuffle album"><Shuffle size={17}/></button>
+       <button type="button" aria-label="Play album" className="flex size-14 shrink-0 items-center justify-center rounded-full bg-[var(--yimzo-accent)] text-black shadow-lg transition-transform hover:scale-105 active:scale-95"><Play size={20} fill="currentColor"/></button>
+       <button type="button" aria-label="Shuffle album" className="flex size-10 items-center justify-center rounded-full border border-white/[0.12] text-zinc-200 transition-colors hover:bg-white/[0.07]"><Shuffle size={17}/></button>
        <button type="button" className="flex h-10 items-center gap-2 rounded-full px-3 text-xs font-semibold text-zinc-300 transition-colors hover:bg-white/[0.07]"><Plus size={15}/>Add to queue</button>
-       <button type="button" className="flex h-10 items-center rounded-full px-3 text-xs font-semibold text-zinc-300 transition-colors hover:bg-white/[0.07]">Edit metadata</button>
+       <button type="button" onClick={()=>setEditingMetadata(true)} className="flex h-10 items-center rounded-full px-3 text-xs font-semibold text-zinc-300 transition-colors hover:bg-white/[0.07]">Edit metadata</button>
        <div className="relative">
-        <button type="button" onClick={()=>setMoreOpen(v=>!v)} aria-expanded={moreOpen} aria-label="More album actions" className="flex size-10 items-center justify-center rounded-full border border-white/[0.12] text-zinc-200 hover:bg-white/[0.07]"><MoreHorizontal size={19}/></button>
-        {moreOpen&&<div className="absolute right-0 top-12 z-20 min-w-52 overflow-hidden rounded-xl border border-white/[0.1] bg-[#1b1d21] p-1 shadow-2xl">{['Play next','Download album as ZIP','Buy album','Complete album','Search for more','Delete album'].map(item=><button key={item} type="button" onClick={()=>setMoreOpen(false)} className={'block w-full rounded-lg px-3 py-2.5 text-left text-xs transition-colors hover:bg-white/[0.07] '+(item==='Delete album'?'text-rose-400':'text-zinc-200')}>{item}</button>)}</div>}
+        <button type="button" onClick={()=>setMenuOpen(v=>!v)} aria-expanded={menuOpen} aria-label="More album actions" className="flex size-10 items-center justify-center rounded-full border border-white/[0.12] text-zinc-200 hover:bg-white/[0.07]"><MoreHorizontal size={19}/></button>
+        {menuOpen&&<div role="menu" className="absolute right-0 top-12 z-30 min-w-56 overflow-hidden rounded-xl border border-white/[0.1] bg-[#1b1d21] p-1 shadow-2xl">{menuItems.map((item,index)=><button key={item.label} type="button" role="menuitem" onClick={()=>{setMenuOpen(false);item.action?.()}} className={'flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-xs transition-colors hover:bg-white/[0.07] '+(item.danger?'text-rose-400':'text-zinc-200')}>{item.label}</button>)}</div>}
        </div>
       </div>
      </div>
     </div>
    </header>
-   <section className="mx-auto w-full max-w-[1680px] px-4 sm:px-6 lg:px-10">
-    <div className="grid h-9 grid-cols-[42px_minmax(0,1fr)_minmax(90px,.65fr)_minmax(100px,.7fr)_76px] items-center gap-3 border-b border-white/[0.09] px-3 text-[11px] font-semibold uppercase tracking-[.06em] text-zinc-500">
-     <span className="text-center">#</span><span>Title</span><span className="max-xl:hidden">Format</span><span className="max-xl:hidden">Release date</span><span className="text-right"><span className="sr-only">Duration</span>◷</span>
+   <section className="mx-auto w-full max-w-[1680px] px-4 sm:px-6 lg:px-10" role="table" aria-label="Album tracks">
+    <div role="row" className="grid h-9 grid-cols-[32px_minmax(0,1fr)_72px_120px_64px_28px] items-center gap-3 border-b border-white/[0.09] px-3 text-[11px] font-semibold tracking-[.06em] text-zinc-500 uppercase max-md:hidden">
+     <span role="columnheader" className="text-center">#</span><span role="columnheader">Title</span><span role="columnheader" className="max-xl:hidden">Format</span><span role="columnheader" className="max-xl:hidden">Release date</span><span role="columnheader" className="text-right"><Clock3 size={14} className="inline"/></span><span/>
     </div>
    </section>
-
+   {editingMetadata&&<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)setEditingMetadata(false)}}><section role="dialog" aria-modal="true" aria-labelledby="album-metadata-title" className="w-full max-w-lg rounded-2xl border border-white/10 bg-[#17191d] p-5 shadow-2xl"><div className="flex items-center justify-between"><h2 id="album-metadata-title" className="text-base font-semibold text-white">Edit album metadata</h2><button type="button" onClick={()=>setEditingMetadata(false)} aria-label="Close" className="grid size-8 place-items-center rounded-lg text-zinc-400 hover:bg-white/10"><X size={17}/></button></div><div className="mt-5 grid gap-4"><label className="grid gap-1.5 text-xs text-zinc-400">Album title<input value={editorTitle} onChange={e=>setEditorTitle(e.target.value)} className="h-10 rounded-lg border border-white/10 bg-[#0e1012] px-3 text-sm text-white outline-none focus:border-[var(--yimzo-accent)]"/></label><label className="grid gap-1.5 text-xs text-zinc-400">Artist<input value={editorArtist} onChange={e=>setEditorArtist(e.target.value)} className="h-10 rounded-lg border border-white/10 bg-[#0e1012] px-3 text-sm text-white outline-none focus:border-[var(--yimzo-accent)]"/></label><label className="grid gap-1.5 text-xs text-zinc-400">Release year<input value={editorYear} onChange={e=>setEditorYear(e.target.value)} className="h-10 rounded-lg border border-white/10 bg-[#0e1012] px-3 text-sm text-white outline-none focus:border-[var(--yimzo-accent)]"/></label></div><div className="mt-6 flex justify-end gap-2"><button type="button" onClick={()=>setEditingMetadata(false)} className="rounded-lg px-4 py-2 text-xs font-semibold text-zinc-300 hover:bg-white/5">Cancel</button><button type="button" disabled className="rounded-lg bg-[var(--yimzo-accent)] px-4 py-2 text-xs font-semibold text-black opacity-50">Save changes</button></div></section></div>}
+   {completing&&<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"><section role="dialog" aria-modal="true" aria-labelledby="complete-album-title" className="w-full max-w-md rounded-2xl border border-white/10 bg-[#17191d] p-5 shadow-2xl"><div className="flex items-center justify-between"><h2 id="complete-album-title" className="text-base font-semibold text-white">Complete album</h2><button type="button" onClick={()=>setCompleting(false)} aria-label="Close" className="grid size-8 place-items-center rounded-lg text-zinc-400 hover:bg-white/10"><X size={17}/></button></div><p className="mt-3 text-sm text-zinc-400">Find missing tracks for {name}.</p><div className="mt-6 flex justify-end"><button type="button" onClick={()=>setCompleting(false)} className="rounded-lg px-4 py-2 text-xs font-semibold text-zinc-300 hover:bg-white/5">Close</button></div></section></div>}
   </main>;
  }
  return <main className="mx-auto flex max-w-[1680px] flex-col gap-7 px-4 pb-28 pt-6 sm:px-6 lg:px-10"><Link to="/library" className="inline-flex w-fit items-center gap-2 text-xs text-zinc-500 hover:text-white"><ArrowLeft size={14}/>Library</Link>
