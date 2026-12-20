@@ -23,7 +23,8 @@ export function CollectionDetailPage(){
   const facts=[trackCount,length,formats,size].filter(Boolean);
   const isCompilation=albumArtist.toLowerCase()==='various artists';
   const albumTracks=Array.isArray((location.state as any)?.tracks)?(location.state as any).tracks:[];
-  const sortedAlbumTracks=[...albumTracks].sort((a:any,b:any)=>{const left=String(sortField==='title'?a.title||'':sortField==='releaseDate'?a.releaseDate||'':a.duration||'');const right=String(sortField==='title'?b.title||'':sortField==='releaseDate'?b.releaseDate||'':b.duration||'');const comparison=sortField==='duration'?((Number.parseFloat(left)||0)-(Number.parseFloat(right)||0)):left.localeCompare(right,undefined,{numeric:true,sensitivity:'base'});return sortDirection==='asc'?comparison:-comparison;});
+  const durationSeconds=(value:any)=>{if(typeof value==='number')return value;const parts=String(value||'').split(':').map(Number);return parts.reduce((total,part)=>total*60+(Number.isFinite(part)?part:0),0);};
+  const sortedAlbumTracks=[...albumTracks].sort((a:any,b:any)=>{const left=String(sortField==='title'?a.title||'':sortField==='releaseDate'?a.releaseDate||'':a.duration||'');const right=String(sortField==='title'?b.title||'':sortField==='releaseDate'?b.releaseDate||'':b.duration||'');const comparison=sortField==='duration'?(durationSeconds(left)-durationSeconds(right)):left.localeCompare(right,undefined,{numeric:true,sensitivity:'base'});return sortDirection==='asc'?comparison:-comparison;});
   const moreByArtist=Array.isArray((location.state as any)?.moreByArtist)?(location.state as any).moreByArtist:[];
   const completionData=(location.state as any)?.completion;
   const completionStatus=completionData?.status||'not-found';
