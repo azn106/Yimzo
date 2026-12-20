@@ -121,3 +121,12 @@ test('Yimzo navigation exposes Home, Discover, Library, Charts, Downloads, Audio
   await expect(page.getByRole('link', { name: /Audio Studio/ }).first()).toBeVisible();
   await expect(page.getByRole('link', { name: 'Users', exact: true }).first()).toBeVisible();
 });
+
+test('Yimzo artist detail route renders the rebuilt artist UI', async ({ page }) => {
+  await mockCore(page, 'yimzo');
+  await page.goto('/artist/Radiohead');
+  await expect(page.getByRole('heading', { name: 'Radiohead', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Tracks', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Bio', exact: true })).toBeVisible();
+  await expect(page.getByText('No tracks to display', { exact: true })).toBeVisible();
+});
