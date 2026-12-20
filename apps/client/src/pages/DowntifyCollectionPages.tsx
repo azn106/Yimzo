@@ -25,7 +25,7 @@ export function CollectionDetailPage(){
   const moreByArtist=Array.isArray((location.state as any)?.moreByArtist)?(location.state as any).moreByArtist:[];
   const menuOpen=moreOpen;
   const setMenuOpen=setMoreOpen;
-  const menuItems=[
+  const menuItems:Array<{label?:string;icon?:any;divider?:boolean;danger?:boolean;action?:()=>void}>=[
    {label:'Play next',icon:Play},
    {label:'Download album as ZIP',icon:Archive},
    ...(albumArtist?[{label:'Buy album',icon:Tag}]:[]),
