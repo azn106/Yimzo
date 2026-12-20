@@ -122,6 +122,22 @@ test('Yimzo navigation exposes Home, Discover, Library, Charts, Downloads, Audio
   await expect(page.getByRole('link', { name: 'Users', exact: true }).first()).toBeVisible();
 });
 
+
+test('Yimzo home search and provider-link entry route correctly', async ({ page }) => {
+  await mockCore(page, 'yimzo');
+  await page.goto('/');
+  const entry = page.getByPlaceholder('Search songs, artists, albums or paste a link…');
+
+  await entry.fill('Radiohead');
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await expect(page).toHaveURL(/\\/search\\/Radiohead$/);
+
+  await page.goto('/');
+  await entry.fill('https://open.spotify.com/track/example');
+  await page.getByRole('button', { name: 'Open link', exact: true }).click();
+  await expect(page).toHaveURL(/\\/link\\?url=/);
+});
+
 test('Yimzo artist detail route renders the rebuilt artist UI', async ({ page }) => {
   await mockCore(page, 'yimzo');
   await page.goto('/artist/Radiohead');
