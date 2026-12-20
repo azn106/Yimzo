@@ -27,13 +27,15 @@ function durationLabel(value: PlaylistTrack['duration']) {
 export default function PlaylistDetailPage() {
   const params = useParams();
   const location = useLocation();
-  const state = (location.state || {}) as { playlist?: any; tracks?: PlaylistTrack[]; missingTracks?: PlaylistTrack[]; loaded?: boolean; found?: boolean };
+  const state = (location.state || {}) as { playlist?: any; tracks?: PlaylistTrack[]; missingTracks?: PlaylistTrack[]; failedTracks?: PlaylistTrack[]; batch?: any; loaded?: boolean; found?: boolean };
   const playlist = state.playlist || {};
   const title = playlist.title || playlist.name || params.id || params.externalId || 'Playlist';
   const tracks = Array.isArray(playlist.tracks) ? playlist.tracks : Array.isArray(state.tracks) ? state.tracks : [];
   const missingTracks = Array.isArray(state.missingTracks) ? state.missingTracks : [];
+  const failedTracks = Array.isArray(state.failedTracks) ? state.failedTracks : [];
+  const batch = playlist.batch || state.batch || null;
   const [query, setQuery] = useState('');
-  const [view, setView] = useState<'all' | 'missing'>('all');
+  const [view, setView] = useState<'all' | 'missing' | 'failed'>('all');
   const [sort, setSort] = useState<'order' | 'title' | 'artist' | 'album'>('order');
   const [playing, setPlaying] = useState(false);
   const [shuffled, setShuffled] = useState(false);
@@ -46,7 +48,7 @@ export default function PlaylistDetailPage() {
   const found = state.found !== false;
 
   const visibleTracks = useMemo(() => {
-    const source = view === 'missing' ? missingTracks : tracks;
+    const source = view === 'missing' ? missingTracks : view === 'failed' ? failedTracks : tracks;
     const needle = query.trim().toLowerCase();
     const filtered = source.filter((track) => {
       const artist = Array.isArray(track.artists) ? track.artists.join(', ') : track.artist || '';
@@ -80,6 +82,7 @@ export default function PlaylistDetailPage() {
           <h1 className="max-w-4xl break-words text-4xl font-bold leading-[1.05] tracking-tight text-white sm:text-5xl xl:text-[64px]">{title}</h1>
           <p className="text-sm text-zinc-400"><span className="font-semibold text-zinc-200">{owner}</span>{subtitle ? ' · ' + subtitle : ''}</p>
           {playlist.description && <p className="max-w-2xl text-sm leading-6 text-zinc-400">{playlist.description}</p>}
+          {batch?.expected_count > 0 && <div className="mb-1 w-full max-w-sm rounded-xl border border-white/[0.08] bg-black/20 px-3 py-2.5"><div className="flex items-center justify-between gap-3 text-xs"><span className="font-semibold text-zinc-300">Playlist download</span><span className="tabular-nums text-zinc-400">{batch.completed_count || 0} / {batch.expected_count}</span></div><div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/[0.08]"><div className="h-full rounded-full bg-[var(--yimzo-accent)]" style={{width: Math.min(100, ((batch.completed_count || 0) / batch.expected_count) * 100) + '%'}}/></div><p className="mt-2 text-[11px] text-zinc-500">{batch.missing_count ? batch.missing_count + ' tracks still missing' : 'Playlist downloads complete'}</p></div>}
           <div className="mt-3 flex flex-wrap items-center gap-2.5 max-md:justify-center">
             <button type="button" onClick={() => setPlaying(value => !value)} aria-label={playing ? 'Pause playlist' : 'Play playlist'} className="flex size-14 shrink-0 items-center justify-center rounded-full bg-[var(--yimzo-accent)] text-black shadow-lg transition-transform hover:scale-105 active:scale-95">{playing ? <Pause size={20} fill="currentColor"/> : <Play size={20} fill="currentColor"/>}</button>
             <button type="button" aria-label="Shuffle playlist" aria-pressed={shuffled} onClick={() => setShuffled(value => !value)} className={'flex size-10 items-center justify-center rounded-full border border-white/[0.12] transition-colors hover:bg-white/[0.07] '+(shuffled ? 'text-[var(--yimzo-accent)]' : 'text-zinc-200')}><Shuffle size={17}/></button>
@@ -95,29 +98,18 @@ export default function PlaylistDetailPage() {
     </header>
 
     <div className="mx-auto flex w-full max-w-[1680px] flex-col gap-8 px-4 sm:px-6 lg:px-10">
-      <section className="rounded-xl border border-white/[0.08] bg-[#141619] p-4 sm:p-5" aria-label="Playlist status">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div><h2 className="text-sm font-semibold text-white">Playlist status</h2><p className="mt-1 text-xs text-zinc-500">Download progress and missing tracks</p></div>
-          <div className="flex items-center gap-2 text-xs text-zinc-500"><span className="size-2 rounded-full bg-zinc-600"/>{missingTracks.length ? missingTracks.length + ' tracks missing' : 'No missing tracks reported'}</div>
-        </div>
-        <div className="mt-4 grid gap-3 sm:grid-cols-3">
-          <div className="rounded-lg bg-white/[0.035] p-3"><p className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">In playlist</p><p className="mt-1 text-xl font-semibold tabular-nums text-white">{tracks.length}</p></div>
-          <div className="rounded-lg bg-white/[0.035] p-3"><p className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">Available</p><p className="mt-1 text-xl font-semibold tabular-nums text-white">{tracks.filter(track => track.available !== false && track.status !== 'missing').length}</p></div>
-          <div className="rounded-lg bg-white/[0.035] p-3"><p className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">Missing</p><p className="mt-1 text-xl font-semibold tabular-nums text-white">{missingTracks.length}</p></div>
-        </div>
-      </section>
-
       <section className="flex flex-col gap-3" aria-label="Playlist tracks">
         <div className="flex flex-wrap items-center gap-2">
           <label className="flex h-10 min-w-0 flex-1 basis-56 items-center gap-2.5 rounded-xl border border-white/[0.08] bg-[#141619] px-3 focus-within:border-[var(--yimzo-accent)] sm:max-w-xs"><Search size={16} className="shrink-0 text-zinc-500"/><input type="search" aria-label="Search playlist tracks" value={query} onChange={event => setQuery(event.target.value)} placeholder="Search playlist…" className="h-full min-w-0 flex-1 bg-transparent text-sm text-white outline-none placeholder:text-zinc-600"/>{query && <button type="button" aria-label="Clear playlist search" onClick={() => setQuery('')} className="text-zinc-500 hover:text-white"><X size={14}/></button>}</label>
           <div className="flex items-center gap-1 rounded-xl border border-white/[0.08] bg-[#141619] p-1" role="group" aria-label="Playlist track filter">
             <button type="button" aria-pressed={view === 'all'} onClick={() => setView('all')} className={'rounded-lg px-3 py-2 text-xs font-semibold '+(view === 'all' ? 'bg-white/[0.1] text-white' : 'text-zinc-500 hover:text-white')}>All <span className="ml-1 text-zinc-500">{tracks.length}</span></button>
             {missingTracks.length > 0 && <button type="button" aria-pressed={view === 'missing'} onClick={() => setView('missing')} className={'rounded-lg px-3 py-2 text-xs font-semibold '+(view === 'missing' ? 'bg-white/[0.1] text-white' : 'text-zinc-500 hover:text-white')}>Missing <span className="ml-1 text-zinc-500">{missingTracks.length}</span></button>}
+            {failedTracks.length > 0 && <button type="button" aria-pressed={view === 'failed'} onClick={() => setView('failed')} className={'rounded-lg px-3 py-2 text-xs font-semibold '+(view === 'failed' ? 'bg-white/[0.1] text-white' : 'text-zinc-500 hover:text-white')}>Failed <span className="ml-1 text-zinc-500">{failedTracks.length}</span></button>}
           </div>
           <label className="ml-auto flex h-10 items-center gap-2 rounded-xl border border-white/[0.08] bg-[#141619] px-3 text-xs text-zinc-500"><ArrowUpDown size={14}/><select aria-label="Sort playlist tracks" value={sort} onChange={event => setSort(event.target.value as typeof sort)} className="bg-transparent text-zinc-300 outline-none"><option value="order">Playlist order</option><option value="title">Title</option><option value="artist">Artist</option><option value="album">Album</option></select></label>
           <button type="button" onClick={() => setReordering(value => !value)} aria-pressed={reordering} className={'inline-flex h-10 items-center gap-2 rounded-xl border border-white/[0.08] px-3 text-xs font-semibold '+(reordering ? 'border-[var(--yimzo-accent)] text-[var(--yimzo-accent)]' : 'text-zinc-400 hover:bg-white/[0.05]')}><GripVertical size={14}/>{reordering ? 'Done' : 'Reorder'}</button>
         </div>
-        {query && <p className="text-xs text-zinc-500" aria-live="polite">Showing {visibleTracks.length} of {(view === 'missing' ? missingTracks : tracks).length} tracks</p>}
+        {query && <p className="text-xs text-zinc-500" aria-live="polite">Showing {visibleTracks.length} of {(view === 'missing' ? missingTracks : view === 'failed' ? failedTracks : tracks).length} tracks</p>}
         <div className="overflow-hidden rounded-xl border border-white/[0.07]">
           <div className="grid h-10 grid-cols-[32px_minmax(0,1fr)_minmax(90px,.7fr)_64px] items-center gap-3 border-b border-white/[0.08] bg-white/[0.025] px-3 text-[10px] font-bold uppercase tracking-wider text-zinc-500 sm:grid-cols-[32px_minmax(0,1.5fr)_minmax(110px,.8fr)_minmax(70px,.5fr)_64px]"><span className="text-center">#</span><span>Title</span><span className="hidden sm:block">Album</span><span className="text-right"><Clock3 size={13} className="inline"/></span><span/></div>
           {visibleTracks.length ? visibleTracks.map((track, index) => {
@@ -130,7 +122,7 @@ export default function PlaylistDetailPage() {
               <span className="text-right text-xs tabular-nums text-zinc-500">{durationLabel(track.duration)}</span>
               <span className="flex justify-end"><button type="button" aria-label={'More options for ' + trackTitle} className="grid size-8 place-items-center rounded-lg text-zinc-500 opacity-100 hover:bg-white/[0.07] hover:text-white sm:opacity-0 sm:group-hover:opacity-100"><MoreHorizontal size={16}/></button></span>
             </div>;
-          }) : <div className="flex min-h-52 flex-col items-center justify-center gap-2 px-5 text-center"><span className="grid size-11 place-items-center rounded-xl bg-white/[0.04] text-zinc-500"><Search size={19}/></span><p className="text-sm font-semibold text-zinc-300">{query ? 'No matching tracks' : view === 'missing' ? 'No missing tracks' : 'This playlist is empty'}</p><p className="max-w-sm text-xs leading-5 text-zinc-500">{query ? 'Try another search term.' : view === 'missing' ? 'All playlist tracks are accounted for.' : 'Add songs to this playlist to see them here.'}</p></div>}
+          }) : <div className="flex min-h-52 flex-col items-center justify-center gap-2 px-5 text-center"><span className="grid size-11 place-items-center rounded-xl bg-white/[0.04] text-zinc-500"><Search size={19}/></span><p className="text-sm font-semibold text-zinc-300">{query ? 'No matching tracks' : view === 'missing' ? 'No missing tracks' : view === 'failed' ? 'No failed tracks' : 'This playlist is empty'}</p><p className="max-w-sm text-xs leading-5 text-zinc-500">{query ? 'Try another search term.' : view === 'missing' ? 'All playlist tracks are accounted for.' : view === 'failed' ? 'No failed downloads are currently reported.' : 'Add songs to this playlist to see them here.'}</p></div>}
         </div>
       </section>
     </div>
