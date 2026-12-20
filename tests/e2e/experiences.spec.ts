@@ -113,7 +113,8 @@ test('Yimsta Start Session sends a create-session request', async ({ page }) => 
 test('Yimzo navigation exposes Home, Discover, Library, Charts, Downloads, Audio Studio and Users', async ({ page }) => {
   await mockCore(page, 'yimzo');
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Your music, all in one place.', exact: true })).toBeVisible();
+  await expect(page.locator('main[data-page="home"]')).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^Good (morning|afternoon|evening|night)\.$/ })).toBeVisible();
   await expect(page.getByRole('link', { name: /Discover/ }).first()).toBeVisible();
   await expect(page.getByRole('link', { name: /Library/ }).first()).toBeVisible();
   await expect(page.getByRole('link', { name: /Charts/ }).first()).toBeVisible();
