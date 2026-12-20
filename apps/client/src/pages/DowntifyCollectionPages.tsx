@@ -7,7 +7,7 @@ export function CollectionDetailPage(){
  const kind=location.pathname.includes('/artist')?'Artist':location.pathname.includes('/album')?'Album':'Playlist';
  const name=kind==='Artist'?params.get('name')||p.id||'Artist':kind==='Album'?params.get('title')||p.id||'Album':params.get('name')||p.id||'Playlist';
  const [tab,setTab]=useState('Tracks');const [filter,setFilter]=useState('');const [moreOpen,setMoreOpen]=useState(false);
- const [editingMetadata,setEditingMetadata]=useState(false);const [completing,setCompleting]=useState(false);const [selectedMetadata,setSelectedMetadata]=useState<string[]>([]);const [metadataValues,setMetadataValues]=useState<Record<string,string>>({});const [metadataError,setMetadataError]=useState('');
+ const [editingMetadata,setEditingMetadata]=useState(false);const [completing,setCompleting]=useState(false);const [selectedMetadata,setSelectedMetadata]=useState<string[]>([]);const [metadataValues,setMetadataValues]=useState<Record<string,string>>({});const [metadataError,setMetadataError]=useState('');const [completionSelection,setCompletionSelection]=useState<string[]>([]);const [completionEdition,setCompletionEdition]=useState('0');
  const metadataFields:Array<{key:string;label:string;boolean?:boolean;single?:boolean}>=[{key:'title',label:'Title',single:true},{key:'artist',label:'Artist',single:true},{key:'album',label:'Album'},{key:'album_artist',label:'Album artist'},{key:'track_number',label:'Track number',single:true},{key:'release_date',label:'Release date'},{key:'genre',label:'Genre'},{key:'explicit',label:'Explicit',boolean:true},{key:'compilation',label:'Compilation',boolean:true}];
  const artist=kind==='Artist';
  const tabs=artist?['Tracks','Albums','Top songs','Related','Bio','Links']:kind==='Album'?['Tracks','More by artist']:['Tracks','About'];
@@ -24,6 +24,10 @@ export function CollectionDetailPage(){
   const isCompilation=albumArtist.toLowerCase()==='various artists';
   const albumTracks=Array.isArray((location.state as any)?.tracks)?(location.state as any).tracks:[];
   const moreByArtist=Array.isArray((location.state as any)?.moreByArtist)?(location.state as any).moreByArtist:[];
+  const completionData=(location.state as any)?.completion;
+  const completionStatus=completionData?.status||'not-found';
+  const completionCandidate=completionData?.candidates?.[Number(completionEdition)]||null;
+  const completionTracks=Array.isArray(completionCandidate?.tracks)?completionCandidate.tracks:[];
   const detailLoaded=(location.state as any)?.loaded!==false;
   const detailFound=(location.state as any)?.found!==false;
   if(!detailLoaded)return <main className="mx-auto flex max-w-[1680px] flex-col gap-8 px-4 pt-10 sm:px-6 lg:px-10" aria-busy="true"><div className="flex flex-col gap-8 md:flex-row md:items-end"><div className="size-48 self-center rounded-2xl bg-white/[0.06] sm:size-56 md:self-auto"/><div className="flex flex-1 flex-col gap-3"><div className="h-3 w-24 rounded bg-white/[0.06]"/><div className="h-12 w-2/3 rounded bg-white/[0.06]"/><div className="h-4 w-1/2 rounded bg-white/[0.06]"/></div></div><div className="flex items-center gap-3"><div className="size-14 rounded-full bg-white/[0.06]"/><div className="size-10 rounded-full bg-white/[0.06]"/><div className="size-10 rounded-full bg-white/[0.06]"/></div><div className="space-y-3">{Array.from({length:6}).map((_,index)=><div key={index} className="h-14 rounded-lg bg-white/[0.035]"/>)}</div></main>;
@@ -32,9 +36,10 @@ export function CollectionDetailPage(){
   const setMenuOpen=setMoreOpen;
   const menuItems:Array<{label?:string;icon?:any;divider?:boolean;danger?:boolean;action?:()=>void}>=[
    {label:'Play next',icon:Play},
+   {label:'Add to playlist',icon:Plus},
    {label:'Download album as ZIP',icon:Archive},
    ...(albumArtist?[{label:'Buy album',icon:Tag}]:[]),
-   ...(albumArtist?[{label:'Complete album',icon:Download,action:()=>setCompleting(true)}]:[]),
+   ...(albumArtist?[{label:'Complete album',icon:Download,action:()=>{setCompletionEdition('0');setCompletionSelection((completionData?.candidates?.[0]?.tracks||[]).filter((track:any)=>!track.owned).map((track:any,index:number)=>String(track.key||track.id||track.name||index)));setCompleting(true)}}]:[]),
    {label:'Search for more',icon:Search},
    {divider:true},
    {label:'Delete album',icon:Trash2,danger:true}
@@ -103,7 +108,30 @@ export function CollectionDetailPage(){
      </div>
     </section>
    </div>}
-   {completing&&<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"><section role="dialog" aria-modal="true" aria-labelledby="complete-album-title" className="w-full max-w-md rounded-2xl border border-white/10 bg-[#17191d] p-5 shadow-2xl"><div className="flex items-center justify-between"><h2 id="complete-album-title" className="text-base font-semibold text-white">Complete album</h2><button type="button" onClick={()=>setCompleting(false)} aria-label="Close" className="grid size-8 place-items-center rounded-lg text-zinc-400 hover:bg-white/10"><X size={17}/></button></div><p className="mt-3 text-sm text-zinc-400">Find missing tracks for {name}.</p><div className="mt-6 flex justify-end"><button type="button" onClick={()=>setCompleting(false)} className="rounded-lg px-4 py-2 text-xs font-semibold text-zinc-300 hover:bg-white/5">Close</button></div></section></div>}
+   {completing&&<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+    <section role="dialog" aria-modal="true" aria-labelledby="complete-album-title" className="w-full max-w-xl rounded-2xl border border-white/10 bg-[#17191d] p-5 shadow-2xl">
+     <div className="flex items-start justify-between gap-4">
+      <div><h2 id="complete-album-title" className="text-base font-semibold text-white">Complete album</h2><p className="mt-1 text-xs text-zinc-500">Find and add the missing tracks from another edition.</p></div>
+      <button type="button" onClick={()=>setCompleting(false)} aria-label="Close" className="grid size-8 shrink-0 place-items-center rounded-lg text-zinc-400 hover:bg-white/10"><X size={17}/></button>
+     </div>
+     <div className="mt-5">
+      {completionStatus==='loading'&&<div className="flex flex-col gap-5" aria-busy="true"><div className="flex items-center gap-4"><div className="size-20 rounded-xl bg-white/[0.06]"/><div className="flex flex-1 flex-col gap-2"><div className="h-4 w-1/2 rounded bg-white/[0.06]"/><div className="h-3 w-1/3 rounded bg-white/[0.06]"/><div className="h-3 w-2/5 rounded bg-white/[0.06]"/></div></div>{Array.from({length:6}).map((_,index)=><div key={index} className="h-12 rounded-lg bg-white/[0.035]"/>)}</div>}
+      {completionStatus==='error'&&<div role="alert" className="flex items-center justify-between gap-3"><div><p className="text-[13px] font-semibold text-rose-400">Could not find album editions.</p><p className="text-xs text-zinc-500">{completionData?.error||'Try searching again later.'}</p></div><button type="button" className="rounded-lg px-3 py-2 text-xs font-semibold text-white hover:bg-white/10">Retry</button></div>}
+      {completionStatus==='not-found'&&<div className="flex flex-col items-center gap-3 py-8 text-center"><Search size={30} className="text-zinc-500"/><h3 className="text-sm font-semibold text-white">Album not found</h3><p className="max-w-sm text-xs text-zinc-500">No matching edition was found for {name}{albumArtist?' by '+albumArtist:''}.</p><Link to={'/search?query='+encodeURIComponent((albumArtist+' '+name).trim())} onClick={()=>setCompleting(false)} className="mt-2 rounded-lg bg-white/[0.08] px-4 py-2 text-xs font-semibold text-white">Search for more</Link></div>}
+      {(completionStatus==='found'||completionStatus==='complete'||completionStatus==='missing')&&completionCandidate&&<div className="flex flex-col gap-4">
+       <div className="flex items-center gap-4"><div className="grid size-20 shrink-0 place-items-center overflow-hidden rounded-xl bg-[#22252a]">{completionCandidate.cover?<img src={completionCandidate.cover} alt={completionCandidate.title||name} className="size-full object-cover"/>:<Disc3 size={28} className="text-zinc-500"/>}</div><div className="min-w-0 flex-1"><p className="truncate text-base font-semibold text-white">{completionCandidate.title}</p><p className="truncate text-[13px] text-zinc-500">{[completionCandidate.artist,completionCandidate.year,completionCandidate.source].filter(Boolean).join(' · ')}</p><p className="mt-1 text-[13px] font-semibold text-[var(--yimzo-accent)]">{completionTracks.filter((track:any)=>track.owned).length} of {completionTracks.length} tracks in library</p></div></div>
+       {(completionData?.candidates?.length||0)>1&&<label className="flex items-center gap-3 text-xs text-zinc-400">Edition<select value={completionEdition} onChange={e=>{setCompletionEdition(e.target.value);const candidate=completionData.candidates[Number(e.target.value)];setCompletionSelection((candidate?.tracks||[]).filter((track:any)=>!track.owned).map((track:any,index:number)=>String(track.key||track.id||track.name||index)))}} className="min-w-0 flex-1 rounded-lg border border-white/10 bg-[#202226] px-3 py-2 text-white">{completionData.candidates.map((candidate:any,index:number)=><option key={candidate.id||index} value={String(index)}>{candidate.title} · {candidate.year||candidate.source||''}</option>)}</select></label>}
+       {completionStatus==='complete'&&<p className="rounded-xl bg-[var(--yimzo-accent)]/10 px-4 py-3 text-[13px] font-semibold text-[var(--yimzo-accent)]">Album complete — all tracks are already in your library.</p>}
+       <ol className="-mx-2 flex max-h-[45vh] flex-col overflow-y-auto">{completionTracks.map((track:any,index:number)=>{const key=String(track.key||track.id||track.name||index);const checked=completionSelection.includes(key);return <li key={key} className={'flex h-12 items-center gap-3 rounded-lg px-2 '+(checked?'bg-[var(--yimzo-accent)]/10':'')}><button type="button" role="checkbox" aria-checked={!!track.owned||checked} disabled={!!track.owned} onClick={()=>setCompletionSelection(old=>checked?old.filter(x=>x!==key):[...old,key])} className={'grid size-[18px] shrink-0 place-items-center rounded border '+(track.owned?'border-[var(--yimzo-accent)] text-[var(--yimzo-accent)]':checked?'border-[var(--yimzo-accent)] bg-[var(--yimzo-accent)] text-black':'border-white/20 text-transparent')}>{track.owned||checked?'✓':''}</button><span className="w-6 shrink-0 text-right text-[13px] text-zinc-500">{track.trackNumber||index+1}</span><div className="min-w-0 flex-1"><p className={'truncate text-sm '+(track.owned?'text-zinc-500':'font-semibold text-white')}>{track.name||track.title}</p><p className="truncate text-xs text-zinc-500">{Array.isArray(track.artists)?track.artists.join(', '):(track.artist||'')}</p></div><span className="hidden w-12 text-right text-[13px] text-zinc-500 sm:block">{track.duration||''}</span></li>})}</ol>
+      </div>}
+     </div>
+     <div className="mt-5 flex justify-end gap-2 border-t border-white/[0.08] pt-4">
+      {(completionStatus==='missing'||completionStatus==='found')&&<><button type="button" onClick={()=>setCompleting(false)} className="rounded-lg px-4 py-2 text-xs font-semibold text-zinc-300 hover:bg-white/5">Cancel</button><button type="button" disabled={!completionSelection.length} className="rounded-lg bg-[var(--yimzo-accent)] px-4 py-2 text-xs font-semibold text-black disabled:opacity-40">Download {completionSelection.length} songs</button></>}
+      {completionStatus!=='missing'&&completionStatus!=='found'&&<button type="button" onClick={()=>setCompleting(false)} className="rounded-lg px-4 py-2 text-xs font-semibold text-zinc-300 hover:bg-white/5">Close</button>}
+     </div>
+    </section>
+   </div>}
+
   </main>;
  }
  return <main className="mx-auto flex max-w-[1680px] flex-col gap-7 px-4 pb-28 pt-6 sm:px-6 lg:px-10"><Link to="/library" className="inline-flex w-fit items-center gap-2 text-xs text-zinc-500 hover:text-white"><ArrowLeft size={14}/>Library</Link>
