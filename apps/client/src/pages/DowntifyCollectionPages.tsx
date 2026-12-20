@@ -34,13 +34,17 @@ export function CollectionDetailPage(){
   if(!detailFound)return <main className="mx-auto flex max-w-[1680px] flex-col items-center gap-3 px-4 pt-24 text-center sm:px-6 lg:px-10"><Disc3 size={32} className="text-zinc-500"/><h1 className="text-lg font-semibold text-white">Album not found</h1><p className="text-sm text-zinc-500">This album may have been removed from the library.</p><Link to="/library" className="mt-2 rounded-xl bg-white/[0.08] px-4 py-2 text-xs font-semibold text-white hover:bg-white/[0.12]">Back to library</Link></main>;
   const menuOpen=moreOpen;
   const setMenuOpen=setMoreOpen;
-  const menuItems:Array<{label?:string;icon?:any;divider?:boolean;danger?:boolean;action?:()=>void}>=[
+  const isAdmin=Boolean((location.state as any)?.isAdmin);
+  const albumHiddenBy=(location.state as any)?.albumHiddenBy;
+  const playlistMenuItems=Array.isArray((location.state as any)?.playlistMenuItems)?(location.state as any).playlistMenuItems:[];
+  const menuItems:Array<{label?:string;icon?:any;divider?:boolean;danger?:boolean;hidden?:boolean;action?:()=>void}>=[
    {label:'Play next',icon:Play},
-   {label:'Add to playlist',icon:Plus},
+   ...(playlistMenuItems.length?[{divider:true},...playlistMenuItems,{divider:true}]:[]),
    {label:'Download album as ZIP',icon:Archive},
-   ...(albumArtist?[{label:'Buy album',icon:Tag}]:[]),
-   ...(albumArtist?[{label:'Complete album',icon:Download,action:()=>{setCompletionEdition('0');setCompletionSelection((completionData?.candidates?.[0]?.tracks||[]).filter((track:any)=>!track.owned).map((track:any,index:number)=>String(track.key||track.id||track.name||index)));setCompleting(true)}}]:[]),
+   {label:'Buy album',icon:Tag,hidden:!albumArtist},
+   {label:'Complete album',icon:Download,hidden:!albumArtist,action:()=>{setCompletionEdition('0');setCompletionSelection((completionData?.candidates?.[0]?.tracks||[]).filter((track:any)=>!track.owned).map((track:any,index:number)=>String(track.key||track.id||track.name||index)));setCompleting(true)}},
    {label:'Search for more',icon:Search},
+   ...(isAdmin?[{label:albumHiddenBy?'Show album':'Hide album',icon:EyeOff}]:[]),
    {divider:true},
    {label:'Delete album',icon:Trash2,danger:true}
   ];
@@ -59,11 +63,11 @@ export function CollectionDetailPage(){
        <button type="button" aria-label={albumPlaying?"Pause album":"Play album"} onClick={()=>setAlbumPlaying(value=>!value)} className="flex size-14 shrink-0 items-center justify-center rounded-full bg-[var(--yimzo-accent)] text-black shadow-lg transition-transform hover:scale-105 active:scale-95">{albumPlaying?<Pause size={20} fill="currentColor"/>:<Play size={20} fill="currentColor"/>}</button>
        <button type="button" aria-label="Shuffle album" className="flex size-10 items-center justify-center rounded-full border border-white/[0.12] text-zinc-200 transition-colors hover:bg-white/[0.07]"><Shuffle size={17}/></button>
        <button type="button" className="flex h-10 items-center gap-2 rounded-full px-3 text-xs font-semibold text-zinc-300 transition-colors hover:bg-white/[0.07]"><Plus size={15}/>Add to queue</button>
-       {(location.state as any)?.isAdmin&&<button type="button" onClick={()=>setCompilationOverride(value=>!(value??isCompilation))} className="flex h-10 items-center gap-2 rounded-full px-3 text-xs font-semibold text-zinc-300 transition-colors hover:bg-white/[0.07]">{isCompilation?<UserRound size={15}/>:<Users size={15}/>}{isCompilation?'Unmark compilation':'Mark compilation'}</button>}
+       {isAdmin&&<button type="button" onClick={()=>setCompilationOverride(value=>!(value??isCompilation))} className="flex h-10 items-center gap-2 rounded-full px-3 text-xs font-semibold text-zinc-300 transition-colors hover:bg-white/[0.07]">{isCompilation?<UserRound size={15}/>:<Users size={15}/>}{isCompilation?'Unmark compilation':'Mark compilation'}</button>}
        <button type="button" onClick={()=>{setSelectedMetadata([]);setMetadataError('');const propsByField:Record<string,string>={album_artist:"albumArtist",track_number:"trackNumber",release_date:"releaseDate"};const values=Object.fromEntries(metadataFields.filter(field=>!field.single||albumTracks.length===1).map(field=>{const prop=propsByField[field.key]||field.key;const first=albumTracks[0]?.[prop]??"";const same=albumTracks.every((track:any)=>(track[prop]??"")===first);return [field.key,same?(field.boolean?String(Boolean(first)):String(first)):""]}));setMetadataValues(values);setEditingMetadata(true)}} className="flex h-10 items-center rounded-full px-3 text-xs font-semibold text-zinc-300 transition-colors hover:bg-white/[0.07]">Edit metadata</button>
        <div className="relative">
         <button type="button" onClick={()=>setMenuOpen(v=>!v)} aria-expanded={menuOpen} aria-label="More album actions" className="flex size-10 items-center justify-center rounded-full border border-white/[0.12] text-zinc-200 hover:bg-white/[0.07]"><MoreHorizontal size={19}/></button>
-        {menuOpen&&<div role="menu" className="absolute right-0 top-12 z-30 min-w-56 overflow-hidden rounded-xl border border-white/[0.1] bg-[#1b1d21] p-1 shadow-2xl">{menuItems.map(item=>item.divider?<div key="divider" className="my-1 border-t border-white/[0.08]"/>:(()=>{const Icon=item.icon;return <button key={item.label} type="button" role="menuitem" onClick={()=>{setMenuOpen(false);item.action?.()}} className={'flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-xs transition-colors hover:bg-white/[0.07] '+(item.danger?'text-rose-400':'text-zinc-200')}><Icon size={15}/>{item.label}</button>})())}</div>}
+        {menuOpen&&<div role="menu" className="absolute right-0 top-12 z-30 min-w-56 overflow-hidden rounded-xl border border-white/[0.1] bg-[#1b1d21] p-1 shadow-2xl">{menuItems.filter(item=>!item.hidden).map((item,index)=>item.divider?<div key={"divider-"+index} className="my-1 border-t border-white/[0.08]"/>:(()=>{const Icon=item.icon;return <button key={item.label} type="button" role="menuitem" onClick={()=>{setMenuOpen(false);item.action?.()}} className={'flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-xs transition-colors hover:bg-white/[0.07] '+(item.danger?'text-rose-400':'text-zinc-200')}><Icon size={15}/>{item.label}</button>})())}</div>}
        </div>
       </div>
      </div>
