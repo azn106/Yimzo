@@ -130,12 +130,12 @@ test('Yimzo home search and provider-link entry route correctly', async ({ page 
 
   await entry.fill('Radiohead');
   await page.getByRole('button', { name: 'Search', exact: true }).click();
-  await expect(page).toHaveURL(/\\/search\\/Radiohead$/);
+  await expect(page).toHaveURL(url => url.pathname === '/search/Radiohead');
 
   await page.goto('/');
   await entry.fill('https://open.spotify.com/track/example');
   await page.getByRole('button', { name: 'Open link', exact: true }).click();
-  await expect(page).toHaveURL(/\\/link\\?url=/);
+  await expect(page).toHaveURL(url => url.pathname === '/link' && url.searchParams.has('url'));
 });
 
 test('Yimzo artist detail route renders the rebuilt artist UI', async ({ page }) => {
