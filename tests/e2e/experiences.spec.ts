@@ -140,6 +140,6 @@ test('Yimzo artist detail route renders the rebuilt artist UI', async ({ page })
   await expect(artworkDialog.getByPlaceholder('Write an artist biography…')).toBeVisible();
   await artworkDialog.getByRole('button', { name: 'Social links' }).click();
   await expect(artworkDialog.getByPlaceholder('https://instagram.com/…')).toBeVisible();
-  await artworkDialog.getByRole('button', { name: 'Close' }).click();
+  await artworkDialog.getByLabel('Close').click();
   await expect(artworkDialog).not.toBeVisible();
 });
