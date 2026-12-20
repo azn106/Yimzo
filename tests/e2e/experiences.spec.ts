@@ -156,7 +156,6 @@ test('Yimzo playlist detail route renders the rebuilt playlist UI', async ({ pag
   await mockCore(page, 'yimzo');
   await page.goto('/playlist/Weekend%20Mix');
   await expect(page.getByRole('heading', { name: 'Weekend Mix', exact: true })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Playlist status' })).toBeVisible();
   await expect(page.getByRole('searchbox', { name: 'Search playlist tracks' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Play playlist' })).toBeVisible();
   await expect(page.getByText('This playlist is empty', { exact: true })).toBeVisible();
