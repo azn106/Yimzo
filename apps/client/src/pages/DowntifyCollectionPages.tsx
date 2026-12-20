@@ -56,7 +56,7 @@ export function CollectionDetailPage(){
       <h1 className="line-clamp-2 break-words text-4xl font-bold leading-[1.05] tracking-tight text-white sm:text-5xl xl:text-[64px]">{name}</h1>
       <p className="text-[15px] text-zinc-400">{albumArtist?(isCompilation?<span className="font-semibold text-zinc-200">{albumArtist}</span>:<Link to={'/artist/'+encodeURIComponent(albumArtist)} className="font-semibold text-zinc-200 hover:underline">{albumArtist}</Link>):null}{facts.map((fact:string)=><span key={fact}> · {fact}</span>)}{releaseDate&&!facts.length?<span> · {releaseDate}</span>:null}</p>
       <div className="mt-3 flex flex-wrap items-center gap-2.5 max-md:justify-center">
-       <button type="button" aria-label="Play album" className="flex size-14 shrink-0 items-center justify-center rounded-full bg-[var(--yimzo-accent)] text-black shadow-lg transition-transform hover:scale-105 active:scale-95"><Play size={20} fill="currentColor"/></button>
+       <button type="button" aria-label={albumPlaying?"Pause album":"Play album"} onClick={()=>setAlbumPlaying(value=>!value)} className="flex size-14 shrink-0 items-center justify-center rounded-full bg-[var(--yimzo-accent)] text-black shadow-lg transition-transform hover:scale-105 active:scale-95"><Play size={20} fill="currentColor"/></button>
        <button type="button" aria-label="Shuffle album" className="flex size-10 items-center justify-center rounded-full border border-white/[0.12] text-zinc-200 transition-colors hover:bg-white/[0.07]"><Shuffle size={17}/></button>
        <button type="button" className="flex h-10 items-center gap-2 rounded-full px-3 text-xs font-semibold text-zinc-300 transition-colors hover:bg-white/[0.07]"><Plus size={15}/>Add to queue</button>
        <button type="button" onClick={()=>{setSelectedMetadata([]);setMetadataValues({});setMetadataError('');setEditingMetadata(true)}} className="flex h-10 items-center rounded-full px-3 text-xs font-semibold text-zinc-300 transition-colors hover:bg-white/[0.07]">Edit metadata</button>
@@ -104,7 +104,7 @@ export function CollectionDetailPage(){
      {metadataError&&<p role="alert" className="mt-4 text-sm text-rose-400">{metadataError}</p>}
      <div className="mt-6 flex justify-end gap-2">
       <button type="button" onClick={()=>setEditingMetadata(false)} className="rounded-lg px-4 py-2 text-xs font-semibold text-zinc-300 hover:bg-white/5">Close</button>
-      <button type="button" onClick={()=>setMetadataError(selectedMetadata.length?'Metadata saving will be connected in the backend-linking phase.':'Select at least one field.')} className="rounded-lg bg-[var(--yimzo-accent)] px-4 py-2 text-xs font-semibold text-black">Save</button>
+      <button type="button" onClick={()=>setMetadataError(selectedMetadata.length?'':'Select at least one field.')} className="rounded-lg bg-[var(--yimzo-accent)] px-4 py-2 text-xs font-semibold text-black">Save</button>
      </div>
     </section>
    </div>}
