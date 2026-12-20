@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useLocation, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, ChevronLeft, ChevronRight, Archive, Clock3, Disc3, Download, EyeOff, Heart, MoreHorizontal, Pause, Play, Plus, Search, Shuffle, Tag, Trash2, UserRound, Users, Music2, X } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, ChevronRight, Archive, Clock3, Disc3, Download, Eye, EyeOff, Heart, MoreHorizontal, Pause, Play, Plus, Search, Shuffle, Tag, Trash2, UserRound, Users, Music2, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 export function CollectionDetailPage(){
  const p=useParams();const location=useLocation();const [params]=useSearchParams();
@@ -96,8 +96,8 @@ export function CollectionDetailPage(){
       {track.artist&&<button type="button" role="menuitem" onClick={()=>setTrackMenu(null)} className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-xs text-zinc-200 hover:bg-white/[0.07]"><Tag size={14}/>Buy</button>}
       <button type="button" role="menuitem" onClick={()=>setTrackMenu(null)} className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-xs text-zinc-200 hover:bg-white/[0.07]"><Search size={14}/>Playlist monitor</button>
       <button type="button" role="menuitem" onClick={()=>setTrackMenu(null)} className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-xs text-zinc-200 hover:bg-white/[0.07]"><Download size={14}/>Save to device</button>
-      {track.isAdmin&&track.file&&!track.isPodcast&&/\.(mp3|flac|m4a|ogg|opus)$/i.test(track.file)&&<button type="button" role="menuitem" onClick={()=>setTrackMenu(null)} className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-xs text-zinc-200 hover:bg-white/[0.07]"><Archive size={14}/>Replace audio</button>}
-      {track.isAdmin&&<button type="button" role="menuitem" onClick={()=>setTrackMenu(null)} className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-xs text-zinc-200 hover:bg-white/[0.07]"><EyeOff size={14}/>{track.hiddenBy?'Show track':'Hide track'}</button>}
+      {(track.isAdmin||isAdmin)&&track.file&&!track.isPodcast&&/\.(mp3|flac|m4a|ogg|opus)$/i.test(track.file)&&<button type="button" role="menuitem" onClick={()=>setTrackMenu(null)} className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-xs text-zinc-200 hover:bg-white/[0.07]"><Archive size={14}/>Replace audio</button>}
+      {(track.isAdmin||isAdmin)&&(!track.hiddenBy||track.hiddenBy==='track')&&<button type="button" role="menuitem" onClick={()=>setTrackMenu(null)} className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-xs text-zinc-200 hover:bg-white/[0.07]">{track.hiddenBy?<Eye size={14}/>:<EyeOff size={14}/ >}{track.hiddenBy?'Show track':'Hide track'}</button>}
       <div className="my-1 border-t border-white/10"/>
       <button type="button" role="menuitem" onClick={()=>setTrackMenu(null)} className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-xs text-rose-400 hover:bg-white/[0.07]"><Trash2 size={14}/>Delete</button>
      </div>}</span>
