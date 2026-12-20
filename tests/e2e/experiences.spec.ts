@@ -130,7 +130,7 @@ test('Yimzo artist detail route renders the rebuilt artist UI', async ({ page })
   await expect(page.getByRole('button', { name: 'Bio', exact: true })).toBeVisible();
   await expect(page.getByText('No tracks to display', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Bio', exact: true }).click();
-  await expect(page).toHaveURL(/\\?tab=bio$/);
+  await expect(page).toHaveURL(/[?&]tab=bio(?:&|$)/);
 
   await page.getByRole('button', { name: 'Edit artist photo' }).click();
   const artworkDialog = page.getByRole('dialog', { name: 'Edit artist artwork' });
