@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useLocation, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, ChevronLeft, ChevronRight, Archive, Clock3, Disc3, Download, Heart, MoreHorizontal, Play, Plus, Search, Shuffle, Tag, Trash2, UserRound, Users, Music2, X } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, ChevronRight, Archive, Clock3, Disc3, Download, EyeOff, Heart, MoreHorizontal, Play, Plus, Search, Shuffle, Tag, Trash2, UserRound, Users, Music2, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 export function CollectionDetailPage(){
  const p=useParams();const location=useLocation();const [params]=useSearchParams();
@@ -65,16 +65,16 @@ export function CollectionDetailPage(){
     </div>
    </header>
    <section className="mx-auto w-full max-w-[1680px] px-4 sm:px-6 lg:px-10" role="table" aria-label="Album tracks">
-    <div role="row" className="grid h-9 grid-cols-[minmax(0,1fr)_28px] md:grid-cols-[32px_minmax(0,1fr)_64px_28px] xl:grid-cols-[32px_minmax(0,1fr)_72px_120px_64px_28px] items-center gap-3 border-b border-white/[0.09] px-3 text-[11px] font-semibold tracking-[.06em] text-zinc-500 uppercase max-md:hidden">
+    <div role="row" className="grid h-9 grid-cols-[minmax(0,1fr)_72px] md:grid-cols-[32px_minmax(0,1fr)_64px_72px] xl:grid-cols-[32px_minmax(0,1fr)_72px_120px_64px_72px] items-center gap-3 border-b border-white/[0.09] px-3 text-[11px] font-semibold tracking-[.06em] text-zinc-500 uppercase max-md:hidden">
      <span role="columnheader" className="text-center">#</span><span role="columnheader">Title</span><span role="columnheader" className="max-xl:hidden">Format</span><span role="columnheader" className="max-xl:hidden">Release date</span><span role="columnheader" className="text-right"><Clock3 size={14} className="inline"/></span><span/>
     </div>
     {albumTracks.map((track:any,index:number)=><div key={track.id||track.file||index} role="row" className="group grid h-14 grid-cols-[minmax(0,1fr)_28px] md:grid-cols-[32px_minmax(0,1fr)_64px_28px] xl:grid-cols-[32px_minmax(0,1fr)_72px_120px_64px_28px] items-center gap-3 rounded-[10px] px-3 transition-colors hover:bg-white/[0.045]">
      <span role="cell" className="max-md:hidden flex items-center justify-center text-[13px] text-zinc-500"><span className="group-hover:hidden">{track.trackNumber||index+1}</span><Play size={14} className="hidden group-hover:block"/></span>
-     <div role="cell" className="min-w-0"><p className="truncate text-sm font-semibold text-white">{track.title}</p><p className="truncate text-[13px] text-zinc-500">{track.artist||albumArtist}</p></div>
+     <div role="cell" className="min-w-0"><p className="flex items-center gap-1.5"><span className="truncate text-sm font-semibold text-white">{track.title}</span>{track.explicit&&<span className="rounded border border-white/15 px-1 text-[9px] font-bold text-zinc-400">E</span>}{track.hiddenBy&&<EyeOff size={13} className="shrink-0 text-zinc-500"/>}</p><p className="truncate text-[13px] text-zinc-500"><span className="mr-1.5 inline-block rounded border border-white/10 px-1 text-[10px] font-semibold text-zinc-500 md:hidden">{track.format||''}</span>{Array.isArray(track.artists)?track.artists.join(', '):(track.artist||albumArtist)}</p></div>
      <span role="cell" className="max-xl:hidden"><span className="rounded-[5px] border border-white/10 px-1.5 py-0.5 text-[11px] font-semibold text-zinc-400">{track.format||''}</span></span>
      <span role="cell" className="truncate text-[13px] text-zinc-500 max-xl:hidden">{track.releaseDate||''}</span>
      <span role="cell" className="truncate text-right text-[13px] text-zinc-500 max-md:hidden">{track.duration||''}</span>
-     <span role="cell" className="flex items-center justify-end"><button type="button" aria-label={'More options for '+track.title} className="grid size-8 place-items-center rounded-lg text-zinc-500 opacity-0 transition-opacity hover:bg-white/[0.07] hover:text-white group-hover:opacity-100"><MoreHorizontal size={16}/></button></span>
+     <span role="cell" className="flex items-center justify-end gap-1"><button type="button" aria-label={'Like '+track.title} className="grid size-8 place-items-center rounded-lg text-zinc-500 opacity-0 transition-opacity hover:bg-white/[0.07] hover:text-[var(--yimzo-accent)] group-hover:opacity-100"><Heart size={15}/></button><button type="button" aria-label={'More options for '+track.title} className="grid size-8 place-items-center rounded-lg text-zinc-500 opacity-0 transition-opacity hover:bg-white/[0.07] hover:text-white group-hover:opacity-100"><MoreHorizontal size={16}/></button></span>
     </div>)}
    </section>
    {moreByArtist.length>0&&<section className="mx-auto mt-4 flex w-full max-w-[1680px] flex-col gap-4 px-4 sm:px-6 lg:px-10">
