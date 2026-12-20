@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useLocation, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, ChevronLeft, ChevronRight, Clock3, Disc3, Heart, MoreHorizontal, Play, Plus, Search, Shuffle, UserRound, Users, Music2, X } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, ChevronRight, Archive, Clock3, Disc3, Download, Heart, MoreHorizontal, Play, Plus, Search, Shuffle, Tag, Trash2, UserRound, Users, Music2, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 export function CollectionDetailPage(){
  const p=useParams();const location=useLocation();const [params]=useSearchParams();
@@ -18,12 +18,12 @@ export function CollectionDetailPage(){
   const menuOpen=moreOpen;
   const setMenuOpen=setMoreOpen;
   const menuItems=[
-   {label:'Play next',icon:'play'},
-   {label:'Download album as ZIP',icon:'archive'},
-   {label:'Buy album',icon:'tag'},
-   {label:'Complete album',icon:'download',action:()=>setCompleting(true)},
-   {label:'Search for more',icon:'search'},
-   {label:'Delete album',icon:'trash',danger:true}
+   {label:'Play next',icon:Play},
+   {label:'Download album as ZIP',icon:Archive},
+   ...(albumArtist?[{label:'Buy album',icon:Tag}]:[]),
+   ...(albumArtist?[{label:'Complete album',icon:Download,action:()=>setCompleting(true)}]:[]),
+   {label:'Search for more',icon:Search},
+   {label:'Delete album',icon:Trash2,danger:true}
   ];
   return <main className="mx-auto flex max-w-[1680px] flex-col gap-8 pb-28">
    <header className="relative isolate flex min-h-[300px] flex-col justify-end overflow-hidden sm:min-h-[380px] lg:min-h-[440px]">
@@ -44,7 +44,7 @@ export function CollectionDetailPage(){
        <button type="button" onClick={()=>setEditingMetadata(true)} className="flex h-10 items-center rounded-full px-3 text-xs font-semibold text-zinc-300 transition-colors hover:bg-white/[0.07]">Edit metadata</button>
        <div className="relative">
         <button type="button" onClick={()=>setMenuOpen(v=>!v)} aria-expanded={menuOpen} aria-label="More album actions" className="flex size-10 items-center justify-center rounded-full border border-white/[0.12] text-zinc-200 hover:bg-white/[0.07]"><MoreHorizontal size={19}/></button>
-        {menuOpen&&<div role="menu" className="absolute right-0 top-12 z-30 min-w-56 overflow-hidden rounded-xl border border-white/[0.1] bg-[#1b1d21] p-1 shadow-2xl">{menuItems.map((item,index)=><button key={item.label} type="button" role="menuitem" onClick={()=>{setMenuOpen(false);item.action?.()}} className={'flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-xs transition-colors hover:bg-white/[0.07] '+(item.danger?'text-rose-400':'text-zinc-200')}>{item.label}</button>)}</div>}
+        {menuOpen&&<div role="menu" className="absolute right-0 top-12 z-30 min-w-56 overflow-hidden rounded-xl border border-white/[0.1] bg-[#1b1d21] p-1 shadow-2xl">{menuItems.map(item=>{const Icon=item.icon;return <button key={item.label} type="button" role="menuitem" onClick={()=>{setMenuOpen(false);item.action?.()}} className={'flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-xs transition-colors hover:bg-white/[0.07] '+(item.danger?'text-rose-400':'text-zinc-200')}><Icon size={15}/>{item.label}</button>})}</div>}
        </div>
       </div>
      </div>
