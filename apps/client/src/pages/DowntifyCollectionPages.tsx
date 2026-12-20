@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useLocation, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, ChevronLeft, ChevronRight, Archive, Clock3, Disc3, Download, Eye, EyeOff, Heart, MoreHorizontal, Pause, Play, Plus, Search, Shuffle, Tag, Trash2, UserRound, Users, Music2, X } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, ChevronRight, Archive, Clock3, Disc3, Download, Eye, EyeOff, Heart, MoreHorizontal, Pause, Pencil, Play, Plus, Search, Shuffle, Tag, Trash2, UserRound, Users, Music2, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
 function formatTrackDuration(value:any){
@@ -200,6 +200,7 @@ export function CollectionDetailPage(){
    <header className={'relative isolate flex flex-col justify-end overflow-hidden '+(banner?'min-h-[300px] sm:min-h-[380px] lg:min-h-[440px]':'')}>
     {banner&&<img src={banner} alt="" className="absolute inset-0 -z-20 size-full object-cover object-[center_20%]"/>}
     <div className="absolute inset-0 -z-10 opacity-70" aria-hidden="true" style={{background:banner?'linear-gradient(180deg,rgba(11,12,14,.05) 0%,rgba(11,12,14,.55) 65%,rgba(11,12,14,.92) 100%)':'linear-gradient(180deg,rgba(236,72,153,.24) 0%,transparent 100%)'}}/>
+    {banner&&<button type="button" aria-label="Edit artist banner" title="Edit artist banner" onClick={()=>{setArtistArtTab("Banner");setArtistBioDraft(bio);setEditingMetadata(true)}} className="absolute right-4 top-4 z-10 grid size-10 place-items-center rounded-full border border-white/15 bg-black/55 text-white backdrop-blur hover:bg-black/70"><Pencil size={16}/></button>}
     <div className="mr-auto flex max-w-[1680px] flex-col gap-6 px-4 pt-6 pb-6 sm:px-6 md:flex-row md:items-end md:gap-8 md:pt-10 lg:px-10">
      {!banner&&<div className="group relative size-48 shrink-0 self-center overflow-hidden rounded-full bg-[#17191c] shadow-[0_24px_60px_rgba(0,0,0,.45)] sm:size-56 md:self-auto lg:size-[232px]">{photo?<img src={photo} alt={name} className="size-full object-cover"/>:<div className="grid size-full place-items-center text-[var(--yimzo-accent)]"><UserRound size={64}/></div>}<button type="button" aria-label="Edit artist photo" onClick={()=>{setArtistArtTab("Photo");setArtistBioDraft(bio);setEditingMetadata(true)}} className="absolute inset-0 flex items-center justify-center bg-black/0 text-sm font-semibold text-white opacity-0 transition group-hover:bg-black/45 group-hover:opacity-100">Edit photo</button></div>}
      <div className="flex min-w-0 flex-col gap-3 max-md:items-center max-md:text-center">
