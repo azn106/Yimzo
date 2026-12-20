@@ -195,7 +195,7 @@ test('Yimzo search page renders its discovery and results UI', async ({ page }) 
   await expect(page.locator('main[data-page="search"]')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Search', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Find songs', exact: true })).toBeVisible();
-  const search = page.getByRole('textbox', { name: 'Search music' });
+  const search = page.getByRole('textbox', { name: 'Search music', exact: true });
   await search.fill('Radiohead');
   await page.getByRole('button', { name: 'Search', exact: true }).click();
   await expect(page).toHaveURL(url => url.pathname === '/search/Radiohead');
