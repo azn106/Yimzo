@@ -40,7 +40,7 @@ export function CollectionDetailPage(){
   const libraryOnly=Boolean((location.state as any)?.libraryOnly);
   const editablePlaylists=Array.isArray((location.state as any)?.editablePlaylists)?(location.state as any).editablePlaylists:[];
   const playlistMenuItems=[{heading:'Add to'},...editablePlaylists.map((playlist:any)=>({label:playlist.title||playlist.name,icon:Plus})),{label:'New playlist',icon:Plus}];
-  const menuItems:Array<{label?:string;icon?:any;divider?:boolean;danger?:boolean;hidden?:boolean;heading?:string;icon?:any;action?:()=>void}>=[
+  const menuItems:Array<{label?:string;icon?:any;divider?:boolean;danger?:boolean;hidden?:boolean;heading?:string;action?:()=>void}>=[
    {label:'Play next',icon:Play},
    ...(playlistMenuItems.length?[{divider:true},...playlistMenuItems,{divider:true}]:[]),
    {label:'Download album as ZIP',icon:Archive},
