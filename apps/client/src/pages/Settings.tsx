@@ -676,7 +676,7 @@ export default function Settings() {
                 aria-current={active ? 'page' : undefined}
                 className={`flex h-10 shrink-0 items-center gap-2.5 rounded-xl px-3 text-sm whitespace-nowrap transition-colors lg:w-full lg:text-left ${active ? 'bg-white/10 font-semibold text-white' : 'font-medium text-zinc-400 hover:bg-white/5 hover:text-white'}`}
               >
-                <SectionIcon className={`h-[17px] w-[17px] shrink-0 ${active ? 'text-[#1AD05C]' : 'text-zinc-500'}`} />
+                <SectionIcon className={`h-[17px] w-[17px] shrink-0 ${active ? 'text-[var(--yimzo-accent)]' : 'text-zinc-500'}`} />
                 <span>{item.label}</span>
               </button>
             );
