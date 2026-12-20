@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
-  AlertCircle, ArrowUpRight, Clock3, Disc3, Headphones, Music2, Search as SearchIcon,
-  Sparkles, Users, Video, X,
+  AlertCircle, Clock3, Disc3, Music2, Search as SearchIcon, Sparkles, Users, X,
 } from 'lucide-react';
 
 type Filter = 'all' | 'songs' | 'albums' | 'artists' | 'videos';
