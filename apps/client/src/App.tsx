@@ -45,6 +45,7 @@ const StatisticsPage = lazy(() => import('./pages/Statistics.tsx'));
 const QueuePage = lazy(() => import('./pages/Queue.tsx'));
 const LibraryPage = lazy(() => import('./pages/LibraryPage.tsx'));
 const CollectionDetailPage = lazy(() => import('./pages/DowntifyCollectionPages.tsx').then((m) => ({ default: m.CollectionDetailPage })));
+const PlaylistDetailPage = lazy(() => import('./pages/PlaylistDetailPage.tsx'));
 const FinderBrowsePage = lazy(() => import('./pages/DowntifyCollectionPages.tsx').then((m) => ({ default: m.FinderBrowsePage })));
 const TopSongsPage = lazy(() => import('./pages/DowntifyCollectionPages.tsx').then((m) => ({ default: m.TopSongsPage })));
 const StoragePage = lazy(() => import('./pages/DowntifyUtilityPages.tsx').then((m) => ({ default: m.StoragePage })));
@@ -213,8 +214,8 @@ export default function App() {
                     <Route path="artist/:provider/:externalId" element={appExperience === 'yimly' ? <Library /> : appExperience === 'yimzo' ? <CollectionDetailPage /> : <Navigate to="/" replace />} />
                     <Route path="album/:id" element={appExperience === 'yimly' ? <Library /> : <Navigate to="/" replace />} />
                     <Route path="album/:provider/:externalId" element={appExperience === 'yimly' ? <Library /> : <Navigate to="/" replace />} />
-                    <Route path="playlist/:id" element={appExperience === 'yimly' ? <Library /> : <Navigate to="/" replace />} />
-                    <Route path="playlist/:provider/:externalId" element={appExperience === 'yimly' ? <Library /> : <Navigate to="/" replace />} />
+                    <Route path="playlist/:id" element={appExperience === 'yimzo' ? <PlaylistDetailPage /> : <Navigate to="/" replace />} />
+                    <Route path="playlist/:provider/:externalId" element={appExperience === 'yimzo' ? <PlaylistDetailPage /> : <Navigate to="/" replace />} />
                     <Route path="song/:id" element={appExperience === 'yimly' ? <Library /> : <Navigate to="/" replace />} />
                     <Route path="song/:provider/:externalId" element={appExperience === 'yimly' ? <Library /> : <Navigate to="/" replace />} />
                     <Route path="settings/:section?" element={<Settings />} />
@@ -226,7 +227,7 @@ export default function App() {
                     <Route path="discover/finder/browse" element={appExperience === 'yimzo' ? <FinderBrowsePage /> : <Navigate to="/" replace />} />
                     <Route path="library/album" element={appExperience === 'yimzo' ? <CollectionDetailPage /> : <Navigate to="/" replace />} />
                     <Route path="library/artist" element={appExperience === 'yimzo' ? <CollectionDetailPage /> : <Navigate to="/" replace />} />
-                    <Route path="library/playlist" element={appExperience === 'yimzo' ? <CollectionDetailPage /> : <Navigate to="/" replace />} />
+                    <Route path="library/playlist" element={appExperience === 'yimzo' ? <PlaylistDetailPage /> : <Navigate to="/" replace />} />
                     <Route path="stats" element={appExperience === 'yimzo' ? <StatisticsPage /> : <Navigate to="/" replace />} />
                     <Route path="stats/year/:year?" element={appExperience === 'yimzo' ? <YearRecapPage /> : <Navigate to="/" replace />} />
                     <Route path="similar" element={appExperience === 'yimzo' ? <SimilarPage /> : <Navigate to="/" replace />} />
