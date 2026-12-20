@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, ChevronLeft, ChevronRight, Archive, Clock3, Disc3, Download, EyeOff, Heart, MoreHorizontal, Play, Plus, Search, Shuffle, Tag, Trash2, UserRound, Users, Music2, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import CoverArt from '../components/CoverArt';
 export function CollectionDetailPage(){
  const p=useParams();const location=useLocation();const [params]=useSearchParams();
  const kind=location.pathname.includes('/artist')?'Artist':location.pathname.includes('/album')?'Album':'Playlist';
@@ -45,7 +44,7 @@ export function CollectionDetailPage(){
     <div className="absolute inset-0 -z-10 opacity-70" aria-hidden="true" style={{background:'linear-gradient(180deg,rgba(236,72,153,.24) 0%,transparent 100%)'}}/>
     <div className="mr-auto flex w-full max-w-[1680px] flex-col gap-6 px-4 pt-6 pb-6 sm:px-6 md:flex-row md:items-end md:gap-8 md:pt-10 lg:px-10">
      <div className="group/cover relative size-48 shrink-0 self-center overflow-hidden rounded-2xl bg-[#17191c] shadow-[0_24px_60px_rgba(0,0,0,.45)] sm:size-56 md:self-auto lg:size-[232px]">
-      <CoverArt src={cover} name={name} icon="disc" className="size-full" letterSize={96} iconSize={64}/>
+      {cover?<img src={cover} alt={name} className="size-full object-cover"/>:<div className="grid size-full place-items-center text-[var(--yimzo-accent)]"><Disc3 size={64}/></div>}
      </div>
      <div className="flex min-w-0 flex-col gap-3 max-md:items-center max-md:text-center">
       <span className="text-[11px] font-bold uppercase tracking-[.16em] text-zinc-400">Album{year? ' · '+year:''}</span>
