@@ -38,12 +38,7 @@ export function CollectionDetailPage(){
      <span className="text-center">#</span><span>Title</span><span className="max-xl:hidden">Format</span><span className="max-xl:hidden">Release date</span><span className="text-right"><span className="sr-only">Duration</span>◷</span>
     </div>
    </section>
-   <section className="mx-auto w-full max-w-[1680px] px-4 sm:px-6 lg:px-10">
-    <div className="mb-4 flex items-baseline justify-between"><h2 className="text-xl font-semibold text-white">More by {albumArtist||'artist'}</h2><button type="button" className="text-[13px] font-semibold text-zinc-500 hover:text-white">See all</button></div>
-    <div className="grid grid-cols-2 gap-x-5 gap-y-7 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 2xl:grid-cols-6">
-     {[0,1,2,3,4,5].map(i=><article key={i} className="flex min-w-0 flex-col gap-2.5"><div className="aspect-square w-full rounded-xl border border-white/[0.07] bg-[#17191c]"/><span className="truncate text-sm font-semibold text-zinc-300">Album</span><span className="text-[13px] text-zinc-500">—</span></article>)}
-    </div>
-   </section>
+
   </main>;
  }
  return <main className="mx-auto flex max-w-[1680px] flex-col gap-7 px-4 pb-28 pt-6 sm:px-6 lg:px-10"><Link to="/library" className="inline-flex w-fit items-center gap-2 text-xs text-zinc-500 hover:text-white"><ArrowLeft size={14}/>Library</Link>
