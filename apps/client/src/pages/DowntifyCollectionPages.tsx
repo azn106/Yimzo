@@ -7,7 +7,7 @@ export function CollectionDetailPage(){
  const kind=location.pathname.includes('/artist')?'Artist':location.pathname.includes('/album')?'Album':'Playlist';
  const name=kind==='Artist'?params.get('name')||p.id||'Artist':kind==='Album'?params.get('title')||p.id||'Album':params.get('name')||p.id||'Playlist';
  const [tab,setTab]=useState('Tracks');const [filter,setFilter]=useState('');const [moreOpen,setMoreOpen]=useState(false);
- const [editingMetadata,setEditingMetadata]=useState(false);const [completing,setCompleting]=useState(false);const [selectedMetadata,setSelectedMetadata]=useState<string[]>([]);const [metadataValues,setMetadataValues]=useState<Record<string,string>>({});const [metadataError,setMetadataError]=useState('');const [completionSelection,setCompletionSelection]=useState<string[]>([]);const [completionEdition,setCompletionEdition]=useState('0');
+ const [editingMetadata,setEditingMetadata]=useState(false);const [completing,setCompleting]=useState(false);const [selectedMetadata,setSelectedMetadata]=useState<string[]>([]);const [metadataValues,setMetadataValues]=useState<Record<string,string>>({});const [metadataError,setMetadataError]=useState('');const [completionSelection,setCompletionSelection]=useState<string[]>([]);const [completionEdition,setCompletionEdition]=useState('0');const [albumPlaying,setAlbumPlaying]=useState(false);const [sortField,setSortField]=useState<'title'|'releaseDate'|'duration'>('title');const [sortDirection,setSortDirection]=useState<'asc'|'desc'>('asc');const [trackMenu,setTrackMenu]=useState<string|null>(null);
  const metadataFields:Array<{key:string;label:string;boolean?:boolean;single?:boolean}>=[{key:'title',label:'Title',single:true},{key:'artist',label:'Artist',single:true},{key:'album',label:'Album'},{key:'album_artist',label:'Album artist'},{key:'track_number',label:'Track number',single:true},{key:'release_date',label:'Release date'},{key:'genre',label:'Genre'},{key:'explicit',label:'Explicit',boolean:true},{key:'compilation',label:'Compilation',boolean:true}];
  const artist=kind==='Artist';
  const tabs=artist?['Tracks','Albums','Top songs','Related','Bio','Links']:kind==='Album'?['Tracks','More by artist']:['Tracks','About'];
@@ -23,6 +23,7 @@ export function CollectionDetailPage(){
   const facts=[trackCount,length,formats,size].filter(Boolean);
   const isCompilation=albumArtist.toLowerCase()==='various artists';
   const albumTracks=Array.isArray((location.state as any)?.tracks)?(location.state as any).tracks:[];
+  const sortedAlbumTracks=[...albumTracks].sort((a:any,b:any)=>{const left=String(sortField==='title'?a.title||'':sortField==='releaseDate'?a.releaseDate||'':a.duration||'');const right=String(sortField==='title'?b.title||'':sortField==='releaseDate'?b.releaseDate||'':b.duration||'');const comparison=sortField==='duration'?((Number.parseFloat(left)||0)-(Number.parseFloat(right)||0)):left.localeCompare(right,undefined,{numeric:true,sensitivity:'base'});return sortDirection==='asc'?comparison:-comparison;});
   const moreByArtist=Array.isArray((location.state as any)?.moreByArtist)?(location.state as any).moreByArtist:[];
   const completionData=(location.state as any)?.completion;
   const completionStatus=completionData?.status||'not-found';
