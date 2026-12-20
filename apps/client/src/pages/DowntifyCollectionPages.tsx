@@ -92,7 +92,7 @@ export function CollectionDetailPage(){
       {track.hiddenBy?<button type="button" role="menuitem" onClick={()=>setTrackMenu(null)} className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-xs text-zinc-200 hover:bg-white/[0.07]"><EyeOff size={14}/>Show track</button>:<button type="button" role="menuitem" onClick={()=>setTrackMenu(null)} className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-xs text-zinc-200 hover:bg-white/[0.07]"><EyeOff size={14}/>Hide track</button>}
       <div className="my-1 border-t border-white/10"/>
       <button type="button" role="menuitem" onClick={()=>setTrackMenu(null)} className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-xs text-rose-400 hover:bg-white/[0.07]"><Trash2 size={14}/>Delete</button>
-     </div>}}</span>
+     </div>}</span>
     </div>)}
    </section>
    {moreByArtist.length>0&&<section className="mx-auto mt-4 flex w-full max-w-[1680px] flex-col gap-4 px-4 sm:px-6 lg:px-10">
