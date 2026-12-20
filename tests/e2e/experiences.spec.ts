@@ -142,4 +142,10 @@ test('Yimzo artist detail route renders the rebuilt artist UI', async ({ page })
   await expect(artworkDialog.getByPlaceholder('https://instagram.com/…')).toBeVisible();
   await artworkDialog.getByLabel('Close').click();
   await expect(artworkDialog).not.toBeVisible();
+
+  await expect(page.getByRole('button', { name: 'Edit artist banner' })).toBeVisible();
+  await page.getByRole('button', { name: 'Edit artist banner' }).click();
+  await expect(artworkDialog).toBeVisible();
+  await expect(artworkDialog.getByRole('button', { name: 'Banner' })).toHaveAttribute('aria-pressed', 'true');
+  await artworkDialog.getByLabel('Close').click();
 });
