@@ -151,3 +151,24 @@ test('Yimzo artist detail route renders the rebuilt artist UI', async ({ page })
   await expect(artworkDialog.getByRole('button', { name: 'Banner', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await artworkDialog.getByLabel('Close').click();
 });
+
+test('Yimzo playlist detail route renders the rebuilt playlist UI', async ({ page }) => {
+  await mockCore(page, 'yimzo');
+  await page.goto('/playlist/Weekend%20Mix');
+  await expect(page.getByRole('heading', { name: 'Weekend Mix', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Playlist status' })).toBeVisible();
+  await expect(page.getByRole('searchbox', { name: 'Search playlist tracks' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Play playlist' })).toBeVisible();
+  await expect(page.getByText('This playlist is empty', { exact: true })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Play playlist' }).click();
+  await expect(page.getByRole('button', { name: 'Pause playlist' })).toBeVisible();
+  await page.getByRole('button', { name: 'Add songs' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add songs to playlist' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText('Song selection will be connected in the backend phase.')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Close dialog' }).click();
+  await expect(dialog).not.toBeVisible();
+  await page.getByLabel('Sort playlist tracks').selectOption('title');
+  await expect(page).toHaveURL(/\\/playlist\\/Weekend%20Mix$/);
+});
