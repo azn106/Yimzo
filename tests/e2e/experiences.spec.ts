@@ -188,3 +188,20 @@ test('Yimzo playlist detail route renders the rebuilt playlist UI', async ({ pag
   await page.getByLabel('Sort playlist tracks').selectOption('title');
   await expect(page).toHaveURL(/\/playlist\/Weekend%20Mix$/);
 });
+
+test('Yimzo search page renders its discovery and results UI', async ({ page }) => {
+  await mockCore(page, 'yimzo');
+  await page.goto('/search');
+  await expect(page.locator('main[data-page="search"]')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Search', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Find songs', exact: true })).toBeVisible();
+  const search = page.getByRole('textbox', { name: 'Search music' });
+  await search.fill('Radiohead');
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await expect(page).toHaveURL(url => url.pathname === '/search/Radiohead');
+  await expect(page.getByRole('heading', { name: 'Results for “Radiohead”' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Songs' })).toBeVisible();
+  await page.getByRole('button', { name: 'Albums —' }).click();
+  await expect(page.getByRole('region', { name: 'Albums' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Songs' })).not.toBeVisible();
+});
