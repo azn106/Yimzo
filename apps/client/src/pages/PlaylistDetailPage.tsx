@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { ArrowUpDown, Clock3, Copy, Disc3, Download, FileArchive, Globe, GripVertical, Heart, Link2, ListMusic, MoreHorizontal, Pause, Pencil, Play, Plus, Search, Share2, Shuffle, Trash2, Upload, Users, X } from 'lucide-react';
 
@@ -34,6 +34,7 @@ export default function PlaylistDetailPage() {
   const missingTracks = Array.isArray(state.missingTracks) ? state.missingTracks : [];
   const failedTracks = Array.isArray(state.failedTracks) ? state.failedTracks : [];
   const batch = playlist.batch || state.batch || null;
+  const coverInputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
   const [view, setView] = useState<'all' | 'missing' | 'failed'>('all');
   const [sort, setSort] = useState<'order' | 'title' | 'artist' | 'album'>('order');
@@ -92,7 +93,7 @@ export default function PlaylistDetailPage() {
             <button type="button" onClick={() => setShowAddSongs(true)} className="flex h-10 items-center gap-2 rounded-full px-3 text-xs font-semibold text-zinc-300 transition-colors hover:bg-white/[0.07]"><Plus size={15}/>Add songs</button>
             {batch?.missing_count > 0 && <button type="button" onClick={() => setView('missing')} className="flex h-10 items-center gap-2 rounded-full bg-[var(--yimzo-accent)] px-3 text-xs font-semibold text-black"><Download size={14}/>Download missing ({batch.missing_count})</button>}
             {playlist.manual && playlist.mine && !playlist.liked && <button type="button" onClick={() => setShowDescription(true)} className="flex h-10 items-center gap-2 rounded-full px-3 text-xs font-semibold text-zinc-300 hover:bg-white/[0.07]"><Pencil size={14}/>Edit details</button>}
-            {playlist.manual && playlist.mine && !playlist.liked && !playlist.cover && <button type="button" onClick={() => setShowDescription(true)} className="flex h-10 items-center gap-2 rounded-full px-3 text-xs font-semibold text-zinc-300 hover:bg-white/[0.07]"><Upload size={14}/>Upload cover</button>}
+            {playlist.manual && playlist.mine && !playlist.liked && !playlist.cover && <button type="button" onClick={() => coverInputRef.current?.click()} className="flex h-10 items-center gap-2 rounded-full px-3 text-xs font-semibold text-zinc-300 hover:bg-white/[0.07]"><Upload size={14}/>Upload cover</button>}
             {playlist.manual && playlist.mine && playlist.cover && <button type="button" onClick={() => setShowDescription(true)} className="flex h-10 items-center gap-2 rounded-full px-3 text-xs font-semibold text-zinc-300 hover:bg-white/[0.07]"><Trash2 size={14}/>Remove cover</button>}
             {!playlist.mine && playlist.visibility === 'public' && <button type="button" onClick={() => setLiked(value => !value)} className="flex h-10 items-center gap-2 rounded-full px-3 text-xs font-semibold text-zinc-300 hover:bg-white/[0.07]"><Heart size={14}/>{playlist.followed ? 'Following' : 'Follow'}</button>}
             {!playlist.mine && <button type="button" onClick={() => setShowDescription(true)} className="flex h-10 items-center gap-2 rounded-full px-3 text-xs font-semibold text-zinc-300 hover:bg-white/[0.07]"><Copy size={14}/>Save copy</button>}
@@ -108,6 +109,8 @@ export default function PlaylistDetailPage() {
         </div>
       </div>
     </header>
+
+    <input ref={coverInputRef} type="file" accept="image/*" aria-label="Choose playlist cover image" className="hidden" />
 
     <div className="mx-auto flex w-full max-w-[1680px] flex-col gap-8 px-4 sm:px-6 lg:px-10">
       {batch?.spotify_playlist_id && <section className="rounded-xl border border-white/[0.08] bg-[#141619] p-4 sm:p-5" aria-label="Playlist diagnostics">
