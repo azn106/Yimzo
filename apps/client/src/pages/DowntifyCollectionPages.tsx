@@ -38,7 +38,8 @@ export function CollectionDetailPage(){
   const albumHiddenBy=(location.state as any)?.albumHiddenBy;
   const trashEnabled=Boolean((location.state as any)?.trashEnabled);
   const libraryOnly=Boolean((location.state as any)?.libraryOnly);
-  const playlistMenuItems=Array.isArray((location.state as any)?.playlistMenuItems)?(location.state as any).playlistMenuItems:[];
+  const editablePlaylists=Array.isArray((location.state as any)?.editablePlaylists)?(location.state as any).editablePlaylists:[];
+  const playlistMenuItems=[{heading:'Add to'},...editablePlaylists.map((playlist:any)=>({label:playlist.title||playlist.name,icon:Plus})),{label:'New playlist',icon:Plus}];
   const menuItems:Array<{label?:string;icon?:any;divider?:boolean;danger?:boolean;hidden?:boolean;heading?:string;icon?:any;action?:()=>void}>=[
    {label:'Play next',icon:Play},
    ...(playlistMenuItems.length?[{divider:true},...playlistMenuItems,{divider:true}]:[]),
@@ -90,6 +91,10 @@ export function CollectionDetailPage(){
       <button type="button" role="menuitem" onClick={()=>setTrackMenu(null)} className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-xs text-zinc-200 hover:bg-white/[0.07]"><Play size={14}/>Play</button>
       <button type="button" role="menuitem" onClick={()=>setTrackMenu(null)} className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-xs text-zinc-200 hover:bg-white/[0.07]"><Play size={14}/>Play next</button>
       <button type="button" role="menuitem" onClick={()=>setTrackMenu(null)} className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-xs text-zinc-200 hover:bg-white/[0.07]"><Plus size={14}/>Add to queue</button>
+      <div className="my-1 border-t border-white/10"/>
+      <p className="px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-zinc-500">Add to</p>
+      {(Array.isArray((location.state as any)?.editablePlaylists)?(location.state as any).editablePlaylists:[]).map((playlist:any)=><button key={playlist.name||playlist.title} type="button" role="menuitem" onClick={()=>setTrackMenu(null)} className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-xs text-zinc-200 hover:bg-white/[0.07]"><Plus size={14}/>{playlist.title||playlist.name}</button>)}
+      <button type="button" role="menuitem" onClick={()=>setTrackMenu(null)} className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-xs text-zinc-200 hover:bg-white/[0.07]"><Plus size={14}/>New playlist</button>
       <div className="my-1 border-t border-white/10"/>
       {track.artist&&<button type="button" role="menuitem" onClick={()=>setTrackMenu(null)} className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-xs text-zinc-200 hover:bg-white/[0.07]"><UserRound size={14}/>Go to artist</button>}
       {track.artist&&track.title&&<button type="button" role="menuitem" onClick={()=>setTrackMenu(null)} className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-xs text-zinc-200 hover:bg-white/[0.07]"><Search size={14}/>Find similar</button>}
