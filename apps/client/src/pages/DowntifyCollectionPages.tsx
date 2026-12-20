@@ -185,7 +185,8 @@ export function CollectionDetailPage(){
   const profile=artistData.profile||(location.state as any)?.profile||{};
   const social=profile.social||{};
   const platforms=Array.isArray(profile.platforms)?profile.platforms:[];
-  const facts=[artistAlbums.length?artistAlbums.length+' albums':'',artistTracks.length+' tracks',artistData.duration||''].filter(Boolean);const bioFacts=[profile.origin,profile.born_or_formed].filter(Boolean).join(' · ');
+  const albumTracks=artistAlbums.flatMap((album:any)=>Array.isArray(album.tracks)?album.tracks:[]);const albumTrackKeys=new Set(albumTracks.map((track:any)=>String(track.file||track.id||track.key||track.url||'' )).filter(Boolean));const looseTracks=artistTracks.filter((track:any)=>{const key=String(track.file||track.id||track.key||track.url||'');return !key||!albumTrackKeys.has(key)});const displayTracks=[...albumTracks,...looseTracks];
+  const facts=[artistAlbums.length?artistAlbums.length+' albums':'',displayTracks.length+' tracks',artistData.duration||''].filter(Boolean);const bioFacts=[profile.origin,profile.born_or_formed].filter(Boolean).join(' · ');
   const banner=profile.banner||artistData.banner||'';
   const photo=profile.photo||artistData.photo||artistData.cover||'';
   const artistMoreOpen=moreOpen;
@@ -193,7 +194,6 @@ export function CollectionDetailPage(){
   const platformLinks=platforms.map((item:any)=>typeof item==='string'?{name:item,url:item}:item);const socialLinks=Object.entries(social).filter(([,url])=>Boolean(url)).map(([key,url])=>({name:key,url}));const links=[...platformLinks,...socialLinks];
   const spotifyArtistId=profile.platforms_id?.spotify||profile.spotifyId||artistData.spotifyId;const artistTabs=[...(artistAlbums.length?['Albums']:[]),'Tracks',...(spotifyArtistId?['Top songs']:[]),...(relatedArtists.length?['Related']:[]),...(links.length?['Links']:[]),'Bio'];
   const artistTab=artistTabs.includes(tab)?tab:artistTabs[0];
-  const displayTracks=artistTracks;
   const playTrack=(track:any)=>setAlbumPlaying(true);
   const artistMenu=[{label:'Add to playlist',icon:Plus},{label:'Buy artist music',icon:Tag},...(Boolean((location.state as any)?.isAdmin)?[{label:'Hide artist',icon:EyeOff}]:[])];
   return <main className="mx-auto flex max-w-[1680px] flex-col gap-8 pb-28">
