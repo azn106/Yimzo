@@ -150,7 +150,7 @@ function YouTubeCookiesCard() {
   return (
     <section className="space-y-4 rounded-2xl border border-white/10 bg-[#12131D] p-5 md:p-6">
       <div className="flex items-center gap-3">
-        <div className="rounded-xl border border-emerald-400/20 bg-emerald-400/10 p-2 text-emerald-300"><ShieldCheck className="h-5 w-5" /></div>
+        <div className="rounded-xl border border-pink-400/25 bg-pink-400/10 p-2 text-pink-300"><ShieldCheck className="h-5 w-5" /></div>
         <div><h2 className="text-lg font-black text-white">YouTube Cookies</h2><p className="text-xs text-zinc-400">Manage the signed-in YouTube session and automatic scheduled renewal.</p></div>
       </div>
       <div className="grid grid-cols-1 gap-2 text-xs sm:grid-cols-2 lg:grid-cols-3 bg-white/5 rounded-xl p-3 border border-white/5">
@@ -164,7 +164,7 @@ function YouTubeCookiesCard() {
       <p className="text-xs leading-relaxed text-zinc-400">Export cookies from a browser where you are signed in to YouTube, using Netscape cookies.txt format. The cookie contents are stored privately and never displayed here. Sessions are automatically rotated and validated every 15 minutes.</p>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
         <input type="file" accept=".txt,text/plain" onChange={(event) => setSelectedFile(event.target.files?.[0] ?? null)} className="min-w-0 flex-1 text-xs text-zinc-300 file:mr-3 file:rounded-lg file:border-0 file:bg-white/10 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-white" />
-        <button type="button" disabled={!selectedFile || busy} onClick={() => void upload()} className="rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-black disabled:opacity-40">{busy ? 'Working…' : configured ? 'Replace cookies' : 'Upload cookies'}</button>
+        <button type="button" disabled={!selectedFile || busy} onClick={() => void upload()} className="rounded-xl bg-[#EC4899] px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-[#DB2777] disabled:opacity-40">{busy ? 'Working…' : configured ? 'Replace cookies' : 'Upload cookies'}</button>
         {configured && <button type="button" disabled={busy} onClick={() => void renewCookies()} className="rounded-xl bg-[#EC4899] hover:bg-[#DB2777] px-4 py-2 text-xs font-bold text-[#07130B] disabled:opacity-40">Renew Cookies</button>}
         {configured && <button type="button" disabled={busy} onClick={() => void remove()} className="rounded-xl border border-rose-400/20 px-4 py-2 text-xs font-bold text-rose-300 disabled:opacity-40">Remove</button>}
       </div>
