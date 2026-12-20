@@ -129,4 +129,17 @@ test('Yimzo artist detail route renders the rebuilt artist UI', async ({ page })
   await expect(page.getByRole('button', { name: 'Tracks', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Bio', exact: true })).toBeVisible();
   await expect(page.getByText('No tracks to display', { exact: true })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Edit artist photo' }).click();
+  const artworkDialog = page.getByRole('dialog', { name: 'Edit artist artwork' });
+  await expect(artworkDialog).toBeVisible();
+  await expect(artworkDialog.getByRole('button', { name: 'Profile photo' })).toBeVisible();
+  await artworkDialog.getByRole('button', { name: 'Banner' }).click();
+  await expect(artworkDialog.getByPlaceholder('Search images or paste an image URL')).toBeVisible();
+  await artworkDialog.getByRole('button', { name: 'Biography' }).click();
+  await expect(artworkDialog.getByPlaceholder('Write an artist biography…')).toBeVisible();
+  await artworkDialog.getByRole('button', { name: 'Social links' }).click();
+  await expect(artworkDialog.getByPlaceholder('https://instagram.com/…')).toBeVisible();
+  await artworkDialog.getByRole('button', { name: 'Close' }).click();
+  await expect(artworkDialog).not.toBeVisible();
 });
