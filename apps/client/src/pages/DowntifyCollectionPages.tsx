@@ -8,7 +8,7 @@ export function CollectionDetailPage(){
  const name=kind==='Artist'?params.get('name')||p.id||'Artist':kind==='Album'?params.get('title')||p.id||'Album':params.get('name')||p.id||'Playlist';
  const [tab,setTab]=useState('Tracks');const [filter,setFilter]=useState('');const [moreOpen,setMoreOpen]=useState(false);
  const [editingMetadata,setEditingMetadata]=useState(false);const [completing,setCompleting]=useState(false);const [selectedMetadata,setSelectedMetadata]=useState<string[]>([]);const [metadataValues,setMetadataValues]=useState<Record<string,string>>({});
- const metadataFields=[{key:'album',label:'Album'},{key:'album_artist',label:'Album artist'},{key:'track_number',label:'Track number'},{key:'release_date',label:'Release date'},{key:'genre',label:'Genre'},{key:'explicit',label:'Explicit',boolean:true},{key:'compilation',label:'Compilation',boolean:true}];
+ const metadataFields:Array<{key:string;label:string;boolean?:boolean}>=[{key:'album',label:'Album'},{key:'album_artist',label:'Album artist'},{key:'track_number',label:'Track number'},{key:'release_date',label:'Release date'},{key:'genre',label:'Genre'},{key:'explicit',label:'Explicit',boolean:true},{key:'compilation',label:'Compilation',boolean:true}];
  const artist=kind==='Artist';
  const tabs=artist?['Tracks','Albums','Top songs','Related','Bio','Links']:kind==='Album'?['Tracks','More by artist']:['Tracks','About'];
  if(kind==='Album'){
@@ -50,7 +50,7 @@ export function CollectionDetailPage(){
      <div className="flex min-w-0 flex-col gap-3 max-md:items-center max-md:text-center">
       <span className="text-[11px] font-bold uppercase tracking-[.16em] text-zinc-400">Album{year? ' · '+year:''}</span>
       <h1 className="line-clamp-2 break-words text-4xl font-bold leading-[1.05] tracking-tight text-white sm:text-5xl xl:text-[64px]">{name}</h1>
-      <p className="text-[15px] text-zinc-400">{albumArtist?(isCompilation?<span className="font-semibold text-zinc-200">{albumArtist}</span>:<Link to={'/artist/'+encodeURIComponent(albumArtist)} className="font-semibold text-zinc-200 hover:underline">{albumArtist}</Link>):null}{facts.map((fact:string,index:number)=><span key={fact}> · {fact}</span>)}{releaseDate&&!facts.length?<span> · {releaseDate}</span>:null}</p>
+      <p className="text-[15px] text-zinc-400">{albumArtist?(isCompilation?<span className="font-semibold text-zinc-200">{albumArtist}</span>:<Link to={'/artist/'+encodeURIComponent(albumArtist)} className="font-semibold text-zinc-200 hover:underline">{albumArtist}</Link>):null}{facts.map((fact:string)=><span key={fact}> · {fact}</span>)}{releaseDate&&!facts.length?<span> · {releaseDate}</span>:null}</p>
       <div className="mt-3 flex flex-wrap items-center gap-2.5 max-md:justify-center">
        <button type="button" aria-label="Play album" className="flex size-14 shrink-0 items-center justify-center rounded-full bg-[var(--yimzo-accent)] text-black shadow-lg transition-transform hover:scale-105 active:scale-95"><Play size={20} fill="currentColor"/></button>
        <button type="button" aria-label="Shuffle album" className="flex size-10 items-center justify-center rounded-full border border-white/[0.12] text-zinc-200 transition-colors hover:bg-white/[0.07]"><Shuffle size={17}/></button>
