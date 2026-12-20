@@ -173,6 +173,10 @@ export function CollectionDetailPage(){
  }
 
  if(artist){
+  const artistLoaded=(location.state as any)?.loaded!==false;
+  const artistFound=(location.state as any)?.found!==false;
+  if(!artistLoaded)return <main className="mx-auto flex max-w-[1680px] flex-col gap-8 px-4 pt-10 sm:px-6 lg:px-10" aria-busy="true"><div className="flex flex-col gap-8 md:flex-row md:items-end"><div className="size-48 self-center rounded-full bg-white/[0.06] sm:size-56 md:self-auto"/><div className="flex flex-1 flex-col gap-3"><div className="h-3 w-24 rounded bg-white/[0.06]"/><div className="h-12 w-2/3 rounded bg-white/[0.06]"/><div className="h-4 w-1/2 rounded bg-white/[0.06]"/></div></div><div className="flex items-center gap-3"><div className="size-14 rounded-full bg-white/[0.06]"/><div className="size-10 rounded-full bg-white/[0.06]"/><div className="size-10 rounded-full bg-white/[0.06]"/></div><div className="space-y-3">{Array.from({length:6}).map((_,index)=><div key={index} className="h-14 rounded-lg bg-white/[0.035]"/>)}</div></main>;
+  if(!artistFound)return <main className="mx-auto flex max-w-[1680px] flex-col items-center gap-3 px-4 pt-24 text-center sm:px-6 lg:px-10"><UserRound size={32} className="text-zinc-500"/><h1 className="text-lg font-semibold text-white">Artist not found</h1><p className="text-sm text-zinc-500">This artist may have been removed from the library.</p><Link to="/library" className="mt-2 rounded-xl bg-white/[0.08] px-4 py-2 text-xs font-semibold text-white hover:bg-white/[0.12]">Back to library</Link></main>;
   const artistData=(location.state as any)?.artist||{};
   const artistTracks=Array.isArray((location.state as any)?.tracks)?(location.state as any).tracks:[];
   const artistAlbums=Array.isArray(artistData.albums)?artistData.albums:Array.isArray((location.state as any)?.albums)?(location.state as any).albums:[];
