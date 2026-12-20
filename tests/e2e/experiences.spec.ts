@@ -170,5 +170,5 @@ test('Yimzo playlist detail route renders the rebuilt playlist UI', async ({ pag
   await dialog.getByRole('button', { name: 'Close dialog' }).click();
   await expect(dialog).not.toBeVisible();
   await page.getByLabel('Sort playlist tracks').selectOption('title');
-  await expect(page).toHaveURL(/\\/playlist\\/Weekend%20Mix$/);
+  await expect(page).toHaveURL(/\/playlist\/Weekend%20Mix$/);
 });
