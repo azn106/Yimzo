@@ -15,6 +15,12 @@ export function CollectionDetailPage(){
   const cover=params.get('cover')||'';
   const year=params.get('year')||'';
   const releaseDate=params.get('releaseDate')||'';
+  const trackCount=params.get('trackCount')||'';
+  const length=params.get('length')||'';
+  const formats=params.get('formats')||'';
+  const size=params.get('size')||'';
+  const facts=[trackCount,length,formats,size].filter(Boolean);
+  const isCompilation=albumArtist.toLowerCase()==='various artists';
   const albumTracks=Array.isArray((location.state as any)?.tracks)?(location.state as any).tracks:[];
   const moreByArtist=Array.isArray((location.state as any)?.moreByArtist)?(location.state as any).moreByArtist:[];
   const menuOpen=moreOpen;
@@ -25,6 +31,7 @@ export function CollectionDetailPage(){
    ...(albumArtist?[{label:'Buy album',icon:Tag}]:[]),
    ...(albumArtist?[{label:'Complete album',icon:Download,action:()=>setCompleting(true)}]:[]),
    {label:'Search for more',icon:Search},
+   {divider:true},
    {label:'Delete album',icon:Trash2,danger:true}
   ];
   return <main className="mx-auto flex max-w-[1680px] flex-col gap-8 pb-28">
@@ -38,7 +45,7 @@ export function CollectionDetailPage(){
      <div className="flex min-w-0 flex-col gap-3 max-md:items-center max-md:text-center">
       <span className="text-[11px] font-bold uppercase tracking-[.16em] text-zinc-400">Album{year? ' · '+year:''}</span>
       <h1 className="line-clamp-2 break-words text-4xl font-bold leading-[1.05] tracking-tight text-white sm:text-5xl xl:text-[64px]">{name}</h1>
-      <p className="text-[15px] text-zinc-400">{albumArtist?<Link to={'/artist/'+encodeURIComponent(albumArtist)} className="font-semibold text-zinc-200 hover:underline">{albumArtist}</Link>:null}{releaseDate?<span> · {releaseDate}</span>:null}</p>
+      <p className="text-[15px] text-zinc-400">{albumArtist?(isCompilation?<span className="font-semibold text-zinc-200">{albumArtist}</span>:<Link to={'/artist/'+encodeURIComponent(albumArtist)} className="font-semibold text-zinc-200 hover:underline">{albumArtist}</Link>):null}{facts.map((fact:string,index:number)=><span key={fact}> · {fact}</span>)}{releaseDate&&!facts.length?<span> · {releaseDate}</span>:null}</p>
       <div className="mt-3 flex flex-wrap items-center gap-2.5 max-md:justify-center">
        <button type="button" aria-label="Play album" className="flex size-14 shrink-0 items-center justify-center rounded-full bg-[var(--yimzo-accent)] text-black shadow-lg transition-transform hover:scale-105 active:scale-95"><Play size={20} fill="currentColor"/></button>
        <button type="button" aria-label="Shuffle album" className="flex size-10 items-center justify-center rounded-full border border-white/[0.12] text-zinc-200 transition-colors hover:bg-white/[0.07]"><Shuffle size={17}/></button>
@@ -46,7 +53,7 @@ export function CollectionDetailPage(){
        <button type="button" onClick={()=>setEditingMetadata(true)} className="flex h-10 items-center rounded-full px-3 text-xs font-semibold text-zinc-300 transition-colors hover:bg-white/[0.07]">Edit metadata</button>
        <div className="relative">
         <button type="button" onClick={()=>setMenuOpen(v=>!v)} aria-expanded={menuOpen} aria-label="More album actions" className="flex size-10 items-center justify-center rounded-full border border-white/[0.12] text-zinc-200 hover:bg-white/[0.07]"><MoreHorizontal size={19}/></button>
-        {menuOpen&&<div role="menu" className="absolute right-0 top-12 z-30 min-w-56 overflow-hidden rounded-xl border border-white/[0.1] bg-[#1b1d21] p-1 shadow-2xl">{menuItems.map(item=>{const Icon=item.icon;return <button key={item.label} type="button" role="menuitem" onClick={()=>{setMenuOpen(false);item.action?.()}} className={'flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-xs transition-colors hover:bg-white/[0.07] '+(item.danger?'text-rose-400':'text-zinc-200')}><Icon size={15}/>{item.label}</button>})}</div>}
+        {menuOpen&&<div role="menu" className="absolute right-0 top-12 z-30 min-w-56 overflow-hidden rounded-xl border border-white/[0.1] bg-[#1b1d21] p-1 shadow-2xl">{menuItems.map(item=>item.divider?<div key="divider" className="my-1 border-t border-white/[0.08]"/>:(()=>{const Icon=item.icon;return <button key={item.label} type="button" role="menuitem" onClick={()=>{setMenuOpen(false);item.action?.()}} className={'flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-xs transition-colors hover:bg-white/[0.07] '+(item.danger?'text-rose-400':'text-zinc-200')}><Icon size={15}/>{item.label}</button>})())}</div>}
        </div>
       </div>
      </div>
