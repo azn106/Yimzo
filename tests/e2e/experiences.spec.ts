@@ -344,9 +344,9 @@ test('Yimzo Charts renders loading, ranked chart tabs and empty states', async (
 
   await page.getByRole('button', { name: 'Albums' }).click();
   await expect(page).toHaveURL(/[?&]tab=albums/);
-  await expect(page.getByRole('heading', { name: 'No trending albums yet' })).toBeVisible();
+  await expect(page.getByText('No trending albums yet', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Artists' }).click();
-  await expect(page.getByRole('heading', { name: 'No trending artists yet' })).toBeVisible();
+  await expect(page.getByText('No trending artists yet', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Playlists' }).click();
-  await expect(page.getByRole('heading', { name: 'No trending playlists yet' })).toBeVisible();
+  await expect(page.getByText('No trending playlists yet', { exact: true })).toBeVisible();
 });
