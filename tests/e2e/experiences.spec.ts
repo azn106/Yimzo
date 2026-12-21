@@ -240,3 +240,19 @@ test('Yimzo top songs page renders ranked tracks and UI-only selection controls'
   await page.getByRole('button', { name: 'Download selected', exact: true }).click();
   await expect(page.getByRole('status')).toContainText('will be connected during the backend phase');
 });
+
+
+test('Yimzo Discover Hub renders recommendation shelves and hidden-artist UI', async ({ page }) => {
+  await mockCore(page, 'yimzo');
+  await page.goto('/discover');
+  await expect(page.locator('main[data-page="discover"]')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Discover music', exact: true })).toBeVisible();
+  await expect(page.getByRole('searchbox', { name: 'Search artists, albums and songs' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Hidden artists/ })).toBeVisible();
+  await page.getByRole('button', { name: /Hidden artists/ }).click();
+  const dialog = page.getByRole('dialog', { name: 'Hidden artists' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('textbox', { name: 'Artist name to hide' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(dialog).not.toBeVisible();
+});
