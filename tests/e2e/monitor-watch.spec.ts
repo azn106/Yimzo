@@ -99,5 +99,5 @@ test('Yimzo Monitor Watch shows a not-found state with a return path', async ({ 
   await expect(page.getByRole('heading', { name: 'Watch not found', exact: true })).toBeVisible();
   await expect(page.getByText('This monitored item may have been removed or the link may be invalid.')).toBeVisible();
   await page.getByRole('link', { name: 'Back to Monitor' }).click();
-  await expect(page).toHaveURL(/\\/monitor$/);
+  await expect(page).toHaveURL(/\/monitor$/);
 });
