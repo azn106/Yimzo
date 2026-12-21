@@ -253,7 +253,11 @@ test('Yimzo Finder Browse renders its three-column discovery UI', async ({ page 
   await page.getByRole('textbox', { name: 'Filter albums' }).fill('In Rainbows');
   await expect(page.getByRole('button', { name: /In Rainbows/ })).toBeVisible();
   await expect(page.getByRole('button', { name: /OK Computer/ })).not.toBeVisible();
+  await page.getByRole('textbox', { name: 'Filter albums' }).fill('');
   await page.getByRole('button', { name: 'All', exact: true }).click();
+  await expect(page.getByRole('separator', { name: 'Resize artist column' })).toBeVisible();
+  await expect(page.getByRole('separator', { name: 'Resize discography column' })).toBeVisible();
+  await page.getByRole('separator', { name: 'Resize artist column' }).press('ArrowRight');
   await page.getByRole('button', { name: /OK Computer/ }).click();
   await expect(page.getByRole('heading', { name: 'OK Computer', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: /Paranoid Android/ })).toBeVisible();
