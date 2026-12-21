@@ -350,3 +350,25 @@ test('Yimzo Charts renders loading, ranked chart tabs and empty states', async (
   await page.getByRole('button', { name: 'Playlists' }).click();
   await expect(page.getByText('No trending playlists yet', { exact: true })).toBeVisible();
 });
+
+test('Yimzo Similar Music renders the discovery form and UI-only result state', async ({ page }) => {
+  await mockCore(page, 'yimzo');
+  await page.goto('/similar');
+  await expect(page.locator('main[data-page="similar"]')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Similar music', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Create a similar mix' })).toBeVisible();
+  const artist = page.getByRole('textbox', { name: /Artist/ });
+  const track = page.getByRole('textbox', { name: /Track/ });
+  const find = page.getByRole('button', { name: 'Find similar' });
+  await expect(find).toBeDisabled();
+  await artist.fill('Radiohead');
+  await expect(find).toBeEnabled();
+  await find.click();
+  await expect(page.getByRole('heading', { name: 'Your similar mix' })).toBeVisible();
+  await expect(page.getByRole('status')).toContainText('Similar tracks are coming in the backend phase');
+  await page.getByRole('button', { name: 'Start another mix' }).click();
+  await expect(page.getByRole('heading', { name: 'Discover your next favourite' })).toBeVisible();
+  await track.fill('Weird Fishes / Arpeggi');
+  await find.click();
+  await expect(page.getByText('Weird Fishes / Arpeggi')).toBeVisible();
+});
