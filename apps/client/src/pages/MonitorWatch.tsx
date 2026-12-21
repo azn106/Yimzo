@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
-  Activity, AlertTriangle, ArrowLeft, ArrowDown, ArrowUpRight, Check,
-  CheckSquare, Clock3, Download, ExternalLink, HardDrive, Info, ListMusic,
+  Activity, AlertTriangle, ArrowLeft, ArrowUpRight, Check,
+  CheckSquare, Clock3, Download, HardDrive, Info, ListMusic,
   Music2, Play, Plus, RefreshCw, Search, SlidersHorizontal, Trash2, UserRound, X,
 } from 'lucide-react';
 
