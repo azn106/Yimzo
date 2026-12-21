@@ -133,7 +133,7 @@ export default function Podcasts() {
           )}
 
           {preview && (
-            <div className="mt-4 flex flex-col gap-4 border-t border-white/[0.07] pt-4" aria-label="Podcast preview">
+            <div role="region" className="mt-4 flex flex-col gap-4 border-t border-white/[0.07] pt-4" aria-label="Podcast preview">
               <div className="flex items-center gap-3">
                 <div className="grid size-14 shrink-0 place-items-center rounded-xl bg-white/[0.05] text-zinc-500"><Mic2 className="h-7 w-7" /></div>
                 <div className="min-w-0 flex-1">
