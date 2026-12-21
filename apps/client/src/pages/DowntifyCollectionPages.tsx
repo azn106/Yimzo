@@ -249,7 +249,7 @@ export function FinderBrowsePage(){
  const [moreOpen,setMoreOpen]=useState(false);
  const [columnWidths,setColumnWidths]=useState([280,320]);
  const [resizeIndex,setResizeIndex]=useState(-1);
- const columnsStyle={gridTemplateColumns:`minmax(260px, ${columnWidths[0]}px) minmax(280px, ${columnWidths[1]}px) minmax(360px, 1fr)`};
+ const columnsStyle={gridTemplateColumns:`minmax(260px, ${columnWidths[0]}px) 8px minmax(280px, ${columnWidths[1]}px) 8px minmax(360px, 1fr)`};
  const resizeColumn=(index:number,delta:number)=>setColumnWidths(old=>old.map((width,i)=>i===index?Math.max(i===0?260:280,Math.min(i===0?480:560,width+delta)):width));
  const artistName='Radiohead';
  const albums=[{id:'a1',name:'OK Computer',year:'1997',type:'Album',tracks:12,cover:'OK'},{id:'a2',name:'In Rainbows',year:'2007',type:'Album',tracks:10,cover:'IR'},{id:'a3',name:'Kid A',year:'2000',type:'Album',tracks:10,cover:'KA'},{id:'a4',name:'The Bends',year:'1995',type:'Album',tracks:12,cover:'TB'},{id:'a5',name:'My Iron Lung',year:'1994',type:'EP',tracks:8,cover:'ML'},{id:'a6',name:'No Surprises',year:'1998',type:'Single',tracks:3,cover:'NS'}];
