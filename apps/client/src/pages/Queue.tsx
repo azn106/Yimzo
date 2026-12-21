@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
-  AlertCircle, ArrowUpRight, Check, CheckCircle2, Clock3, Download,
-  Gauge, ListMusic, Pause, Play, RefreshCw, Search, Trash2, Upload,
+  AlertCircle, ArrowUpRight, Check, CheckCircle2, Download,
+  Gauge, ListMusic, Pause, RefreshCw, Search, Trash2, Upload,
   Youtube, Eye, Music2,
 } from 'lucide-react';
 
@@ -15,7 +16,7 @@ const tabs = [
   { label: 'All', path: 'all', count: 0 },
 ] as const;
 
-function Panel({ title, description, children }: { title: string; description?: string; children: React.ReactNode }) {
+function Panel({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
   return <section className="rounded-2xl border border-white/[0.08] bg-[#141619] p-4 sm:p-5">
     <h2 className="text-sm font-semibold text-white">{title}</h2>
     {description && <p className="mt-1 text-xs leading-5 text-zinc-500">{description}</p>}
