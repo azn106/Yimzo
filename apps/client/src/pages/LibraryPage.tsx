@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
+import type { ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
-  Album, ArrowDownWideNarrow, Check, ChevronDown, Download, Grid2X2,
+  Album, ArrowDownWideNarrow, ChevronDown, Download, Grid2X2,
   HardDrive, List, ListMusic, Music2, Plus, RefreshCw, Search, Shuffle,
   Trash2, Users, Video, WandSparkles, Play, X, Link2, Globe2, Share2,
 } from 'lucide-react';
@@ -32,7 +33,7 @@ const collections = [
 ];
 
 function ActionButton({ children, onClick, primary = false, disabled = false }: {
-  children: React.ReactNode; onClick?: () => void; primary?: boolean; disabled?: boolean;
+  children: ReactNode; onClick?: () => void; primary?: boolean; disabled?: boolean;
 }) {
   return <button type="button" onClick={onClick} disabled={disabled}
     className={`inline-flex h-9 items-center justify-center gap-2 rounded-xl px-3 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${primary ? 'bg-[var(--yimzo-accent)] text-black hover:brightness-110' : 'border border-white/[0.09] text-zinc-300 hover:bg-white/[0.05]'}`}>
