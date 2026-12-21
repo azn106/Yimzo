@@ -68,12 +68,17 @@ export default function Charts() {
     <nav aria-label="Chart categories" className="flex gap-6 overflow-x-auto border-b border-white/[0.08] pb-3">
       {tabs.map(({ id, label, icon: Icon }) => <button key={id} type="button" onClick={() => setTab(id)} aria-current={tab === id ? 'page' : undefined} className={`relative inline-flex shrink-0 items-center gap-2 px-1 py-1 text-sm font-semibold transition ${tab === id ? 'text-white' : 'text-zinc-500 hover:text-zinc-200'}`}><Icon className="h-4 w-4" />{label}{tab === id && <span className="absolute -bottom-3 left-0 right-0 h-0.5 rounded-full bg-[var(--yimzo-accent)]" />}</button>)}
     </nav>
-    {error && <CatalogueEmpty title="Charts are unavailable" body={error} />}
-    {loading && !data && <div className="flex min-h-56 items-center justify-center gap-2 text-sm text-zinc-400"><Loader2 className="h-4 w-4 animate-spin" /> Loading charts…</div>}
+    {loading && !data && <div className="flex flex-col gap-8" aria-busy="true" aria-label="Loading charts">
+      <div className="flex gap-6 border-b border-white/[0.08] pb-3" aria-hidden="true">{tabs.map(item => <span key={item.id} className="h-4 w-16 animate-pulse rounded bg-white/[0.07]" />)}</div>
+      <div className="flex flex-col gap-3" aria-hidden="true">{Array.from({ length: 6 }, (_, index) => <div key={index} className="flex items-center gap-3 rounded-xl border border-white/[0.05] p-3"><span className="h-11 w-11 animate-pulse rounded-md bg-white/[0.07]" /><span className="flex-1"><span className="block h-3 w-2/5 animate-pulse rounded bg-white/[0.07]" /><span className="mt-2 block h-2.5 w-1/4 animate-pulse rounded bg-white/[0.05]" /></span></div>)}</div>
+      <div className="grid grid-cols-2 gap-5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 2xl:grid-cols-6" aria-hidden="true">{Array.from({ length: 6 }, (_, index) => <div key={index}><div className="aspect-square animate-pulse rounded-xl bg-white/[0.06]" /><div className="mt-3 h-3 w-2/3 animate-pulse rounded bg-white/[0.07]" /><div className="mt-2 h-2.5 w-1/3 animate-pulse rounded bg-white/[0.05]" /></div>)}</div>
+    </div>}
+    {error && !data && <CatalogueEmpty title="Charts are unavailable" body={error} />}
     {data && <>
       {data.providerWarnings?.length ? <p role="status" className="text-xs text-amber-200/80">{data.providerWarnings.join(' ')}</p> : null}
-      {tab === 'tracks' ? <CatalogueSection title="Trending tracks" subtitle="Deezer global track chart"><CatalogueTrackRows tracks={data.trendingTracks} onOpen={(track) => openItem(track)} /></CatalogueSection>
-      : <CatalogueSection title={tab === 'albums' ? 'Trending albums' : tab === 'artists' ? 'Trending artists' : 'Trending playlists'} subtitle="Deezer global chart"><CatalogueGrid items={active} kind={tab === 'albums' ? 'album' : tab === 'artists' ? 'artist' : 'playlist'} ranked onOpen={openItem} /></CatalogueSection>}
+      {error && <p role="status" className="text-xs text-amber-200/80">{error}</p>}
+      {tab === 'tracks' ? <CatalogueSection title="Trending tracks" subtitle="Deezer global track chart">{data.trendingTracks.length ? <CatalogueTrackRows tracks={data.trendingTracks} onOpen={(track) => openItem(track)} /> : <CatalogueEmpty title="No trending tracks yet" body="Popular tracks will appear here when chart data is available." />}</CatalogueSection>
+      : <CatalogueSection title={tab === 'albums' ? 'Trending albums' : tab === 'artists' ? 'Trending artists' : 'Trending playlists'} subtitle="Deezer global chart">{active.length ? <CatalogueGrid items={active} kind={tab === 'albums' ? 'album' : tab === 'artists' ? 'artist' : 'playlist'} ranked onOpen={openItem} /> : <CatalogueEmpty title={`No trending ${tab} yet`} body={`Popular ${tab} will appear here when chart data is available.`} />}</CatalogueSection>}
     </>}
 
   </main>;
