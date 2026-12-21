@@ -325,3 +325,28 @@ test('Yimzo Year Recap renders the full yearly listening UI and opens from Stati
   await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Statistics' }).click();
   await expect(page).toHaveURL(/\/stats$/);
 });
+
+
+test('Yimzo Charts renders loading, ranked chart tabs and empty states', async ({ page }) => {
+  await mockCore(page, 'yimzo');
+  await page.route('**/api/discovery/home', async route => {
+    await new Promise(resolve => setTimeout(resolve, 250));
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      trendingTracks: [{ id: 'chart-track', type: 'song', provider: 'deezer', externalId: 'chart-track', title: 'Chart Track', subtitle: 'Chart Artist', artworkUrl: null, state: 'catalogue_only', inLibrary: false }],
+      popularAlbums: [], featuredArtists: [], curatedPlaylists: [], providerWarnings: [],
+    }) });
+  });
+  await page.goto('/charts/tracks');
+  await expect(page.locator('main[data-page="charts"]')).toBeVisible();
+  await expect(page.getByLabel('Loading charts')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Trending tracks', exact: true })).toBeVisible();
+  await expect(page.getByText('Chart Track', { exact: true })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Albums' }).click();
+  await expect(page).toHaveURL(/[?&]tab=albums/);
+  await expect(page.getByRole('heading', { name: 'No trending albums yet' })).toBeVisible();
+  await page.getByRole('button', { name: 'Artists' }).click();
+  await expect(page.getByRole('heading', { name: 'No trending artists yet' })).toBeVisible();
+  await page.getByRole('button', { name: 'Playlists' }).click();
+  await expect(page.getByRole('heading', { name: 'No trending playlists yet' })).toBeVisible();
+});
