@@ -53,7 +53,7 @@ test('Yimzo monitor artist and wanted tabs render their UI-only controls', async
 
   await page.getByRole('tab', { name: /Wanted/ }).click();
   await expect(page).toHaveURL(/\/monitor\/wanted$/);
-  await expect(page.getByRole('heading', { name: 'Wanted releases' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Wanted releases', exact: true })).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Filter wanted releases' })).toBeVisible();
   await page.getByRole('textbox', { name: 'Filter wanted releases' }).fill('Radiohead');
   await expect(page.getByRole('heading', { name: 'No matching wanted releases' })).toBeVisible();
