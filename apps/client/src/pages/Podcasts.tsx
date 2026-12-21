@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import {
   CalendarDays,
@@ -50,7 +50,7 @@ export default function Podcasts() {
   const [shows, setShows] = useState<PodcastShow[]>([]);
   const [notice, setNotice] = useState('');
 
-  const findPodcast = (event: React.FormEvent<HTMLFormElement>) => {
+  const findPodcast = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!query.trim()) return;
     setSearched(true);
@@ -89,7 +89,7 @@ export default function Podcasts() {
           <p className="mt-1 text-sm text-zinc-400">Discover shows, manage subscriptions and keep your episodes close.</p>
         </div>
         <div className="flex items-center gap-2 rounded-full border border-white/[0.08] bg-white/[0.03] px-3 py-1.5 text-xs text-zinc-400">
-          <Mic2 className="h-3.5 w-3.5" /> {shows.length} subscriptions
+          <Mic2 className="h-3.5 w-3.5" /> {shows.length} {shows.length === 1 ? 'subscription' : 'subscriptions'}
         </div>
       </header>
 
