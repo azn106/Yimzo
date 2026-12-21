@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { ArrowLeft, Gauge, Youtube, Search, ChevronRight, CalendarDays, Headphones, Music2, Users, Disc3, ChartNoAxesColumnIncreasing, Info } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 
 type PanelProps={title:string;description?:string;children?:ReactNode};
 function Panel({title,description,children}:PanelProps){return <section className="rounded-2xl border border-white/[0.08] bg-[#141619] p-5"><h2 className="text-sm font-semibold text-white">{title}</h2>{description&&<p className="mt-1 text-xs text-zinc-500">{description}</p>}<div className="mt-4">{children}</div></section>}
@@ -14,7 +14,9 @@ export function UpgradePage(){return <main className="mx-auto flex max-w-[1100px
 export function LowBitratePage(){return <main className="mx-auto flex max-w-[1180px] flex-col gap-6 px-4 pb-28 pt-6 sm:px-6 lg:px-10"><Header title="Low bitrate" subtitle="Find audio files that may benefit from a quality upgrade." back="/upgrade"/><Panel title="Filters"><div className="flex flex-wrap gap-2">{['Below 128 kbps','128–192 kbps','MP3','AAC','Other formats'].map(x=><button disabled key={x} className="rounded-xl border border-white/[0.08] px-3 py-2 text-xs text-zinc-600">{x}</button>)}</div></Panel><Panel title="Tracks"><Empty/></Panel></main>}
 export function YoutubeUpgradePage(){return <main className="mx-auto flex max-w-[1180px] flex-col gap-6 px-4 pb-28 pt-6 sm:px-6 lg:px-10"><Header title="YouTube upgrade" subtitle="Review eligible files and upgrade their source quality." back="/upgrade"/><Panel title="True audio quality" description="Understand source quality before replacing a library file"><Empty/></Panel><Panel title="Upgrade controls"><div className="flex flex-wrap gap-2"><button disabled className="rounded-xl border border-white/[0.08] px-4 py-2 text-xs text-zinc-600">Start upgrade</button><button disabled className="rounded-xl border border-white/[0.08] px-4 py-2 text-xs text-zinc-600">Stop</button></div></Panel><Panel title="Upgrade status"><Empty/></Panel><Panel title="Upgrade results"><Empty/></Panel></main>}
 export function YearRecapPage(){
-  const [year,setYear]=useState(String(new Date().getFullYear()));
+  const navigate=useNavigate();
+  const {year:routeYear}=useParams();
+  const year=routeYear || String(new Date().getFullYear());
   const years=Array.from({length:5},(_,i)=>String(new Date().getFullYear()-i));
   const placeholderRows=['Your top artist will appear here.','Your most-played song will appear here.','Your top album will appear here.'];
   const highlights=[{label:'Busiest day',value:'—',hint:'Your most active listening day'},{label:'Longest streak',value:'—',hint:'Consecutive days listening'},{label:'First song',value:'—',hint:'The first track you played this year'},{label:'New artists',value:'—',hint:'Artists discovered this year'}];
@@ -23,7 +25,7 @@ export function YearRecapPage(){
       <div><Link to="/stats" className="mb-3 inline-flex items-center gap-2 text-xs font-semibold text-zinc-400 transition hover:text-white"><ArrowLeft size={14}/>Statistics</Link><h1 className="text-2xl font-bold tracking-tight text-white">Your year in music</h1><p className="mt-1 text-sm text-zinc-400">A personal look back at the music that shaped your year.</p></div>
       <div className="flex items-center gap-2">
         <label className="sr-only" htmlFor="recap-year">Choose year</label>
-        <select id="recap-year" value={year} onChange={e=>setYear(e.target.value)} className="h-10 rounded-xl border border-white/[0.1] bg-[#141619] px-3 text-xs font-semibold text-white outline-none focus:border-[var(--yimzo-accent)]">{years.map(y=><option key={y} value={y}>{y}</option>)}</select>
+        <select id="recap-year" value={year} onChange={e=>navigate(`/stats/year/${e.target.value}`)} className="h-10 rounded-xl border border-white/[0.1] bg-[#141619] px-3 text-xs font-semibold text-white outline-none focus:border-[var(--yimzo-accent)]">{years.map(y=><option key={y} value={y}>{y}</option>)}</select>
         <button type="button" disabled title="Sharing will be connected after the UI phase" className="inline-flex h-10 items-center gap-2 rounded-xl bg-[var(--yimzo-accent)] px-4 text-xs font-bold text-[#190d14] opacity-50"><CalendarDays size={14}/>Share recap</button>
       </div>
     </div>
