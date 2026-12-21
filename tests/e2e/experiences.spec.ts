@@ -223,3 +223,20 @@ test('Yimzo link page renders import preview and selection UI', async ({ page })
   await page.getByRole('button', { name: 'Download new' }).click();
   await expect(page.getByRole('status')).toContainText('will be connected during the backend phase');
 });
+
+test('Yimzo top songs page renders ranked tracks and UI-only selection controls', async ({ page }) => {
+  await mockCore(page, 'yimzo');
+  await page.goto('/link/top-songs?url=https%3A%2F%2Fopen.spotify.com%2Fartist%2Fradiohead');
+  await expect(page.locator('main[data-page="top-songs"]')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Top songs of Radiohead' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Popular tracks' })).toBeVisible();
+  await expect(page.getByText('Everything In Its Right Place')).toBeVisible();
+  await page.getByRole('group', { name: 'Filter top songs by availability' }).getByRole('button', { name: 'Not downloaded' }).click();
+  await expect(page.getByText('No Surprises')).toBeVisible();
+  await expect(page.getByText('Everything In Its Right Place')).not.toBeVisible();
+  await page.getByRole('group', { name: 'Filter top songs by availability' }).getByRole('button', { name: 'All tracks' }).click();
+  await page.getByRole('checkbox', { name: 'Select No Surprises' }).click();
+  await expect(page.getByText('1 selected')).toBeVisible();
+  await page.getByRole('button', { name: 'Download selected tracks' }).click();
+  await expect(page.getByRole('status')).toContainText('will be connected during the backend phase');
+});
