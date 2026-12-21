@@ -54,6 +54,7 @@ export default function DiscoveryCatalogue() {
   const [recent, setRecent] = useState<string[]>(readRecent);
   const [home, setHome] = useState<HomePayload | null>(null);
   const [artistsForYou, setArtistsForYou] = useState<DiscoveryItemDto[]>([]);
+  const [showAllArtists, setShowAllArtists] = useState(false);
   const [albumsForYou, setAlbumsForYou] = useState<DiscoveryItemDto[]>([]);
   const [moreFromArtists, setMoreFromArtists] = useState<DiscoveryItemDto[]>([]);
   const [searchResults, setSearchResults] = useState<SearchPayload | null>(null);
@@ -274,12 +275,12 @@ export default function DiscoveryCatalogue() {
     </section> : <section className="space-y-9">
       <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"><div><p className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.2em] text-[var(--yimzo-accent)]"><Sparkles className="h-3.5 w-3.5" /> Discover</p><h1 className="mt-2 text-3xl font-black tracking-tight text-white sm:text-4xl">Discover music</h1><p className="mt-2 text-sm text-zinc-400">Explore artists, albums, songs and playlists from the music catalogue.</p></div><div className="flex flex-wrap items-center gap-2"><button type="button" onClick={() => setHiddenOpen(true)} className="inline-flex h-10 items-center gap-2 rounded-xl border border-white/10 bg-white/[0.035] px-3 text-xs font-semibold text-zinc-300 hover:bg-white/[0.07]"><Eye className="h-4 w-4" /> Hidden artists{blockedArtists.length > 0 ? ` (${blockedArtists.length})` : ''}</button><button type="button" onClick={() => void loadHome(true)} disabled={refreshing} className="inline-flex h-10 items-center gap-2 self-start rounded-xl border border-white/10 bg-white/[0.035] px-4 text-xs font-semibold text-zinc-300 hover:bg-white/[0.07] disabled:opacity-50"><RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} /> Refresh</button></div></header>
       {error && <CatalogueEmpty title="Discover data unavailable" body={error} />}
-      {loadingHome && !home && <div className="flex min-h-48 items-center justify-center gap-2 text-sm text-zinc-400"><Loader2 className="h-4 w-4 animate-spin" /> Loading recommendations…</div>}
+      {loadingHome && !home && <div className="grid grid-cols-2 gap-x-5 gap-y-7 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 2xl:grid-cols-6" aria-busy="true" aria-label="Loading recommendations">{Array.from({ length: 12 }, (_, index) => <div key={index} className="flex flex-col items-center gap-2.5"><div className="aspect-square w-full animate-pulse rounded-full bg-white/[0.06]" /><div className="h-3.5 w-2/3 animate-pulse rounded bg-white/[0.06]" /><div className="h-3 w-1/2 animate-pulse rounded bg-white/[0.04]" /></div>)}</div>}
       {home && <>
-        {artistsForYou.length > 0 && <CatalogueSection title="Artists for you" subtitle="Artists selected from your listening activity"><CatalogueGrid items={artistsForYou} kind="artist" onOpen={openItem} /></CatalogueSection>}
-        <CatalogueSection title="Albums for you" subtitle="New and popular releases from the music catalogue"><CatalogueGrid items={albumsForYou} kind="album" onOpen={openItem} /></CatalogueSection>
-        <CatalogueSection title="More from your artists" subtitle="More albums by artists in your listening history"><CatalogueGrid items={moreFromArtists} kind="album" onOpen={openItem} /></CatalogueSection>
-        <CatalogueSection title="Playlists for you" subtitle="Curated playlists to explore"><CatalogueGrid items={home.curatedPlaylists || []} kind="playlist" onOpen={openItem} /></CatalogueSection>
+        {artistsForYou.length > 0 && <CatalogueSection title="Artists for you" subtitle="Artists selected from your listening activity" action={artistsForYou.length > 12 ? <button type="button" onClick={() => setShowAllArtists((value) => !value)} className="shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold text-zinc-400 transition hover:bg-white/[0.05] hover:text-white">{showAllArtists ? 'Show less' : `Show all (${artistsForYou.length})`}</button> : undefined}><CatalogueGrid items={showAllArtists ? artistsForYou : artistsForYou.slice(0, 12)} kind="artist" onOpen={openItem} /></CatalogueSection>}
+        {albumsForYou.length > 0 && <CatalogueSection title="Albums for you" subtitle="New and popular releases from the music catalogue"><CatalogueGrid items={albumsForYou} kind="album" onOpen={openItem} /></CatalogueSection>}
+        {moreFromArtists.length > 0 && <CatalogueSection title="More from your artists" subtitle="More albums by artists in your listening history"><CatalogueGrid items={moreFromArtists} kind="album" onOpen={openItem} /></CatalogueSection>}
+        {(home.curatedPlaylists || []).length > 0 && <CatalogueSection title="Playlists for you" subtitle="Curated playlists to explore"><CatalogueGrid items={home.curatedPlaylists || []} kind="playlist" onOpen={openItem} /></CatalogueSection>}
         {home.providerWarnings?.length ? <p className="text-xs text-amber-200/80">{home.providerWarnings.join(' ')}</p> : null}
       </>}
     </section>}
