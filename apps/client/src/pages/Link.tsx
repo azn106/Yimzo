@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import {
   AlertCircle, ArrowLeft, ArrowUpRight, Check, CheckCircle2, Disc3, Download,
-  ExternalLink, Filter, Heart, Link2, ListMusic, MoreHorizontal, Music2,
+  ExternalLink, Heart, Link2, ListMusic, MoreHorizontal, Music2,
   Plus, Search, Sparkles, UserRound, Youtube,
 } from 'lucide-react';
 
@@ -23,15 +23,6 @@ function IntroCard({ icon: Icon, title, body }: { icon: typeof Music2; title: st
     <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[var(--yimzo-accent)]/10 text-[var(--yimzo-accent)]"><Icon size={19} /></span>
     <div><h3 className="text-sm font-semibold text-white">{title}</h3><p className="mt-1 text-xs leading-5 text-zinc-500">{body}</p></div>
   </article>;
-}
-
-function TrackSkeleton({ index }: { index: number }) {
-  return <div className="grid grid-cols-[24px_minmax(0,1fr)_minmax(100px,.7fr)_64px] items-center gap-3 rounded-xl px-3 py-3 hover:bg-white/[0.025]">
-    <span className="size-4 rounded border border-white/[0.1]" />
-    <div className="flex min-w-0 items-center gap-3"><span className="grid size-10 shrink-0 place-items-center rounded-lg bg-white/[0.045] text-zinc-700"><Music2 size={16} /></span><div className="min-w-0 flex-1"><div className="h-3 w-2/5 animate-pulse rounded bg-white/[0.07]" /><div className="mt-2 h-2.5 w-1/4 animate-pulse rounded bg-white/[0.04]" /></div></div>
-    <span className="hidden h-3 w-20 animate-pulse rounded bg-white/[0.05] sm:block" />
-    <span className="h-3 w-9 animate-pulse rounded bg-white/[0.05]" />
-  </div>;
 }
 
 export default function LinkPage() {
