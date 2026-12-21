@@ -322,6 +322,6 @@ test('Yimzo Year Recap renders the full yearly listening UI and opens from Stati
   await expect(page.getByText('Busiest day', { exact: true })).toBeVisible();
   await expect(page.getByText('Longest streak', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Share recap' })).toBeDisabled();
-  await page.getByRole('link', { name: 'Statistics' }).click();
+  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Statistics' }).click();
   await expect(page).toHaveURL(/\/stats$/);
 });
