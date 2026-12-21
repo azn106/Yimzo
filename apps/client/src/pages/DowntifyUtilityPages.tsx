@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import { ArrowLeft, Gauge, Youtube, Search, ChevronRight, CalendarDays, Headphones, Music2, Users, Disc3, ChartNoAxesColumnIncreasing, Info, Sparkles, WandSparkles, RefreshCw, Play, Download, ListMusic } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 
@@ -14,7 +14,7 @@ export function SimilarPage(){
   const [track,setTrack]=useState('');
   const [searched,setSearched]=useState(false);
   const [notice,setNotice]=useState('');
-  const submit=(event:React.FormEvent<HTMLFormElement>)=>{event.preventDefault();if(!artist.trim()&&!track.trim())return;setSearched(true);setNotice('Similar-track results will be connected during the backend phase.');};
+  const submit=(event:FormEvent<HTMLFormElement>)=>{event.preventDefault();if(!artist.trim()&&!track.trim())return;setSearched(true);setNotice('Similar-track results will be connected during the backend phase.');};
   const clear=()=>{setArtist('');setTrack('');setSearched(false);setNotice('');};
   return <main className="mx-auto flex w-full max-w-[1680px] flex-col gap-7 px-4 pb-28 pt-6 sm:px-6 md:pt-8 lg:px-10" data-page="similar">
     <header className="flex flex-wrap items-end justify-between gap-4">
