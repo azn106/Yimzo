@@ -247,7 +247,7 @@ test('Yimzo Discover Hub renders recommendation shelves and hidden-artist UI', a
   await page.goto('/discover');
   await expect(page.locator('main[data-page="discover"]')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Discover music', exact: true })).toBeVisible();
-  await expect(page.getByRole('searchbox', { name: 'Search artists, albums and songs' })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Search artists, albums and songs' })).toBeVisible();
   await expect(page.getByText('Your Discover shelves are empty', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: /Hidden artists/ })).toBeVisible();
   await page.getByRole('button', { name: /Hidden artists/ }).click();
