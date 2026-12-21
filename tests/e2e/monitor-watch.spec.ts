@@ -38,3 +38,26 @@ test('Yimzo monitor watch detail renders Downtify-style activity and song contro
   await expect(page.getByText('Watch ID')).toBeVisible();
   await expect(page.getByText('42', { exact: true }).last()).toBeVisible();
 });
+
+
+test('Yimzo artist Monitor Watch renders artist-specific release UI', async ({ page }) => {
+  await page.route('**/api/**', async route => {
+    const pathname = new URL(route.request().url()).pathname;
+    let payload: unknown = {};
+    if (pathname === '/api/setup/status') payload = { setupCompleted: true };
+    else if (pathname === '/api/app-config') payload = { appUrls: { yimzo: 'http://127.0.0.1:4173' } };
+    else if (pathname === '/api/auth/me') payload = { user: { id: 1, username: 'admin', role: 'admin' } };
+    else if (pathname === '/api/health') payload = { ok: true, service: 'yimzo-core' };
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(payload) });
+  });
+
+  await page.goto('/monitor/watch/43?kind=artist&name=Radiohead');
+  await expect(page.locator('main[data-page="monitor-watch"]')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Radiohead', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Artist releases', exact: true })).toBeVisible();
+  await expect(page.getByText('Latest release', { exact: true })).toBeVisible();
+  await expect(page.getByText('Upcoming release', { exact: true })).toBeVisible();
+  await expect(page.getByText('Artist', { exact: true }).last()).toBeVisible();
+  await page.getByRole('button', { name: 'Open in library' }).click();
+  await expect(page.getByRole('status')).toContainText('Open in library will be connected');
+});
