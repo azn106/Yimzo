@@ -62,3 +62,42 @@ test('Yimzo artist Monitor Watch renders artist-specific release UI', async ({ p
   await page.getByRole('button', { name: 'Open in library' }).click();
   await expect(page.getByRole('status')).toContainText('Open in library will be connected');
 });
+
+
+test('Yimzo Monitor Watch shows a loading skeleton state', async ({ page }) => {
+  await page.route('**/api/**', async route => {
+    const pathname = new URL(route.request().url()).pathname;
+    let payload: unknown = {};
+    if (pathname === '/api/setup/status') payload = { setupCompleted: true };
+    else if (pathname === '/api/app-config') payload = { appUrls: { yimzo: 'http://127.0.0.1:4173' } };
+    else if (pathname === '/api/auth/me') payload = { user: { id: 1, username: 'admin', role: 'admin' } };
+    else if (pathname === '/api/health') payload = { ok: true, service: 'yimzo-core' };
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(payload) });
+  });
+
+  await page.goto('/monitor/watch/44?preview=loading');
+  const main = page.locator('main[data-page="monitor-watch"]');
+  await expect(main).toBeVisible();
+  await expect(main).toHaveAttribute('aria-busy', 'true');
+  await expect(page.getByText('Loading monitor watch details')).toBeAttached();
+  await expect(main.locator('.animate-pulse').first()).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Activity', exact: true })).toHaveCount(0);
+});
+
+test('Yimzo Monitor Watch shows a not-found state with a return path', async ({ page }) => {
+  await page.route('**/api/**', async route => {
+    const pathname = new URL(route.request().url()).pathname;
+    let payload: unknown = {};
+    if (pathname === '/api/setup/status') payload = { setupCompleted: true };
+    else if (pathname === '/api/app-config') payload = { appUrls: { yimzo: 'http://127.0.0.1:4173' } };
+    else if (pathname === '/api/auth/me') payload = { user: { id: 1, username: 'admin', role: 'admin' } };
+    else if (pathname === '/api/health') payload = { ok: true, service: 'yimzo-core' };
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(payload) });
+  });
+
+  await page.goto('/monitor/watch/404?preview=not-found');
+  await expect(page.getByRole('heading', { name: 'Watch not found', exact: true })).toBeVisible();
+  await expect(page.getByText('This monitored item may have been removed or the link may be invalid.')).toBeVisible();
+  await page.getByRole('link', { name: 'Back to Monitor' }).click();
+  await expect(page).toHaveURL(/\\/monitor$/);
+});
