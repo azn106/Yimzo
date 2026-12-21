@@ -57,6 +57,7 @@ test('Yimzo artist Monitor Watch renders artist-specific release UI', async ({ p
   await expect(page.getByRole('heading', { name: 'Artist releases', exact: true })).toBeVisible();
   await expect(page.getByText('Latest release', { exact: true })).toBeVisible();
   await expect(page.getByText('Upcoming release', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: /Diagnostics and watch details Show/ }).click();
   await expect(page.getByText('Artist', { exact: true }).last()).toBeVisible();
   await page.getByRole('button', { name: 'Open in library' }).click();
   await expect(page.getByRole('status')).toContainText('Open in library will be connected');
