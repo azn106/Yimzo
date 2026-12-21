@@ -22,7 +22,7 @@ test('Yimzo library renders Downtify-style tabs, track list and selection contro
   await expect(page.getByRole('tablist', { name: 'Library categories' })).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Albums' })).toHaveAttribute('aria-selected', 'true');
   await page.getByRole('tab', { name: 'Tracks' }).click();
-  await expect(page).toHaveURL(/\\/library\\/tracks$/);
+  await expect(page).toHaveURL(url => url.pathname === '/library/tracks');
   await expect(page.getByText('Everything In Its Right Place')).toBeVisible();
   await page.getByRole('checkbox', { name: 'Select Everything In Its Right Place' }).check();
   await expect(page.getByText('1 selected')).toBeVisible();
