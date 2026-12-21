@@ -1,0 +1,40 @@
+import { expect, test } from '@playwright/test';
+
+test('Yimzo monitor watch detail renders Downtify-style activity and song controls', async ({ page }) => {
+  await page.route('**/api/**', async route => {
+    const pathname = new URL(route.request().url()).pathname;
+    let payload: unknown = {};
+    if (pathname === '/api/setup/status') payload = { setupCompleted: true };
+    else if (pathname === '/api/app-config') payload = { appUrls: { yimzo: 'http://127.0.0.1:4173' } };
+    else if (pathname === '/api/auth/me') payload = { user: { id: 1, username: 'admin', role: 'admin' } };
+    else if (pathname === '/api/health') payload = { ok: true, service: 'yimzo-core' };
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(payload) });
+  });
+
+  await page.goto('/monitor/watch/42');
+  await expect(page.locator('main[data-page="monitor-watch"]')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Monitored item', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Monitor' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Watch summary' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Activity', exact: true })).toBeVisible();
+  await expect(page.getByRole('img', { name: 'Activity chart placeholder' })).toBeVisible();
+  await page.getByRole('button', { name: '90 days' }).click();
+  await expect(page.getByRole('button', { name: '90 days' })).toHaveAttribute('aria-pressed', 'true');
+
+  await expect(page.getByRole('heading', { name: 'Source breakdown' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Failed items' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Songs', exact: true })).toBeVisible();
+  await page.getByRole('group', { name: 'Filter monitored songs' }).getByRole('button', { name: /^Failed/ }).click();
+  await expect(page.getByRole('group', { name: 'Filter monitored songs' }).getByRole('button', { name: /^Failed/ })).toHaveAttribute('aria-pressed', 'true');
+
+  await page.getByRole('textbox', { name: 'Search monitored songs' }).fill('Radiohead');
+  await expect(page.getByRole('textbox', { name: 'Search monitored songs' })).toHaveValue('Radiohead');
+  await page.getByRole('button', { name: 'Select all' }).click();
+  await expect(page.getByText('1 selected')).toBeVisible();
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('Play selected songs will be connected');
+
+  await page.getByRole('button', { name: 'Show', exact: true }).click();
+  await expect(page.getByText('Watch ID')).toBeVisible();
+  await expect(page.getByText('42', { exact: true }).last()).toBeVisible();
+});
