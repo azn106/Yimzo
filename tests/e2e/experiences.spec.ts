@@ -237,6 +237,6 @@ test('Yimzo top songs page renders ranked tracks and UI-only selection controls'
   await page.getByRole('group', { name: 'Filter top songs by availability' }).getByRole('button', { name: 'All tracks' }).click();
   await page.getByRole('checkbox', { name: 'Select No Surprises' }).click();
   await expect(page.getByText('1 selected')).toBeVisible();
-  await page.getByRole('button', { name: 'Download selected tracks' }).click();
+  await page.getByRole('button', { name: 'Download selected', exact: true }).click();
   await expect(page.getByRole('status')).toContainText('will be connected during the backend phase');
 });
