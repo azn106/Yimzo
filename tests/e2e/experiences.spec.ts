@@ -267,6 +267,24 @@ test('Yimzo Finder Browse renders its three-column discovery UI', async ({ page 
   await expect(page.getByRole('button', { name: 'Collapse Artist' })).toBeVisible();
 });
 
+test('Yimzo Statistics renders the full listening report UI', async ({ page }) => {
+  await mockCore(page, 'yimzo');
+  await page.goto('/stats');
+  await expect(page.locator('main[data-page="statistics"]')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Statistics', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '30 days' })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: '90 days' }).click();
+  await expect(page.getByRole('button', { name: '90 days' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByText('Your statistics start here')).toBeVisible();
+  await expect(page.getByRole('img', { name: 'Listening activity chart placeholder' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Top artists' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Top songs' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Top albums' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Genres' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Downloads by artist' })).toBeVisible();
+  await expect(page.getByText('Your year in music')).toBeVisible();
+});
+
 test('Yimzo Discover Hub renders recommendation shelves and hidden-artist UI', async ({ page }) => {
   await mockCore(page, 'yimzo');
   await page.goto('/discover');
