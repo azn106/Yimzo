@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import {
   Activity, CalendarDays, Clock3, Download, Headphones, Music2, RefreshCw,
   Sparkles, Users, Disc3, ChartNoAxesColumnIncreasing, Trash2, Info,
@@ -30,7 +30,7 @@ const rankings = [
 ];
 
 function Panel({ title, description, icon: Icon, children }: {
-  title: string; description?: string; icon?: typeof Activity; children: React.ReactNode;
+  title: string; description?: string; icon?: typeof Activity; children: ReactNode;
 }) {
   return <section className="min-w-0 rounded-2xl border border-white/[0.08] bg-[#141619] p-4 sm:p-5">
     <div className="mb-5 flex items-start justify-between gap-3">
