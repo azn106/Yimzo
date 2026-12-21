@@ -99,8 +99,10 @@ export default function DiscoveryCatalogue() {
         getJson<{ albums?: unknown[] }>('/api/discovery/recommended-albums?limit=36').catch(() => ({ albums: [] })),
       ]);
       setHome(base);
-      setArtistsForYou(Array.isArray(artists.artists) ? artists.artists.filter(isItem) : []);
-      setAlbumsForYou(Array.isArray(latest.albums) ? latest.albums.filter(isItem) : []);
+      const recommendedArtists = Array.isArray(artists.artists) ? artists.artists.filter(isItem) : [];
+      const latestAlbums = Array.isArray(latest.albums) ? latest.albums.filter(isItem) : [];
+      setArtistsForYou(recommendedArtists.length ? recommendedArtists : (base.featuredArtists || []).filter(isItem));
+      setAlbumsForYou(latestAlbums.length ? latestAlbums : (base.popularAlbums || []).filter(isItem));
       setMoreFromArtists(Array.isArray(more.albums) ? more.albums.filter(isItem) : []);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Discover could not be loaded.');
@@ -228,7 +230,7 @@ export default function DiscoveryCatalogue() {
   const isBrowsing = Boolean(selectedType && selectedProvider && selectedId);
   const currentEntity = detail?.entity;
 
-  return <main className="mx-auto flex w-full max-w-[1680px] flex-col gap-8 pb-12" data-page="discover">
+  return <main className="mx-auto flex w-full max-w-[1680px] flex-col gap-8 px-4 pt-6 pb-10 sm:px-6 md:pt-8 lg:px-10" data-page="discover">
     <section className="grid gap-4 lg:grid-cols-[minmax(0,42rem)_minmax(0,1fr)] lg:items-start lg:gap-10">
       <form onSubmit={submitSearch} role="search" className="flex min-w-0 items-center gap-2">
         <div className="flex h-12 min-w-0 flex-1 items-center gap-3 rounded-xl border border-white/[0.09] bg-[#14161b] px-4 transition focus-within:border-[var(--yimzo-accent-border)]">
@@ -277,6 +279,7 @@ export default function DiscoveryCatalogue() {
       {error && <CatalogueEmpty title="Discover data unavailable" body={error} />}
       {loadingHome && !home && <div className="grid grid-cols-2 gap-x-5 gap-y-7 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 2xl:grid-cols-6" aria-busy="true" aria-label="Loading recommendations">{Array.from({ length: 12 }, (_, index) => <div key={index} className="flex flex-col items-center gap-2.5"><div className="aspect-square w-full animate-pulse rounded-full bg-white/[0.06]" /><div className="h-3.5 w-2/3 animate-pulse rounded bg-white/[0.06]" /><div className="h-3 w-1/2 animate-pulse rounded bg-white/[0.04]" /></div>)}</div>}
       {home && <>
+        {!artistsForYou.length && !albumsForYou.length && !moreFromArtists.length && !(home.curatedPlaylists || []).length && <CatalogueEmpty title="Your Discover shelves are empty" body="There are no recommendations to show right now. Refresh the catalogue or search for an artist, album or song to get started." />}
         {artistsForYou.length > 0 && <CatalogueSection title="Artists for you" subtitle="Artists selected from your listening activity" action={artistsForYou.length > 12 ? <button type="button" onClick={() => setShowAllArtists((value) => !value)} className="shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold text-zinc-400 transition hover:bg-white/[0.05] hover:text-white">{showAllArtists ? 'Show less' : `Show all (${artistsForYou.length})`}</button> : undefined}><CatalogueGrid items={showAllArtists ? artistsForYou : artistsForYou.slice(0, 12)} kind="artist" onOpen={openItem} /></CatalogueSection>}
         {albumsForYou.length > 0 && <CatalogueSection title="Albums for you" subtitle="New and popular releases from the music catalogue"><CatalogueGrid items={albumsForYou} kind="album" onOpen={openItem} /></CatalogueSection>}
         {moreFromArtists.length > 0 && <CatalogueSection title="More from your artists" subtitle="More albums by artists in your listening history"><CatalogueGrid items={moreFromArtists} kind="album" onOpen={openItem} /></CatalogueSection>}
