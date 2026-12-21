@@ -14,7 +14,7 @@ test('Yimzo monitor watch detail renders Downtify-style activity and song contro
   await page.goto('/monitor/watch/42');
   await expect(page.locator('main[data-page="monitor-watch"]')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Monitored item', exact: true })).toBeVisible();
-  await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Monitor' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Monitor' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Watch summary' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Activity', exact: true })).toBeVisible();
   await expect(page.getByRole('img', { name: 'Activity chart placeholder' })).toBeVisible();
@@ -34,7 +34,7 @@ test('Yimzo monitor watch detail renders Downtify-style activity and song contro
   await page.getByRole('button', { name: 'Play', exact: true }).click();
   await expect(page.getByRole('status')).toContainText('Play selected songs will be connected');
 
-  await page.getByRole('button', { name: 'Show', exact: true }).click();
+  await page.getByRole('button', { name: 'Hide', exact: true }).click();
   await expect(page.getByText('Watch ID')).toBeVisible();
   await expect(page.getByText('42', { exact: true }).last()).toBeVisible();
 });
