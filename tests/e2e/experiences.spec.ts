@@ -1239,13 +1239,13 @@ test('Yimzo Year Recap renders the full yearly listening UI and opens from Stati
   const year = new Date().getFullYear();
   await page.goto('/stats');
   await page.getByRole('link', { name: /Your year in music/ }).click();
-  await expect(page).toHaveURL(new RegExp(`/stats/year/\${year}$`));
+  await expect(page).toHaveURL(new RegExp(`/stats/year/${year}$`));
   await expect(page.locator('main[data-page="year-recap"]')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Your year in music', exact: true })).toBeVisible();
   await expect(page.getByLabel('Choose year')).toHaveValue(String(year));
   await page.getByLabel('Choose year').selectOption(String(year - 1));
-  await expect(page).toHaveURL(new RegExp(`/stats/year/\${year - 1}$`));
-  await expect(page.getByText(`Your \${year - 1} recap is waiting`)).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/stats/year/${year - 1}$`));
+  await expect(page.getByText(`Your ${year - 1} recap is waiting`)).toBeVisible();
   await expect(page.getByText('Your total listening time in')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Top artists' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Top songs' })).toBeVisible();
