@@ -46,6 +46,30 @@ export default function MonitorWatch() {
     setNotice('Check now will be connected during the backend-linking phase.');
     window.setTimeout(() => setChecking(false), 500);
   };
+  const previewState = searchParams.get('preview');
+
+  if (previewState === 'loading') {
+    return <main data-page="monitor-watch" aria-busy="true" className="mx-auto flex w-full max-w-[1680px] flex-col gap-6 px-4 pb-28 pt-6 sm:px-6 md:pt-8 lg:px-10">
+      <div className="h-4 w-24 animate-pulse rounded bg-white/[0.07]" />
+      <div className="flex items-center gap-4">
+        <div className="size-16 animate-pulse rounded-xl bg-white/[0.07] sm:size-20" />
+        <div className="flex-1 space-y-3"><div className="h-7 w-56 animate-pulse rounded bg-white/[0.07]" /><div className="h-4 w-40 animate-pulse rounded bg-white/[0.05]" /></div>
+      </div>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">{Array.from({ length: 6 }, (_, index) => <div key={index} className="h-20 animate-pulse rounded-2xl border border-white/[0.06] bg-[#121416]" />)}</div>
+      <div className="h-64 animate-pulse rounded-2xl border border-white/[0.06] bg-[#121416]" />
+      <div className="h-48 animate-pulse rounded-2xl border border-white/[0.06] bg-[#121416]" />
+      <p className="sr-only">Loading monitor watch details</p>
+    </main>;
+  }
+
+  if (previewState === 'not-found') {
+    return <main data-page="monitor-watch" className="mx-auto flex min-h-[65vh] w-full max-w-[1680px] flex-col items-center justify-center px-4 py-16 text-center sm:px-6">
+      <div className="grid size-16 place-items-center rounded-2xl border border-white/[0.08] bg-[#121416]"><Activity className="h-8 w-8 text-[var(--yimzo-accent)]" /></div>
+      <h1 className="mt-5 text-2xl font-bold tracking-tight text-white">Watch not found</h1>
+      <p className="mt-2 max-w-md text-sm leading-6 text-zinc-500">This monitored item may have been removed or the link may be invalid.</p>
+      <Link to="/monitor" className="mt-6 inline-flex h-10 items-center gap-2 rounded-xl bg-[var(--yimzo-accent)] px-4 text-sm font-semibold text-black transition hover:brightness-110"><ArrowLeft className="h-4 w-4" />Back to Monitor</Link>
+    </main>;
+  }
 
   return <main className="mx-auto flex w-full max-w-[1680px] flex-col gap-6 px-4 pb-28 pt-6 sm:px-6 md:pt-8 lg:px-10" data-page="monitor-watch">
     <Link to="/monitor" className="inline-flex w-fit items-center gap-2 text-[13px] font-medium text-zinc-400 transition hover:text-white"><ArrowLeft className="h-4 w-4"/>Monitor</Link>
