@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
   Activity, AlertTriangle, ArrowLeft, ArrowUpRight, Check,
-  CheckSquare, Clock3, Download, HardDrive, Info, ListMusic,
+  CheckSquare, Download, HardDrive, Info, ListMusic,
   Music2, Play, Plus, RefreshCw, Search, SlidersHorizontal, Trash2, UserRound, X,
 } from 'lucide-react';
 
@@ -27,6 +27,7 @@ function Metric({ label, value = '—', hint, tone = '' }: { label: string; valu
 
 export default function MonitorWatch() {
   const { id } = useParams();
+  const [searchParams] = useSearchParams();
   const [period, setPeriod] = useState<Period>('30 days');
   const [filter, setFilter] = useState<TrackFilter>('All');
   const [query, setQuery] = useState('');
@@ -34,10 +35,9 @@ export default function MonitorWatch() {
   const [selected, setSelected] = useState(false);
   const [notice, setNotice] = useState('');
   const [checking, setChecking] = useState(false);
-  const [columnsOpen, setColumnsOpen] = useState(false);
   const [showDiagnostics, setShowDiagnostics] = useState(false);
-  const watchName = 'Monitored item';
-  const isArtist = false;
+  const watchName = searchParams.get('name') || 'Monitored item';
+  const isArtist = searchParams.get('kind') === 'artist';
 
   const chartBars = useMemo(() => bars.map((height, index) => ({ height, index })), []);
   const actionNotice = (action: string) => setNotice(`${action} will be connected during the backend-linking phase.`);
@@ -59,6 +59,7 @@ export default function MonitorWatch() {
         <p className="mt-1 text-sm text-zinc-400">Watch details and activity · Monitor #{id || '—'}</p>
       </div>
       <div className="flex flex-wrap gap-2">
+        <button type="button" onClick={() => actionNotice('Open in library')} className="inline-flex h-10 items-center gap-2 rounded-xl border border-white/[0.08] px-3 text-sm text-zinc-300 transition hover:bg-white/[0.05]"><ListMusic className="h-4 w-4"/>Open in library</button>
         <button type="button" onClick={() => actionNotice('Open source')} className="inline-flex h-10 items-center gap-2 rounded-xl border border-white/[0.08] px-3 text-sm text-zinc-300 transition hover:bg-white/[0.05]"><ArrowUpRight className="h-4 w-4"/>Open source</button>
         <button type="button" onClick={runCheck} disabled={checking} className="inline-flex h-10 items-center gap-2 rounded-xl border border-white/[0.08] px-3 text-sm text-zinc-300 transition hover:bg-white/[0.05] disabled:opacity-50"><RefreshCw className={`h-4 w-4 ${checking ? 'animate-spin' : ''}`}/>Check now</button>
       </div>
@@ -119,7 +120,7 @@ export default function MonitorWatch() {
       <div className="mt-4 flex min-h-20 flex-col items-center justify-center rounded-xl border border-dashed border-white/[0.08] px-4 py-5 text-center"><Check className="h-5 w-5 text-zinc-600"/><p className="mt-2 text-xs text-zinc-500">No failure data is connected yet.</p></div>
     </Panel>
 
-    {isArtist && <Panel className="p-4"><h2 className="text-sm font-semibold text-white">Artist releases</h2><p className="mt-2 text-xs text-zinc-500">Recent and upcoming releases from this artist will appear here.</p></Panel>}
+    {isArtist && <Panel className="p-4 sm:p-5"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-sm font-semibold text-white">Artist releases</h2><p className="mt-1 text-xs text-zinc-500">Recent and upcoming releases from this artist.</p></div><span className="text-xs text-zinc-600">Release data pending</span></div><div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4"><div className="rounded-xl border border-white/[0.07] bg-black/10 p-3"><div className="aspect-square rounded-lg bg-white/[0.04]"/><p className="mt-2 truncate text-xs font-medium text-zinc-300">Latest release</p><p className="mt-1 text-[11px] text-zinc-600">Artwork pending</p></div><div className="rounded-xl border border-white/[0.07] bg-black/10 p-3"><div className="aspect-square rounded-lg bg-white/[0.04]"/><p className="mt-2 truncate text-xs font-medium text-zinc-300">Upcoming release</p><p className="mt-1 text-[11px] text-zinc-600">Date pending</p></div></div></Panel>}
 
     <section className="flex flex-col gap-3 pb-10">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -130,7 +131,7 @@ export default function MonitorWatch() {
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter monitored songs">
-        {filters.map((value, index) => <button key={value} type="button" aria-pressed={filter === value} onClick={() => {setFilter(value);setSelected(false);}} className={`rounded-lg px-3 py-2 text-xs font-medium transition ${filter === value ? 'bg-[var(--yimzo-accent)]/15 text-[var(--yimzo-accent)]' : 'border border-white/[0.07] text-zinc-500 hover:text-zinc-200'}`}>{value}<span className="ml-1.5 text-zinc-600">—</span></button>)}
+        {filters.map(value => <button key={value} type="button" aria-pressed={filter === value} onClick={() => {setFilter(value);setSelected(false);}} className={`rounded-lg px-3 py-2 text-xs font-medium transition ${filter === value ? 'bg-[var(--yimzo-accent)]/15 text-[var(--yimzo-accent)]' : 'border border-white/[0.07] text-zinc-500 hover:text-zinc-200'}`}>{value}<span className="ml-1.5 text-zinc-600">—</span></button>)}
       </div>
       <Panel className="flex flex-wrap items-center gap-2 p-2">
         <span className="mr-auto px-2 text-xs text-zinc-500">{selected ? '1 selected' : '0 selected'}</span>
@@ -151,7 +152,7 @@ export default function MonitorWatch() {
 
     <Panel className="p-4">
       <button type="button" onClick={() => setShowDiagnostics(value => !value)} aria-expanded={showDiagnostics} className="flex w-full items-center justify-between gap-3 text-left"><span className="flex items-center gap-2 text-sm font-semibold text-zinc-300"><SlidersHorizontal className="h-4 w-4 text-zinc-500"/>Diagnostics and watch details</span><span className="text-xs text-zinc-500">{showDiagnostics ? 'Hide' : 'Show'}</span></button>
-      {showDiagnostics && <div className="mt-4 grid gap-3 border-t border-white/[0.07] pt-4 sm:grid-cols-2 lg:grid-cols-3"><div><p className="text-[10px] uppercase tracking-wider text-zinc-600">Watch ID</p><p className="mt-1 font-mono text-xs text-zinc-400">{id || '—'}</p></div><div><p className="text-[10px] uppercase tracking-wider text-zinc-600">Watch type</p><p className="mt-1 text-xs text-zinc-400">Playlist / Artist</p></div><div><p className="text-[10px] uppercase tracking-wider text-zinc-600">Last checked</p><p className="mt-1 text-xs text-zinc-400">Not connected</p></div><div className="sm:col-span-2 lg:col-span-3"><p className="text-[10px] uppercase tracking-wider text-zinc-600">Source URL</p><p className="mt-1 break-all font-mono text-xs text-zinc-500">Will be supplied by the monitor service.</p></div></div>}
+      {showDiagnostics && <div className="mt-4 grid gap-3 border-t border-white/[0.07] pt-4 sm:grid-cols-2 lg:grid-cols-3"><div><p className="text-[10px] uppercase tracking-wider text-zinc-600">Watch ID</p><p className="mt-1 font-mono text-xs text-zinc-400">{id || '—'}</p></div><div><p className="text-[10px] uppercase tracking-wider text-zinc-600">Watch type</p><p className="mt-1 text-xs text-zinc-400">{isArtist ? 'Artist' : 'Playlist'}</p></div><div><p className="text-[10px] uppercase tracking-wider text-zinc-600">Last checked</p><p className="mt-1 text-xs text-zinc-400">Not connected</p></div><div className="sm:col-span-2 lg:col-span-3"><p className="text-[10px] uppercase tracking-wider text-zinc-600">Source URL</p><p className="mt-1 break-all font-mono text-xs text-zinc-500">Will be supplied by the monitor service.</p></div></div>}
     </Panel>
     <p className="flex items-start gap-2 text-xs text-zinc-600"><Info className="mt-0.5 h-4 w-4 shrink-0"/>This page reproduces the Downtify watch detail layout. Monitor data and actions remain UI-only until the backend-linking phase.</p>
   </main>;
