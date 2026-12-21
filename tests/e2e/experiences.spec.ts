@@ -205,3 +205,21 @@ test('Yimzo search page renders its discovery and results UI', async ({ page }) 
   await expect(page.getByRole('region', { name: 'Albums' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Songs' })).not.toBeVisible();
 });
+
+test('Yimzo link page renders import preview and selection UI', async ({ page }) => {
+  await mockCore(page, 'yimzo');
+  await page.goto('/link');
+  await expect(page.locator('main[data-page="link"]')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Open a music link', exact: true })).toBeVisible();
+  await page.getByRole('textbox', { name: 'Music URL' }).fill('https://open.spotify.com/playlist/example');
+  await page.getByRole('button', { name: 'Open link', exact: true }).click();
+  await expect(page).toHaveURL(/\\/link\\?url=/);
+  await expect(page.getByRole('heading', { name: 'Music collection', exact: true })).toBeVisible();
+  await expect(page.getByText('Spotify · Link preview')).toBeVisible();
+  await page.getByRole('group', { name: 'Filter link tracks' }).getByRole('button', { name: 'New' }).click();
+  await expect(page.getByRole('group', { name: 'Filter link tracks' }).getByRole('button', { name: 'New' })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('checkbox', { name: 'Select placeholder track 1' }).click();
+  await expect(page.getByText('1 selected')).toBeVisible();
+  await page.getByRole('button', { name: 'Download new' }).click();
+  await expect(page.getByRole('status')).toContainText('will be connected during the backend phase');
+});
