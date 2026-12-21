@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { ArrowLeft, Gauge, Youtube, Search, ChevronRight } from 'lucide-react';
+import { ArrowLeft, Gauge, Youtube, Search, ChevronRight, CalendarDays, Headphones, Music2, Users, Disc3, ChartNoAxesColumnIncreasing, Info } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
 type PanelProps={title:string;description?:string;children?:ReactNode};
