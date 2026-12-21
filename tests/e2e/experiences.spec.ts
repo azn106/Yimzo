@@ -343,7 +343,7 @@ test('Yimzo Charts renders loading, ranked chart tabs and empty states', async (
   await expect(page.getByText('Chart Track', { exact: true })).toBeVisible();
 
   await page.getByRole('button', { name: 'Albums' }).click();
-  await expect(page).toHaveURL(/[?&]tab=albums/);
+  await expect(page).toHaveURL(url => url.pathname === '/charts/albums');
   await expect(page.getByText('No trending albums yet', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Artists' }).click();
   await expect(page.getByText('No trending artists yet', { exact: true })).toBeVisible();
