@@ -41,6 +41,7 @@ const PodcastShow = lazy(() => import('./pages/PodcastShow.tsx'));
 const MonitorWatch = lazy(() => import('./pages/MonitorWatch.tsx'));
 const SearchPage = lazy(() => import('./pages/Search.tsx'));
 const LinkPage = lazy(() => import('./pages/Link.tsx'));
+const TopSongsUiPage = lazy(() => import('./pages/TopSongs.tsx'));
 const StatisticsPage = lazy(() => import('./pages/Statistics.tsx'));
 const QueuePage = lazy(() => import('./pages/Queue.tsx'));
 const LibraryPage = lazy(() => import('./pages/LibraryPage.tsx'));
@@ -223,7 +224,7 @@ export default function App() {
                     <Route path="catalogue" element={appExperience === 'yimzo' ? <DiscoveryCatalogue /> : <Navigate to="/" replace />} />
                     <Route path="search/:query?" element={appExperience === 'yimzo' ? <SearchPage /> : <Navigate to="/" replace />} />
                     <Route path="link" element={appExperience === 'yimzo' ? <LinkPage /> : <Navigate to="/" replace />} />
-                    <Route path="link/top-songs" element={appExperience === 'yimzo' ? <TopSongsPage /> : <Navigate to="/" replace />} />
+                    <Route path="link/top-songs" element={appExperience === 'yimzo' ? <TopSongsUiPage /> : <Navigate to="/" replace />} />
                     <Route path="discover/finder/browse" element={appExperience === 'yimzo' ? <FinderBrowsePage /> : <Navigate to="/" replace />} />
                     <Route path="library/album" element={appExperience === 'yimzo' ? <CollectionDetailPage /> : <Navigate to="/" replace />} />
                     <Route path="library/artist" element={appExperience === 'yimzo' ? <CollectionDetailPage /> : <Navigate to="/" replace />} />
