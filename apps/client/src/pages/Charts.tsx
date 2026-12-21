@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ChartNoAxesCombined, Disc3, Loader2, Music2, RefreshCw, Users } from 'lucide-react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { CatalogueEmpty, CatalogueGrid, CatalogueSection, CatalogueTrackRows, type CatalogueTrack } from '../components/jukebox/CatalogueUi';
 import type { DiscoveryItemDto } from '../types/catalogue';
 
@@ -31,16 +31,16 @@ async function loadCharts(signal: AbortSignal): Promise<ChartData> {
   };
 }
 export default function Charts() {
-  const [params, setParams] = useSearchParams();
+  const { tab: routeTab } = useParams<{ tab?: string }>();
   const navigate = useNavigate();
-  const rawTab = params.get('tab') || 'tracks';
+  const rawTab = routeTab || 'tracks';
   const tab: Tab = tabs.some((item) => item.id === rawTab) ? rawTab as Tab : 'tracks';
   const [data, setData] = useState<ChartData | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
 
-  const setTab = (value: Tab) => setParams((current) => { const next = new URLSearchParams(current); next.set('tab', value); return next; });
+  const setTab = (value: Tab) => navigate(value === 'tracks' ? '/charts/tracks' : `/charts/${value}`);
   const refresh = () => {
     const controller = new AbortController();
     setRefreshing(true); setError('');
