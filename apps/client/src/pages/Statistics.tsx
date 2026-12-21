@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import {
   Activity, CalendarDays, Clock3, Download, Headphones, Music2, RefreshCw,
   Sparkles, Users, Disc3, ChartNoAxesColumnIncreasing, Trash2, Info,
@@ -98,11 +99,11 @@ export default function StatisticsPage() {
       </Panel>
     </div>
 
-    <button type="button" disabled className="group flex items-center gap-4 rounded-2xl border border-white/[0.08] bg-[#141619] p-4 text-left opacity-70 sm:p-5">
+    <Link to={`/stats/year/${new Date().getFullYear()}`} className="group flex items-center gap-4 rounded-2xl border border-white/[0.08] bg-[#141619] p-4 text-left transition hover:border-[var(--yimzo-accent)]/40 hover:bg-white/[0.035] sm:p-5">
       <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-[var(--yimzo-accent)]/15 text-[var(--yimzo-accent)]"><CalendarDays size={20}/></span>
-      <span className="min-w-0 flex-1"><span className="block text-sm font-semibold text-white">Your year in music</span><span className="mt-1 block text-xs text-zinc-500">A personal recap of your listening year will be available when statistics are connected.</span></span>
-      <ChevronRight size={18} className="shrink-0 text-zinc-600"/>
-    </button>
+      <span className="min-w-0 flex-1"><span className="block text-sm font-semibold text-white">Your year in music</span><span className="mt-1 block text-xs text-zinc-500">Open your personal listening recap and yearly highlights.</span></span>
+      <ChevronRight size={18} className="shrink-0 text-zinc-600 transition group-hover:text-[var(--yimzo-accent)]"/>
+    </Link>
     <p className="text-center text-[11px] text-zinc-600">Statistics UI only · Data and actions will be linked after the UI rebuild.</p>
   </main>;
 }
