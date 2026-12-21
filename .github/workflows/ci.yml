@@ -78,25 +78,65 @@ jobs:
           if-no-files-found: error
       - name: Validate repository foundation
         run: pnpm validate:foundation
-      - name: Validate deployment configuration and scripts
+      - name: Prepare deployment validation environment
+        run: cp .env.example .env
+      - name: Validate Docker Compose configuration
+        run: docker compose -p yimzo-ci -f docker-compose.yml config --quiet
+      - name: Validate shell backup scripts
+        run: bash -n infrastructure/database/backup.sh infrastructure/database/restore.sh
+      - name: Validate PowerShell scripts
+        shell: pwsh
         run: |
-          cp .env.example .env
-          docker compose -p yimzo-ci -f docker-compose.yml config --quiet
-          bash -n infrastructure/database/backup.sh infrastructure/database/restore.sh
-          if command -v pwsh >/dev/null 2>&1; then
-            pwsh -NoProfile -Command '$files = @("infrastructure/database/backup.ps1", "infrastructure/database/restore.ps1", "setup-yimzo.ps1", "deploy-yimzo.ps1"); foreach ($file in $files) { $tokens = $null; $errors = $null; [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $file), [ref]$tokens, [ref]$errors) | Out-Null; if ($errors.Count -gt 0) { $errors | ForEach-Object { Write-Error $_ }; exit 1 } }'
-          fi
-          docker run --rm -v "$PWD/infrastructure/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile
-          docker build -f infrastructure/docker/worker.Dockerfile -t yimzo-worker-ci .
-          docker build -f infrastructure/docker/web.Dockerfile -t yimzo-web-ci .
+          $files = @(
+            "infrastructure/database/backup.ps1",
+            "infrastructure/database/restore.ps1",
+            "setup-yimzo.ps1",
+            "deploy-yimzo.ps1"
+          )
+          foreach ($file in $files) {
+            if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
+              throw "Required PowerShell script not found: $file"
+            }
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile(
+              (Resolve-Path -LiteralPath $file).Path,
+              [ref]$tokens,
+              [ref]$errors
+            ) | Out-Null
+            if ($errors.Count -gt 0) {
+              $errors | ForEach-Object { Write-Error $_ }
+              throw "PowerShell syntax validation failed: $file"
+            }
+            Write-Host "PowerShell syntax OK: $file"
+          }
+      - name: Validate Caddy configuration
+        run: |
+          docker run --rm \
+            -v "$PWD/infrastructure/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile
+      - name: Build worker Docker image
+        run: docker build --progress=plain -f infrastructure/docker/worker.Dockerfile -t yimzo-worker-ci .
+      - name: Build web Docker image
+        run: docker build --progress=plain -f infrastructure/docker/web.Dockerfile -t yimzo-web-ci .
+      - name: Smoke test web container
+        run: |
           docker run -d --name yimzo-web-ci -p 127.0.0.1:8088:80 yimzo-web-ci
+          cleanup() {
+            docker rm -f yimzo-web-ci >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          ready=false
           for attempt in $(seq 1 20); do
-            if curl -fsS http://127.0.0.1:8088/ -o /tmp/yimzo-index.html; then break; fi
+            if curl -fsS http://127.0.0.1:8088/ -o /tmp/yimzo-index.html; then
+              ready=true
+              break
+            fi
             sleep 1
           done
+          test "$ready" = true
           grep -q 'id="root"' /tmp/yimzo-index.html
           curl -fsS http://127.0.0.1:8088/health
-          docker rm -f yimzo-web-ci
       - name: Build all workspaces
         run: pnpm build
       - name: Type-check all workspaces
