@@ -19,7 +19,7 @@ test('Yimzo Podcast Show renders show controls and episode list UI', async ({ pa
 
   await expect(page.locator('main[data-page="podcast-show"]')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'The Daily', exact: true })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Podcasts' })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Podcasts' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Play downloaded' })).toBeVisible();
   await expect(page.getByRole('combobox', { name: 'Episode retention' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Subscribed' })).toBeVisible();
