@@ -22,7 +22,7 @@ test('Yimzo library renders Downtify-style tabs, track list and selection contro
   await expect(page.getByRole('tablist', { name: 'Library categories' })).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Albums' })).toHaveAttribute('aria-selected', 'true');
   await page.getByRole('tab', { name: 'Tracks' }).click();
-  await expect(page).toHaveURL(/\/library\/tracks$/);
+  await expect(page).toHaveURL(/\\/library\\/tracks$/);
   await expect(page.getByText('Everything In Its Right Place')).toBeVisible();
   await page.getByRole('checkbox', { name: 'Select Everything In Its Right Place' }).check();
   await expect(page.getByText('1 selected')).toBeVisible();
@@ -55,8 +55,8 @@ test('Yimzo library playlist controls open create and import placeholders', asyn
   await page.getByRole('button', { name: 'Import playlist' }).click();
   dialog = page.getByRole('dialog', { name: 'Import playlist' });
   await expect(dialog.getByRole('textbox', { name: 'Playlist URL' })).toBeVisible();
-  await expect(page.getByText('Shared with you')).toBeVisible();
-  await expect(page.getByText('Public playlists')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Shared with you', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Public playlists', exact: true })).toBeVisible();
 });
 
 test('Yimzo library videos tab renders the video library layout', async ({ page }) => {
