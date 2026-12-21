@@ -300,3 +300,28 @@ test('Yimzo Discover Hub renders recommendation shelves and hidden-artist UI', a
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(dialog).not.toBeVisible();
 });
+
+
+test('Yimzo Year Recap renders the full yearly listening UI and opens from Statistics', async ({ page }) => {
+  await mockCore(page, 'yimzo');
+  const year = new Date().getFullYear();
+  await page.goto('/stats');
+  await page.getByRole('link', { name: /Your year in music/ }).click();
+  await expect(page).toHaveURL(new RegExp(`/stats/year/\${year}$`));
+  await expect(page.locator('main[data-page="year-recap"]')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Your year in music', exact: true })).toBeVisible();
+  await expect(page.getByLabel('Choose year')).toHaveValue(String(year));
+  await page.getByLabel('Choose year').selectOption(String(year - 1));
+  await expect(page.getByText(`Your \${year - 1} recap is waiting`)).toBeVisible();
+  await expect(page.getByText('Your total listening time in')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Top artists' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Top songs' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Top albums' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Top genres' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Listening by month' })).toBeVisible();
+  await expect(page.getByText('Busiest day', { exact: true })).toBeVisible();
+  await expect(page.getByText('Longest streak', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Share recap' })).toBeDisabled();
+  await page.getByRole('link', { name: 'Statistics' }).click();
+  await expect(page).toHaveURL(/\/stats$/);
+});
