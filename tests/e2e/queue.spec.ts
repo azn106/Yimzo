@@ -16,16 +16,16 @@ test('Yimzo queue page renders Downtify-style filters, controls and sidebar pane
   await expect(page.locator('main[data-page="queue"]')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Download queue', exact: true })).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Queue filters' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'In progress downloads' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Download exclusions' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Playlist downloads' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Slskd misses' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Watched collections' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Import queue' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'In progress downloads', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Download exclusions', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Playlist downloads', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Slskd misses', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Watched collections', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Import queue', exact: true })).toBeVisible();
 
   await page.getByRole('navigation', { name: 'Queue filters' }).getByRole('button', { name: /Failed/ }).click();
   await expect(page).toHaveURL('/queue/failed');
-  await expect(page.getByRole('heading', { name: 'Failed downloads' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Failed downloads', exact: true })).toBeVisible();
   await page.getByRole('checkbox', { name: 'Group failures by source' }).check();
   await expect(page.getByText('Source breakdown will appear when queue data is connected.')).toBeVisible();
 
