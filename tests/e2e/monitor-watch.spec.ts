@@ -34,7 +34,7 @@ test('Yimzo monitor watch detail renders Downtify-style activity and song contro
   await page.getByRole('button', { name: 'Play', exact: true }).click();
   await expect(page.getByRole('status')).toContainText('Play selected songs will be connected');
 
-  await page.getByRole('button', { name: 'Show', exact: true }).click();
+  await page.getByRole('button', { name: /Diagnostics and watch details Show/ }).click();
   await expect(page.getByText('Watch ID')).toBeVisible();
   await expect(page.getByText('42', { exact: true }).last()).toBeVisible();
 });
