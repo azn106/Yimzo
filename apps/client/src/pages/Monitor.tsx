@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type HTMLAttributes } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
-  Activity, ArrowDown, ArrowUp, Check, ChevronDown, Clock3, ExternalLink,
-  Filter, Info, Link2, MoreHorizontal, Pause, Play, Plus, Radar, RefreshCw,
-  Search, Settings2, SlidersHorizontal, Sparkles, UserRound, X,
+  ArrowDown, ArrowUp, Check, ChevronDown, Clock3, Filter, Info, Link2,
+  Pause, Play, Plus, Radar, RefreshCw, Search, SlidersHorizontal, Sparkles,
+  UserRound, X,
 } from 'lucide-react';
 
 type MonitorTab = 'playlists' | 'artists' | 'wanted';
@@ -24,7 +24,7 @@ const intervals = [
 ];
 const columnNames = ['Progress', 'Source', 'Interval', 'Last checked', 'Activity', 'Tracks', 'Storage', 'Active'];
 
-function Panel({ children, className = '', ...props }: React.HTMLAttributes<HTMLElement>) {
+function Panel({ children, className = '', ...props }: HTMLAttributes<HTMLElement>) {
   return <section {...props} className={`rounded-2xl border border-white/[0.08] bg-[#121416] ${className}`}>{children}</section>;
 }
 function Metric({ label, value = '—' }: { label: string; value?: string }) {
