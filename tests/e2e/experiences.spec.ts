@@ -242,6 +242,27 @@ test('Yimzo top songs page renders ranked tracks and UI-only selection controls'
 });
 
 
+test('Yimzo Finder Browse renders its three-column discovery UI', async ({ page }) => {
+  await mockCore(page, 'yimzo');
+  await page.goto('/discover/finder/browse');
+  await expect(page.getByRole('heading', { name: 'Browse results', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Artist column' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Discography column' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Tracks column' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Radiohead', exact: true })).toBeVisible();
+  await page.getByRole('textbox', { name: 'Filter albums' }).fill('In Rainbows');
+  await expect(page.getByRole('button', { name: /In Rainbows/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /OK Computer/ })).not.toBeVisible();
+  await page.getByRole('button', { name: 'All', exact: true }).click();
+  await page.getByRole('button', { name: /OK Computer/ }).click();
+  await expect(page.getByRole('heading', { name: 'OK Computer', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Paranoid Android/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Collapse Artist' }).click();
+  await expect(page.getByRole('button', { name: 'Expand Artist' })).toBeVisible();
+  await page.getByRole('button', { name: 'Reset columns' }).click();
+  await expect(page.getByRole('button', { name: 'Collapse Artist' })).toBeVisible();
+});
+
 test('Yimzo Discover Hub renders recommendation shelves and hidden-artist UI', async ({ page }) => {
   await mockCore(page, 'yimzo');
   await page.goto('/discover');
