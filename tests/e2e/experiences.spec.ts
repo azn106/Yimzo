@@ -538,3 +538,41 @@ test('Yimzo Low-bitrate report remains usable on a mobile viewport', async ({ pa
   await expect(page.getByText('1 selected', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Replace selected' })).toBeVisible();
 });
+
+test('Yimzo YouTube upgrade workspace exposes run controls, skipped reasons and history', async ({ page }) => {
+  await mockCore(page, 'yimzo');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/youtube-upgrade');
+  await expect(page.locator('main[data-page="youtube-upgrade"]')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'YouTube upgrade', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'The true quality of YouTube audio' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Start upgrade' })).toBeVisible();
+  await page.getByLabel('Keep going each night').check();
+  await expect(page.getByLabel('Keep going each night')).toBeChecked();
+  await page.getByRole('button', { name: 'Recheck songs' }).click();
+  await expect(page.getByRole('status')).toContainText('No library files were checked, downloaded or replaced');
+  await page.getByRole('button', { name: 'Left as YouTube copy' }).click();
+  await expect(page.getByRole('heading', { name: 'Songs left as the YouTube copy' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Nobody shared it' })).toBeVisible();
+  await page.getByRole('button', { name: 'Show songs' }).first().click();
+  await expect(page.getByText('Radiohead — Everything In Its Right Place')).toBeVisible();
+  await page.getByRole('button', { name: 'Try again' }).first().click();
+  await expect(page.getByRole('status')).toContainText('No library files were checked, downloaded or replaced');
+  await page.getByRole('button', { name: 'Recently upgraded' }).click();
+  await expect(page.getByRole('heading', { name: 'Recently upgraded' })).toBeVisible();
+  await expect(page.getByText('Midnight City', { exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Open Trash' })).toHaveAttribute('href', '/trash');
+});
+
+test('Yimzo YouTube upgrade workspace fits a mobile viewport', async ({ page }) => {
+  await mockCore(page, 'yimzo');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/youtube-upgrade');
+  await expect(page.locator('main[data-page="youtube-upgrade"]')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'YouTube upgrade', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Start upgrade' })).toBeVisible();
+  await page.getByRole('button', { name: 'Left as YouTube copy' }).click();
+  await expect(page.getByRole('heading', { name: 'Songs left as the YouTube copy' })).toBeVisible();
+  await page.getByRole('button', { name: 'Recently upgraded' }).click();
+  await expect(page.getByText('Midnight City', { exact: true })).toBeVisible();
+});
