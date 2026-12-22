@@ -318,8 +318,15 @@ export default function DowntifyHome() {
     }
     if (entry.kind === 'album') {
       const album = entry.data as AlbumDto;
-      const params = new URLSearchParams({ artist: album.artistName, title: album.title });
-      navigate('/library/album?' + params.toString());
+      try {
+        const detail = await fetchJson<{ album: AlbumDto; songs: SongDto[] }>(`/api/albums/${album.id}`);
+        const params = new URLSearchParams({ artist: detail.album.artistName, title: detail.album.title });
+        navigate('/library/album?' + params.toString(), {
+          state: { album: detail.album, tracks: detail.songs },
+        });
+      } catch {
+        setLoadError('That album could not be opened. Refresh Home and try again.');
+      }
       return;
     }
     const playlist = entry.data as PlaylistDto;
