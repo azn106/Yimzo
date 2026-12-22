@@ -57,7 +57,6 @@ const UpgradePage = lazy(() => import('./pages/DowntifyUtilityPages.tsx').then((
 const LowBitratePage = lazy(() => import('./pages/DowntifyUtilityPages.tsx').then((m) => ({ default: m.LowBitratePage })));
 const YoutubeUpgradePage = lazy(() => import('./pages/DowntifyUtilityPages.tsx').then((m) => ({ default: m.YoutubeUpgradePage })));
 const YearRecapPage = lazy(() => import('./pages/DowntifyUtilityPages.tsx').then((m) => ({ default: m.YearRecapPage })));
-const KeyboardShortcutsPage = lazy(() => import('./pages/KeyboardShortcuts.tsx'));
 
 async function resolveAppExperience(): Promise<AppExperience> {
   const initial = resolveInitialBrowserAppExperience();
@@ -221,7 +220,6 @@ export default function App() {
                     <Route path="song/:id" element={appExperience === 'yimly' ? <Library /> : <Navigate to="/" replace />} />
                     <Route path="song/:provider/:externalId" element={appExperience === 'yimly' ? <Library /> : <Navigate to="/" replace />} />
                     <Route path="settings/:section?" element={<Settings />} />
-                    <Route path="keyboard-shortcuts" element={appExperience === 'yimzo' ? <KeyboardShortcutsPage /> : <Navigate to="/" replace />} />
                     <Route path="admin/overview" element={appExperience === 'yimzo' ? <ManagementDashboard /> : <Navigate to="/" replace />} />
                     <Route path="catalogue" element={appExperience === 'yimzo' ? <DiscoveryCatalogue /> : <Navigate to="/" replace />} />
                     <Route path="search/:query?" element={appExperience === 'yimzo' ? <SearchPage /> : <Navigate to="/" replace />} />
