@@ -3179,8 +3179,8 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
     const order = opts?.limit === undefined ? 'ASC' : 'DESC';
     let limitClause = '';
     if (opts?.limit !== undefined) {
-      params.push(Math.max(1, Math.min(Math.floor(opts.limit), 100)));
-      limitClause = ' LIMIT 
+      const safeLimit = Math.max(1, Math.min(Math.floor(opts.limit), 100));
+      limitClause = ` LIMIT ${safeLimit}`;
     }
     const res = await this.db.query(
       `SELECT * FROM listen_events WHERE ${clauses.join(' AND ')} ORDER BY played_at ${order}, created_at ${order}${limitClause}`,
