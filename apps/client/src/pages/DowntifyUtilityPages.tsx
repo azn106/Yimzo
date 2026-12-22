@@ -121,7 +121,89 @@ export function SimilarPage(){
     </section>}
   </main>;
 }
-export function UpgradePage(){return <main className="mx-auto flex max-w-[1100px] flex-col gap-6 px-4 pb-28 pt-6 sm:px-6 lg:px-10"><Header title="Library upgrade" subtitle="Improve audio quality and enrich your library metadata."/><Panel title="Audio quality upgrade" description="Review and upgrade eligible library files"><Empty/></Panel><Panel title="Lyrics quick scan" description="Find missing lyrics in your library"><Empty/></Panel><Panel title="ISRC quick scan" description="Look up and add recording identifiers"><Empty/></Panel><Panel title="Acoustic fingerprinting" description="Identify tracks using audio fingerprints"><Empty/></Panel><Panel title="ReplayGain"><Empty/></Panel><div className="grid gap-4 sm:grid-cols-2"><Link to="/low-bitrate" className="flex items-center gap-3 rounded-2xl border border-white/[0.08] bg-[#141619] p-4 text-sm font-semibold text-white"><Gauge className="text-[var(--yimzo-accent)]"/>Low bitrate files<ChevronRight className="ml-auto" size={16}/></Link><Link to="/youtube-upgrade" className="flex items-center gap-3 rounded-2xl border border-white/[0.08] bg-[#141619] p-4 text-sm font-semibold text-white"><Youtube className="text-[var(--yimzo-accent)]"/>YouTube upgrade<ChevronRight className="ml-auto" size={16}/></Link></div></main>}
+export function UpgradePage(){
+  const [view,setView]=useState('Upgrade');
+  const [artwork,setArtwork]=useState(true);
+  const [lyrics,setLyrics]=useState(true);
+  const [tags,setTags]=useState(true);
+  const [target,setTarget]=useState('600px');
+  const [source,setSource]=useState('Highest resolution available');
+  const [checkAgain,setCheckAgain]=useState('30 days');
+  const [scanMode,setScanMode]=useState('Full library scan');
+  const [notice,setNotice]=useState('');
+  const tabs=['Upgrade','ISRCs','ReplayGain','Music videos'];
+  const categories=[{name:'Upgrade artwork',detail:'Replace missing or undersized covers with a larger image.',enabled:artwork,set:setArtwork},{name:'Add missing lyrics',detail:'Find lyrics and add embedded lyrics plus an LRC sidecar.',enabled:lyrics,set:setLyrics},{name:'Refresh tags',detail:'Fill missing album, album artist, release year and track number.',enabled:tags,set:setTags}];
+  const runPreview=()=>setNotice(scanMode==='Lyrics only'?'Lyrics-only scan preview prepared. No library scan has started.':'Scan preview prepared. No files have been read or changed.');
+  return <main className="mx-auto flex max-w-[1320px] flex-col gap-6 px-4 pb-28 pt-6 sm:px-6 md:pt-8 lg:px-10" data-page="upgrade">
+    <header className="flex flex-wrap items-start justify-between gap-4">
+      <div><p className="mb-2 text-[10px] font-bold uppercase tracking-[0.2em] text-[var(--yimzo-accent)]">Library maintenance</p><h1 className="text-3xl font-black tracking-tight text-white">Upgrade library</h1><p className="mt-2 max-w-2xl text-sm leading-6 text-zinc-400">Find what is missing or out of date in your music library, review the scan and choose exactly what to improve.</p></div>
+      <Link to="/maintenance" className="inline-flex h-10 items-center gap-2 rounded-xl border border-white/[0.09] px-3 text-xs font-semibold text-zinc-400 transition hover:bg-white/[0.04] hover:text-white"><ArrowLeft size={14}/>Maintenance</Link>
+    </header>
+    <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      {[{label:'Library tracks',value:'—',detail:'Tracks available to scan',icon:Music2},{label:'Need artwork',value:'—',detail:'Missing or undersized covers',icon:Disc3},{label:'Need lyrics',value:'—',detail:'No lyrics found yet',icon:Headphones},{label:'Need tag updates',value:'—',detail:'Incomplete track metadata',icon:Info}].map(({label,value,detail,icon:Icon})=><article key={label} className="rounded-2xl border border-white/[0.08] bg-[#141619] p-4"><div className="flex items-center justify-between gap-3"><p className="text-xs font-semibold text-zinc-400">{label}</p><span className="flex size-8 items-center justify-center rounded-xl bg-[var(--yimzo-accent)]/10 text-[var(--yimzo-accent)]"><Icon size={16}/></span></div><p className="mt-3 text-2xl font-black tabular-nums text-white">{value}</p><p className="mt-1 text-[11px] text-zinc-600">{detail}</p></article>)}
+    </section>
+    <div className="flex flex-wrap items-center gap-2 border-b border-white/[0.08] pb-3" role="tablist" aria-label="Library upgrade sections">
+      {tabs.map(tab=><button key={tab} type="button" role="tab" aria-selected={view===tab} onClick={()=>{setView(tab);setNotice('');}} className={'rounded-xl px-4 py-2.5 text-xs font-semibold transition '+(view===tab?'bg-[var(--yimzo-accent)] text-[#190d14]':'bg-white/[0.04] text-zinc-400 hover:bg-white/[0.07] hover:text-white')}>{tab}</button>)}
+      <span className="ml-auto text-[10px] text-zinc-600">Scan and write actions are not connected</span>
+    </div>
+    {view==='Upgrade'?<>
+      <section className="grid gap-5 xl:grid-cols-[1.15fr_0.85fr]">
+        <Panel title="What should be upgraded?" description="Choose which categories the scan should check. The scan itself makes no changes.">
+          <div className="grid gap-2">
+            {categories.map(item=><label key={item.name} className={'flex cursor-pointer items-start gap-3 rounded-xl border p-4 transition '+(item.enabled?'border-[var(--yimzo-accent)]/35 bg-[var(--yimzo-accent)]/[0.045]':'border-white/[0.07] bg-white/[0.015]')}>
+              <input type="checkbox" checked={item.enabled} onChange={e=>item.set(e.target.checked)} className="mt-0.5 size-4 accent-[var(--yimzo-accent)]"/>
+              <span className="min-w-0"><span className="block text-xs font-semibold text-white">{item.name}</span><span className="mt-1 block text-[11px] leading-5 text-zinc-500">{item.detail}</span></span>
+            </label>)}
+          </div>
+          <div className="mt-4 grid gap-3 sm:grid-cols-2">
+            <label className="text-[11px] font-semibold text-zinc-400">Artwork target size<select value={target} onChange={e=>setTarget(e.target.value)} className="mt-2 h-10 w-full rounded-xl border border-white/[0.09] bg-[#0d0f12] px-3 text-xs text-white outline-none focus:border-[var(--yimzo-accent)]">{['300px','500px','600px','1000px','1200px'].map(x=><option key={x}>{x}</option>)}</select></label>
+            <label className="text-[11px] font-semibold text-zinc-400">Artwork source<select value={source} onChange={e=>setSource(e.target.value)} className="mt-2 h-10 w-full rounded-xl border border-white/[0.09] bg-[#0d0f12] px-3 text-xs text-white outline-none focus:border-[var(--yimzo-accent)]">{['Highest resolution available','Prefer Spotify','Prefer Apple Music','Prefer YouTube Music'].map(x=><option key={x}>{x}</option>)}</select></label>
+            <label className="text-[11px] font-semibold text-zinc-400 sm:col-span-2">Skip tracks checked within<select value={checkAgain} onChange={e=>setCheckAgain(e.target.value)} className="mt-2 h-10 w-full rounded-xl border border-white/[0.09] bg-[#0d0f12] px-3 text-xs text-white outline-none focus:border-[var(--yimzo-accent)]">{['Always check every track','7 days','30 days','90 days','365 days'].map(x=><option key={x}>{x}</option>)}</select></label>
+          </div>
+        </Panel>
+        <div className="flex flex-col gap-4">
+          <Panel title="Scan mode" description="Choose what the scan looks for.">
+            <div className="grid gap-2">
+              {['Full library scan','Lyrics only'].map(x=><button key={x} type="button" onClick={()=>setScanMode(x)} aria-pressed={scanMode===x} className={'flex items-center justify-between rounded-xl border px-3 py-3 text-left text-xs font-semibold '+(scanMode===x?'border-[var(--yimzo-accent)]/45 bg-[var(--yimzo-accent)]/[0.06] text-white':'border-white/[0.07] text-zinc-400')}><span>{x}</span><span className="text-[10px] text-zinc-500">{x==='Full library scan'?'Artwork · lyrics · tags':'Find missing lyrics'}</span></button>)}
+            </div>
+            <div className="mt-4 rounded-xl border border-white/[0.07] bg-white/[0.02] p-3"><p className="text-xs font-semibold text-white">Before you upgrade</p><ul className="mt-2 space-y-2 text-[11px] leading-5 text-zinc-500"><li>1. Scan the library and review what needs attention.</li><li>2. Choose the categories you want to update.</li><li>3. Review the queue before any file is changed.</li></ul></div>
+            <button type="button" onClick={runPreview} disabled={scanMode==='Full library scan'&&!artwork&&!lyrics&&!tags} className="mt-4 inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-[var(--yimzo-accent)] px-4 text-xs font-bold text-[#190d14] transition hover:brightness-110 disabled:opacity-40"><Search size={14}/>Preview scan</button>
+            {notice&&<p role="status" className="mt-3 rounded-lg bg-[var(--yimzo-accent)]/[0.08] px-3 py-2 text-[11px] text-[var(--yimzo-accent)]">{notice}</p>}
+          </Panel>
+          <Panel title="Scan settings summary"><div className="space-y-3 text-[11px]"><div className="flex justify-between gap-3"><span className="text-zinc-500">Categories</span><span className="text-right text-white">{categories.filter(x=>x.enabled).length} selected</span></div><div className="flex justify-between gap-3"><span className="text-zinc-500">Artwork target</span><span className="text-white">{target}</span></div><div className="flex justify-between gap-3"><span className="text-zinc-500">Artwork source</span><span className="max-w-[60%] text-right text-white">{source}</span></div><div className="flex justify-between gap-3"><span className="text-zinc-500">Recheck interval</span><span className="text-white">{checkAgain}</span></div></div></Panel>
+        </div>
+      </section>
+      <Panel title="Upgrade progress" description="A scan and upgrade run will show live progress here.">
+        <div className="grid gap-3 sm:grid-cols-4">{[{label:'Tracks checked',value:'—'},{label:'Upgraded',value:'—'},{label:'Nothing to do',value:'—'},{label:'Failed',value:'—'}].map(x=><div key={x.label} className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-3"><p className="text-[10px] text-zinc-500">{x.label}</p><p className="mt-2 text-xl font-bold text-white">{x.value}</p></div>)}</div>
+        <div className="mt-4 h-2 overflow-hidden rounded-full bg-white/[0.06]"><div className="h-full w-0 rounded-full bg-[var(--yimzo-accent)]"/></div>
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3"><p className="text-[11px] text-zinc-500">No upgrade is running. Queue and progress details will appear here.</p><div className="flex gap-2"><button type="button" disabled title="Pause will be connected in the backend phase" className="h-9 rounded-lg border border-white/[0.08] px-3 text-xs text-zinc-600">Pause</button><button type="button" disabled title="Resume will be connected in the backend phase" className="h-9 rounded-lg border border-white/[0.08] px-3 text-xs text-zinc-600">Resume</button><button type="button" disabled title="Stop will be connected in the backend phase" className="h-9 rounded-lg border border-white/[0.08] px-3 text-xs text-zinc-600">Stop</button></div></div>
+      </Panel>
+    </>:view==='ISRCs'?<section className="grid gap-5 lg:grid-cols-2">
+      <Panel title="Look up missing ISRCs" description="Find recording identifiers for tracks that do not have one.">
+        <div className="rounded-xl border border-white/[0.07] bg-white/[0.02] p-4"><p className="text-xs font-semibold text-white">Read-only lookup</p><p className="mt-1 text-[11px] leading-5 text-zinc-500">Preview which ISRC would be added without changing any audio file or metadata.</p><button type="button" disabled title="Lookup will be connected in the backend phase" className="mt-4 h-10 rounded-xl border border-white/[0.08] px-4 text-xs font-semibold text-zinc-600">Look up ISRCs</button></div>
+      </Panel>
+      <Panel title="Add ISRCs" description="Write only confidently matched recording identifiers.">
+        <div className="rounded-xl border border-white/[0.07] bg-white/[0.02] p-4"><p className="text-xs font-semibold text-white">Confirm before writing</p><p className="mt-1 text-[11px] leading-5 text-zinc-500">Only a clear match is eligible. Uncertain results are left unchanged for manual review.</p><button type="button" disabled title="ISRC writing will be connected in the backend phase" className="mt-4 h-10 rounded-xl bg-[var(--yimzo-accent)] px-4 text-xs font-bold text-[#190d14] opacity-40">Add ISRCs</button></div>
+      </Panel>
+      <div className="lg:col-span-2"><Panel title="ISRC scan results" description="Tracks checked and identifiers found will appear here."><Empty>Nothing has been scanned yet.</Empty></Panel></div>
+    </section>:view==='ReplayGain'?<section className="grid gap-5 lg:grid-cols-2">
+      <Panel title="ReplayGain for older songs" description="Measure track loudness and add tags for consistent playback volume.">
+        <div className="rounded-xl border border-white/[0.07] bg-white/[0.02] p-4"><p className="text-xs font-semibold text-white">Tags written</p><p className="mt-2 text-[11px] leading-6 text-zinc-500">REPLAYGAIN_TRACK_GAIN · REPLAYGAIN_TRACK_PEAK<br/>R128_TRACK_GAIN for Opus files</p><p className="mt-3 text-[11px] leading-5 text-zinc-500">Supported audio is measured with FFmpeg. Existing player volume measurements can be reused when still current.</p><button type="button" disabled title="ReplayGain scan will be connected in the backend phase" className="mt-4 h-10 rounded-xl border border-white/[0.08] px-4 text-xs font-semibold text-zinc-600">Scan missing ReplayGain</button></div>
+      </Panel>
+      <Panel title="ReplayGain status" description="Measurement and write results."><Empty>No ReplayGain scan has run.</Empty></Panel>
+    </section>:<section className="grid gap-5 lg:grid-cols-2">
+      <Panel title="Find music videos for older songs" description="Look up videos first, then choose which ones to download.">
+        <div className="space-y-3"><div className="rounded-xl border border-white/[0.07] bg-white/[0.02] p-4"><p className="text-xs font-semibold text-white">1. Look up music videos</p><p className="mt-1 text-[11px] leading-5 text-zinc-500">Searches for matching videos without downloading anything.</p><button type="button" disabled className="mt-3 h-9 rounded-lg border border-white/[0.08] px-3 text-xs text-zinc-600">Look up videos</button></div><div className="rounded-xl border border-white/[0.07] bg-white/[0.02] p-4"><p className="text-xs font-semibold text-white">2. Review and download</p><p className="mt-1 text-[11px] leading-5 text-zinc-500">Review matches and select the videos to save beside their songs.</p><button type="button" disabled className="mt-3 h-9 rounded-lg border border-white/[0.08] px-3 text-xs text-zinc-600">Choose videos</button><button type="button" disabled className="ml-2 mt-3 h-9 rounded-lg bg-[var(--yimzo-accent)] px-3 text-xs font-bold text-[#190d14] opacity-40">Download all</button></div></div>
+      </Panel>
+      <Panel title="Music video results" description="Matches, downloads and outcomes."><Empty>No video lookup has run.</Empty></Panel>
+    </section>}
+    <div className="flex items-start gap-2 rounded-xl border border-white/[0.07] bg-white/[0.02] px-4 py-3 text-[11px] leading-5 text-zinc-500"><Info size={15} className="mt-0.5 shrink-0 text-[var(--yimzo-accent)]"/>This is the UI-only upgrade workspace. Preview controls only change this screen; scans, file writes, audio processing and queue actions remain disconnected until the backend-linking phase.</div>
+    <div className="grid gap-3 sm:grid-cols-2">
+      <Link to="/low-bitrate" className="flex items-center gap-3 rounded-2xl border border-white/[0.08] bg-[#141619] p-4 text-sm font-semibold text-white transition hover:border-[var(--yimzo-accent)]/40"><Gauge className="text-[var(--yimzo-accent)]"/>Low bitrate report<ChevronRight className="ml-auto" size={16}/></Link>
+      <Link to="/youtube-upgrade" className="flex items-center gap-3 rounded-2xl border border-white/[0.08] bg-[#141619] p-4 text-sm font-semibold text-white transition hover:border-[var(--yimzo-accent)]/40"><Youtube className="text-[var(--yimzo-accent)]"/>YouTube upgrade<ChevronRight className="ml-auto" size={16}/></Link>
+    </div>
+  </main>;
+}
 export function LowBitratePage(){return <main className="mx-auto flex max-w-[1180px] flex-col gap-6 px-4 pb-28 pt-6 sm:px-6 lg:px-10"><Header title="Low bitrate" subtitle="Find audio files that may benefit from a quality upgrade." back="/upgrade"/><Panel title="Filters"><div className="flex flex-wrap gap-2">{['Below 128 kbps','128–192 kbps','MP3','AAC','Other formats'].map(x=><button disabled key={x} className="rounded-xl border border-white/[0.08] px-3 py-2 text-xs text-zinc-600">{x}</button>)}</div></Panel><Panel title="Tracks"><Empty/></Panel></main>}
 export function YoutubeUpgradePage(){return <main className="mx-auto flex max-w-[1180px] flex-col gap-6 px-4 pb-28 pt-6 sm:px-6 lg:px-10"><Header title="YouTube upgrade" subtitle="Review eligible files and upgrade their source quality." back="/upgrade"/><Panel title="True audio quality" description="Understand source quality before replacing a library file"><Empty/></Panel><Panel title="Upgrade controls"><div className="flex flex-wrap gap-2"><button disabled className="rounded-xl border border-white/[0.08] px-4 py-2 text-xs text-zinc-600">Start upgrade</button><button disabled className="rounded-xl border border-white/[0.08] px-4 py-2 text-xs text-zinc-600">Stop</button></div></Panel><Panel title="Upgrade status"><Empty/></Panel><Panel title="Upgrade results"><Empty/></Panel></main>}
 export function YearRecapPage(){
