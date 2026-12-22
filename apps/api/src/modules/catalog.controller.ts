@@ -1123,7 +1123,7 @@ export class CatalogController {
       const recent = this.ctx.catalogRepo.listRecentAlbums
         ? await this.ctx.catalogRepo.listRecentAlbums(limit)
         : (await this.ctx.catalogRepo.listAlbums())
-            .sort((left, right) => right.createdAt.getTime() - left.createdAt.getTime())
+            .sort((left, right) => right.id - left.id)
             .slice(0, limit);
       return {
         albums: recent.map((album) => this.ctx.catalogService.toAlbumDto(album)),
