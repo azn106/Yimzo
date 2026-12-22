@@ -1707,11 +1707,12 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
   async listRecentAlbums(limit: number): Promise<Array<AlbumRecord & { artistName: string; songCount: number }>> {
     const safeLimit = Math.max(1, Math.min(Math.floor(limit), 100));
     const res = await this.db.query(
-      `SELECT alb.*, a.name AS artist_name, COUNT(s.id)::int AS song_count
+      `SELECT alb.*, a.name AS artist_name, a.artwork_path AS artist_artwork_path,
+              a.artwork_verified AS artist_artwork_verified, COUNT(s.id)::int AS song_count
        FROM albums alb
        LEFT JOIN artists a ON a.id = alb.artist_id
        LEFT JOIN songs s ON s.album_id = alb.id AND s.is_hidden = FALSE
-       GROUP BY alb.id, a.name
+       GROUP BY alb.id, a.name, a.artwork_path, a.artwork_verified
        ORDER BY alb.created_at DESC, alb.id DESC
        LIMIT $1`,
       [safeLimit],
@@ -1725,6 +1726,8 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
       createdAt: new Date(r.created_at),
       artistName: r.artist_name ?? 'Unknown Artist',
       songCount: r.song_count,
+      artistArtworkPath: r.artist_artwork_path ?? null,
+      artistArtworkVerified: Boolean(r.artist_artwork_verified),
     }));
   }
 
