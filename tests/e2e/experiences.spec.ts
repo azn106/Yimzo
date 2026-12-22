@@ -597,10 +597,3 @@ test('Yimzo keyboard shortcuts match the Downtify dialog', async ({ page }) => {
   await page.keyboard.press('?');
   await expect(dialog).toBeVisible();
 });
-  await page.goto('/keyboard-shortcuts');
-  await expect(page.locator('main[data-page="keyboard-shortcuts"]')).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Keyboard shortcuts', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Playback', exact: true }).click();
-  await expect(page.getByText('Play or pause the current track')).toBeVisible();
-  await expect(page.getByText('Go to Discover')).not.toBeVisible();
-});
