@@ -1704,6 +1704,30 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
     }));
   }
 
+  async listRecentAlbums(limit: number): Promise<Array<AlbumRecord & { artistName: string; songCount: number }>> {
+    const safeLimit = Math.max(1, Math.min(Math.floor(limit), 100));
+    const res = await this.db.query(
+      `SELECT alb.*, a.name AS artist_name, COUNT(s.id)::int AS song_count
+       FROM albums alb
+       LEFT JOIN artists a ON a.id = alb.artist_id
+       LEFT JOIN songs s ON s.album_id = alb.id AND s.is_hidden = FALSE
+       GROUP BY alb.id, a.name
+       ORDER BY alb.created_at DESC, alb.id DESC
+       LIMIT $1`,
+      [safeLimit],
+    );
+    return res.rows.map((r) => ({
+      id: r.id,
+      artistId: r.artist_id,
+      title: r.title,
+      year: r.year,
+      artworkPath: r.artwork_path,
+      createdAt: new Date(r.created_at),
+      artistName: r.artist_name ?? 'Unknown Artist',
+      songCount: r.song_count,
+    }));
+  }
+
   async listAlbums(): Promise<Array<AlbumRecord & { artistName: string; songCount: number }>> {
     const res = await this.db.query(
       `SELECT alb.*, a.name AS artist_name, COUNT(s.id)::int AS song_count
@@ -1719,6 +1743,7 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
       title: r.title,
       year: r.year,
       artworkPath: r.artwork_path,
+      createdAt: new Date(r.created_at),
       artistName: r.artist_name ?? 'Unknown Artist',
       songCount: r.song_count,
     }));
