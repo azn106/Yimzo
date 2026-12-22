@@ -403,7 +403,7 @@ test('Yimzo Trash renders deleted-file and download-exclusion views', async ({ p
   await expect(page.getByText('Retention period', { exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Deleted files' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Trash item statuses' })).toBeVisible();
-  await expect(page.getByText('Waiting to move', { exact: true })).toBeVisible();
+  await expect(page.getByRole('paragraph').filter({ hasText: 'Waiting to move' })).toBeVisible();
 
   await page.getByRole('textbox', { name: 'Search trash' }).fill('missing song');
   await expect(page.getByText('No matching deleted songs')).toBeVisible();
