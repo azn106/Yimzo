@@ -372,3 +372,25 @@ test('Yimzo Similar Music renders the discovery form and UI-only result state', 
   await find.click();
   await expect(page.getByText('Weird Fishes / Arpeggi')).toBeVisible();
 });
+
+
+test('Yimzo Storage renders overview, files and growth UI-only views', async ({ page }) => {
+  await mockCore(page, 'yimzo');
+  await page.goto('/storage');
+  await expect(page.locator('main[data-page="storage"]')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Storage', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Storage usage' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Storage forecast' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Storage by category' })).toBeVisible();
+  await page.getByRole('tab', { name: 'Files' }).click();
+  await expect(page.getByRole('heading', { name: 'Largest files and folders' })).toBeVisible();
+  await expect(page.getByText('No file data available')).toBeVisible();
+  await page.getByRole('tab', { name: 'Growth' }).click();
+  await expect(page.getByRole('heading', { name: 'Library growth history' })).toBeVisible();
+  await expect(page.getByText('Growth history is not available yet')).toBeVisible();
+  await page.getByRole('tab', { name: 'Overview' }).click();
+  await page.getByRole('button', { name: '90 days' }).click();
+  await expect(page.getByText('Growth data for the last 90 days will appear here.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Refresh' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Export report' })).toBeDisabled();
+});
