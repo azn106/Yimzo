@@ -38,6 +38,16 @@ export default function YimzoShell({ user, onLogout, installPromptEvent, onInsta
   const closeMore = () => setMobileMoreOpen(false);
   useEffect(() => { setMobileOpen(false); }, [location.pathname]);
   useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== '?' || event.altKey || event.ctrlKey || event.metaKey) return;
+      const target = event.target as HTMLElement | null;
+      if (target?.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target?.tagName || '')) return;
+      setShortcutsOpen(true);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+  useEffect(() => {
     try { window.localStorage.setItem('yimzo_sidebar_collapsed', String(sidebarCollapsed)); } catch { /* Storage may be unavailable in private browsing. */ }
   }, [sidebarCollapsed]);
   useEffect(() => {
@@ -135,7 +145,25 @@ export default function YimzoShell({ user, onLogout, installPromptEvent, onInsta
             </div>}
           </div>
         </header>
-        {shortcutsOpen && <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts" onMouseDown={(event) => { if (event.target === event.currentTarget) setShortcutsOpen(false); }}><section className="w-full max-w-lg rounded-2xl border border-white/10 bg-[#17191e] p-5 shadow-2xl"><div className="flex items-center justify-between"><div><h2 className="text-base font-bold text-white">Keyboard shortcuts</h2><p className="mt-1 text-xs text-zinc-500">Quick navigation and playback controls</p></div><button type="button" onClick={() => setShortcutsOpen(false)} className="rounded-lg px-2 py-1 text-xs text-zinc-500 hover:bg-white/[0.06] hover:text-white">Close</button></div><div className="mt-4 divide-y divide-white/[0.06]">{[['/','Go to Home'],['S','Focus search'],['Space','Play or pause'],['← / →','Seek backward or forward'],['N','Next track'],['P','Previous track'],['L','Toggle lyrics'],['Esc','Close current overlay']].map(([key,label])=><div key={key} className="flex items-center justify-between gap-3 py-3"><span className="text-xs text-zinc-300">{label}</span><kbd className="rounded-md border border-white/[0.1] bg-white/[0.04] px-2 py-1 text-[11px] font-semibold text-zinc-400">{key}</kbd></div>)}</div></section></div>}
+        {shortcutsOpen && <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts" onMouseDown={(event) => { if (event.target === event.currentTarget) setShortcutsOpen(false); }}><section className="w-full max-w-lg rounded-2xl border border-white/10 bg-[#17191e] p-6 shadow-2xl"><div className="mb-4 flex items-center justify-between"><h2 className="text-lg font-semibold text-white">Keyboard shortcuts</h2><button type="button" onClick={() => setShortcutsOpen(false)} aria-label="Close" className="rounded-lg p-2 text-zinc-400 hover:bg-white/[0.06] hover:text-white"><X className="h-4 w-4"/></button></div><ul className="grid gap-x-8 gap-y-2.5 sm:grid-cols-2">{[
+          [['Space'], 'Play / pause'],
+          [['→', '←'], 'Seek'],
+          [['Shift', '→'], 'Next track'],
+          [['Shift', '←'], 'Previous track'],
+          [['↑', '↓'], 'Volume'],
+          [['M'], 'Mute'],
+          [['S'], 'Shuffle'],
+          [['R'], 'Repeat'],
+          [['L'], 'Lyrics'],
+          [['Q'], 'Queue'],
+          [['E'], 'Equalizer'],
+          [['Ctrl', 'K'], 'Search'],
+          [['Ctrl', 'F'], 'Find in playlist'],
+          [['G', 'L'], 'Go to Library'],
+          [['G', 'D'], 'Go to Queue'],
+          [['Esc'], 'Close now playing'],
+          [['?'], 'Show all shortcuts'],
+        ].map(([keys, label])=><li key={label} className="flex items-center justify-between gap-4 text-sm"><span className="text-zinc-300">{label}</span><span className="flex gap-1">{keys.map((key)=><kbd key={key} className="min-w-6 rounded-md border border-white/[0.12] bg-[#202126] px-1.5 py-0.5 text-center font-sans text-xs text-zinc-300">{key}</kbd>)}</span></li>)}</ul></section></div>}
         <main className="min-h-0 flex-1 overflow-y-auto pb-2"><div className="mx-auto min-h-full w-full max-w-[1680px] px-4 py-6 pb-5 sm:px-6 sm:py-8 lg:px-10"><Suspense fallback={<div className="flex min-h-64 items-center justify-center text-sm text-zinc-400" role="status" aria-live="polite">Loading page...</div>}><Outlet context={{ user }} /></Suspense></div></main>
         <div className="sticky bottom-[calc(56px+env(safe-area-inset-bottom))] z-40 shrink-0 md:bottom-0"><YimzoMiniPlayer /></div>
         <nav aria-label="Mobile navigation" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-white/[0.08] bg-[#101115]/95 px-2 pb-[env(safe-area-inset-bottom)] pt-1.5 backdrop-blur-xl md:hidden">
