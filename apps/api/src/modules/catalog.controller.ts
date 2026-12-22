@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import path from 'node:path';
@@ -12,6 +13,7 @@ import {
   HttpCode,
   Inject,
   NotFoundException,
+  ServiceUnavailableException,
   Param,
   ParseIntPipe,
   Patch,
@@ -36,6 +38,7 @@ import {
   ImportPlaylistSchema,
   SharePlaylistSchema,
   SongFilterQuerySchema,
+  RecordListenSchema,
   InstantSearchQuerySchema,
   CatalogPageQuerySchema,
   type SongDto,
@@ -1115,6 +1118,17 @@ export class CatalogController {
   @Get('albums')
   async listAlbums(@Req() req: Request, @Query() query: Record<string, unknown>) {
     await requireUser(this.ctx, req);
+    if (query.sort === 'recent') {
+      const limit = CatalogPageQuerySchema.parse({ limit: query.limit ?? 6 }).limit;
+      const recent = this.ctx.catalogRepo.listRecentAlbums
+        ? await this.ctx.catalogRepo.listRecentAlbums(limit)
+        : (await this.ctx.catalogRepo.listAlbums())
+            .sort((left, right) => right.createdAt.getTime() - left.createdAt.getTime())
+            .slice(0, limit);
+      return {
+        albums: recent.map((album) => this.ctx.catalogService.toAlbumDto(album)),
+      };
+    }
     if (query.limit === undefined && query.cursor === undefined) {
       const [albums, artists] = await Promise.all([
         this.ctx.catalogRepo.listAlbums(),
@@ -1594,6 +1608,49 @@ export class CatalogController {
     const user = await requireUser(this.ctx, req);
     await this.ctx.catalogRepo.removeFavorite(user.sub, songId);
     return { ok: true };
+  }
+
+  @Get('stats/listens')
+  async listListeningHistory(@Req() req: Request, @Query('limit') rawLimit?: string) {
+    const user = await requireUser(this.ctx, req);
+    const limit = rawLimit === undefined ? 6 : Number(rawLimit);
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
+      throw new BadRequestException('limit must be an integer between 1 and 100');
+    }
+    const listListenEvents = this.ctx.catalogRepo.listListenEvents;
+    if (!listListenEvents) {
+      throw new ServiceUnavailableException('Listening history is unavailable');
+    }
+    const events = await listListenEvents.call(this.ctx.catalogRepo, user.sub);
+    return {
+      items: events.slice(-limit).reverse().map((event) => ({
+        ...event,
+        playedAt: event.playedAt.toISOString(),
+        createdAt: event.createdAt.toISOString(),
+      })),
+    };
+  }
+
+  @Post('stats/listens')
+  async recordListeningEvent(@Req() req: Request, @Body() body: unknown) {
+    const user = await requireUser(this.ctx, req);
+    const input = RecordListenSchema.parse(body);
+    const recordListenEvent = this.ctx.catalogRepo.recordListenEvent;
+    if (!recordListenEvent) {
+      throw new ServiceUnavailableException('Listening history is unavailable');
+    }
+    const result = await recordListenEvent.call(this.ctx.catalogRepo, {
+      id: input.playId ?? randomUUID(),
+      userId: user.sub,
+      songId: input.songId ?? null,
+      title: input.title,
+      artist: input.artist,
+      album: input.album ?? null,
+      genre: input.genre ?? null,
+      durationSeconds: input.durationSeconds,
+      playedAt: input.playedAt ? new Date(input.playedAt) : new Date(),
+    });
+    return { ok: true, duplicate: result.duplicate, totalRecorded: result.totalRecorded };
   }
 
   @Get('library/summary')
