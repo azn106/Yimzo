@@ -438,3 +438,25 @@ test('Yimzo Maintenance renders memory, task preview and job views', async ({ pa
   await page.getByRole('tab', { name: 'Overview' }).click();
   await expect(page.getByRole('heading', { name: 'Start a maintenance task' })).toBeVisible();
 });
+
+test('Yimzo Settings supports responsive sections and searchable settings', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mockCore(page, 'yimzo');
+  await page.goto('/settings');
+  await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Settings sections' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'General', exact: true })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Sources', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Sources', exact: true })).toBeVisible();
+
+  const search = page.getByRole('combobox', { name: 'Search settings' });
+  await search.fill('System health');
+  await expect(page.getByRole('option', { name: /System health/ })).toBeVisible();
+  await page.getByRole('option', { name: /System health/ }).click();
+  await expect(page.getByRole('heading', { name: 'Doctor', exact: true })).toBeVisible();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole('navigation', { name: 'Settings sections' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
+});
