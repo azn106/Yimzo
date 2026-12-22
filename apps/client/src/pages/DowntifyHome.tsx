@@ -63,6 +63,7 @@ type SongDto = {
   title: string;
   duration: number;
   variant: 'original' | 'instrumental' | 'vocal';
+  hasOriginal: boolean;
   hasInstrumental: boolean;
   hasVocal: boolean;
   artworkUrl: string | null;
@@ -358,7 +359,7 @@ export default function DowntifyHome() {
               album: song.album ?? undefined,
               artworkUrl: song.artworkUrl ?? undefined,
               duration: song.duration,
-              available: song.hasInstrumental || song.hasVocal || song.variant === 'original',
+              available: song.hasOriginal || song.hasInstrumental || song.hasVocal,
             })),
             mine: detail.playlist.isOwner,
             visibility: detail.playlist.isPublic ? 'public' : 'private',
