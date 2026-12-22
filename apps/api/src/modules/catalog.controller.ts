@@ -1621,9 +1621,9 @@ export class CatalogController {
     if (!listListenEvents) {
       throw new ServiceUnavailableException('Listening history is unavailable');
     }
-    const events = await listListenEvents.call(this.ctx.catalogRepo, user.sub);
+    const events = await listListenEvents.call(this.ctx.catalogRepo, user.sub, { limit });
     return {
-      items: events.slice(-limit).reverse().map((event) => ({
+      items: events.map((event) => ({
         ...event,
         playedAt: event.playedAt.toISOString(),
         createdAt: event.createdAt.toISOString(),
