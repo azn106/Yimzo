@@ -1154,7 +1154,7 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
   async listRecentAlbums(limit: number): Promise<Array<AlbumRecord & { artistName: string; songCount: number; artistArtworkPath?: string | null; artistArtworkVerified?: boolean }>> {
     const safeLimit = Math.max(1, Math.min(Math.floor(limit), 100));
     return (await this.listAlbums())
-      .sort((left, right) => right.createdAt.getTime() - left.createdAt.getTime() || right.id - left.id)
+      .sort((left, right) => right.id - left.id || right.id - left.id)
       .slice(0, safeLimit)
       .map((album) => {
         const artist = this.store.data.artists.find((entry) => entry.id === album.artistId);
