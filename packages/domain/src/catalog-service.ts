@@ -337,7 +337,7 @@ export interface CatalogRepositoryPort {
     durationSeconds: number;
     playedAt: Date;
   }): Promise<{ entry: ListenEventRecord; duplicate: boolean; totalRecorded: number }>;
-  listListenEvents?(userId: number, opts?: { since?: Date; until?: Date }): Promise<ListenEventRecord[]>;
+  listListenEvents?(userId: number, opts?: { since?: Date; until?: Date; limit?: number }): Promise<ListenEventRecord[]>;
   clearListenEvents?(userId: number): Promise<number>;
 }
 
