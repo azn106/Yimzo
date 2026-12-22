@@ -560,7 +560,7 @@ test('Yimzo YouTube upgrade workspace exposes run controls, skipped reasons and 
   await expect(page.getByRole('status')).toContainText('No library files were checked, downloaded or replaced');
   await page.getByRole('button', { name: 'Recently upgraded' }).click();
   await expect(page.getByRole('heading', { name: 'Recently upgraded' })).toBeVisible();
-  await expect(page.getByText('Midnight City', { exact: true })).toBeVisible();
+  await expect(page.getByText('Midnight City · M83')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Open Trash' })).toHaveAttribute('href', '/trash');
 });
 
@@ -574,5 +574,5 @@ test('Yimzo YouTube upgrade workspace fits a mobile viewport', async ({ page }) 
   await page.getByRole('button', { name: 'Left as YouTube copy' }).click();
   await expect(page.getByRole('heading', { name: 'Songs left as the YouTube copy' })).toBeVisible();
   await page.getByRole('button', { name: 'Recently upgraded' }).click();
-  await expect(page.getByText('Midnight City', { exact: true })).toBeVisible();
+  await expect(page.getByText('Midnight City · M83')).toBeVisible();
 });
