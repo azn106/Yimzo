@@ -1867,11 +1867,11 @@ export default function Settings() {
                   }}
                   className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all border flex items-center justify-center gap-2 cursor-pointer ${
                     karaokeDefaults.lyricsMode === 'elrc'
-                      ? 'bg-cyan-500 text-white border-cyan-500 shadow-lg shadow-cyan-500/25'
+                      ? 'bg-[#EC4899] text-white border-[#EC4899] shadow-lg shadow-[#EC4899]/25'
                       : 'bg-[#141622] text-zinc-400 border-white/10 hover:bg-white/5 hover:text-white'
                   }`}
                 >
-                  <Sliders className="w-3.5 h-3.5 text-cyan-400" />
+                  <Sliders className="w-3.5 h-3.5 text-[#EC4899]" />
                   <span>eLRC (Default)</span>
                 </button>
                 <button
@@ -1884,11 +1884,11 @@ export default function Settings() {
                   }}
                   className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all border flex items-center justify-center gap-2 cursor-pointer ${
                     karaokeDefaults.lyricsMode === 'lrc'
-                      ? 'bg-cyan-500 text-white border-cyan-500 shadow-lg shadow-cyan-500/25'
+                      ? 'bg-[#EC4899] text-white border-[#EC4899] shadow-lg shadow-[#EC4899]/25'
                       : 'bg-[#141622] text-zinc-400 border-white/10 hover:bg-white/5 hover:text-white'
                   }`}
                 >
-                  <Sliders className="w-3.5 h-3.5 text-cyan-400" />
+                  <Sliders className="w-3.5 h-3.5 text-[#EC4899]" />
                   <span>LRC</span>
                 </button>
               </div>
@@ -1998,115 +1998,3 @@ export default function Settings() {
               />
             </div>
             <div className="flex-1 w-full">
-              <label className="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">Folder Path on Host</label>
-              <input 
-                value={newLibPath} onChange={e => setNewLibPath(e.target.value)}
-                placeholder="e.g. /media"
-                className="w-full px-3.5 py-2.5 bg-[#0A0B10] border border-white/10 rounded-xl text-white placeholder-zinc-600 font-mono text-sm focus:outline-none focus:border-[#EC4899] focus:ring-1 focus:ring-[#EC4899]"
-                required
-              />
-            </div>
-            <button 
-              type="submit" 
-              className="w-full md:w-auto px-5 py-2.5 bg-[#EC4899] hover:bg-[#DB2777] text-white text-sm font-semibold rounded-xl transition-all shadow-lg shadow-[#EC4899]/25 flex items-center justify-center gap-2 h-[42px] shrink-0"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Add Library</span>
-            </button>
-          </form>
-        </section>
-      )}
-
-      {activeSection === 'doctor' && <SystemDoctorPanel />}
-      {activeSection === 'activity' && <ListeningActivityPanel />}
-      {activeSection === 'users' && <UsersSettingsPanel />}
-      {activeSection === 'navidrome' && (
-        <section className="space-y-5">
-          <div className="rounded-2xl border border-white/10 bg-[#12131D] p-5 md:p-6">
-            <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-              <div className="flex items-center gap-3"><div className="rounded-xl border border-pink-400/25 bg-pink-400/10 p-2.5 text-pink-300"><Music className="h-5 w-5" /></div><div><h3 className="font-bold text-white">Navidrome integration</h3><p className="text-xs text-zinc-400">Connect an external Navidrome music server.</p></div></div>
-              <span className="rounded-full border border-amber-400/20 bg-amber-400/10 px-3 py-1 text-xs font-semibold text-amber-300">Not connected</span>
-            </div>
-            <div className="mb-5 rounded-xl border border-dashed border-pink-400/25 bg-pink-400/5 px-4 py-3 text-sm text-zinc-300"><strong className="text-pink-300">UI preview only.</strong> Navidrome integration is not implemented in Yimzo. These controls are intentionally disabled and do not store credentials or contact another server.</div>
-            <div className="grid gap-4 md:grid-cols-2">
-              <label className="space-y-1.5 text-xs font-semibold text-zinc-300">Server URL<input disabled placeholder="https://music.example.com" className="w-full rounded-xl border border-white/10 bg-[#08090E] px-3.5 py-3 text-sm text-zinc-500 disabled:opacity-70" /></label>
-              <label className="space-y-1.5 text-xs font-semibold text-zinc-300">Username<input disabled placeholder="Navidrome username" className="w-full rounded-xl border border-white/10 bg-[#08090E] px-3.5 py-3 text-sm text-zinc-500 disabled:opacity-70" /></label>
-              <label className="space-y-1.5 text-xs font-semibold text-zinc-300">Password<input disabled type="password" placeholder="Administrator password" className="w-full rounded-xl border border-white/10 bg-[#08090E] px-3.5 py-3 text-sm text-zinc-500 disabled:opacity-70" /></label>
-              <label className="space-y-1.5 text-xs font-semibold text-zinc-300">Connection status<input disabled value="Not configured" className="w-full rounded-xl border border-white/10 bg-[#08090E] px-3.5 py-3 text-sm text-zinc-500 disabled:opacity-70" /></label>
-            </div>
-          </div>
-          <div className="rounded-2xl border border-white/10 bg-[#12131D] p-5 md:p-6"><h3 className="mb-1 font-bold text-white">Synchronisation</h3><p className="mb-4 text-xs text-zinc-400">Reference layout for library and playlist synchronisation options.</p><div className="grid gap-3 sm:grid-cols-2">{['Sync Navidrome library','Import public playlists','Import M3U playlists','Scan when idle','Discover Navidrome plays'].map(label => <label key={label} className="flex items-center gap-3 rounded-xl border border-white/5 bg-white/[0.02] p-3 text-sm text-zinc-400"><input type="checkbox" disabled className="accent-pink-500" />{label}</label>)}</div><div className="mt-5 border-t border-white/5 pt-4"><h4 className="mb-3 text-sm font-semibold text-white">Ratings and playback rules</h4><div className="grid gap-3 sm:grid-cols-2">{['Repeat behaviour','Skip rated or starred tracks','Rating scale','Show ratings in library'].map(label => <label key={label} className="space-y-1.5 text-xs text-zinc-400">{label}<select disabled className="w-full rounded-xl border border-white/10 bg-[#08090E] px-3 py-2.5 text-sm"><option>Not configured</option></select></label>)}</div></div></div>
-        </section>
-      )}
-      {activeSection === 'library' && (
-        <section className="space-y-5">
-          <div className="rounded-2xl border border-white/10 bg-[#12131D] p-5 md:p-6"><div className="mb-4 flex items-center gap-3"><div className="rounded-xl border border-pink-400/25 bg-pink-400/10 p-2.5 text-pink-300"><Layers className="h-5 w-5" /></div><div><h3 className="font-bold text-white">Library preferences</h3><p className="text-xs text-zinc-400">Catalogue indexing, artwork and library visibility.</p></div></div><div className="mb-4 rounded-xl border border-dashed border-pink-400/25 bg-pink-400/5 px-4 py-3 text-sm text-zinc-300"><strong className="text-pink-300">UI preview only.</strong> These Downtify-style library preferences are not connected to Yimzo settings. Your existing media-library controls remain under Files.</div>
-            <div className="divide-y divide-white/5">{[{title:'Cache artist and album artwork',desc:'Keep fetched cover artwork available for faster catalogue browsing.'},{title:'Share playlists',desc:'Allow playlists to be shared with other users.'},{title:'Separate libraries per user',desc:'Keep each account’s library view independent.'},{title:'Show user folders',desc:'Organise imported media by user folder.'},{title:'Use external library sources',desc:'Include configured external folders in library indexing.'}].map(item => <div key={item.title} className="flex items-start justify-between gap-4 py-4"><div><p className="text-sm font-semibold text-zinc-200">{item.title}</p><p className="mt-1 text-xs text-zinc-500">{item.desc}</p></div><input type="checkbox" disabled className="mt-1 accent-pink-500" /></div>)}</div>
-          </div>
-          <div className="rounded-2xl border border-white/10 bg-[#12131D] p-5 md:p-6"><h3 className="font-bold text-white">Library maintenance</h3><p className="mt-1 text-xs text-zinc-400">Actions shown for layout parity; no indexing or reconciliation is triggered.</p><div className="mt-4 grid gap-3 sm:grid-cols-2"><div className="rounded-xl border border-white/5 bg-white/[0.02] p-4"><p className="text-sm font-semibold text-zinc-200">Reconcile library</p><p className="mt-1 text-xs text-zinc-500">Compare indexed catalogue records with media on disk.</p><button disabled className="mt-3 rounded-lg border border-white/10 px-3 py-2 text-xs font-semibold text-zinc-500 opacity-60">Reconcile unavailable</button></div><div className="rounded-xl border border-white/5 bg-white/[0.02] p-4"><p className="text-sm font-semibold text-zinc-200">Primary library</p><select disabled className="mt-3 w-full rounded-lg border border-white/10 bg-[#08090E] px-3 py-2 text-sm text-zinc-500"><option>Managed in Files</option></select></div></div></div>
-        </section>
-      )}
-      {activeSection === 'notifications' && (
-        <section className="space-y-5">
-          <div className="rounded-2xl border border-white/10 bg-[#12131D] p-5 md:p-6"><div className="mb-4 flex items-center gap-3"><div className="rounded-xl border border-pink-400/25 bg-pink-400/10 p-2.5 text-pink-300"><Volume2 className="h-5 w-5" /></div><div><h3 className="font-bold text-white">Notification preferences</h3><p className="text-xs text-zinc-400">Choose how server events and background tasks are announced.</p></div></div><div className="mb-4 rounded-xl border border-dashed border-pink-400/25 bg-pink-400/5 px-4 py-3 text-sm text-zinc-300"><strong className="text-pink-300">UI preview only.</strong> Yimzo does not currently provide these notification delivery integrations. No test message or save action is available.</div><div className="grid gap-3 sm:grid-cols-2">{[{name:'Discord',desc:'Send task and server updates to a Discord channel.'},{name:'ntfy',desc:'Push notifications through an ntfy topic.'},{name:'Gotify',desc:'Deliver notifications to a self-hosted Gotify server.'},{name:'Custom webhook',desc:'Send event payloads to an external webhook endpoint.'}].map(channel => <div key={channel.name} className="rounded-xl border border-white/10 bg-white/[0.02] p-4"><div className="flex items-center justify-between gap-2"><h4 className="font-semibold text-white">{channel.name}</h4><span className="rounded-full bg-white/5 px-2.5 py-1 text-[10px] font-semibold text-zinc-500">Unavailable</span></div><p className="mt-1 text-xs text-zinc-500">{channel.desc}</p><label className="mt-4 flex items-center gap-2 text-xs text-zinc-400"><input type="checkbox" disabled className="accent-pink-500" />Enable channel</label><input disabled placeholder="Connection details" className="mt-3 w-full rounded-lg border border-white/10 bg-[#08090E] px-3 py-2 text-xs text-zinc-500" /></div>)}</div></div>
-          <div className="rounded-2xl border border-white/10 bg-[#12131D] p-5 md:p-6"><h3 className="font-bold text-white">Event subscriptions</h3><p className="mt-1 text-xs text-zinc-400">Example event groups from the reference settings layout.</p><div className="mt-4 grid gap-3 sm:grid-cols-3">{['Tasks','Processing phases','Server events'].map(group => <div key={group} className="rounded-xl border border-white/5 p-3"><p className="mb-3 text-sm font-semibold text-zinc-300">{group}</p>{['Started','Progress','Completed','Failed'].map(event => <label key={event} className="mb-2 flex items-center gap-2 text-xs text-zinc-500"><input type="checkbox" disabled className="accent-pink-500" />{event}</label>)}</div>)}</div></div>
-        </section>
-      )}
-      {activeSection === 'server' && (
-        <section className="space-y-5">
-          <div className="rounded-2xl border border-white/10 bg-[#12131D] p-5 md:p-6"><div className="mb-4 flex items-center gap-3"><div className="rounded-xl border border-pink-400/25 bg-pink-400/10 p-2.5 text-pink-300"><HardDrive className="h-5 w-5" /></div><div><h3 className="font-bold text-white">Server configuration</h3><p className="text-xs text-zinc-400">Network, runtime and backup management.</p></div></div><div className="mb-4 rounded-xl border border-dashed border-pink-400/25 bg-pink-400/5 px-4 py-3 text-sm text-zinc-300"><strong className="text-pink-300">UI preview only.</strong> Server port changes, restarts, backup creation and restore are not exposed from this panel.</div><div className="grid gap-4 sm:grid-cols-2"><label className="space-y-1.5 text-xs font-semibold text-zinc-300">Listening port<input disabled value="Managed by deployment configuration" className="w-full rounded-xl border border-white/10 bg-[#08090E] px-3 py-3 text-xs text-zinc-500" /></label><label className="space-y-1.5 text-xs font-semibold text-zinc-300">Network mode<input disabled value="Container / reverse proxy" className="w-full rounded-xl border border-white/10 bg-[#08090E] px-3 py-3 text-xs text-zinc-500" /></label></div></div>
-          <div className="rounded-2xl border border-white/10 bg-[#12131D] p-5 md:p-6"><h3 className="font-bold text-white">Backups</h3><p className="mt-1 text-xs text-zinc-400">Backup scheduling and restore interface preview.</p><div className="mt-4 grid gap-4 sm:grid-cols-2"><label className="space-y-1.5 text-xs text-zinc-400">Automatic backup schedule<select disabled className="w-full rounded-xl border border-white/10 bg-[#08090E] px-3 py-3 text-sm"><option>Not configured</option></select></label><label className="space-y-1.5 text-xs text-zinc-400">Retention<select disabled className="w-full rounded-xl border border-white/10 bg-[#08090E] px-3 py-3 text-sm"><option>Not configured</option></select></label></div><div className="mt-4 rounded-xl border border-white/5 p-4"><p className="text-sm font-semibold text-zinc-300">Saved backups</p><p className="mt-1 text-xs text-zinc-500">No backup history is available in this Yimzo settings panel.</p><div className="mt-3 flex flex-wrap gap-2"><button disabled className="rounded-lg border border-white/10 px-3 py-2 text-xs text-zinc-500 opacity-60">Create backup</button><button disabled className="rounded-lg border border-white/10 px-3 py-2 text-xs text-zinc-500 opacity-60">Restore backup</button></div></div></div>
-        </section>
-      )}
-      {activeSection === 'about' && (
-        <section className="space-y-5">
-          <div className="rounded-2xl border border-white/10 bg-[#12131D] p-6 md:p-8"><div className="flex flex-col items-center text-center"><div className="mb-4 flex h-20 w-20 items-center justify-center rounded-3xl border border-pink-400/25 bg-pink-400/10 text-pink-300"><Sparkles className="h-10 w-10" /></div><h3 className="text-2xl font-black tracking-tight text-white">Yimzo</h3><p className="mt-1 text-sm text-zinc-400">Your music library and discovery server</p><span className="mt-4 rounded-full border border-pink-400/25 bg-pink-400/10 px-3 py-1 text-xs font-semibold text-pink-300">Version 0.1.0</span><p className="mt-3 text-xs text-zinc-500">Installed client package version · update status is not currently available here.</p></div><div className="mt-6 grid gap-3 sm:grid-cols-2"><a href="https://github.com/azn106/Yimzo" target="_blank" rel="noreferrer" className="rounded-xl border border-white/10 bg-white/[0.02] p-4 transition hover:border-pink-400/30"><p className="text-sm font-semibold text-white">Source repository</p><p className="mt-1 break-all text-xs text-zinc-500">github.com/azn106/Yimzo</p></a><div className="rounded-xl border border-white/10 bg-white/[0.02] p-4"><p className="text-sm font-semibold text-white">Release information</p><p className="mt-1 text-xs text-zinc-500">Release notes and update checks are not connected yet.</p></div></div></div>
-          <div className="rounded-2xl border border-white/10 bg-[#12131D] p-5 md:p-6"><h3 className="font-bold text-white">Diagnostics and support</h3><p className="mt-1 text-xs text-zinc-400">System health checks and diagnostic details are available in the Doctor section.</p><div className="mt-4 flex flex-wrap gap-2"><span className="rounded-lg border border-white/10 px-3 py-2 text-xs text-zinc-400">System diagnostics · Doctor</span><span className="rounded-lg border border-white/10 px-3 py-2 text-xs text-zinc-400">Runtime configuration · Server</span></div></div>
-        </section>
-      )}
-
-      {/* Confirmation Modal */}
-      {libToRemove && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
-          <div className="bg-[#141622] border border-white/10 rounded-3xl p-6 md:p-8 max-w-md w-full shadow-2xl">
-            <div className="flex items-center gap-3 mb-4 text-red-400">
-              <div className="w-10 h-10 rounded-xl bg-red-950/60 border border-red-500/30 flex items-center justify-center">
-                <AlertCircle className="w-5 h-5" />
-              </div>
-              <h3 className="text-xl font-bold text-white">Remove Media Library?</h3>
-            </div>
-            
-            <p className="text-zinc-300 text-sm mb-4 leading-relaxed">
-              Yimzo will stop scanning this location and remove it from the library configuration. 
-            </p>
-            <div className="bg-[#0A0B10] border border-white/10 rounded-xl p-3.5 mb-4">
-              <div className="text-[11px] text-zinc-500 mb-1">Path:</div>
-              <code className="text-[#EC4899] font-mono text-xs">{libToRemove.path}</code>
-            </div>
-            <p className="text-zinc-400 text-xs mb-6">
-              Your audio and video files will <strong className="text-white">NOT</strong> be deleted.
-            </p>
-            
-            <div className="flex justify-end gap-3">
-              <button 
-                onClick={() => setLibToRemove(null)}
-                className="px-4 py-2.5 bg-white/5 hover:bg-white/10 text-white rounded-xl transition-colors font-semibold text-xs"
-              >
-                Cancel
-              </button>
-              <button 
-                onClick={removeLibrary}
-                className="px-4 py-2.5 bg-red-600 hover:bg-red-500 text-white rounded-xl transition-colors font-semibold text-xs shadow-lg shadow-red-900/20"
-              >
-                Remove Library
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-        </main>
-      </div>
-    </div>
-  );
-}
-
