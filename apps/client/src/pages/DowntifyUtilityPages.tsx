@@ -1,5 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { ArrowLeft, Gauge, Youtube, Search, ChevronRight, CalendarDays, Headphones, Music2, Users, Disc3, ChartNoAxesColumnIncreasing, Info, Sparkles, WandSparkles, RefreshCw, Play, Download, ListMusic, Database, FolderOpen, Activity, Clock3, RotateCcw } from 'lucide-react';
+import { ArrowLeft, Filter, Gauge, Youtube, Search, ChevronRight, CalendarDays, Headphones, Music2, Users, Disc3, ChartNoAxesColumnIncreasing, Info, Sparkles, WandSparkles, RefreshCw, Play, Download, ListMusic, Database, FolderOpen, Activity, Clock3, RotateCcw } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 
 type PanelProps={title:string;description?:string;children?:ReactNode};
