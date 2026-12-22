@@ -460,3 +460,40 @@ test('Yimzo Settings supports responsive sections and searchable settings', asyn
   await expect(page.getByRole('navigation', { name: 'Settings sections' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
 });
+
+
+test('Yimzo library upgrade exposes scan options, progress and maintenance sections', async ({ page }) => {
+  await mockCore(page, 'yimzo');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/upgrade');
+  await expect(page.locator('main[data-page="upgrade"]')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Upgrade library', exact: true })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Upgrade' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByText('What should be upgraded?', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Artwork target size')).toHaveValue('600px');
+  await page.getByLabel('Artwork target size').selectOption('1200px');
+  await expect(page.getByLabel('Artwork target size')).toHaveValue('1200px');
+  await page.getByRole('button', { name: 'Lyrics only' }).click();
+  await page.getByRole('button', { name: 'Preview scan' }).click();
+  await expect(page.getByRole('status')).toContainText('No library scan has started');
+  await expect(page.getByRole('heading', { name: 'Upgrade progress' })).toBeVisible();
+
+  await page.getByRole('tab', { name: 'ISRCs' }).click();
+  await expect(page.getByRole('heading', { name: 'Look up missing ISRCs' })).toBeVisible();
+  await page.getByRole('tab', { name: 'ReplayGain' }).click();
+  await expect(page.getByRole('heading', { name: 'ReplayGain for older songs' })).toBeVisible();
+  await page.getByRole('tab', { name: 'Music videos' }).click();
+  await expect(page.getByRole('heading', { name: 'Find music videos for older songs' })).toBeVisible();
+  await expect(page.getByText(/UI-only upgrade workspace/)).toBeVisible();
+});
+
+test('Yimzo library upgrade remains usable on a mobile viewport', async ({ page }) => {
+  await mockCore(page, 'yimzo');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/upgrade');
+  await expect(page.locator('main[data-page="upgrade"]')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Upgrade library', exact: true })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Upgrade' })).toBeVisible();
+  await page.getByRole('tab', { name: 'ISRCs' }).click();
+  await expect(page.getByRole('heading', { name: 'Add ISRCs' })).toBeVisible();
+});
