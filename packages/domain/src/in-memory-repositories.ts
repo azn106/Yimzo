@@ -2061,11 +2061,11 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
 
   async listListenEvents(
     userId: number,
-    opts?: { since?: Date; until?: Date },
+    opts?: { since?: Date; until?: Date; limit?: number },
   ): Promise<ListenEventRecord[]> {
     const sinceMs = opts?.since ? opts.since.getTime() : null;
     const untilMs = opts?.until ? opts.until.getTime() : null;
-    return this.store.data.listenEvents
+    const events = this.store.data.listenEvents
       .filter((item) => {
         if (item.userId !== userId) return false;
         const t = item.playedAt.getTime();
@@ -2073,8 +2073,11 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
         if (untilMs !== null && t >= untilMs) return false;
         return true;
       })
-      .sort((a, b) => a.playedAt.getTime() - b.playedAt.getTime() || a.createdAt.getTime() - b.createdAt.getTime())
-      .map((item) => structuredClone(item));
+      .sort((a, b) => a.playedAt.getTime() - b.playedAt.getTime() || a.createdAt.getTime() - b.createdAt.getTime());
+    const recent = opts?.limit === undefined
+      ? events
+      : events.slice(-Math.max(1, Math.min(Math.floor(opts.limit), 100))).reverse();
+    return recent.map((item) => structuredClone(item));
   }
 
   async clearListenEvents(userId: number): Promise<number> {
