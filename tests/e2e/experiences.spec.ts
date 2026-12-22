@@ -394,3 +394,28 @@ test('Yimzo Storage renders overview, files and growth UI-only views', async ({ 
   await expect(page.getByRole('button', { name: 'Refresh' })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Export report' })).toBeDisabled();
 });
+
+test('Yimzo Trash renders deleted-file and download-exclusion views', async ({ page }) => {
+  await mockCore(page, 'yimzo');
+  await page.goto('/trash');
+  await expect(page.locator('main[data-page="trash"]')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Trash', exact: true })).toBeVisible();
+  await expect(page.getByText('Retention period', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Deleted files' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Trash item statuses' })).toBeVisible();
+  await expect(page.getByText('Waiting to move', { exact: true })).toBeVisible();
+
+  await page.getByRole('textbox', { name: 'Search trash' }).fill('missing song');
+  await expect(page.getByText('No matching deleted songs')).toBeVisible();
+  await page.getByRole('button', { name: 'Clear search' }).click();
+  await expect(page.getByText('Your trash is empty')).toBeVisible();
+
+  await page.getByRole('tab', { name: 'Kept out of downloads' }).click();
+  await expect(page.getByRole('heading', { name: 'Kept out of downloads' })).toBeVisible();
+  await expect(page.getByText('No excluded songs')).toBeVisible();
+  await page.getByRole('tab', { name: 'Trash' }).click();
+  await expect(page.getByRole('heading', { name: 'Deleted files' })).toBeVisible();
+  await page.getByRole('combobox', { name: 'Filter by state' }).selectOption('Stopped — files kept');
+  await expect(page.getByRole('button', { name: 'Restore selected' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Refresh' })).toBeDisabled();
+});
