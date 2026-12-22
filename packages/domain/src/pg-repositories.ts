@@ -3164,7 +3164,7 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
 
   async listListenEvents(
     userId: number,
-    opts?: { since?: Date; until?: Date },
+    opts?: { since?: Date; until?: Date; limit?: number },
   ): Promise<ListenEventRecord[]> {
     const clauses = ['user_id = $1'];
     const params: unknown[] = [userId];
@@ -3176,8 +3176,14 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
       params.push(opts.until);
       clauses.push(`played_at < $${params.length}`);
     }
+    const order = opts?.limit === undefined ? 'ASC' : 'DESC';
+    let limitClause = '';
+    if (opts?.limit !== undefined) {
+      params.push(Math.max(1, Math.min(Math.floor(opts.limit), 100)));
+      limitClause = ` LIMIT ${params.length}`;
+    }
     const res = await this.db.query(
-      `SELECT * FROM listen_events WHERE ${clauses.join(' AND ')} ORDER BY played_at ASC, created_at ASC`,
+      `SELECT * FROM listen_events WHERE ${clauses.join(' AND ')} ORDER BY played_at ${order}, created_at ${order}${limitClause}`,
       params,
     );
     return res.rows.map((r) => this.mapListenEvent(r));
