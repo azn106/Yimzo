@@ -204,7 +204,81 @@ export function UpgradePage(){
     </div>
   </main>;
 }
-export function LowBitratePage(){return <main className="mx-auto flex max-w-[1180px] flex-col gap-6 px-4 pb-28 pt-6 sm:px-6 lg:px-10"><Header title="Low bitrate" subtitle="Find audio files that may benefit from a quality upgrade." back="/upgrade"/><Panel title="Filters"><div className="flex flex-wrap gap-2">{['Below 128 kbps','128–192 kbps','MP3','AAC','Other formats'].map(x=><button disabled key={x} className="rounded-xl border border-white/[0.08] px-3 py-2 text-xs text-zinc-600">{x}</button>)}</div></Panel><Panel title="Tracks"><Empty/></Panel></main>}
+export function LowBitratePage(){
+  const [threshold,setThreshold]=useState('256 kbps');
+  const [format,setFormat]=useState('All formats');
+  const [query,setQuery]=useState('');
+  const [sort,setSort]=useState('Lowest bitrate first');
+  const [selected,setSelected]=useState([]);
+  const [notice,setNotice]=useState('');
+  const [showMore,setShowMore]=useState(false);
+  const [includeLossless,setIncludeLossless]=useState(false);
+  const tracks=[
+    {file:'Radiohead / The Bends / High and Dry.mp3',title:'High and Dry',artist:'Radiohead',album:'The Bends',bitrate:128,format:'MP3',size:'7.4 MB',source:'Soulseek',duration:'4:17',tone:'low'},
+    {file:'Fleetwood Mac / Rumours / Dreams.m4a',title:'Dreams',artist:'Fleetwood Mac',album:'Rumours',bitrate:160,format:'AAC',size:'6.1 MB',source:'YouTube',duration:'4:18',tone:'low'},
+    {file:'Daft Punk / Discovery / Digital Love.mp3',title:'Digital Love',artist:'Daft Punk',album:'Discovery',bitrate:192,format:'MP3',size:'8.9 MB',source:'Soulseek',duration:'4:58',tone:'mid'},
+    {file:'The xx / xx / Intro.mp3',title:'Intro',artist:'The xx',album:'xx',bitrate:224,format:'MP3',size:'5.8 MB',source:'Unknown',duration:'2:07',tone:'mid'},
+    {file:'Massive Attack / Mezzanine / Teardrop.m4a',title:'Teardrop',artist:'Massive Attack',album:'Mezzanine',bitrate:256,format:'AAC',size:'9.2 MB',source:'YouTube',duration:'5:30',tone:'high'},
+    {file:'Portishead / Dummy / Roads.mp3',title:'Roads',artist:'Portishead',album:'Dummy',bitrate:112,format:'MP3',size:'5.3 MB',source:'Unknown',duration:'5:02',tone:'low'},
+    {file:'Bonobo / Migration / Kerala.ogg',title:'Kerala',artist:'Bonobo',album:'Migration',bitrate:192,format:'OGG',size:'6.7 MB',source:'Soulseek',duration:'3:57',tone:'mid'},
+    {file:'Boards of Canada / Music Has the Right to Children / Roygbiv.mp3',title:'Roygbiv',artist:'Boards of Canada',album:'Music Has the Right to Children',bitrate:160,format:'MP3',size:'4.6 MB',source:'Unknown',duration:'2:31',tone:'low'},
+  ];
+  const thresholdValue=Number.parseInt(threshold,10);
+  const filtered=tracks.filter(track=>
+    track.bitrate<thresholdValue &&
+    (format==='All formats'||track.format===format) &&
+    (includeLossless||track.format!=='FLAC') &&
+    [track.title,track.artist,track.album,track.file].join(' ').toLowerCase().includes(query.toLowerCase())
+  );
+  const ordered=[...filtered].sort((a,b)=>sort==='Highest bitrate first'?b.bitrate-a.bitrate:a.bitrate-b.bitrate);
+  const visible=showMore?ordered:ordered.slice(0,6);
+  const allSelected=visible.length>0&&visible.every(track=>selected.includes(track.file));
+  const toggleTrack=(file,checked)=>setSelected(current=>checked?[...current,file]:current.filter(item=>item!==file));
+  const previewAction=(label)=>setNotice(label+' is a UI preview. No files were searched, downloaded or replaced.');
+  return <main className="mx-auto flex max-w-[1320px] flex-col gap-6 px-4 pb-28 pt-6 sm:px-6 md:pt-8 lg:px-10" data-page="low-bitrate">
+    <header className="flex flex-wrap items-start justify-between gap-4">
+      <div><p className="mb-2 text-[10px] font-bold uppercase tracking-[0.2em] text-[var(--yimzo-accent)]">Library maintenance</p><h1 className="text-3xl font-black tracking-tight text-white">Low-bitrate report</h1><p className="mt-2 max-w-2xl text-sm leading-6 text-zinc-400">Find older, lower-quality audio in your library and review better-copy options before anything is replaced.</p></div>
+      <div className="flex flex-wrap gap-2"><Link to="/upgrade" className="inline-flex h-10 items-center gap-2 rounded-xl border border-white/[0.09] px-3 text-xs font-semibold text-zinc-400 transition hover:bg-white/[0.04] hover:text-white"><ArrowLeft size={14}/>Upgrade library</Link><button type="button" disabled title="Refresh will be connected in the backend phase" className="inline-flex h-10 items-center gap-2 rounded-xl border border-white/[0.09] px-3 text-xs font-semibold text-zinc-600 opacity-60"><RefreshCw size={14}/>Refresh</button></div>
+    </header>
+    <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      {[{label:'Tracks below threshold',value:'—',detail:'Files that may need an upgrade',icon:Music2},{label:'Lowest bitrate',value:'—',detail:'Lowest readable lossy file',icon:Gauge},{label:'Potential space',value:'—',detail:'Estimated after replacement',icon:Disc3},{label:'Replacements',value:'—',detail:'Completed upgrade jobs',icon:Activity}].map(({label,value,detail,icon:Icon})=><article key={label} className="rounded-2xl border border-white/[0.08] bg-[#141619] p-4"><div className="flex items-center justify-between gap-3"><p className="text-xs font-semibold text-zinc-400">{label}</p><span className="flex size-8 items-center justify-center rounded-xl bg-[var(--yimzo-accent)]/10 text-[var(--yimzo-accent)]"><Icon size={16}/></span></div><p className="mt-3 text-2xl font-black tabular-nums text-white">{value}</p><p className="mt-1 text-[11px] text-zinc-600">{detail}</p></article>)}
+    </section>
+    <section className="rounded-2xl border border-white/[0.08] bg-[#141619] p-4 sm:p-5">
+      <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-sm font-bold text-white">Report filters</h2><p className="mt-1 text-xs text-zinc-500">Choose the quality ceiling and narrow the files shown.</p></div><span className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] px-2.5 py-1.5 text-[10px] text-zinc-500"><Filter size={12}/>Read-only report</span></div>
+      <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <label className="text-[11px] font-semibold text-zinc-400">List files below<select aria-label="List files below" value={threshold} onChange={e=>setThreshold(e.target.value)} className="mt-2 h-10 w-full rounded-xl border border-white/[0.09] bg-[#0d0f12] px-3 text-xs text-white outline-none focus:border-[var(--yimzo-accent)]">{['128 kbps','160 kbps','192 kbps','256 kbps','320 kbps'].map(x=><option key={x}>{x}</option>)}</select></label>
+        <label className="text-[11px] font-semibold text-zinc-400">Audio format<select aria-label="Audio format" value={format} onChange={e=>setFormat(e.target.value)} className="mt-2 h-10 w-full rounded-xl border border-white/[0.09] bg-[#0d0f12] px-3 text-xs text-white outline-none focus:border-[var(--yimzo-accent)]">{['All formats','MP3','AAC','OGG','OPUS','FLAC'].map(x=><option key={x}>{x}</option>)}</select></label>
+        <label className="text-[11px] font-semibold text-zinc-400">Sort report<select aria-label="Sort report" value={sort} onChange={e=>setSort(e.target.value)} className="mt-2 h-10 w-full rounded-xl border border-white/[0.09] bg-[#0d0f12] px-3 text-xs text-white outline-none focus:border-[var(--yimzo-accent)]">{['Lowest bitrate first','Highest bitrate first'].map(x=><option key={x}>{x}</option>)}</select></label>
+        <label className="flex h-10 items-center gap-3 self-end rounded-xl border border-white/[0.08] bg-white/[0.02] px-3 text-xs text-zinc-300"><input type="checkbox" checked={includeLossless} onChange={e=>setIncludeLossless(e.target.checked)} className="size-4 accent-[var(--yimzo-accent)]"/>Also offer lossless (FLAC)</label>
+      </div>
+      <label className="mt-3 flex h-10 items-center gap-2 rounded-xl border border-white/[0.08] bg-[#0d0f12] px-3 focus-within:border-[var(--yimzo-accent)] sm:max-w-md"><Search size={15} className="shrink-0 text-zinc-500"/><span className="sr-only">Search low-bitrate tracks</span><input type="search" aria-label="Search low-bitrate tracks" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search title, artist, album or file…" className="h-full min-w-0 flex-1 bg-transparent text-xs text-white outline-none placeholder:text-zinc-600"/></label>
+    </section>
+    <section className="rounded-2xl border border-white/[0.08] bg-[#141619] p-4 sm:p-5">
+      <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-sm font-bold text-white">Low-bitrate tracks</h2><p className="mt-1 text-xs text-zinc-500">Lossy audio below {threshold}; lowest bitrate appears first.</p></div><span className="rounded-lg bg-white/[0.04] px-2.5 py-1.5 text-[10px] font-semibold tabular-nums text-zinc-400">{filtered.length} shown in preview</span></div>
+      <div className="mt-4 flex flex-wrap items-center gap-2 border-y border-white/[0.07] py-3">
+        <label className="flex items-center gap-2 text-xs text-zinc-400"><input type="checkbox" aria-label="Select all shown tracks" checked={allSelected} disabled={!visible.length} onChange={e=>setSelected(e.target.checked?[...new Set([...selected,...visible.map(track=>track.file)])]:selected.filter(file=>!visible.some(track=>track.file===file)))} className="size-4 accent-[var(--yimzo-accent)]"/>Select shown</label>
+        <span className="text-[10px] text-zinc-600">{selected.length} selected</span>
+        <div className="ml-auto flex flex-wrap gap-2"><button type="button" disabled={!selected.length} onClick={()=>previewAction('Find better copies for '+selected.length+' selected tracks')} className="inline-flex h-9 items-center gap-2 rounded-lg border border-white/[0.09] px-3 text-xs font-semibold text-zinc-300 transition hover:border-[var(--yimzo-accent)] disabled:cursor-not-allowed disabled:opacity-40"><Search size={13}/>Find better copies</button><button type="button" disabled={!selected.length} onClick={()=>previewAction('Replace '+selected.length+' selected tracks')} className="inline-flex h-9 items-center gap-2 rounded-lg bg-[var(--yimzo-accent)] px-3 text-xs font-bold text-[#190d14] disabled:cursor-not-allowed disabled:opacity-40"><Download size={13}/>Replace selected</button></div>
+      </div>
+      <div className="mt-2 hidden grid-cols-[minmax(0,1fr)_90px_90px_110px_160px] gap-3 px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-zinc-600 md:grid"><span>Track</span><span>Bitrate</span><span>Format</span><span>File size</span><span className="text-right">Actions</span></div>
+      {visible.length? <div className="divide-y divide-white/[0.06]">
+        {visible.map(track=><article key={track.file} className="grid gap-3 rounded-xl px-2 py-4 transition hover:bg-white/[0.02] md:grid-cols-[minmax(0,1fr)_90px_90px_110px_160px] md:items-center">
+          <div className="flex min-w-0 items-start gap-3"><input type="checkbox" aria-label={'Select '+track.title} checked={selected.includes(track.file)} onChange={e=>toggleTrack(track.file,e.target.checked)} className="mt-1 size-4 shrink-0 accent-[var(--yimzo-accent)]"/><span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[var(--yimzo-accent)]/10 text-[var(--yimzo-accent)]"><Music2 size={17}/></span><div className="min-w-0"><p className="truncate text-xs font-semibold text-white">{track.title}</p><p className="mt-0.5 truncate text-[11px] text-zinc-400">{track.artist} · {track.album}</p><p className="mt-1 truncate text-[10px] text-zinc-600">{track.duration} · {track.source} · {track.file}</p></div></div>
+          <div className="flex items-center gap-2 md:block"><span className="text-xs font-bold tabular-nums text-white">{track.bitrate} kbps</span><span className="ml-2 text-[10px] text-zinc-600 md:hidden">Bitrate</span></div>
+          <div className="text-xs text-zinc-400">{track.format}</div><div className="text-xs tabular-nums text-zinc-400">{track.size}</div>
+          <div className="flex justify-end gap-2"><button type="button" onClick={()=>previewAction('Find a better copy for '+track.title)} className="h-8 rounded-lg border border-white/[0.09] px-3 text-[11px] font-semibold text-zinc-300 hover:border-[var(--yimzo-accent)]">Find</button><button type="button" onClick={()=>previewAction('Replace '+track.title)} className="h-8 rounded-lg bg-[var(--yimzo-accent)] px-3 text-[11px] font-bold text-[#190d14]">Replace</button></div>
+        </article>)}
+      </div>:<div className="flex min-h-48 flex-col items-center justify-center px-4 text-center"><Music2 size={24} className="mb-3 text-zinc-600"/><p className="text-sm font-semibold text-white">No tracks match these filters</p><p className="mt-1 max-w-md text-xs leading-5 text-zinc-500">Try a higher bitrate threshold, another format or a different search.</p><button type="button" onClick={()=>{setThreshold('320 kbps');setFormat('All formats');setQuery('');}} className="mt-4 text-xs font-semibold text-[var(--yimzo-accent)] hover:underline">Reset filters</button></div>}
+      {filtered.length>6&&<button type="button" onClick={()=>setShowMore(value=>!value)} className="mt-3 inline-flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold text-[var(--yimzo-accent)] hover:bg-[var(--yimzo-accent)]/[0.06]">{showMore?'Show fewer':'Show more tracks'}<ChevronRight size={13} className={showMore?'rotate-90':''}/></button>}
+      {notice&&<p role="status" className="mt-4 rounded-xl border border-[var(--yimzo-accent)]/20 bg-[var(--yimzo-accent)]/[0.06] px-3 py-2.5 text-xs text-[var(--yimzo-accent)]">{notice}</p>}
+    </section>
+    <section className="grid gap-4 lg:grid-cols-2">
+      <div className="rounded-2xl border border-white/[0.08] bg-[#141619] p-5"><div className="flex items-center gap-2"><Gauge size={16} className="text-[var(--yimzo-accent)]"/><h2 className="text-sm font-bold text-white">How quality is assessed</h2></div><ul className="mt-3 space-y-2 text-xs leading-5 text-zinc-500"><li>• Lossy audio under the selected bitrate threshold is listed.</li><li>• Lossless files are excluded unless you opt to include them.</li><li>• Files with unreadable bitrate metadata are not ranked in this report.</li><li>• YouTube MP3 files may need the separate YouTube upgrade check.</li></ul></div>
+      <div className="rounded-2xl border border-white/[0.08] bg-[#141619] p-5"><div className="flex items-center gap-2"><Info size={16} className="text-[var(--yimzo-accent)]"/><h2 className="text-sm font-bold text-white">Safe replacement workflow</h2></div><ol className="mt-3 space-y-2 text-xs leading-5 text-zinc-500"><li><span className="font-semibold text-white">1.</span> Find and compare a better-quality copy.</li><li><span className="font-semibold text-white">2.</span> Review the selected replacement before confirming.</li><li><span className="font-semibold text-white">3.</span> The old file is retained in Trash so it can be restored.</li></ol><Link to="/trash" className="mt-4 inline-flex items-center gap-2 text-xs font-semibold text-[var(--yimzo-accent)] hover:underline">Open Trash<ChevronRight size={13}/></Link></div>
+    </section>
+    <p className="flex items-start gap-2 text-[11px] leading-5 text-zinc-600"><Info size={14} className="mt-0.5 shrink-0 text-[var(--yimzo-accent)]"/>Preview rows and actions are UI-only. No library files are scanned, searched, downloaded, replaced or moved during this phase.</p>
+  </main>;
+}
 export function YoutubeUpgradePage(){return <main className="mx-auto flex max-w-[1180px] flex-col gap-6 px-4 pb-28 pt-6 sm:px-6 lg:px-10"><Header title="YouTube upgrade" subtitle="Review eligible files and upgrade their source quality." back="/upgrade"/><Panel title="True audio quality" description="Understand source quality before replacing a library file"><Empty/></Panel><Panel title="Upgrade controls"><div className="flex flex-wrap gap-2"><button disabled className="rounded-xl border border-white/[0.08] px-4 py-2 text-xs text-zinc-600">Start upgrade</button><button disabled className="rounded-xl border border-white/[0.08] px-4 py-2 text-xs text-zinc-600">Stop</button></div></Panel><Panel title="Upgrade status"><Empty/></Panel><Panel title="Upgrade results"><Empty/></Panel></main>}
 export function YearRecapPage(){
   const navigate=useNavigate();
