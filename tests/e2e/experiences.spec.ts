@@ -576,3 +576,34 @@ test('Yimzo YouTube upgrade workspace fits a mobile viewport', async ({ page }) 
   await page.getByRole('button', { name: 'Recently upgraded' }).click();
   await expect(page.getByText('Midnight City · M83')).toBeVisible();
 });
+
+
+test('Yimzo keyboard shortcuts reference supports search, categories and platform layouts', async ({ page }) => {
+  await mockCore(page, 'yimzo');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/keyboard-shortcuts');
+  await expect(page.locator('main[data-page="keyboard-shortcuts"]')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Keyboard shortcuts', exact: true })).toBeVisible();
+  await expect(page.getByText('Play or pause the current track')).toBeVisible();
+  await page.getByRole('button', { name: 'Mac', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Mac', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Navigation', exact: true }).click();
+  await expect(page.getByText('Go to Discover')).toBeVisible();
+  await expect(page.getByText('Play or pause the current track')).not.toBeVisible();
+  await page.getByRole('searchbox', { name: 'Search shortcuts' }).fill('Queue');
+  await expect(page.getByText('Open Queue')).toBeVisible();
+  await expect(page.getByText('Go to Discover')).not.toBeVisible();
+  await page.getByRole('button', { name: 'Clear search' }).click();
+  await expect(page.getByText('Go to Discover')).toBeVisible();
+});
+
+test('Yimzo keyboard shortcuts reference remains usable on mobile', async ({ page }) => {
+  await mockCore(page, 'yimzo');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/keyboard-shortcuts');
+  await expect(page.locator('main[data-page="keyboard-shortcuts"]')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Keyboard shortcuts', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Playback', exact: true }).click();
+  await expect(page.getByText('Play or pause the current track')).toBeVisible();
+  await expect(page.getByText('Go to Discover')).not.toBeVisible();
+});
