@@ -135,7 +135,7 @@ export interface CatalogRepositoryPort {
   listArtists(): Promise<Array<ArtistRecord & { songCount: number }>>;
   getArtistById(id: number): Promise<ArtistRecord | null>;
   listAlbums(): Promise<Array<AlbumRecord & { artistName: string; songCount: number }>>;
-  listRecentAlbums?(limit: number): Promise<Array<AlbumRecord & { artistName: string; songCount: number }>>;
+  listRecentAlbums?(limit: number): Promise<Array<AlbumRecord & { artistName: string; songCount: number; artistArtworkPath?: string | null; artistArtworkVerified?: boolean }>>;
   listArtistsPage(filter: { limit: number; afterName?: string; afterId?: number }): Promise<{ rows: Array<ArtistRecord & { songCount: number }>; total: number }>;
   listAlbumsPage(filter: { limit: number; afterTitle?: string; afterId?: number }): Promise<{ rows: Array<AlbumRecord & { artistName: string; songCount: number; artistArtworkPath?: string | null; artistArtworkVerified?: boolean }>; total: number }>;
 
