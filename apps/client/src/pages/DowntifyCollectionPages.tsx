@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useLocation, useParams, useSearchParams } from 'react-router-dom';
+import { usePlayback } from '../context/PlaybackContext.tsx';
 import { ArrowLeft, ChevronLeft, ChevronRight, Archive, Clock3, Disc3, Download, Eye, EyeOff, Heart, MoreHorizontal, Pause, Pencil, Play, Plus, Search, Shuffle, Tag, Trash2, UserRound, Users, Music2, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
@@ -13,18 +14,31 @@ function formatTrackDuration(value:any){
 function completionTrackKey(track:any,index:number){return index+':'+String(track.key||track.id||track.song_id||track.url||track.name||track.title||'');}
 export function CollectionDetailPage(){
  const p=useParams();const location=useLocation();const [params,setParams]=useSearchParams();
+ const playback=usePlayback();
+ const [albumDetail,setAlbumDetail]=useState<any>(null);const [albumLoading,setAlbumLoading]=useState(true);const [albumError,setAlbumError]=useState('');
+ const albumId=location.pathname.startsWith('/album/')&&/^\d+$/.test(p.id||'')?Number(p.id):null;
  const kind=location.pathname.includes('/artist')?'Artist':location.pathname.includes('/album')?'Album':'Playlist';
- const name=kind==='Artist'?params.get('name')||p.id||p.externalId||'Artist':kind==='Album'?params.get('title')||p.id||'Album':params.get('name')||p.id||'Playlist';
+ const name=kind==='Artist'?params.get('name')||p.id||p.externalId||'Artist':kind==='Album'?albumDetail?.album?.title||params.get('title')||p.id||'Album':params.get('name')||p.id||'Playlist';
  const [tab,setTab]=useState(location.pathname.includes('/artist')?({albums:'Albums',tracks:'Tracks',topsongs:'Top songs',related:'Related',links:'Links',bio:'Bio'} as Record<string,string>)[params.get('tab')||'']||'Albums':'Tracks');const [filter,setFilter]=useState('');const [moreOpen,setMoreOpen]=useState(false);
  const [editingMetadata,setEditingMetadata]=useState(false);const [artistWatching,setArtistWatching]=useState(false);const [artistArtTab,setArtistArtTab]=useState('Photo');const [artistArtQuery,setArtistArtQuery]=useState('');const [artistBioDraft,setArtistBioDraft]=useState('');const [artistSocialDraft,setArtistSocialDraft]=useState<Record<string,string>>({website:'',instagram:'',facebook:'',youtube:'',twitter:''});const [completing,setCompleting]=useState(false);const [selectedMetadata,setSelectedMetadata]=useState<string[]>([]);const [metadataValues,setMetadataValues]=useState<Record<string,string>>({});const [metadataError,setMetadataError]=useState('');const [completionSelection,setCompletionSelection]=useState<string[]>([]);const [completionEdition,setCompletionEdition]=useState('0');const [albumPlaying,setAlbumPlaying]=useState(false);const [compilationOverride,setCompilationOverride]=useState<boolean|null>(null);const [trackMenu,setTrackMenu]=useState<string|null>(null);
  useEffect(()=>{if(!location.pathname.includes('/artist'))return;const requested=params.get('tab');const tabMap:Record<string,string>={albums:'Albums',tracks:'Tracks',topsongs:'Top songs',related:'Related',links:'Links',bio:'Bio'};setTab(requested&&tabMap[requested]?tabMap[requested]:'Albums')},[location.pathname,params]);
+ useEffect(()=>{
+  if(!albumId){setAlbumDetail(null);setAlbumLoading(false);setAlbumError('');return;}
+  const controller=new AbortController();setAlbumLoading(true);setAlbumError('');setAlbumDetail(null);
+  void fetch(`/api/albums/${albumId}`,{credentials:'include',headers:{Accept:'application/json'},signal:controller.signal})
+   .then(async response=>{const payload=await response.json().catch(()=>({}));if(!response.ok)throw new Error(payload?.message||payload?.error||`Album request failed (HTTP ${response.status})`);return payload;})
+   .then(payload=>{if(!controller.signal.aborted)setAlbumDetail(payload);})
+   .catch(error=>{if(!controller.signal.aborted)setAlbumError(error instanceof Error?error.message:'Album could not be loaded.');})
+   .finally(()=>{if(!controller.signal.aborted)setAlbumLoading(false);});
+  return ()=>controller.abort();
+ },[albumId]);
  const metadataFields:Array<{key:string;label:string;boolean?:boolean;single?:boolean}>=[{key:'title',label:'Title',single:true},{key:'artist',label:'Artist',single:true},{key:'album',label:'Album'},{key:'album_artist',label:'Album artist'},{key:'track_number',label:'Track number',single:true},{key:'release_date',label:'Release date'},{key:'genre',label:'Genre'},{key:'explicit',label:'Explicit',boolean:true},{key:'compilation',label:'Compilation',boolean:true}];
  const artist=kind==='Artist';
  const tabs=artist?['Tracks','Albums','Top songs','Related','Bio','Links']:kind==='Album'?['Tracks','More by artist']:['Tracks','About'];
  if(kind==='Album'){
-  const albumArtist=params.get('artist')||'';
-  const cover=params.get('cover')||'';
-  const year=params.get('year')||'';
+  const albumArtist=albumDetail?.album?.artistName||albumDetail?.artist?.name||params.get('artist')||'';
+  const cover=albumDetail?.album?.artworkUrl||params.get('cover')||'';
+  const year=albumDetail?.album?.year??params.get('year')??'';
   const releaseDate=params.get('releaseDate')||'';
   const trackCount=params.get('trackCount')||'';
   const length=params.get('length')||'';
@@ -32,16 +46,16 @@ export function CollectionDetailPage(){
   const size=params.get('size')||'';
   const facts=[trackCount,length,formats,size].filter(Boolean);
   const isCompilation=compilationOverride??(albumArtist.toLowerCase()==='various artists');
-  const albumTracks=Array.isArray((location.state as any)?.tracks)?(location.state as any).tracks:[];
+  const albumTracks=albumDetail&&Array.isArray(albumDetail.songs)?albumDetail.songs.map((song:any)=>({...song,artist:song.artist||albumArtist,artists:Array.isArray(song.artists)?song.artists.map((artist:any)=>typeof artist==='string'?artist:artist.name).filter(Boolean):[],trackNumber:song.trackNumber??null,releaseDate:song.releaseDate||'',format:song.format||''})):(Array.isArray((location.state as any)?.tracks)?(location.state as any).tracks:[]);
   const moreByArtist=Array.isArray((location.state as any)?.moreByArtist)?(location.state as any).moreByArtist:[];
   const completionData=(location.state as any)?.completion;
   const completionStatus=completionData?.status||'not-found';
   const completionCandidate=completionData?.candidates?.[Number(completionEdition)]||null;
   const completionTracks=Array.isArray(completionCandidate?.tracks)?completionCandidate.tracks:[];
-  const detailLoaded=(location.state as any)?.loaded!==false;
-  const detailFound=(location.state as any)?.found!==false;
+  const detailLoaded=albumId?albumLoading:((location.state as any)?.loaded!==false);
+  const detailFound=albumId?Boolean(albumDetail?.album):((location.state as any)?.found!==false);
   if(!detailLoaded)return <main className="mx-auto flex max-w-[1680px] flex-col gap-8 px-4 pt-10 sm:px-6 lg:px-10" aria-busy="true"><div className="flex flex-col gap-8 md:flex-row md:items-end"><div className="size-48 self-center rounded-2xl bg-white/[0.06] sm:size-56 md:self-auto"/><div className="flex flex-1 flex-col gap-3"><div className="h-3 w-24 rounded bg-white/[0.06]"/><div className="h-12 w-2/3 rounded bg-white/[0.06]"/><div className="h-4 w-1/2 rounded bg-white/[0.06]"/></div></div><div className="flex items-center gap-3"><div className="size-14 rounded-full bg-white/[0.06]"/><div className="size-10 rounded-full bg-white/[0.06]"/><div className="size-10 rounded-full bg-white/[0.06]"/></div><div className="space-y-3">{Array.from({length:6}).map((_,index)=><div key={index} className="h-14 rounded-lg bg-white/[0.035]"/>)}</div></main>;
-  if(!detailFound)return <main className="mx-auto flex max-w-[1680px] flex-col items-center gap-3 px-4 pt-24 text-center sm:px-6 lg:px-10"><Disc3 size={32} className="text-zinc-500"/><h1 className="text-lg font-semibold text-white">Album not found</h1><p className="text-sm text-zinc-500">This album may have been removed from the library.</p><Link to="/library" className="mt-2 rounded-xl bg-white/[0.08] px-4 py-2 text-xs font-semibold text-white hover:bg-white/[0.12]">Back to library</Link></main>;
+  if(!detailFound)return <main className="mx-auto flex max-w-[1680px] flex-col items-center gap-3 px-4 pt-24 text-center sm:px-6 lg:px-10"><Disc3 size={32} className="text-zinc-500"/><h1 className="text-lg font-semibold text-white">Album not found</h1><p className="text-sm text-zinc-500">{albumError||'This album may have been removed from the library.'}</p><Link to="/library" className="mt-2 rounded-xl bg-white/[0.08] px-4 py-2 text-xs font-semibold text-white hover:bg-white/[0.12]">Back to library</Link></main>;
   const menuOpen=moreOpen;
   const setMenuOpen=setMoreOpen;
   const isAdmin=Boolean((location.state as any)?.isAdmin);
@@ -50,8 +64,11 @@ export function CollectionDetailPage(){
   const libraryOnly=Boolean((location.state as any)?.libraryOnly);
   const editablePlaylists=Array.isArray((location.state as any)?.editablePlaylists)?(location.state as any).editablePlaylists:[];
   const playlistMenuItems=[{heading:'Add to'},...editablePlaylists.map((playlist:any)=>({label:playlist.title||playlist.name,icon:Plus})),{label:'New playlist',icon:Plus}];
+  const playableTracks=albumTracks.filter((track:any)=>Number.isInteger(Number(track.id))&&Number(track.id)>0).map((track:any)=>({id:Number(track.id),title:String(track.title||''),artist:String(track.artist||albumArtist||''),artists:Array.isArray(track.artists)?track.artists.map((artist:any)=>({id:typeof artist==='object'?artist.id??null:null,name:typeof artist==='string'?artist:artist.name})):[],album:name,albumId:albumId??null,duration:Number(track.duration)||0,genre:track.genre??null,hasArtwork:Boolean(track.artworkUrl||cover),hasInstrumental:Boolean(track.hasInstrumental),hasVocal:Boolean(track.hasVocal),artworkPath:track.artworkUrl||cover||null}));
+  const toPlaybackSong=(track:any)=>({id:Number(track.id),title:String(track.title||''),artist:String(track.artist||albumArtist||''),artists:Array.isArray(track.artists)?track.artists.map((artist:any)=>({id:typeof artist==='object'?artist.id??null:null,name:typeof artist==='string'?artist:artist.name})):[],album:name,albumId:albumId??null,duration:Number(track.duration)||0,genre:track.genre??null,hasArtwork:Boolean(track.artworkUrl||cover),hasInstrumental:Boolean(track.hasInstrumental),hasVocal:Boolean(track.hasVocal),artworkPath:track.artworkUrl||cover||null});
+  const albumIsPlaying=Boolean(playback.isPlaying&&playableTracks.some((track:any)=>track.id===playback.currentSong?.id));
   const menuItems:Array<{label?:string;icon?:any;divider?:boolean;danger?:boolean;hidden?:boolean;heading?:string;action?:()=>void}>=[
-   {label:'Play next',icon:Play},
+   {label:'Play next',icon:Play,action:()=>playback.addToQueue(playableTracks)},
    ...(playlistMenuItems.length?[{divider:true},...playlistMenuItems,{divider:true}]:[]),
    {label:'Download album as ZIP',icon:Archive},
    {label:'Buy album',icon:Tag,hidden:!albumArtist},
@@ -73,9 +90,9 @@ export function CollectionDetailPage(){
       <h1 className="line-clamp-2 break-words text-4xl font-bold leading-[1.05] tracking-tight text-white sm:text-5xl xl:text-[64px]">{name}</h1>
       <p className="text-[15px] text-zinc-400">{albumArtist?(isCompilation?<span className="font-semibold text-zinc-200">{albumArtist}</span>:<Link to={'/artist/'+encodeURIComponent(albumArtist)} className="font-semibold text-zinc-200 hover:underline">{albumArtist}</Link>):null}{facts.map((fact:string)=><span key={fact}> · {fact}</span>)}{releaseDate&&!facts.length?<span> · {releaseDate}</span>:null}</p>
       <div className="mt-3 flex flex-wrap items-center gap-2.5 max-md:justify-center">
-       <button type="button" aria-label={albumPlaying?"Pause album":"Play album"} onClick={()=>setAlbumPlaying(value=>!value)} className="flex size-14 shrink-0 items-center justify-center rounded-full bg-[var(--yimzo-accent)] text-black shadow-lg transition-transform hover:scale-105 active:scale-95">{albumPlaying?<Pause size={20} fill="currentColor"/>:<Play size={20} fill="currentColor"/>}</button>
-       <button type="button" aria-label="Shuffle album" className="flex size-10 items-center justify-center rounded-full border border-white/[0.12] text-zinc-200 transition-colors hover:bg-white/[0.07]"><Shuffle size={17}/></button>
-       <button type="button" className="flex h-10 items-center gap-2 rounded-full px-3 text-xs font-semibold text-zinc-300 transition-colors hover:bg-white/[0.07]"><Plus size={15}/>Add to queue</button>
+       <button type="button" aria-label={albumPlaying?"Pause album":"Play album"} onClick={()=>{if(albumIsPlaying)playback.pause();else if(playableTracks.length)playback.playQueue(playableTracks);setAlbumPlaying(!albumIsPlaying)}} className="flex size-14 shrink-0 items-center justify-center rounded-full bg-[var(--yimzo-accent)] text-black shadow-lg transition-transform hover:scale-105 active:scale-95">{albumIsPlaying?<Pause size={20} fill="currentColor"/>:<Play size={20} fill="currentColor"/>}</button>
+       <button type="button" aria-label="Shuffle album" onClick={()=>{if(playableTracks.length){const shuffled=[...playableTracks];for(let i=shuffled.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[shuffled[i],shuffled[j]]=[shuffled[j],shuffled[i]];}playback.playQueue(shuffled);}}} className="flex size-10 items-center justify-center rounded-full border border-white/[0.12] text-zinc-200 transition-colors hover:bg-white/[0.07]"><Shuffle size={17}/></button>
+       <button type="button" onClick={()=>playback.addToQueue(playableTracks)} disabled={!playableTracks.length} className="flex h-10 items-center gap-2 rounded-full px-3 text-xs font-semibold text-zinc-300 transition-colors hover:bg-white/[0.07] disabled:opacity-40"><Plus size={15}/>Add to queue</button>
        {isAdmin&&<button type="button" onClick={()=>setCompilationOverride(value=>!(value??isCompilation))} className="flex h-10 items-center gap-2 rounded-full px-3 text-xs font-semibold text-zinc-300 transition-colors hover:bg-white/[0.07]">{isCompilation?<UserRound size={15}/>:<Users size={15}/>}{isCompilation?'Unmark compilation':'Mark compilation'}</button>}
        <button type="button" onClick={()=>{setSelectedMetadata([]);setMetadataError('');const propsByField:Record<string,string>={album_artist:"albumArtist",track_number:"trackNumber",release_date:"releaseDate"};const values=Object.fromEntries(metadataFields.filter(field=>!field.single||albumTracks.length===1).map(field=>{const prop=propsByField[field.key]||field.key;const first=albumTracks[0]?.[prop]??"";const same=albumTracks.every((track:any)=>(track[prop]??"")===first);return [field.key,same?(field.boolean?String(Boolean(first)):String(first)):""]}));setMetadataValues(values);setEditingMetadata(true)}} className="flex h-10 items-center rounded-full px-3 text-xs font-semibold text-zinc-300 transition-colors hover:bg-white/[0.07]">Edit metadata</button>
        <div className="relative">
@@ -98,9 +115,9 @@ export function CollectionDetailPage(){
      <span role="cell" className="truncate text-right text-[13px] text-zinc-500 max-md:hidden">{track.duration?formatTrackDuration(track.duration):''}</span>
      <span role="cell" className="relative flex items-center justify-end gap-1"><button type="button" aria-label={'Like '+track.title} className="grid size-8 place-items-center rounded-lg text-zinc-500 opacity-100 transition-opacity hover:bg-white/[0.07] hover:text-[var(--yimzo-accent)] md:opacity-0 md:group-hover:opacity-100"><Heart size={15}/></button><button type="button" aria-label={'More options for '+track.title} aria-expanded={trackMenu===String(track.id||track.file||index)} onClick={()=>setTrackMenu(trackMenu===String(track.id||track.file||index)?null:String(track.id||track.file||index))} className="grid size-8 place-items-center rounded-lg text-zinc-500 opacity-100 transition-opacity hover:bg-white/[0.07] hover:text-white md:opacity-0 md:group-hover:opacity-100"><MoreHorizontal size={16}/></button>{trackMenu===String(track.id||track.file||index)&&<div role="menu" className="absolute right-0 top-9 z-30 min-w-52 rounded-xl border border-white/10 bg-[#1b1d21] p-1 shadow-2xl">
       {track.file&&<button type="button" role="menuitem" onClick={()=>setTrackMenu(null)} className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-xs text-zinc-200 hover:bg-white/[0.07]"><Tag size={14}/>Edit metadata</button>}
-      <button type="button" role="menuitem" onClick={()=>setTrackMenu(null)} className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-xs text-zinc-200 hover:bg-white/[0.07]"><Play size={14}/>Play</button>
+      <button type="button" role="menuitem" onClick={()=>{playback.playSong(toPlaybackSong(track),playableTracks,albumTracks.findIndex((item:any)=>item.id===track.id));setTrackMenu(null)}} className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-xs text-zinc-200 hover:bg-white/[0.07]"><Play size={14}/>Play</button>
       <button type="button" role="menuitem" onClick={()=>setTrackMenu(null)} className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-xs text-zinc-200 hover:bg-white/[0.07]"><Play size={14}/>Play next</button>
-      <button type="button" role="menuitem" onClick={()=>setTrackMenu(null)} className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-xs text-zinc-200 hover:bg-white/[0.07]"><Plus size={14}/>Add to queue</button>
+      <button type="button" role="menuitem" onClick={()=>{playback.addToQueue(toPlaybackSong(track));setTrackMenu(null)}} className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-xs text-zinc-200 hover:bg-white/[0.07]"><Plus size={14}/>Add to queue</button>
       <div className="my-1 border-t border-white/10"/>
       <p className="px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-zinc-500">Add to</p>
       {(Array.isArray((location.state as any)?.editablePlaylists)?(location.state as any).editablePlaylists:[]).map((playlist:any)=><button key={playlist.name||playlist.title} type="button" role="menuitem" onClick={()=>setTrackMenu(null)} className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-xs text-zinc-200 hover:bg-white/[0.07]"><Plus size={14}/>{playlist.title||playlist.name}</button>)}
