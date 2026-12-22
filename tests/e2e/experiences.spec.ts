@@ -425,7 +425,7 @@ test('Yimzo Maintenance renders memory, task preview and job views', async ({ pa
   await page.goto('/maintenance');
   await expect(page.locator('main[data-page="maintenance"]')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Maintenance', exact: true })).toBeVisible();
-  await expect(page.getByText('Memory budget', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Memory budget', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Running jobs' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Waiting jobs' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Interrupted jobs' })).toBeVisible();
