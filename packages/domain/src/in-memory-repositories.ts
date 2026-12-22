@@ -1155,7 +1155,15 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
     const safeLimit = Math.max(1, Math.min(Math.floor(limit), 100));
     return (await this.listAlbums())
       .sort((left, right) => right.createdAt.getTime() - left.createdAt.getTime() || right.id - left.id)
-      .slice(0, safeLimit);
+      .slice(0, safeLimit)
+      .map((album) => {
+        const artist = this.store.data.artists.find((entry) => entry.id === album.artistId);
+        return {
+          ...album,
+          artistArtworkPath: artist?.artworkPath ?? null,
+          artistArtworkVerified: Boolean(artist?.artworkVerified),
+        };
+      });
   }
 
   async listAlbums(): Promise<Array<AlbumRecord & { artistName: string; songCount: number }>> {
