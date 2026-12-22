@@ -497,3 +497,44 @@ test('Yimzo library upgrade remains usable on a mobile viewport', async ({ page 
   await page.getByRole('tab', { name: 'ISRCs' }).click();
   await expect(page.getByRole('heading', { name: 'Add ISRCs' })).toBeVisible();
 });
+
+test('Yimzo Low-bitrate report renders filters, selectable tracks and safe replacement previews', async ({ page }) => {
+  await mockCore(page, 'yimzo');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/low-bitrate');
+  await expect(page.locator('main[data-page="low-bitrate"]')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Low-bitrate report', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Report filters' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Low-bitrate tracks' })).toBeVisible();
+  await expect(page.getByText('High and Dry', { exact: true })).toBeVisible();
+  await page.getByLabel('List files below').selectOption('192 kbps');
+  await expect(page.getByText('High and Dry', { exact: true })).toBeVisible();
+  await expect(page.getByText('Digital Love', { exact: true })).not.toBeVisible();
+  await page.getByLabel('List files below').selectOption('256 kbps');
+  await page.getByLabel('Audio format').selectOption('AAC');
+  await expect(page.getByText('Dreams', { exact: true })).toBeVisible();
+  await expect(page.getByText('High and Dry', { exact: true })).not.toBeVisible();
+  await page.getByLabel('Audio format').selectOption('All formats');
+  await page.getByRole('searchbox', { name: 'Search low-bitrate tracks' }).fill('Radiohead');
+  await expect(page.getByText('High and Dry', { exact: true })).toBeVisible();
+  await expect(page.getByText('Dreams', { exact: true })).not.toBeVisible();
+  await page.getByRole('searchbox', { name: 'Search low-bitrate tracks' }).fill('');
+  await page.getByLabel('Select High and Dry').check();
+  await expect(page.getByText('1 selected', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Find better copies' }).click();
+  await expect(page.getByRole('status')).toContainText('No files were searched, downloaded or replaced');
+  await expect(page.getByRole('link', { name: 'Open Trash' })).toHaveAttribute('href', '/trash');
+});
+
+test('Yimzo Low-bitrate report remains usable on a mobile viewport', async ({ page }) => {
+  await mockCore(page, 'yimzo');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/low-bitrate');
+  await expect(page.locator('main[data-page="low-bitrate"]')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Low-bitrate report', exact: true })).toBeVisible();
+  await expect(page.getByLabel('List files below')).toBeVisible();
+  await expect(page.getByText('High and Dry', { exact: true })).toBeVisible();
+  await page.getByLabel('Select Dreams').check();
+  await expect(page.getByText('1 selected', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Replace selected' })).toBeVisible();
+});
