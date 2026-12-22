@@ -419,3 +419,22 @@ test('Yimzo Trash renders deleted-file and download-exclusion views', async ({ p
   await expect(page.getByRole('button', { name: 'Restore selected' })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Refresh' })).toBeDisabled();
 });
+
+test('Yimzo Maintenance renders memory, task preview and job views', async ({ page }) => {
+  await mockCore(page, 'yimzo');
+  await page.goto('/maintenance');
+  await expect(page.locator('main[data-page="maintenance"]')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Maintenance', exact: true })).toBeVisible();
+  await expect(page.getByText('Memory budget', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Running jobs' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Waiting jobs' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Interrupted jobs' })).toBeVisible();
+  await page.getByRole('button', { name: 'Artwork refresh' }).click();
+  await expect(page.getByText('This action is a UI preview and will not start a job.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Start task' })).toBeDisabled();
+  await page.getByRole('tab', { name: 'Jobs' }).click();
+  await expect(page.getByRole('heading', { name: 'Job history' })).toBeVisible();
+  await expect(page.getByText('No maintenance history yet')).toBeVisible();
+  await page.getByRole('tab', { name: 'Overview' }).click();
+  await expect(page.getByRole('heading', { name: 'Start a maintenance task' })).toBeVisible();
+});
