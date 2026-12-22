@@ -8,6 +8,7 @@ type HomeEntry = {
   subtitle: string;
   image?: string | null;
   route?: string;
+  status?: string;
 };
 
 function asRecord(value: unknown): Record<string, any> {
