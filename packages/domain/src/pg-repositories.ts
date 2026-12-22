@@ -1704,7 +1704,7 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
     }));
   }
 
-  async listRecentAlbums(limit: number): Promise<Array<AlbumRecord & { artistName: string; songCount: number }>> {
+  async listRecentAlbums(limit: number): Promise<Array<AlbumRecord & { artistName: string; songCount: number; artistArtworkPath?: string | null; artistArtworkVerified?: boolean }>> {
     const safeLimit = Math.max(1, Math.min(Math.floor(limit), 100));
     const res = await this.db.query(
       `SELECT alb.*, a.name AS artist_name, a.artwork_path AS artist_artwork_path,
