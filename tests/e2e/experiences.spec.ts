@@ -578,28 +578,25 @@ test('Yimzo YouTube upgrade workspace fits a mobile viewport', async ({ page }) 
 });
 
 
-test('Yimzo keyboard shortcuts reference supports search, categories and platform layouts', async ({ page }) => {
+test('Yimzo keyboard shortcuts match the Downtify dialog', async ({ page }) => {
   await mockCore(page, 'yimzo');
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('/keyboard-shortcuts');
-  await expect(page.locator('main[data-page="keyboard-shortcuts"]')).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Keyboard shortcuts', exact: true })).toBeVisible();
-  await expect(page.getByText('Play or pause the current track')).toBeVisible();
-  await page.getByRole('button', { name: 'Mac', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Mac', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await page.getByRole('button', { name: 'Navigation', exact: true }).click();
-  await expect(page.getByText('Go to Discover')).toBeVisible();
-  await expect(page.getByText('Play or pause the current track')).not.toBeVisible();
-  await page.getByRole('searchbox', { name: 'Search shortcuts' }).fill('Queue');
-  await expect(page.getByText('Open Queue')).toBeVisible();
-  await expect(page.getByText('Go to Discover')).not.toBeVisible();
-  await page.getByRole('button', { name: 'Clear search' }).click();
-  await expect(page.getByText('Go to Discover')).toBeVisible();
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Keyboard shortcuts' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText('Seek', { exact: true })).toBeVisible();
+  await expect(dialog.getByText('Shuffle', { exact: true })).toBeVisible();
+  await expect(dialog.getByText('Repeat', { exact: true })).toBeVisible();
+  await expect(dialog.getByText('Equalizer', { exact: true })).toBeVisible();
+  await expect(dialog.getByText('Find in playlist', { exact: true })).toBeVisible();
+  await expect(dialog.getByText('Show all shortcuts', { exact: true })).toBeVisible();
+  await expect(dialog.getByText('Go to Discover', { exact: true })).not.toBeVisible();
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await expect(dialog).not.toBeVisible();
+  await page.keyboard.press('?');
+  await expect(dialog).toBeVisible();
 });
-
-test('Yimzo keyboard shortcuts reference remains usable on mobile', async ({ page }) => {
-  await mockCore(page, 'yimzo');
-  await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/keyboard-shortcuts');
   await expect(page.locator('main[data-page="keyboard-shortcuts"]')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Keyboard shortcuts', exact: true })).toBeVisible();
