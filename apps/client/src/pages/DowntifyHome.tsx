@@ -323,16 +323,35 @@ export default function DowntifyHome() {
       return;
     }
     const playlist = entry.data as PlaylistDto;
-    navigate('/playlist/' + playlist.id, {
-      state: {
+    try {
+      const detail = await fetchJson<{
         playlist: {
-          ...playlist,
-          title: playlist.name,
-          cover: playlist.coverUrl,
-          tracks: [],
+          id: number;
+          name: string;
+          description: string | null;
+          isPublic: boolean;
+          coverUrl: string | null;
+          isOwner: boolean;
+          canEdit: boolean;
+          permission: 'owner' | 'edit' | 'view';
+        };
+        songs: SongDto[];
+      }>(`/api/playlists/${playlist.id}`);
+      navigate('/playlist/' + playlist.id, {
+        state: {
+          playlist: {
+            ...detail.playlist,
+            title: detail.playlist.name,
+            cover: detail.playlist.coverUrl,
+            tracks: detail.songs,
+            mine: detail.playlist.isOwner,
+            visibility: detail.playlist.isPublic ? 'public' : 'private',
+          },
         },
-      },
-    });
+      });
+    } catch {
+      setLoadError('That playlist could not be opened. Refresh Home and try again.');
+    }
   }, [favorites, navigate, playback]);
 
   const stats = [
