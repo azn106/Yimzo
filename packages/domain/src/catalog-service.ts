@@ -135,6 +135,7 @@ export interface CatalogRepositoryPort {
   listArtists(): Promise<Array<ArtistRecord & { songCount: number }>>;
   getArtistById(id: number): Promise<ArtistRecord | null>;
   listAlbums(): Promise<Array<AlbumRecord & { artistName: string; songCount: number }>>;
+  listRecentAlbums?(limit: number): Promise<Array<AlbumRecord & { artistName: string; songCount: number; artistArtworkPath?: string | null; artistArtworkVerified?: boolean }>>;
   listArtistsPage(filter: { limit: number; afterName?: string; afterId?: number }): Promise<{ rows: Array<ArtistRecord & { songCount: number }>; total: number }>;
   listAlbumsPage(filter: { limit: number; afterTitle?: string; afterId?: number }): Promise<{ rows: Array<AlbumRecord & { artistName: string; songCount: number; artistArtworkPath?: string | null; artistArtworkVerified?: boolean }>; total: number }>;
 
@@ -336,7 +337,7 @@ export interface CatalogRepositoryPort {
     durationSeconds: number;
     playedAt: Date;
   }): Promise<{ entry: ListenEventRecord; duplicate: boolean; totalRecorded: number }>;
-  listListenEvents?(userId: number, opts?: { since?: Date; until?: Date }): Promise<ListenEventRecord[]>;
+  listListenEvents?(userId: number, opts?: { since?: Date; until?: Date; limit?: number }): Promise<ListenEventRecord[]>;
   clearListenEvents?(userId: number): Promise<number>;
 }
 
@@ -1523,6 +1524,7 @@ export class CatalogService {
     totalLibraries: number;
     totalPlaylists: number;
     totalFavorites: number;
+    recentAlbums: AlbumDto[];
     totalDurationSeconds: number;
     totalFileSizeBytes: number;
     separatedCount: number;
@@ -1572,6 +1574,10 @@ export class CatalogService {
       totalLibraries: libraries.length,
       totalPlaylists: playlists.length,
       totalFavorites: favoriteIds.length,
+      recentAlbums: (this.repo.listRecentAlbums
+        ? await this.repo.listRecentAlbums(6)
+        : [...albums].sort((left, right) => right.id - left.id).slice(0, 6)
+      ).map((album) => this.toAlbumDto(album)),
       totalDurationSeconds,
       totalFileSizeBytes,
       separatedCount,

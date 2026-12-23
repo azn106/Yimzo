@@ -1151,6 +1151,21 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
     });
   }
 
+  async listRecentAlbums(limit: number): Promise<Array<AlbumRecord & { artistName: string; songCount: number; artistArtworkPath?: string | null; artistArtworkVerified?: boolean }>> {
+    const safeLimit = Math.max(1, Math.min(Math.floor(limit), 100));
+    return (await this.listAlbums())
+      .sort((left, right) => right.id - left.id)
+      .slice(0, safeLimit)
+      .map((album) => {
+        const artist = this.store.data.artists.find((entry) => entry.id === album.artistId);
+        return {
+          ...album,
+          artistArtworkPath: artist?.artworkPath ?? null,
+          artistArtworkVerified: Boolean(artist?.artworkVerified),
+        };
+      });
+  }
+
   async listAlbums(): Promise<Array<AlbumRecord & { artistName: string; songCount: number }>> {
     return this.store.data.albums.map((alb) => {
       const artist = this.store.data.artists.find((a) => a.id === alb.artistId);
@@ -2046,11 +2061,11 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
 
   async listListenEvents(
     userId: number,
-    opts?: { since?: Date; until?: Date },
+    opts?: { since?: Date; until?: Date; limit?: number },
   ): Promise<ListenEventRecord[]> {
     const sinceMs = opts?.since ? opts.since.getTime() : null;
     const untilMs = opts?.until ? opts.until.getTime() : null;
-    return this.store.data.listenEvents
+    const events = this.store.data.listenEvents
       .filter((item) => {
         if (item.userId !== userId) return false;
         const t = item.playedAt.getTime();
@@ -2058,8 +2073,11 @@ export class InMemoryCatalogRepository implements CatalogRepositoryPort {
         if (untilMs !== null && t >= untilMs) return false;
         return true;
       })
-      .sort((a, b) => a.playedAt.getTime() - b.playedAt.getTime() || a.createdAt.getTime() - b.createdAt.getTime())
-      .map((item) => structuredClone(item));
+      .sort((a, b) => a.playedAt.getTime() - b.playedAt.getTime() || a.createdAt.getTime() - b.createdAt.getTime());
+    const recent = opts?.limit === undefined
+      ? events
+      : events.slice(-Math.max(1, Math.min(Math.floor(opts.limit), 100))).reverse();
+    return recent.map((item) => structuredClone(item));
   }
 
   async clearListenEvents(userId: number): Promise<number> {
@@ -2343,6 +2361,38 @@ export class InMemoryPipelineRepository implements PipelineRepositoryPort {
     return items.sort(
       (a, b) => b.track.updatedAt.getTime() - a.track.updatedAt.getTime(),
     );
+  }
+
+  async cancelDownloadTrackJob(trackJobId: string, userId?: number): Promise<boolean> {
+    return this.store.withTransaction(async () => {
+      const track = this.store.data.downloadTrackJobs.find((entry) => entry.id === trackJobId);
+      if (!track) return false;
+      const job = this.store.data.downloadJobs.find(
+        (entry) => entry.id === track.downloadJobId && (userId === undefined || entry.userId === userId),
+      );
+      if (!job || ['ready', 'failed', 'cancelled'].includes(job.status)) return false;
+      if (['ready', 'failed', 'cancelled'].includes(track.status)) return false;
+
+      const now = new Date();
+      if (track.status === 'queued') {
+        track.status = 'cancelled';
+      } else if (track.status === 'downloading' || track.status === 'processing') {
+        track.status = 'cancelling';
+      }
+      track.updatedAt = now;
+
+      const siblings = this.store.data.downloadTrackJobs.filter((entry) => entry.downloadJobId === job.id);
+      job.completedTracks = siblings.filter((entry) => entry.status === 'ready').length;
+      job.failedTracks = siblings.filter((entry) => entry.status === 'failed').length;
+      if (siblings.some((entry) => entry.status === 'cancelling')) job.status = 'cancelling';
+      else if (siblings.some((entry) => entry.status === 'processing')) job.status = 'processing';
+      else if (siblings.some((entry) => entry.status === 'downloading')) job.status = 'downloading';
+      else if (siblings.some((entry) => entry.status === 'queued')) job.status = 'queued';
+      else if (siblings.every((entry) => entry.status === 'cancelled')) job.status = 'cancelled';
+      else job.status = job.completedTracks > 0 ? 'ready' : 'failed';
+      job.updatedAt = now;
+      return true;
+    });
   }
 
   async cancelDownloadJob(jobId: string): Promise<boolean> {

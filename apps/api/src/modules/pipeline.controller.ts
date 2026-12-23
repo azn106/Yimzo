@@ -15,6 +15,7 @@ import {
   Param,
   ParseIntPipe,
   Post,
+  Query,
   Req,
 } from '@nestjs/common';
 import type { Request } from 'express';
@@ -112,6 +113,136 @@ export class PipelineController {
       request: input,
     });
     return result;
+  }
+
+  /** Downtify-compatible queue view. One entry represents one Yimzo download track. */
+  @Get('queue')
+  async listCompatibleQueue(@Req() req: Request) {
+    const user = await requireUser(this.ctx, req);
+    const entries =
+      user.role === 'admin'
+        ? await this.ctx.pipelineRepo.listDownloadJobs()
+        : this.ctx.pipelineRepo.listDownloadJobsForUser
+          ? await this.ctx.pipelineRepo.listDownloadJobsForUser(user.sub)
+          : (() => { throw new InternalServerErrorException('User-scoped downloader listing is unavailable'); })();
+
+    return entries.flatMap(({ job, tracks }) =>
+      tracks.map((track) => {
+        const status =
+          track.status === 'ready' ? 'done' :
+          track.status === 'failed' || track.status === 'cancelled' ? 'error' :
+          track.status === 'downloading' || track.status === 'processing' || track.status === 'cancelling'
+            ? 'downloading'
+            : 'queued';
+        return {
+          song: {
+            // Downtify uses song_id || url as its stable queue key. Use the
+            // unique Yimzo track-job ID so duplicate songs in separate jobs remain distinct.
+            song_id: track.id,
+            url: track.sourceUrl ?? track.youtubeUrl ?? track.spotifyUrl ?? '',
+            title: track.title,
+            artist: track.artist,
+            album: track.album ?? '',
+            duration: track.duration,
+            artwork: track.artworkUrl ?? '',
+          },
+          status,
+          progress: track.status === 'ready' ? 100 : (track.progress ?? 0),
+          filename: track.outputPath ?? undefined,
+          message: track.error ?? '',
+          position: track.position,
+          provider: undefined,
+          track_job_id: track.id,
+          download_job_id: job.id,
+        };
+      }),
+    );
+  }
+
+  /** Downtify-compatible queue state alias. */
+  @Get('queue/state')
+  async getCompatibleQueueState(@Req() req: Request) {
+    const state = await this.getQueueState(req);
+    return { paused: state.paused, counts: state.counts, bullmq: state.bullmq };
+  }
+
+  /** Remove one queue entry without cancelling its sibling tracks. */
+  @Delete('queue/item')
+  async removeCompatibleQueueItem(@Req() req: Request, @Query('song_id') songId: string) {
+    const user = await requireUser(this.ctx, req);
+    const trackId = String(songId ?? '').trim();
+    if (!trackId) throw new BadRequestException('song_id is required');
+    const findTrack = this.ctx.pipelineRepo.findDownloadTrackJob;
+    const cancelTrack = this.ctx.pipelineRepo.cancelDownloadTrackJob;
+    if (!findTrack || !cancelTrack) {
+      throw new InternalServerErrorException('Track-level queue cancellation is unavailable');
+    }
+    const found = await findTrack.call(this.ctx.pipelineRepo, trackId);
+    if (!found || (user.role !== 'admin' && found.job.userId !== user.sub)) {
+      throw new NotFoundException('Queue item not found');
+    }
+    const cancelled = await cancelTrack.call(
+      this.ctx.pipelineRepo,
+      trackId,
+      user.role === 'admin' ? undefined : user.sub,
+    );
+    if (!cancelled) throw new ConflictException('Queue item is no longer cancellable');
+    await removeQueuedPipelineJobs(this.ctx, [trackId]);
+    return { ok: true };
+  }
+
+  /** Cancel all active jobs visible to the caller; existing job ownership rules remain in force. */
+  @Delete('queue')
+  async clearCompatibleQueue(@Req() req: Request) {
+    const user = await requireUser(this.ctx, req);
+    const entries =
+      user.role === 'admin'
+        ? await this.ctx.pipelineRepo.listDownloadJobs()
+        : this.ctx.pipelineRepo.listDownloadJobsForUser
+          ? await this.ctx.pipelineRepo.listDownloadJobsForUser(user.sub)
+          : (() => { throw new InternalServerErrorException('User-scoped downloader listing is unavailable'); })();
+    const activeStatuses = new Set(['queued', 'downloading', 'processing', 'cancelling']);
+    let cancelledJobs = 0;
+    const trackIds: string[] = [];
+    for (const entry of entries) {
+      if (!activeStatuses.has(entry.job.status)) continue;
+      const cancelled = user.role === 'admin'
+        ? await this.ctx.pipelineRepo.cancelDownloadJob(entry.job.id)
+        : this.ctx.pipelineRepo.cancelDownloadJobForUser
+          ? await this.ctx.pipelineRepo.cancelDownloadJobForUser(entry.job.id, user.sub)
+          : false;
+      if (cancelled) {
+        cancelledJobs += 1;
+        trackIds.push(...entry.tracks.map((track) => track.id));
+      }
+    }
+    await removeQueuedPipelineJobs(this.ctx, trackIds);
+    return { ok: true, cancelledJobs };
+  }
+
+  /** Remove completed/terminal queue history using the existing scoped repository operation. */
+  @Delete('queue/completed')
+  async clearCompatibleCompletedQueue(@Req() req: Request) {
+    const user = await requireUser(this.ctx, req);
+    const deletedJobs =
+      user.role === 'admin'
+        ? await this.ctx.pipelineRepo.clearTerminalDownloadHistory()
+        : this.ctx.pipelineRepo.clearTerminalDownloadHistoryForUser
+          ? await this.ctx.pipelineRepo.clearTerminalDownloadHistoryForUser(user.sub)
+          : (() => { throw new InternalServerErrorException('User-scoped downloader history is unavailable'); })();
+    return { ok: true, deletedJobs };
+  }
+
+  @Post('queue/pause')
+  @HttpCode(200)
+  async pauseCompatibleQueue(@Req() req: Request) {
+    return this.pauseDownloadQueue(req);
+  }
+
+  @Post('queue/resume')
+  @HttpCode(200)
+  async resumeCompatibleQueue(@Req() req: Request) {
+    return this.resumeDownloadQueue(req);
   }
 
   @Get('downloader/queue/state')

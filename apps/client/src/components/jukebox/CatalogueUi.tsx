@@ -1,4 +1,4 @@
-import { Download, Music2, Play } from 'lucide-react';
+import { Download, Heart, MoreHorizontal, Music2, Play } from 'lucide-react';
 import type { ReactNode } from 'react';
 import SafeArtwork from './SafeArtwork';
 import type { DiscoveryItemDto } from '../../types/catalogue';
@@ -54,8 +54,15 @@ export function CatalogueGrid({ items, kind, onOpen, ranked = false }: {
     {items.map((item, index) => <CatalogueArtworkCard key={item.id} item={item} kind={kind} rank={ranked ? index + 1 : undefined} onOpen={() => onOpen(item)} />)}
   </div>;
 }
-export function CatalogueTrackRows({ tracks, onOpen }: {
-  tracks: CatalogueTrack[]; onOpen?: (track: CatalogueTrack) => void;
+export function CatalogueTrackRows({ tracks, onOpen, onPlay, onDownload, downloadingTrackId, onToggleFavorite, playlists, onAddToPlaylist }: {
+  tracks: CatalogueTrack[];
+  onOpen?: (track: CatalogueTrack) => void;
+  onPlay?: (track: CatalogueTrack) => void;
+  onDownload?: (track: CatalogueTrack) => void;
+  downloadingTrackId?: string;
+  onToggleFavorite?: (track: CatalogueTrack) => void;
+  playlists?: Array<{ id: number; name: string; canEdit?: boolean }>;
+  onAddToPlaylist?: (track: CatalogueTrack, playlistId: number) => void;
 }) {
   if (!tracks.length) return <p className="py-6 text-sm text-zinc-500">No tracks found.</p>;
   return <div className="divide-y divide-white/[0.055]">
@@ -70,8 +77,21 @@ export function CatalogueTrackRows({ tracks, onOpen }: {
         </button>
         {track.state && <span className={`hidden rounded-full border px-2 py-1 text-[9px] sm:inline-flex ${status.style}`}>{status.label}</span>}
         <span className="w-10 shrink-0 text-right text-xs tabular-nums text-zinc-600">{formatTrackDuration(track.duration)}</span>
-        <button type="button" disabled title="Playback will be connected in a later integration phase" aria-label={`Play ${track.title}`} className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-zinc-600 opacity-70"><Play className="h-3.5 w-3.5" /></button>
-        <button type="button" disabled title="Downloads will be connected in a later integration phase" aria-label={`Download ${track.title}`} className="hidden h-8 w-8 shrink-0 place-items-center rounded-full text-zinc-600 opacity-70 sm:grid"><Download className="h-3.5 w-3.5" /></button>
+        {track.localSongId ? (
+          <button type="button" disabled={!onPlay} onClick={() => onPlay?.(track)} title="Play from your Yimzo library" aria-label={`Play ${track.title}`} className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-[var(--yimzo-accent)] px-3 text-xs font-bold text-[#180d14] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"><Play className="h-3.5 w-3.5" /><span>Play</span></button>
+        ) : (
+          <button type="button" disabled={!onDownload || downloadingTrackId === track.id || ['ready_for_playback', 'available_locally', 'processing', 'download_queued', 'downloading'].includes(track.state)} onClick={() => onDownload?.(track)} title={downloadingTrackId === track.id ? 'Adding to download queue' : 'Download to your Yimzo server'} aria-label={`Download ${track.title}`} className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-[var(--yimzo-accent-border)] px-3 text-xs font-semibold text-[var(--yimzo-accent)] transition hover:bg-[var(--yimzo-accent)]/10 disabled:cursor-not-allowed disabled:opacity-40"><Download className={`h-3.5 w-3.5 ${downloadingTrackId === track.id ? 'animate-pulse' : ''}`} /><span>{downloadingTrackId === track.id ? 'Queueing' : 'Download'}</span></button>
+        )}
+        <details className="relative shrink-0">
+          <summary role="button" aria-label={`More options for ${track.title}`} title="More options" className="grid h-8 w-8 cursor-pointer list-none place-items-center rounded-full text-zinc-400 transition hover:bg-white/[0.07] hover:text-white [&::-webkit-details-marker]:hidden"><MoreHorizontal className="h-4 w-4" /></summary>
+          <div role="menu" aria-label={`Options for ${track.title}`} className="absolute right-0 top-9 z-30 min-w-44 rounded-xl border border-white/10 bg-[#1b1d23] p-1.5 shadow-2xl">
+            <button type="button" role="menuitem" disabled={!onToggleFavorite} onClick={(event) => { onToggleFavorite?.(track); const details = event.currentTarget.closest('details'); if (details) details.open = false; }} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium text-zinc-200 hover:bg-white/[0.07] disabled:opacity-40"><Heart className="h-3.5 w-3.5" /> Add/remove favourite</button>
+            <div className="my-1 border-t border-white/[0.07]" />
+            <p className="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">Add to playlist</p>
+            {playlists?.filter((playlist) => playlist.canEdit !== false).map((playlist) => <button key={playlist.id} type="button" role="menuitem" onClick={(event) => { onAddToPlaylist?.(track, playlist.id); const details = event.currentTarget.closest('details'); if (details) details.open = false; }} className="block w-full truncate rounded-lg px-3 py-2 text-left text-xs text-zinc-200 hover:bg-white/[0.07]">{playlist.name}</button>)}
+            {(!playlists || playlists.filter((playlist) => playlist.canEdit !== false).length === 0) && <p className="px-3 py-2 text-xs text-zinc-500">No editable playlists</p>}
+          </div>
+        </details>
       </div>;
     })}
   </div>;

@@ -1704,6 +1704,33 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
     }));
   }
 
+  async listRecentAlbums(limit: number): Promise<Array<AlbumRecord & { artistName: string; songCount: number; artistArtworkPath?: string | null; artistArtworkVerified?: boolean }>> {
+    const safeLimit = Math.max(1, Math.min(Math.floor(limit), 100));
+    const res = await this.db.query(
+      `SELECT alb.*, a.name AS artist_name, a.artwork_path AS artist_artwork_path,
+              a.artwork_verified AS artist_artwork_verified, COUNT(s.id)::int AS song_count
+       FROM albums alb
+       LEFT JOIN artists a ON a.id = alb.artist_id
+       LEFT JOIN songs s ON s.album_id = alb.id AND s.is_hidden = FALSE
+       GROUP BY alb.id, a.name, a.artwork_path, a.artwork_verified
+       ORDER BY alb.created_at DESC, alb.id DESC
+       LIMIT $1`,
+      [safeLimit],
+    );
+    return res.rows.map((r) => ({
+      id: r.id,
+      artistId: r.artist_id,
+      title: r.title,
+      year: r.year,
+      artworkPath: r.artwork_path,
+      createdAt: new Date(r.created_at),
+      artistName: r.artist_name ?? 'Unknown Artist',
+      songCount: r.song_count,
+      artistArtworkPath: r.artist_artwork_path ?? null,
+      artistArtworkVerified: Boolean(r.artist_artwork_verified),
+    }));
+  }
+
   async listAlbums(): Promise<Array<AlbumRecord & { artistName: string; songCount: number }>> {
     const res = await this.db.query(
       `SELECT alb.*, a.name AS artist_name, COUNT(s.id)::int AS song_count
@@ -1719,6 +1746,7 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
       title: r.title,
       year: r.year,
       artworkPath: r.artwork_path,
+      createdAt: new Date(r.created_at),
       artistName: r.artist_name ?? 'Unknown Artist',
       songCount: r.song_count,
     }));
@@ -3136,7 +3164,7 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
 
   async listListenEvents(
     userId: number,
-    opts?: { since?: Date; until?: Date },
+    opts?: { since?: Date; until?: Date; limit?: number },
   ): Promise<ListenEventRecord[]> {
     const clauses = ['user_id = $1'];
     const params: unknown[] = [userId];
@@ -3148,8 +3176,14 @@ export class PgCatalogRepository implements CatalogRepositoryPort {
       params.push(opts.until);
       clauses.push(`played_at < $${params.length}`);
     }
+    const order = opts?.limit === undefined ? 'ASC' : 'DESC';
+    let limitClause = '';
+    if (opts?.limit !== undefined) {
+      const safeLimit = Math.max(1, Math.min(Math.floor(opts.limit), 100));
+      limitClause = ` LIMIT ${safeLimit}`;
+    }
     const res = await this.db.query(
-      `SELECT * FROM listen_events WHERE ${clauses.join(' AND ')} ORDER BY played_at ASC, created_at ASC`,
+      `SELECT * FROM listen_events WHERE ${clauses.join(' AND ')} ORDER BY played_at ${order}, created_at ${order}${limitClause}`,
       params,
     );
     return res.rows.map((r) => this.mapListenEvent(r));
@@ -3574,6 +3608,71 @@ export class PgPipelineRepository implements PipelineRepositoryPort {
       job: this.mapJob(row.parent_job),
       track: this.mapTrack(row),
     }));
+  }
+
+  async cancelDownloadTrackJob(trackJobId: string, userId?: number): Promise<boolean> {
+    return this.db.withTransaction(async (_tx, client) => {
+      const targetRes = await client.query<{
+        job_id: string;
+        job_status: DownloadJobRecord['status'];
+        track_status: DownloadTrackJobRecord['status'];
+      }>(
+        `SELECT dj.id AS job_id, dj.status AS job_status, dtj.status AS track_status
+         FROM download_jobs dj
+         INNER JOIN download_track_jobs dtj ON dtj.download_job_id = dj.id
+         WHERE dtj.id = $1 AND ($2::int IS NULL OR dj.user_id = $2)
+         FOR UPDATE OF dj, dtj`,
+        [trackJobId, userId ?? null],
+      );
+      const target = targetRes.rows[0];
+      if (!target || ['ready', 'failed', 'cancelled'].includes(target.job_status)) return false;
+      if (['ready', 'failed', 'cancelled'].includes(target.track_status)) return false;
+
+      const nextTrackStatus =
+        target.track_status === 'queued' ? 'cancelled' :
+        target.track_status === 'downloading' || target.track_status === 'processing' ? 'cancelling' :
+        target.track_status;
+      await client.query(
+        `UPDATE download_track_jobs SET status = $2, updated_at = NOW() WHERE id = $1`,
+        [trackJobId, nextTrackStatus],
+      );
+
+      const aggregateRes = await client.query<{
+        completed_tracks: number;
+        failed_tracks: number;
+        has_cancelling: boolean;
+        has_processing: boolean;
+        has_downloading: boolean;
+        has_queued: boolean;
+        has_cancelled: boolean;
+      }>(
+        `SELECT
+           COUNT(*) FILTER (WHERE status = 'ready')::int AS completed_tracks,
+           COUNT(*) FILTER (WHERE status = 'failed')::int AS failed_tracks,
+           COALESCE(BOOL_OR(status = 'cancelling'), FALSE) AS has_cancelling,
+           COALESCE(BOOL_OR(status = 'processing'), FALSE) AS has_processing,
+           COALESCE(BOOL_OR(status = 'downloading'), FALSE) AS has_downloading,
+           COALESCE(BOOL_OR(status = 'queued'), FALSE) AS has_queued,
+           COALESCE(BOOL_OR(status = 'cancelled'), FALSE) AS has_cancelled
+         FROM download_track_jobs WHERE download_job_id = $1`,
+        [target.job_id],
+      );
+      const aggregate = aggregateRes.rows[0];
+      const nextJobStatus =
+        aggregate.has_cancelling ? 'cancelling' :
+        aggregate.has_processing ? 'processing' :
+        aggregate.has_downloading ? 'downloading' :
+        aggregate.has_queued ? 'queued' :
+        aggregate.has_cancelled && aggregate.completed_tracks === 0 && aggregate.failed_tracks === 0 ? 'cancelled' :
+        aggregate.completed_tracks > 0 ? 'ready' : 'failed';
+      await client.query(
+        `UPDATE download_jobs
+         SET completed_tracks = $2, failed_tracks = $3, status = $4, updated_at = NOW()
+         WHERE id = $1`,
+        [target.job_id, aggregate.completed_tracks, aggregate.failed_tracks, nextJobStatus],
+      );
+      return true;
+    });
   }
 
   async cancelDownloadJob(jobId: string): Promise<boolean> {
@@ -4206,6 +4305,9 @@ export class PgPipelineRepository implements PipelineRepositoryPort {
       spotifyUrl: r.spotify_url,
       youtubeUrl: r.youtube_url,
       artworkUrl: r.artwork_url,
+      sourceUrl: r.source_url ?? null,
+      outputPath: r.output_path ?? null,
+      progress: Number(r.progress ?? 0),
       metadata:
         typeof r.metadata === 'string'
           ? JSON.parse(r.metadata)

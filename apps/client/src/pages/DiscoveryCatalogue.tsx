@@ -7,6 +7,7 @@ import {
   type CatalogueDetail, type CatalogueTrack,
 } from '../components/jukebox/CatalogueUi';
 import type { DiscoveryItemDto } from '../types/catalogue';
+import { usePlayback } from '../context/PlaybackContext.tsx';
 
 type HomePayload = {
   trendingTracks: CatalogueTrack[];
@@ -43,6 +44,7 @@ function readRecent(): string[] {
 }
 export default function DiscoveryCatalogue() {
   const navigate = useNavigate();
+  const { playSong } = usePlayback();
   const [params, setParams] = useSearchParams();
   const query = (params.get('q') || params.get('search') || '').trim();
   const selectedType = params.get('type') || '';
@@ -72,6 +74,9 @@ export default function DiscoveryCatalogue() {
   const [blockedInput, setBlockedInput] = useState('');
   const [blockedLoading, setBlockedLoading] = useState(false);
   const [blockedError, setBlockedError] = useState('');
+  const [actionMessage, setActionMessage] = useState('');
+  const [actionError, setActionError] = useState('');
+  const [downloadingTrackId, setDownloadingTrackId] = useState('');
 
   const openItem = useCallback((item: DiscoveryItemDto) => {
     setParams((current) => {
@@ -111,6 +116,162 @@ export default function DiscoveryCatalogue() {
     }
   }, []);
   useEffect(() => { void loadHome(); }, [loadHome]);
+
+  const playTrack = useCallback((track: CatalogueTrack) => {
+    if (!track.localSongId) return;
+    playSong({
+      id: track.localSongId,
+      title: track.title,
+      artist: track.artist || track.subtitle || 'Unknown Artist',
+      album: track.album ?? undefined,
+      duration: track.duration,
+      hasArtwork: Boolean(track.artworkUrl),
+    });
+  }, [playSong]);
+
+  const [playlists, setPlaylists] = useState<Array<{ id: number; name: string; canEdit?: boolean }>>([]);
+  useEffect(() => {
+    let active = true;
+    void getJson<{ playlists?: Array<{ id: number; name: string; canEdit?: boolean }> }>('/api/playlists')
+      .then((payload) => { if (active) setPlaylists(payload.playlists || []); })
+      .catch(() => { if (active) setPlaylists([]); });
+    return () => { active = false; };
+  }, []);
+
+  const addTrackToPlaylist = useCallback(async (track: CatalogueTrack, playlistId: number) => {
+    setActionError('');
+    setActionMessage('');
+    try {
+      const artist = track.artist || track.subtitle || 'Unknown Artist';
+      const response = track.localSongId
+        ? await fetch(`/api/playlists/${playlistId}/songs`, {
+            method: 'POST', credentials: 'include',
+            headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+            body: JSON.stringify({ songIds: [track.localSongId] }),
+          })
+        : await fetch('/api/library/download-collection', {
+            method: 'POST', credentials: 'include',
+            headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              collectionType: 'song', provider: track.provider, externalId: track.externalId,
+              title: track.title, artist, artworkUrl: track.artworkUrl, targetPlaylistId: playlistId,
+              tracks: [{ provider: track.provider, externalId: track.externalId, title: track.title, artist,
+                album: track.album, artworkUrl: track.artworkUrl, duration: track.duration ?? 0,
+                trackNumber: track.trackNumber, discNumber: track.discNumber, releaseYear: track.releaseYear,
+                isrc: track.isrc, versionTag: track.versionTag }],
+            }),
+          });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload?.message || payload?.error || `Playlist update failed (HTTP ${response.status})`);
+      const name = playlists.find((playlist) => playlist.id === playlistId)?.name || 'playlist';
+      setActionMessage(track.localSongId ? `Added “${track.title}” to “${name}”.` : `Queued “${track.title}” for “${name}”.`);
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : 'Track could not be added to the playlist.');
+    }
+  }, [playlists]);
+  const toggleFavorite = useCallback(async (track: CatalogueTrack) => {
+    setActionError('');
+    setActionMessage('');
+    const artist = track.artist || track.subtitle || 'Unknown Artist';
+    try {
+      if (track.localSongId) {
+        const current = await getJson<{ songIds?: number[] }>('/api/favorites');
+        const isFavorite = (current.songIds || []).includes(track.localSongId);
+        const response = await fetch(`/api/favorites/${track.localSongId}`, {
+          method: isFavorite ? 'DELETE' : 'POST',
+          credentials: 'include',
+          headers: { Accept: 'application/json' },
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(payload?.message || payload?.error || `Favourite update failed (HTTP ${response.status})`);
+        setActionMessage(isFavorite ? `Removed “${track.title}” from favourites.` : `Added “${track.title}” to favourites.`);
+      } else {
+        const current = await getJson<{ favorites?: Array<{ provider: string; externalId: string }> }>('/api/favorites/external');
+        const isFavorite = (current.favorites || []).some((item) => item.provider === track.provider && item.externalId === track.externalId);
+        const response = await fetch(`/api/favorites/external${isFavorite ? `/${encodeURIComponent(track.provider)}/${encodeURIComponent(track.externalId)}` : ''}`, {
+          method: isFavorite ? 'DELETE' : 'PUT',
+          credentials: 'include',
+          headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+          ...(!isFavorite ? { body: JSON.stringify({
+            provider: track.provider, externalId: track.externalId, title: track.title,
+            artist, album: track.album, artworkUrl: track.artworkUrl,
+            duration: track.duration, externalUrl: track.externalUrl,
+          }) } : {}),
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(payload?.message || payload?.error || `Favourite update failed (HTTP ${response.status})`);
+        setActionMessage(isFavorite ? `Removed “${track.title}” from favourites.` : `Added “${track.title}” to favourites.`);
+      }
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : 'Favourite could not be updated.');
+    }
+  }, []);
+
+  const downloadTrack = useCallback(async (track: CatalogueTrack) => {
+    setDownloadingTrackId(track.id);
+    setActionError('');
+    setActionMessage('');
+    const artist = track.artist || track.subtitle || 'Unknown Artist';
+    try {
+      const response = await fetch('/api/library/download-collection', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          collectionType: 'song',
+          provider: track.provider,
+          externalId: track.externalId,
+          title: track.title,
+          artist,
+          artworkUrl: track.artworkUrl,
+          tracks: [{
+            provider: track.provider,
+            externalId: track.externalId,
+            title: track.title,
+            artist,
+            album: track.album,
+            artworkUrl: track.artworkUrl,
+            duration: track.duration ?? 0,
+            trackNumber: track.trackNumber,
+            discNumber: track.discNumber,
+            releaseYear: track.releaseYear,
+            isrc: track.isrc,
+            versionTag: track.versionTag,
+          }],
+        }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload?.message || payload?.error || `Download request failed (HTTP ${response.status})`);
+      const queued = Number(payload?.queuedCount ?? 0);
+      const reused = Array.isArray(payload?.reusedLocalSongIds) ? payload.reusedLocalSongIds.length : 0;
+      const alreadyQueued = Array.isArray(payload?.tracks)
+        ? payload.tracks.filter((item: { action?: string }) => item.action === 'already_queued').length
+        : 0;
+      if (queued > 0) {
+        setActionMessage(`Queued “${track.title}” for download.`);
+      } else if (reused > 0) {
+        setActionMessage(`“${track.title}” is already available in your Yimzo library.`);
+      } else if (alreadyQueued > 0) {
+        setActionMessage(`“${track.title}” is already in the download queue.`);
+      } else {
+        setActionMessage(`The request for “${track.title}” was accepted.`);
+      }
+      if (selectedType && selectedProvider && selectedId) {
+        try {
+          const refreshed = await getJson<CatalogueDetail>(
+            `/api/discovery/${encodeURIComponent(selectedType)}s/${encodeURIComponent(selectedProvider)}/${encodeURIComponent(selectedId)}`,
+          );
+          setDetail(refreshed);
+        } catch {
+          // The queue request succeeded; a detail refresh must not report it as a failed download.
+        }
+      }
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : 'Track could not be queued for download.');
+    } finally {
+      setDownloadingTrackId('');
+    }
+  }, [selectedType, selectedProvider, selectedId]);
 
   const loadBlockedArtists = useCallback(async () => {
     setBlockedLoading(true);
@@ -243,6 +404,7 @@ export default function DiscoveryCatalogue() {
       {recent.length > 0 && <div className="min-w-0"><div className="mb-2 flex items-center justify-between"><p className="text-[10px] font-bold uppercase tracking-[0.16em] text-zinc-600">Recent searches</p><button type="button" onClick={() => { setRecent([]); try { window.localStorage.removeItem('yimzo_discover_recent'); } catch {} }} className="text-[11px] text-zinc-500 hover:text-white">Clear</button></div><div className="flex flex-wrap gap-2">{recent.slice(0, 6).map((term) => <button key={term} type="button" onClick={() => { setInput(term); setParams({ q: term }); }} className="max-w-full truncate rounded-full border border-white/[0.08] bg-white/[0.025] px-3 py-1.5 text-xs text-zinc-400 hover:bg-white/[0.07] hover:text-white">{term}</button>)}</div></div>}
     </section>
 
+    {(actionMessage || actionError) && <p role={actionError ? 'alert' : 'status'} className={`rounded-xl px-4 py-3 text-xs ${actionError ? 'bg-rose-400/10 text-rose-200' : 'bg-emerald-400/10 text-emerald-200'}`}>{actionError || actionMessage}</p>}
     {isBrowsing ? <section className="space-y-6">
       <div className="flex items-center justify-between gap-3"><button type="button" onClick={goBackToDiscover} className="inline-flex items-center gap-2 text-xs font-semibold text-zinc-400 hover:text-white"><ArrowLeft className="h-4 w-4" /> Back to Discover</button>{currentEntity?.externalUrl && <a href={currentEntity.externalUrl} target="_blank" rel="noreferrer" className="text-xs text-zinc-500 hover:text-white">Open catalogue source ↗</a>}</div>
       {loadingDetail && <div className="flex min-h-56 items-center justify-center gap-2 text-sm text-zinc-400"><Loader2 className="h-4 w-4 animate-spin" /> Loading catalogue details…</div>}
@@ -255,16 +417,16 @@ export default function DiscoveryCatalogue() {
         {detail.providerWarnings?.length ? <p className="text-xs text-amber-200/80">{detail.providerWarnings.join(' ')}</p> : null}
         {detail.entity.type === 'artist' ? <>
           <div className="grid gap-6 xl:grid-cols-[minmax(250px,0.85fr)_minmax(280px,1fr)_minmax(320px,1.25fr)]">
-            <CatalogueSection title="Popular tracks" subtitle="The artist's most popular songs"><CatalogueTrackRows tracks={detail.tracks.slice(0, 12)} onOpen={(track) => openItem(track)} /></CatalogueSection>
+            <CatalogueSection title="Popular tracks" subtitle="The artist's most popular songs"><CatalogueTrackRows tracks={detail.tracks.slice(0, 12)} onOpen={(track) => openItem(track)} onPlay={playTrack} onDownload={downloadTrack} downloadingTrackId={downloadingTrackId} onToggleFavorite={toggleFavorite} playlists={playlists} onAddToPlaylist={addTrackToPlaylist} /></CatalogueSection>
             <CatalogueSection title="Discography" subtitle="Select an album to view its full tracklist">
               {(detail.albums || []).length ? <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-2">{(detail.albums || []).map((album) => <CatalogueArtworkCard key={album.id} item={album} kind="album" onOpen={() => setParams((current) => { const next = new URLSearchParams(current); next.set('album', album.externalId); return next; })} />)}</div> : <CatalogueEmpty title="No albums listed" />}
             </CatalogueSection>
             <CatalogueSection title={selectedAlbumDetail?.entity.title || 'Album tracklist'} subtitle={selectedAlbumDetail ? selectedAlbumDetail.entity.subtitle || 'Selected album' : 'Choose an album from the discography'}>
-              {selectedAlbumLoading ? <div className="flex min-h-40 items-center justify-center gap-2 text-xs text-zinc-400"><Loader2 className="h-4 w-4 animate-spin" /> Loading album…</div> : selectedAlbumDetail ? <CatalogueTrackRows tracks={selectedAlbumDetail.tracks} onOpen={(track) => openItem(track)} /> : <CatalogueEmpty title="Select an album" body="Its songs will appear here." />}
+              {selectedAlbumLoading ? <div className="flex min-h-40 items-center justify-center gap-2 text-xs text-zinc-400"><Loader2 className="h-4 w-4 animate-spin" /> Loading album…</div> : selectedAlbumDetail ? <CatalogueTrackRows tracks={selectedAlbumDetail.tracks} onOpen={(track) => openItem(track)} onPlay={playTrack} onDownload={downloadTrack} downloadingTrackId={downloadingTrackId} onToggleFavorite={toggleFavorite} playlists={playlists} onAddToPlaylist={addTrackToPlaylist} /> : <CatalogueEmpty title="Select an album" body="Its songs will appear here." />}
             </CatalogueSection>
           </div>
           {(detail.relatedArtists || []).length > 0 && <CatalogueSection title="Related artists" subtitle="Artists with a similar sound"><CatalogueGrid items={detail.relatedArtists || []} kind="artist" onOpen={openItem} /></CatalogueSection>}
-        </> : <CatalogueSection title={detail.entity.type === 'song' ? 'Track information' : 'Tracklist'} subtitle={detail.entity.type === 'playlist' ? 'Tracks in this playlist' : detail.entity.type === 'album' ? 'Album songs in catalogue order' : undefined}><CatalogueTrackRows tracks={detail.tracks} onOpen={(track) => openItem(track)} /></CatalogueSection>}
+        </> : <CatalogueSection title={detail.entity.type === 'song' ? 'Track information' : 'Tracklist'} subtitle={detail.entity.type === 'playlist' ? 'Tracks in this playlist' : detail.entity.type === 'album' ? 'Album songs in catalogue order' : undefined}><CatalogueTrackRows tracks={detail.tracks} onOpen={(track) => openItem(track)} onPlay={playTrack} onDownload={downloadTrack} downloadingTrackId={downloadingTrackId} onToggleFavorite={toggleFavorite} playlists={playlists} onAddToPlaylist={addTrackToPlaylist} /></CatalogueSection>}
       </div>}
     </section> : query ? <section className="space-y-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"><div><p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[var(--yimzo-accent)]">Finder</p><h1 className="mt-1 text-2xl font-bold text-white">Results for “{query}”</h1><p className="mt-1 text-xs text-zinc-500">{loadingSearch ? 'Searching catalogue…' : 'Browse matching songs, albums, artists and playlists.'}</p></div><div className="flex flex-wrap gap-1.5">{filters.map((item) => <button key={item.id} type="button" onClick={() => setFilter(item.id)} className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${filter === item.id ? 'bg-[var(--yimzo-accent)] text-[#180d14]' : 'border border-white/[0.08] bg-white/[0.025] text-zinc-400 hover:text-white'}`}>{item.label}</button>)}</div></div>
@@ -272,7 +434,7 @@ export default function DiscoveryCatalogue() {
       {loadingSearch && !searchResults && <div className="flex min-h-48 items-center justify-center gap-2 text-sm text-zinc-400"><Loader2 className="h-4 w-4 animate-spin" /> Searching…</div>}
       {searchResults && allSearchItems.every((group) => group.items.length === 0) && <CatalogueEmpty title="No results found" body="Try another artist, album or song title." />}
       {searchResults && allSearchItems.map((group) => group.items.length > 0 ? <CatalogueSection key={group.type} title={group.type === 'song' ? 'Songs' : group.type === 'album' ? 'Albums' : group.type === 'artist' ? 'Artists' : 'Playlists'}>
-        {group.type === 'song' ? <CatalogueTrackRows tracks={group.items as CatalogueTrack[]} onOpen={(track) => openItem(track)} /> : <CatalogueGrid items={group.items} kind={group.type as 'album' | 'artist' | 'playlist'} onOpen={openItem} />}
+        {group.type === 'song' ? <CatalogueTrackRows tracks={group.items as CatalogueTrack[]} onOpen={(track) => openItem(track)} onPlay={playTrack} onDownload={downloadTrack} downloadingTrackId={downloadingTrackId} onToggleFavorite={toggleFavorite} playlists={playlists} onAddToPlaylist={addTrackToPlaylist} /> : <CatalogueGrid items={group.items} kind={group.type as 'album' | 'artist' | 'playlist'} onOpen={openItem} />}
       </CatalogueSection> : null)}
     </section> : <section className="space-y-9">
       <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"><div><p className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.2em] text-[var(--yimzo-accent)]"><Sparkles className="h-3.5 w-3.5" /> Discover</p><h1 className="mt-2 text-3xl font-black tracking-tight text-white sm:text-4xl">Discover music</h1><p className="mt-2 text-sm text-zinc-400">Explore artists, albums, songs and playlists from the music catalogue.</p></div><div className="flex flex-wrap items-center gap-2"><button type="button" onClick={() => setHiddenOpen(true)} className="inline-flex h-10 items-center gap-2 rounded-xl border border-white/10 bg-white/[0.035] px-3 text-xs font-semibold text-zinc-300 hover:bg-white/[0.07]"><Eye className="h-4 w-4" /> Hidden artists{blockedArtists.length > 0 ? ` (${blockedArtists.length})` : ''}</button><button type="button" onClick={() => void loadHome(true)} disabled={refreshing} className="inline-flex h-10 items-center gap-2 self-start rounded-xl border border-white/10 bg-white/[0.035] px-4 text-xs font-semibold text-zinc-300 hover:bg-white/[0.07] disabled:opacity-50"><RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} /> Refresh</button></div></header>

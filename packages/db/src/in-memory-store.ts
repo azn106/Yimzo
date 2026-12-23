@@ -302,6 +302,10 @@ export interface DownloadTrackJobRecord {
   spotifyUrl: string | null;
   youtubeUrl: string | null;
   artworkUrl: string | null;
+  /** Optional source/output metadata persisted by the download pipeline. */
+  sourceUrl?: string | null;
+  outputPath?: string | null;
+  progress?: number;
   metadata?: CanonicalDownloadTrackMetadata | null;
   status: 'queued' | 'downloading' | 'processing' | 'cancelling' | 'ready' | 'failed' | 'cancelled';
   songId: number | null;
