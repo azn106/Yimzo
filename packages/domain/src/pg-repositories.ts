@@ -4305,6 +4305,9 @@ export class PgPipelineRepository implements PipelineRepositoryPort {
       spotifyUrl: r.spotify_url,
       youtubeUrl: r.youtube_url,
       artworkUrl: r.artwork_url,
+      sourceUrl: r.source_url ?? null,
+      outputPath: r.output_path ?? null,
+      progress: Number(r.progress ?? 0),
       metadata:
         typeof r.metadata === 'string'
           ? JSON.parse(r.metadata)
