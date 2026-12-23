@@ -1524,6 +1524,7 @@ export class CatalogService {
     totalLibraries: number;
     totalPlaylists: number;
     totalFavorites: number;
+    recentAlbums: AlbumDto[];
     totalDurationSeconds: number;
     totalFileSizeBytes: number;
     separatedCount: number;
@@ -1573,6 +1574,10 @@ export class CatalogService {
       totalLibraries: libraries.length,
       totalPlaylists: playlists.length,
       totalFavorites: favoriteIds.length,
+      recentAlbums: (this.repo.listRecentAlbums
+        ? await this.repo.listRecentAlbums(6)
+        : [...albums].sort((left, right) => right.id - left.id).slice(0, 6)
+      ).map((album) => this.toAlbumDto(album)),
       totalDurationSeconds,
       totalFileSizeBytes,
       separatedCount,
