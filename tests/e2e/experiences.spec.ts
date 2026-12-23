@@ -852,7 +852,7 @@ test('Yimzo Playlists page shows server and curated playlists and opens a direct
   await expect(page.getByText('External Mix', { exact: true })).toBeVisible();
 
   await page.getByRole('button', { name: 'Open playlist Road Trip' }).click();
-  await expect(page).toHaveURL(/\\/playlist\\/42$/);
+  await expect(page).toHaveURL(/playlist.42$/);
   await expect(page.getByRole('heading', { name: 'Road Trip', exact: true })).toBeVisible();
   await expect(page.getByText('Drive', { exact: true })).toBeVisible();
   await page.reload();
