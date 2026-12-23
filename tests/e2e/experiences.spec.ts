@@ -145,34 +145,47 @@ test('Yimzo home search and provider-link entry route correctly', async ({ page 
   await expect(page).toHaveURL(url => url.pathname === '/link' && url.searchParams.has('url'));
 });
 
-test('Yimzo artist detail route renders the rebuilt artist UI', async ({ page }) => {
+test('Yimzo artist detail loads from the API on direct links and refresh', async ({ page }) => {
   await mockCore(page, 'yimzo');
+  let detailRequests = 0;
+  await page.route('**/api/discovery/artists/deezer/radiohead', async route => {
+    detailRequests += 1;
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      entity: { id: 'deezer:artist:radiohead', type: 'artist', provider: 'deezer', externalId: 'radiohead', title: 'Radiohead', subtitle: 'Alternative rock', artworkUrl: null, state: 'catalogue_only', inLibrary: false },
+      tracks: [{ id: 'deezer:song:1', type: 'song', provider: 'deezer', externalId: '1', title: 'No Surprises', subtitle: 'Radiohead', artist: 'Radiohead', artworkUrl: null, duration: 229, state: 'catalogue_only', inLibrary: false }],
+      albums: [{ id: 'deezer:album:1', type: 'album', provider: 'deezer', externalId: '1', title: 'OK Computer', subtitle: 'Radiohead', artist: 'Radiohead', artworkUrl: null, state: 'catalogue_only', inLibrary: false }],
+      relatedArtists: [], bio: 'An English rock band.', fans: 12345,
+    }) });
+  });
+  await page.goto('/artist/deezer/radiohead');
+  await expect(page.locator('main[data-page="artist"]')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Radiohead', exact: true })).toBeVisible();
+  await expect(page.getByText('No Surprises', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Albums', exact: true }).click();
+  await expect(page.getByRole('button', { name: /OK Computer/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Biography', exact: true }).click();
+  await expect(page.getByText('An English rock band.', { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Radiohead', exact: true })).toBeVisible();
+  expect(detailRequests).toBeGreaterThanOrEqual(2);
+});
+
+test('Yimzo legacy artist links resolve by catalogue search', async ({ page }) => {
+  await mockCore(page, 'yimzo');
+  await page.route('**/api/discovery/search?**', async route => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      catalogueArtists: [{ id: 'deezer:artist:radiohead', type: 'artist', provider: 'deezer', externalId: 'radiohead', title: 'Radiohead', subtitle: '', artworkUrl: null, state: 'catalogue_only', inLibrary: false }],
+    }) });
+  });
+  await page.route('**/api/discovery/artists/deezer/radiohead', async route => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      entity: { id: 'deezer:artist:radiohead', type: 'artist', provider: 'deezer', externalId: 'radiohead', title: 'Radiohead', subtitle: '', artworkUrl: null, state: 'catalogue_only', inLibrary: false },
+      tracks: [], albums: [], relatedArtists: [], bio: null,
+    }) });
+  });
   await page.goto('/artist/Radiohead');
   await expect(page.getByRole('heading', { name: 'Radiohead', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Tracks', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Bio', exact: true })).toBeVisible();
-  await expect(page.getByText('No tracks to display', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Bio', exact: true }).click();
-  await expect(page).toHaveURL(/[?&]tab=bio(?:&|$)/);
-
-  await page.getByRole('button', { name: 'Edit artist photo' }).click();
-  const artworkDialog = page.getByRole('dialog', { name: 'Edit artist artwork' });
-  await expect(artworkDialog).toBeVisible();
-  await expect(artworkDialog.getByRole('button', { name: 'Profile photo' })).toBeVisible();
-  await artworkDialog.getByRole('button', { name: 'Banner', exact: true }).click();
-  await expect(artworkDialog.getByPlaceholder('Search images or paste an image URL')).toBeVisible();
-  await artworkDialog.getByRole('button', { name: 'Biography' }).click();
-  await expect(artworkDialog.getByPlaceholder('Write an artist biography…')).toBeVisible();
-  await artworkDialog.getByRole('button', { name: 'Social links' }).click();
-  await expect(artworkDialog.getByPlaceholder('https://instagram.com/…')).toBeVisible();
-  await artworkDialog.getByLabel('Close').click();
-  await expect(artworkDialog).not.toBeVisible();
-
-  await expect(page.getByRole('button', { name: 'Edit artist banner' })).toBeVisible();
-  await page.getByRole('button', { name: 'Edit artist banner' }).click();
-  await expect(artworkDialog).toBeVisible();
-  await expect(artworkDialog.getByRole('button', { name: 'Banner', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await artworkDialog.getByLabel('Close').click();
+  await expect(page).toHaveURL('/artist/deezer/radiohead');
 });
 
 test('Yimzo playlist detail route renders the rebuilt playlist UI', async ({ page }) => {
