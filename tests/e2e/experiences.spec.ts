@@ -335,13 +335,13 @@ test('Yimzo Discover connects local playback and external track downloads', asyn
   });
   const downloadBodies: Array<Record<string, unknown>> = [];
   let favoriteBody: Record<string, unknown> | null = null;
-  await page.route('**/api/catalog/playlists', async route => {
+  await page.route('**/api/playlists', async route => {
     await route.fulfill({
       status: 200, contentType: 'application/json',
       body: JSON.stringify({ playlists: [{ id: 7, name: 'Discover Test Playlist', canEdit: true }] }),
     });
   });
-  await page.route('**/api/catalog/favorites/external', async route => {
+  await page.route('**/api/favorites/external', async route => {
     if (route.request().method() === 'GET') {
       await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ favorites: [] }) });
       return;
