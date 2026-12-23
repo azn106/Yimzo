@@ -166,10 +166,14 @@ export default function DiscoveryCatalogue() {
       if (!response.ok) throw new Error(payload?.message || payload?.error || `Download request failed (HTTP ${response.status})`);
       setActionMessage(`Added “${track.title}” to the download queue.`);
       if (selectedType && selectedProvider && selectedId) {
-        const refreshed = await getJson<CatalogueDetail>(
-          `/api/discovery/${encodeURIComponent(selectedType)}s/${encodeURIComponent(selectedProvider)}/${encodeURIComponent(selectedId)}`,
-        );
-        setDetail(refreshed);
+        try {
+          const refreshed = await getJson<CatalogueDetail>(
+            `/api/discovery/${encodeURIComponent(selectedType)}s/${encodeURIComponent(selectedProvider)}/${encodeURIComponent(selectedId)}`,
+          );
+          setDetail(refreshed);
+        } catch {
+          // The queue request succeeded; a detail refresh must not report it as a failed download.
+        }
       }
     } catch (cause) {
       setActionError(cause instanceof Error ? cause.message : 'Track could not be queued for download.');
