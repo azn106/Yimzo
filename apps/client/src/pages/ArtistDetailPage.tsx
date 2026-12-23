@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, Loader2, Music2, Play, RefreshCw, UserRound } from 'lucide-react';
+import { ArrowLeft, Music2, Play, UserRound } from 'lucide-react';
 import { usePlayback } from '../context/PlaybackContext.tsx';
 import SafeArtwork from '../components/jukebox/SafeArtwork';
 import { CatalogueGrid, CatalogueTrackRows, type CatalogueDetail, type CatalogueTrack } from '../components/jukebox/CatalogueUi';
