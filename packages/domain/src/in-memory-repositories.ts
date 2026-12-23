@@ -2363,6 +2363,38 @@ export class InMemoryPipelineRepository implements PipelineRepositoryPort {
     );
   }
 
+  async cancelDownloadTrackJob(trackJobId: string, userId?: number): Promise<boolean> {
+    return this.store.withTransaction(async () => {
+      const track = this.store.data.downloadTrackJobs.find((entry) => entry.id === trackJobId);
+      if (!track) return false;
+      const job = this.store.data.downloadJobs.find(
+        (entry) => entry.id === track.downloadJobId && (userId === undefined || entry.userId === userId),
+      );
+      if (!job || ['ready', 'failed', 'cancelled'].includes(job.status)) return false;
+      if (['ready', 'failed', 'cancelled'].includes(track.status)) return false;
+
+      const now = new Date();
+      if (track.status === 'queued') {
+        track.status = 'cancelled';
+      } else if (track.status === 'downloading' || track.status === 'processing') {
+        track.status = 'cancelling';
+      }
+      track.updatedAt = now;
+
+      const siblings = this.store.data.downloadTrackJobs.filter((entry) => entry.downloadJobId === job.id);
+      job.completedTracks = siblings.filter((entry) => entry.status === 'ready').length;
+      job.failedTracks = siblings.filter((entry) => entry.status === 'failed').length;
+      if (siblings.some((entry) => entry.status === 'cancelling')) job.status = 'cancelling';
+      else if (siblings.some((entry) => entry.status === 'processing')) job.status = 'processing';
+      else if (siblings.some((entry) => entry.status === 'downloading')) job.status = 'downloading';
+      else if (siblings.some((entry) => entry.status === 'queued')) job.status = 'queued';
+      else if (siblings.every((entry) => entry.status === 'cancelled')) job.status = 'cancelled';
+      else job.status = job.completedTracks > 0 ? 'ready' : 'failed';
+      job.updatedAt = now;
+      return true;
+    });
+  }
+
   async cancelDownloadJob(jobId: string): Promise<boolean> {
     return this.cancelDownloadJobInternal(jobId);
   }
