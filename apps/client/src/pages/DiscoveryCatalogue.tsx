@@ -164,7 +164,20 @@ export default function DiscoveryCatalogue() {
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload?.message || payload?.error || `Download request failed (HTTP ${response.status})`);
-      setActionMessage(`Added “${track.title}” to the download queue.`);
+      const queued = Number(payload?.queuedCount ?? 0);
+      const reused = Array.isArray(payload?.reusedLocalSongIds) ? payload.reusedLocalSongIds.length : 0;
+      const alreadyQueued = Array.isArray(payload?.tracks)
+        ? payload.tracks.filter((item: { action?: string }) => item.action === 'already_queued').length
+        : 0;
+      if (queued > 0) {
+        setActionMessage(`Queued “${track.title}” for download.`);
+      } else if (reused > 0) {
+        setActionMessage(`“${track.title}” is already available in your Yimzo library.`);
+      } else if (alreadyQueued > 0) {
+        setActionMessage(`“${track.title}” is already in the download queue.`);
+      } else {
+        setActionMessage(`The request for “${track.title}” was accepted.`);
+      }
       if (selectedType && selectedProvider && selectedId) {
         try {
           const refreshed = await getJson<CatalogueDetail>(
