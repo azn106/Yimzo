@@ -19,7 +19,7 @@ async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
 }
 
 function isAvailable(track: CatalogueTrack): boolean {
-  return Boolean(track.localSongId) || ['ready_for_playback', 'available_locally', 'added_to_library'].includes(track.state);
+  return Boolean(track.localSongId) || ['ready_for_playback', 'available_locally'].includes(track.state);
 }
 
 export default function SongsPage() {
