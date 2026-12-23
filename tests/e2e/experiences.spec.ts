@@ -781,3 +781,42 @@ test('Yimzo album detail loads from the API on direct links and refresh', async 
   await expect(page.getByRole('heading', { name: 'OK Computer', exact: true })).toBeVisible();
   expect(detailRequests).toBeGreaterThanOrEqual(2);
 });
+
+
+test('Yimzo Songs page loads the external chart and wires download and favourites', async ({ page }) => {
+  await mockCore(page, 'yimzo');
+  let downloadPayload: Record<string, unknown> | null = null;
+  let favoriteMethod = '';
+  await page.route('**/api/playlists', async route => route.fulfill({
+    status: 200, contentType: 'application/json', body: JSON.stringify({ playlists: [{ id: 41, name: 'Road Trip', canEdit: true }] }),
+  }));
+  await page.route('**/api/favorites/external', async route => {
+    favoriteMethod = route.request().method();
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true }) });
+  });
+  await page.route('**/api/library/download-collection', async route => {
+    downloadPayload = route.request().postDataJSON() as Record<string, unknown>;
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ queuedCount: 1, tracks: [] }) });
+  });
+
+  await page.goto('/songs');
+  await expect(page.locator('main[data-page="songs"]')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Songs', exact: true })).toBeVisible();
+  await expect(page.getByText('Demo Track', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Download Demo Track' })).toBeVisible();
+  await page.getByRole('button', { name: 'Download Demo Track' }).click();
+  await expect.poll(() => downloadPayload).not.toBeNull();
+  expect(downloadPayload?.collectionType).toBe('song');
+  expect(downloadPayload?.externalId).toBe('demo-track');
+
+  await page.getByRole('button', { name: 'More options for Demo Track' }).click();
+  await page.getByRole('menuitem', { name: 'Add/remove favourite' }).click();
+  await expect.poll(() => favoriteMethod).toBe('PUT');
+  await page.getByRole('button', { name: 'More options for Demo Track' }).click();
+  await page.getByRole('menuitem', { name: 'Road Trip' }).click();
+  await expect.poll(() => downloadPayload).not.toBeNull();
+  expect(downloadPayload?.targetPlaylistId).toBe(41);
+
+  await page.getByRole('button', { name: /Not on server/ }).click();
+  await expect(page.getByText('Demo Track', { exact: true })).toBeVisible();
+});
