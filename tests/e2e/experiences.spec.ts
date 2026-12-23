@@ -821,19 +821,3 @@ test('Yimzo Songs page loads the external chart and wires download and favourite
   await expect(page.getByText('Demo Track', { exact: true })).toBeVisible();
 });
 
-test('Yimzo Songs page renders trending catalogue tracks and queues downloads', async ({ page }) => {
-  await mockCore(page, 'yimzo');
-  let downloadPayload: Record<string, unknown> | null = null;
-  await page.route('**/api/library/download-collection', async route => {
-    downloadPayload = route.request().postDataJSON() as Record<string, unknown>;
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ queuedCount: 1, tracks: [] }) });
-  });
-  await page.goto('/songs');
-  await expect(page.locator('main[data-page="songs"]')).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Top Songs' })).toBeVisible();
-  await expect(page.getByText('Demo Track', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Download Demo Track' }).click();
-  await expect.poll(() => downloadPayload).not.toBeNull();
-  expect(downloadPayload?.collectionType).toBe('song');
-  expect(downloadPayload?.externalId).toBe('demo-track');
-});
