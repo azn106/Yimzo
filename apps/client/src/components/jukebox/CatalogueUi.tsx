@@ -54,8 +54,12 @@ export function CatalogueGrid({ items, kind, onOpen, ranked = false }: {
     {items.map((item, index) => <CatalogueArtworkCard key={item.id} item={item} kind={kind} rank={ranked ? index + 1 : undefined} onOpen={() => onOpen(item)} />)}
   </div>;
 }
-export function CatalogueTrackRows({ tracks, onOpen }: {
-  tracks: CatalogueTrack[]; onOpen?: (track: CatalogueTrack) => void;
+export function CatalogueTrackRows({ tracks, onOpen, onPlay, onDownload, downloadingTrackId }: {
+  tracks: CatalogueTrack[];
+  onOpen?: (track: CatalogueTrack) => void;
+  onPlay?: (track: CatalogueTrack) => void;
+  onDownload?: (track: CatalogueTrack) => void;
+  downloadingTrackId?: string;
 }) {
   if (!tracks.length) return <p className="py-6 text-sm text-zinc-500">No tracks found.</p>;
   return <div className="divide-y divide-white/[0.055]">
@@ -70,8 +74,8 @@ export function CatalogueTrackRows({ tracks, onOpen }: {
         </button>
         {track.state && <span className={`hidden rounded-full border px-2 py-1 text-[9px] sm:inline-flex ${status.style}`}>{status.label}</span>}
         <span className="w-10 shrink-0 text-right text-xs tabular-nums text-zinc-600">{formatTrackDuration(track.duration)}</span>
-        <button type="button" disabled title="Playback will be connected in a later integration phase" aria-label={`Play ${track.title}`} className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-zinc-600 opacity-70"><Play className="h-3.5 w-3.5" /></button>
-        <button type="button" disabled title="Downloads will be connected in a later integration phase" aria-label={`Download ${track.title}`} className="hidden h-8 w-8 shrink-0 place-items-center rounded-full text-zinc-600 opacity-70 sm:grid"><Download className="h-3.5 w-3.5" /></button>
+        <button type="button" disabled={!track.localSongId || !onPlay} onClick={() => onPlay?.(track)} title={track.localSongId ? 'Play from your Yimzo library' : 'Download this track to the server before playing'} aria-label={`Play ${track.title}`} className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-zinc-400 transition hover:bg-white/[0.07] hover:text-white disabled:cursor-not-allowed disabled:text-zinc-700"><Play className="h-3.5 w-3.5" /></button>
+        <button type="button" disabled={!onDownload || downloadingTrackId === track.id || ['ready_for_playback', 'available_locally', 'processing', 'download_queued', 'downloading'].includes(track.state)} onClick={() => onDownload?.(track)} title={downloadingTrackId === track.id ? 'Adding to download queue' : 'Download to your Yimzo server'} aria-label={`Download ${track.title}`} className="hidden h-8 w-8 shrink-0 place-items-center rounded-full text-zinc-400 transition hover:bg-white/[0.07] hover:text-white disabled:cursor-not-allowed disabled:text-zinc-700 sm:grid"><Download className={`h-3.5 w-3.5 ${downloadingTrackId === track.id ? 'animate-pulse' : ''}`} /></button>
       </div>;
     })}
   </div>;
