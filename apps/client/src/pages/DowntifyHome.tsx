@@ -27,6 +27,7 @@ type LibrarySummary = {
   totalPlaylists: number;
   totalFileSizeBytes: number;
   totalFavorites: number;
+  recentAlbums: AlbumDto[];
 };
 
 type AlbumDto = {
@@ -210,7 +211,6 @@ export default function DowntifyHome() {
     setLoadError('');
     const results = await Promise.allSettled([
       fetchJson<LibrarySummary>('/api/library/summary', signal),
-      fetchJson<{ albums: AlbumDto[] }>('/api/albums?sort=recent&limit=6', signal),
       fetchJson<{ playlists: PlaylistDto[] }>('/api/playlists', signal),
       fetchJson<{ items: SongDto[] }>('/api/songs?favoritesOnly=true&limit=6&sort=recent&order=desc', signal),
       fetchJson<{ items: ListenEventDto[] }>('/api/stats/listens?limit=6', signal),
@@ -219,11 +219,11 @@ export default function DowntifyHome() {
     if (signal?.aborted) return;
 
     const failures: string[] = [];
-    const [summaryResult, albumsResult, playlistsResult, favoritesResult, recentResult, jobsResult] = results;
-    if (summaryResult.status === 'fulfilled') setSummary(summaryResult.value);
-    else failures.push('library summary');
-    if (albumsResult.status === 'fulfilled') setAlbums(albumsResult.value.albums);
-    else failures.push('recent albums');
+    const [summaryResult, playlistsResult, favoritesResult, recentResult, jobsResult] = results;
+    if (summaryResult.status === 'fulfilled') {
+      setSummary(summaryResult.value);
+      setAlbums(summaryResult.value.recentAlbums ?? []);
+    } else failures.push('library summary');
     if (playlistsResult.status === 'fulfilled') {
       setPlaylists([...playlistsResult.value.playlists].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)));
     } else failures.push('playlists');
@@ -234,7 +234,7 @@ export default function DowntifyHome() {
     if (jobsResult.status === 'fulfilled') setJobs(jobsResult.value.jobs);
     else failures.push('downloads');
 
-    setLoadError(failures.length === 6
+    setLoadError(failures.length === 5
       ? 'Home data could not be loaded. Check your connection and try again.'
       : failures.length > 0
         ? 'Some Home data could not be loaded: ' + failures.join(', ') + '.'
