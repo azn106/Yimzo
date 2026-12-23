@@ -52,12 +52,16 @@ export default function SearchPage() {
   const [results, setResults] = useState<SearchPayload | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [playlists, setPlaylists] = useState<Array<{ id: number; name: string; canEdit?: boolean }>>([]);
+  const [externalFavoriteKeys, setExternalFavoriteKeys] = useState<Set<string>>(() => new Set());
+  const [downloadingTrackId, setDownloadingTrackId] = useState<string>();
 
   useEffect(() => { setTerm(query); setFilter('all'); }, [query]);
   useEffect(() => {
     const value = query.trim();
     if (!value) { setResults(null); setLoading(false); setError(''); return; }
     const controller = new AbortController();
+    setResults(null);
     setLoading(true); setError('');
     const timer = window.setTimeout(() => {
       const params = new URLSearchParams({ q: value });
@@ -92,7 +96,45 @@ export default function SearchPage() {
       hasArtwork: Boolean(track.artworkUrl),
     });
   }, [playSong]);
-  const downloadTrack = useCallback(async (track: CatalogueTrack) => {
+  useEffect(() => {
+    const controller = new AbortController();
+    void Promise.all([
+      getJson<{ playlists?: Array<{ id: number; name: string; canEdit?: boolean }> }>('/api/playlists', controller.signal),
+      getJson<{ favorites?: Array<{ provider: string; externalId: string }> }>('/api/favorites/external', controller.signal),
+    ]).then(([playlistData, favoriteData]) => {
+      if (controller.signal.aborted) return;
+      setPlaylists((playlistData.playlists ?? []).filter(item => item.canEdit !== false));
+      setExternalFavoriteKeys(new Set((favoriteData.favorites ?? []).map(item => `${item.provider}:${item.externalId}`)));
+    }).catch(cause => {
+      if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Could not load search actions.');
+    });
+    return () => controller.abort();
+  }, []);
+
+  const toggleFavorite = useCallback(async (track: CatalogueTrack) => {
+    const key = `${track.provider}:${track.externalId}`;
+    const isFavorite = externalFavoriteKeys.has(key);
+    const response = await fetch(isFavorite
+      ? `/api/favorites/external/${encodeURIComponent(track.provider)}/${encodeURIComponent(track.externalId)}`
+      : '/api/favorites/external', {
+      method: isFavorite ? 'DELETE' : 'PUT', credentials: 'include',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      ...(isFavorite ? {} : { body: JSON.stringify({
+        provider: track.provider, externalId: track.externalId, title: track.title,
+        artist: track.artist || track.subtitle || 'Unknown Artist', album: track.album,
+        artworkUrl: track.artworkUrl, duration: track.duration ?? 0, externalUrl: track.externalUrl,
+      }) }),
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(payload?.message || payload?.error || `Favourite update failed (HTTP ${response.status})`);
+    setExternalFavoriteKeys(previous => {
+      const next = new Set(previous);
+      if (isFavorite) next.delete(key); else next.add(key);
+      return next;
+    });
+  }, [externalFavoriteKeys]);
+
+  const downloadTrack = useCallback(async (track: CatalogueTrack, targetPlaylistId?: number) => {
     const artist = track.artist || track.subtitle || 'Unknown Artist';
     const response = await fetch('/api/library/download-collection', {
       method: 'POST', credentials: 'include',
@@ -100,6 +142,7 @@ export default function SearchPage() {
       body: JSON.stringify({
         collectionType: 'song', provider: track.provider, externalId: track.externalId,
         title: track.title, artist, artworkUrl: track.artworkUrl,
+        ...(targetPlaylistId ? { targetPlaylistId } : {}),
         tracks: [{ provider: track.provider, externalId: track.externalId, title: track.title,
           artist, album: track.album, artworkUrl: track.artworkUrl, duration: track.duration ?? 0,
           trackNumber: track.trackNumber, discNumber: track.discNumber, releaseYear: track.releaseYear,
@@ -109,6 +152,16 @@ export default function SearchPage() {
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(payload?.message || payload?.error || `Download request failed (HTTP ${response.status})`);
   }, []);
+  const addTrackToPlaylist = useCallback(async (track: CatalogueTrack, playlistId: number) => {
+    setDownloadingTrackId(track.id);
+    try {
+      await downloadTrack(track, playlistId);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not add track to playlist.');
+    } finally {
+      setDownloadingTrackId(undefined);
+    }
+  }, [downloadTrack]);
 
   const songs = results?.catalogueSongs ?? [];
   const albums = results?.catalogueAlbums ?? [];
@@ -130,8 +183,9 @@ export default function SearchPage() {
       <header className="flex flex-col gap-4"><div><p className="text-[10px] font-bold uppercase tracking-[.18em] text-[var(--yimzo-accent)]">Search results</p><h1 className="mt-1 break-words text-2xl font-bold tracking-tight text-white sm:text-3xl">Results for “{query}”</h1><p className="mt-1 text-sm text-zinc-500">Live results from the Yimzo discovery catalogue.</p></div><SearchBox value={term} onChange={setTerm} onSubmit={submit} compact/><div className="flex gap-2 overflow-x-auto border-b border-white/[0.08] pb-3" role="group" aria-label="Filter results">{filters.map(item => <button key={item.id} type="button" aria-pressed={filter === item.id} onClick={() => setFilter(item.id)} className={`shrink-0 rounded-full px-4 py-2 text-xs font-semibold ${filter === item.id ? 'bg-[var(--yimzo-accent)] text-black' : 'bg-white/[0.055] text-zinc-400 hover:bg-white/[0.09] hover:text-white'}`}>{item.label}</button>)}</div></header>
       {error && <div role="alert" className="flex items-start gap-3 rounded-xl border border-rose-400/20 bg-rose-400/[0.06] p-4 text-sm text-rose-200"><AlertCircle size={17}/>{error}</div>}
       {loading && <p role="status" className="text-xs text-zinc-500">Searching catalogue…</p>}
+      {results?.providerWarnings?.length ? <p className="text-xs text-amber-200/80">{results.providerWarnings.join(' ')}</p> : null}
       {!loading && !error && !hasResults && <div className="rounded-2xl border border-dashed border-white/10 bg-white/[0.015] px-6 py-12 text-center"><Music2 className="mx-auto h-7 w-7 text-zinc-600"/><p className="mt-3 text-sm font-semibold text-zinc-300">No results found</p><p className="mt-1 text-xs text-zinc-500">Try another title, artist or album.</p></div>}
-      {(filter === 'all' || filter === 'song') && songs.length > 0 && <section className="flex flex-col gap-3"><div><h2 className="text-xl font-semibold text-white">Songs</h2><p className="mt-1 text-xs text-zinc-500">{songs.length} matching tracks</p></div><div className="rounded-2xl border border-white/[0.07] bg-[#141619]/70 p-2"><CatalogueTrackRows tracks={songs} onPlay={playTrack} onDownload={track => { void downloadTrack(track).catch(cause => setError(cause instanceof Error ? cause.message : 'Download failed.')); }}/></div></section>}
+      {(filter === 'all' || filter === 'song') && songs.length > 0 && <section className="flex flex-col gap-3"><div><h2 className="text-xl font-semibold text-white">Songs</h2><p className="mt-1 text-xs text-zinc-500">{songs.length} matching tracks</p></div><div className="rounded-2xl border border-white/[0.07] bg-[#141619]/70 p-2"><CatalogueTrackRows tracks={songs} onPlay={playTrack} onDownload={track => { setDownloadingTrackId(track.id); void downloadTrack(track).catch(cause => setError(cause instanceof Error ? cause.message : 'Download failed.')).finally(() => setDownloadingTrackId(undefined)); }} downloadingTrackId={downloadingTrackId} onToggleFavorite={track => { void toggleFavorite(track).catch(cause => setError(cause instanceof Error ? cause.message : 'Favourite update failed.')); }} playlists={playlists} onAddToPlaylist={(track, playlistId) => { void addTrackToPlaylist(track, playlistId); }}/></div></section>}
       {(filter === 'all' || filter === 'album') && albums.length > 0 && <section className="flex flex-col gap-3"><h2 className="text-xl font-semibold text-white">Albums</h2><div className="grid grid-cols-2 gap-5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 2xl:grid-cols-6">{albums.map(item => <CatalogueArtworkCard key={item.id} item={item} kind="album" onOpen={() => openItem(item)}/>)}</div></section>}
       {(filter === 'all' || filter === 'artist') && artists.length > 0 && <section className="flex flex-col gap-3"><h2 className="text-xl font-semibold text-white">Artists</h2><div className="grid grid-cols-2 gap-5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 2xl:grid-cols-6">{artists.map(item => <CatalogueArtworkCard key={item.id} item={item} kind="artist" onOpen={() => openItem(item)}/>)}</div></section>}
       {(filter === 'all' || filter === 'playlist') && playlists.length > 0 && <section className="flex flex-col gap-3"><h2 className="text-xl font-semibold text-white">Playlists</h2><div className="grid grid-cols-2 gap-5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 2xl:grid-cols-6">{playlists.map(item => <CatalogueArtworkCard key={item.id} item={item} kind="playlist" onOpen={() => openItem(item)}/>)}</div></section>}
