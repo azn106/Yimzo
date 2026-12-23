@@ -345,8 +345,9 @@ test('Yimzo Discover connects local playback and external track downloads', asyn
   await page.goto('/discover?type=artist&provider=deezer&id=artist-42');
   await expect(page.getByRole('heading', { name: 'Discover Test Artist', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Play Local Test Song' })).toBeEnabled();
-  await expect(page.getByRole('button', { name: 'Play External Test Song' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Play External Test Song' })).toHaveCount(0);
   const download = page.getByRole('button', { name: 'Download External Test Song' });
+  await expect(page.getByRole('button', { name: 'More options for External Test Song' })).toBeVisible();
   await expect(download).toBeEnabled();
   await download.click();
   await expect(page.getByRole('status').filter({ hasText: 'Queued “External Test Song” for download.' })).toBeVisible();
