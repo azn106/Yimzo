@@ -195,8 +195,25 @@ test('Yimzo playlist detail route renders the rebuilt playlist UI', async ({ pag
   await expect(page).toHaveURL(/\/playlist\/Weekend%20Mix$/);
 });
 
-test('Yimzo search page renders its discovery and results UI', async ({ page }) => {
+test('Yimzo search page fetches live catalogue results and filters them', async ({ page }) => {
   await mockCore(page, 'yimzo');
+  await page.route('**/api/discovery/search?**', async route => {
+    const url = new URL(route.request().url());
+    const type = url.searchParams.get('type');
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      catalogueSongs: type === 'album' ? [] : [{
+        id: 'deezer:song:radiohead-1', type: 'song', provider: 'deezer', externalId: 'radiohead-1',
+        title: 'No Surprises', subtitle: 'Radiohead', artist: 'Radiohead', album: 'OK Computer',
+        artworkUrl: null, duration: 229, state: 'catalogue_only', inLibrary: false,
+      }],
+      catalogueAlbums: type === 'song' ? [] : [{
+        id: 'deezer:album:ok-computer', type: 'album', provider: 'deezer', externalId: 'ok-computer',
+        title: 'OK Computer', subtitle: 'Radiohead', artist: 'Radiohead', artworkUrl: null,
+        state: 'catalogue_only', inLibrary: false,
+      }],
+      catalogueArtists: [], cataloguePlaylists: [],
+    }) });
+  });
   await page.goto('/search');
   await expect(page.locator('main[data-page="search"]')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Search', exact: true })).toBeVisible();
@@ -206,12 +223,11 @@ test('Yimzo search page renders its discovery and results UI', async ({ page }) 
   await page.getByRole('button', { name: 'Search', exact: true }).click();
   await expect(page).toHaveURL(url => url.pathname === '/search/Radiohead');
   await expect(page.getByRole('heading', { name: 'Results for “Radiohead”' })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Songs' })).toBeVisible();
-  await page.getByRole('group', { name: 'Filter results' }).getByRole('button', { name: /^Albums/ }).click();
-  await expect(page.getByRole('region', { name: 'Albums' })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Songs' })).not.toBeVisible();
+  await expect(page.getByText('No Surprises', { exact: true })).toBeVisible();
+  await page.getByRole('group', { name: 'Filter results' }).getByRole('button', { name: 'Albums', exact: true }).click();
+  await expect(page.getByText('OK Computer', { exact: true })).toBeVisible();
+  await expect(page.getByText('No Surprises', { exact: true })).not.toBeVisible();
 });
-
 test('Yimzo link page renders import preview and selection UI', async ({ page }) => {
   await mockCore(page, 'yimzo');
   await page.goto('/link');
