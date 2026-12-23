@@ -3610,6 +3610,71 @@ export class PgPipelineRepository implements PipelineRepositoryPort {
     }));
   }
 
+  async cancelDownloadTrackJob(trackJobId: string, userId?: number): Promise<boolean> {
+    return this.db.withTransaction(async (_tx, client) => {
+      const targetRes = await client.query<{
+        job_id: string;
+        job_status: DownloadJobRecord['status'];
+        track_status: DownloadTrackJobRecord['status'];
+      }>(
+        `SELECT dj.id AS job_id, dj.status AS job_status, dtj.status AS track_status
+         FROM download_jobs dj
+         INNER JOIN download_track_jobs dtj ON dtj.download_job_id = dj.id
+         WHERE dtj.id = $1 AND ($2::int IS NULL OR dj.user_id = $2)
+         FOR UPDATE OF dj, dtj`,
+        [trackJobId, userId ?? null],
+      );
+      const target = targetRes.rows[0];
+      if (!target || ['ready', 'failed', 'cancelled'].includes(target.job_status)) return false;
+      if (['ready', 'failed', 'cancelled'].includes(target.track_status)) return false;
+
+      const nextTrackStatus =
+        target.track_status === 'queued' ? 'cancelled' :
+        target.track_status === 'downloading' || target.track_status === 'processing' ? 'cancelling' :
+        target.track_status;
+      await client.query(
+        `UPDATE download_track_jobs SET status = $2, updated_at = NOW() WHERE id = $1`,
+        [trackJobId, nextTrackStatus],
+      );
+
+      const aggregateRes = await client.query<{
+        completed_tracks: number;
+        failed_tracks: number;
+        has_cancelling: boolean;
+        has_processing: boolean;
+        has_downloading: boolean;
+        has_queued: boolean;
+        has_cancelled: boolean;
+      }>(
+        `SELECT
+           COUNT(*) FILTER (WHERE status = 'ready')::int AS completed_tracks,
+           COUNT(*) FILTER (WHERE status = 'failed')::int AS failed_tracks,
+           COALESCE(BOOL_OR(status = 'cancelling'), FALSE) AS has_cancelling,
+           COALESCE(BOOL_OR(status = 'processing'), FALSE) AS has_processing,
+           COALESCE(BOOL_OR(status = 'downloading'), FALSE) AS has_downloading,
+           COALESCE(BOOL_OR(status = 'queued'), FALSE) AS has_queued,
+           COALESCE(BOOL_OR(status = 'cancelled'), FALSE) AS has_cancelled
+         FROM download_track_jobs WHERE download_job_id = $1`,
+        [target.job_id],
+      );
+      const aggregate = aggregateRes.rows[0];
+      const nextJobStatus =
+        aggregate.has_cancelling ? 'cancelling' :
+        aggregate.has_processing ? 'processing' :
+        aggregate.has_downloading ? 'downloading' :
+        aggregate.has_queued ? 'queued' :
+        aggregate.has_cancelled && aggregate.completed_tracks === 0 && aggregate.failed_tracks === 0 ? 'cancelled' :
+        aggregate.completed_tracks > 0 ? 'ready' : 'failed';
+      await client.query(
+        `UPDATE download_jobs
+         SET completed_tracks = $2, failed_tracks = $3, status = $4, updated_at = NOW()
+         WHERE id = $1`,
+        [target.job_id, aggregate.completed_tracks, aggregate.failed_tracks, nextJobStatus],
+      );
+      return true;
+    });
+  }
+
   async cancelDownloadJob(jobId: string): Promise<boolean> {
     return this.cancelDownloadJobInternal(jobId);
   }
