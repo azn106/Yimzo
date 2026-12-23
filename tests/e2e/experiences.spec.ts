@@ -208,6 +208,11 @@ test('Yimzo search page fetches live catalogue results and filters them', async 
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ favorites: [], ok: true }) });
   });
   let playlistDownload: Record<string, unknown> | null = null;
+  let removedLibraryEntry = false;
+  await page.route('**/api/library/entries/99', async route => {
+    if (route.request().method() === 'DELETE') removedLibraryEntry = true;
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, id: 99 }) });
+  });
   await page.route('**/api/library/download-collection', async route => {
     playlistDownload = route.request().postDataJSON() as Record<string, unknown>;
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ queuedCount: 1, tracks: [] }) });
@@ -219,7 +224,7 @@ test('Yimzo search page fetches live catalogue results and filters them', async 
       catalogueSongs: type === 'album' ? [] : [{
         id: 'deezer:song:radiohead-1', type: 'song', provider: 'deezer', externalId: 'radiohead-1',
         title: 'No Surprises', subtitle: 'Radiohead', artist: 'Radiohead', album: 'OK Computer',
-        artworkUrl: null, duration: 229, state: 'catalogue_only', inLibrary: false,
+        artworkUrl: null, duration: 229, state: 'added_to_library', inLibrary: true, libraryEntryId: 99,
       }],
       catalogueAlbums: type === 'song' ? [] : [{
         id: 'deezer:album:ok-computer', type: 'album', provider: 'deezer', externalId: 'ok-computer',
@@ -251,6 +256,10 @@ test('Yimzo search page fetches live catalogue results and filters them', async 
   await page.getByRole('menuitem', { name: 'Road Trip' }).click();
   await expect.poll(() => playlistDownload).not.toBeNull();
   expect(playlistDownload?.targetPlaylistId).toBe(42);
+  await page.getByRole('button', { name: 'More options for No Surprises' }).click();
+  await page.getByRole('menuitem', { name: 'Remove from library' }).click();
+  await expect.poll(() => removedLibraryEntry).toBe(true);
+  await expect(page.getByText('No Surprises', { exact: true })).not.toBeVisible();
 });
 test('Yimzo link page renders import preview and selection UI', async ({ page }) => {
   await mockCore(page, 'yimzo');
