@@ -15,6 +15,7 @@ import {
   Param,
   ParseIntPipe,
   Post,
+  Query,
   Req,
 } from '@nestjs/common';
 import type { Request } from 'express';
@@ -178,16 +179,20 @@ export class PipelineController {
     if (!found || (user.role !== 'admin' && found.job.userId !== user.sub)) {
       throw new NotFoundException('Queue item not found');
     }
-    if (found.tracks?.length > 1) {
+    const fullJob = await this.ctx.pipelineRepo.findDownloadJob(found.job.id);
+    if (!fullJob || (user.role !== 'admin' && fullJob.job.userId !== user.sub)) {
+      throw new NotFoundException('Queue item not found');
+    }
+    if (fullJob.tracks.length > 1) {
       throw new ConflictException('This item belongs to a multi-track download job; individual track cancellation is not yet supported');
     }
     const cancelled = user.role === 'admin'
-      ? await this.ctx.pipelineRepo.cancelDownloadJob(found.job.id)
+      ? await this.ctx.pipelineRepo.cancelDownloadJob(fullJob.job.id)
       : this.ctx.pipelineRepo.cancelDownloadJobForUser
-        ? await this.ctx.pipelineRepo.cancelDownloadJobForUser(found.job.id, user.sub)
+        ? await this.ctx.pipelineRepo.cancelDownloadJobForUser(fullJob.job.id, user.sub)
         : false;
     if (!cancelled) throw new ConflictException('Queue item is no longer cancellable');
-    const updated = await this.ctx.pipelineRepo.findDownloadJob(found.job.id);
+    const updated = await this.ctx.pipelineRepo.findDownloadJob(fullJob.job.id);
     await removeQueuedPipelineJobs(this.ctx, updated?.tracks.map((track) => track.id) ?? [trackId]);
     return { ok: true };
   }
