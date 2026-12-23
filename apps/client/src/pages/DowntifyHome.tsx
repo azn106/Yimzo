@@ -288,6 +288,33 @@ export default function DowntifyHome() {
     [jobs],
   );
 
+  useEffect(() => {
+    if (activeJobs.length === 0) return;
+    let disposed = false;
+    const refreshQueue = async () => {
+      try {
+        const queue = await fetchJson<CompatibleQueueEntry[]>('/api/queue');
+        if (disposed) return;
+        setJobs(queue.map((entry) => ({
+          id: entry.song.song_id,
+          query: [entry.song.title, entry.song.artist].filter(Boolean).join(' — '),
+          status: entry.status === 'done' ? 'completed' : entry.status === 'error' ? 'failed' : entry.status,
+          progress: entry.status === 'done' ? 100 : entry.progress,
+          errorMessage: entry.message || null,
+          createdAt: '',
+        })));
+      } catch {
+        // Keep the last successful progress snapshot; Home's main refresh
+        // already surfaces initial queue-load failures to the user.
+      }
+    };
+    const timer = window.setInterval(() => void refreshQueue(), 3000);
+    return () => {
+      disposed = true;
+      window.clearInterval(timer);
+    };
+  }, [activeJobs.length]);
+
   const favoriteEntries: HomeEntry[] = favorites.map((song) => ({
     id: song.id,
     title: song.title,
