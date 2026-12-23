@@ -166,34 +166,25 @@ export class PipelineController {
     return { paused: state.paused, counts: state.counts, bullmq: state.bullmq };
   }
 
-  /** Remove one queued track. Multi-track jobs are rejected rather than cancelling siblings. */
+  /** Remove one queue entry without cancelling its sibling tracks. */
   @Delete('queue/item')
   async removeCompatibleQueueItem(@Req() req: Request, @Query('song_id') songId: string) {
     const user = await requireUser(this.ctx, req);
     const trackId = String(songId ?? '').trim();
     if (!trackId) throw new BadRequestException('song_id is required');
-    if (!this.ctx.pipelineRepo.findDownloadTrackJob) {
-      throw new InternalServerErrorException('Track-level queue lookup is unavailable');
+    if (!this.ctx.pipelineRepo.findDownloadTrackJob || !this.ctx.pipelineRepo.cancelDownloadTrackJob) {
+      throw new InternalServerErrorException('Track-level queue cancellation is unavailable');
     }
     const found = await this.ctx.pipelineRepo.findDownloadTrackJob(trackId);
     if (!found || (user.role !== 'admin' && found.job.userId !== user.sub)) {
       throw new NotFoundException('Queue item not found');
     }
-    const fullJob = await this.ctx.pipelineRepo.findDownloadJob(found.job.id);
-    if (!fullJob || (user.role !== 'admin' && fullJob.job.userId !== user.sub)) {
-      throw new NotFoundException('Queue item not found');
-    }
-    if (fullJob.tracks.length > 1) {
-      throw new ConflictException('This item belongs to a multi-track download job; individual track cancellation is not yet supported');
-    }
-    const cancelled = user.role === 'admin'
-      ? await this.ctx.pipelineRepo.cancelDownloadJob(fullJob.job.id)
-      : this.ctx.pipelineRepo.cancelDownloadJobForUser
-        ? await this.ctx.pipelineRepo.cancelDownloadJobForUser(fullJob.job.id, user.sub)
-        : false;
+    const cancelled = await this.ctx.pipelineRepo.cancelDownloadTrackJob(
+      trackId,
+      user.role === 'admin' ? undefined : user.sub,
+    );
     if (!cancelled) throw new ConflictException('Queue item is no longer cancellable');
-    const updated = await this.ctx.pipelineRepo.findDownloadJob(fullJob.job.id);
-    await removeQueuedPipelineJobs(this.ctx, updated?.tracks.map((track) => track.id) ?? [trackId]);
+    await removeQueuedPipelineJobs(this.ctx, [trackId]);
     return { ok: true };
   }
 
