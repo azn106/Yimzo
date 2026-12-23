@@ -35,6 +35,7 @@ const ManagementLibrary = lazy(() => import('./pages/ManagementLibrary.tsx'));
 const DiscoveryCatalogue = lazy(() => import('./pages/DiscoveryCatalogue.tsx'));
 const ArtistDetailPage = lazy(() => import('./pages/ArtistDetailPage.tsx'));
 const AlbumDetailPage = lazy(() => import('./pages/AlbumDetailPage.tsx'));
+const SongsPage = lazy(() => import('./pages/Songs.tsx'));
 const Charts = lazy(() => import('./pages/Charts.tsx'));
 const Pipelines = lazy(() => import('./pages/Pipelines.tsx'));
 const Monitor = lazy(() => import('./pages/Monitor.tsx'));
@@ -240,6 +241,7 @@ export default function App() {
                     <Route path="storage" element={appExperience === 'yimzo' ? <StoragePage /> : <Navigate to="/" replace />} />
                     <Route path="trash" element={appExperience === 'yimzo' ? <TrashPage /> : <Navigate to="/" replace />} />
                     <Route path="maintenance" element={appExperience === 'yimzo' ? <MaintenancePage /> : <Navigate to="/" replace />} />
+                    <Route path="songs" element={appExperience === 'yimzo' ? <SongsPage /> : <Navigate to="/" replace />} />
                     <Route path="charts/:tab?" element={appExperience === 'yimzo' ? <Charts /> : <Navigate to="/" replace />} />
                     <Route path="users" element={appExperience === 'yimzo' ? <Users /> : <Navigate to="/" replace />} />
                     
