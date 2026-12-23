@@ -34,6 +34,7 @@ const ManagementDashboard = lazy(() => import('./pages/ManagementDashboard.tsx')
 const ManagementLibrary = lazy(() => import('./pages/ManagementLibrary.tsx'));
 const DiscoveryCatalogue = lazy(() => import('./pages/DiscoveryCatalogue.tsx'));
 const ArtistDetailPage = lazy(() => import('./pages/ArtistDetailPage.tsx'));
+const AlbumDetailPage = lazy(() => import('./pages/AlbumDetailPage.tsx'));
 const Charts = lazy(() => import('./pages/Charts.tsx'));
 const Pipelines = lazy(() => import('./pages/Pipelines.tsx'));
 const Monitor = lazy(() => import('./pages/Monitor.tsx'));
@@ -215,7 +216,7 @@ export default function App() {
                     <Route path="artist/:id" element={appExperience === 'yimly' ? <Library /> : appExperience === 'yimzo' ? <ArtistDetailPage /> : <Navigate to="/" replace />} />
                     <Route path="artist/:provider/:externalId" element={appExperience === 'yimly' ? <Library /> : appExperience === 'yimzo' ? <ArtistDetailPage /> : <Navigate to="/" replace />} />
                     <Route path="album/:id" element={appExperience === 'yimly' ? <Library /> : <Navigate to="/" replace />} />
-                    <Route path="album/:provider/:externalId" element={appExperience === 'yimly' ? <Library /> : <Navigate to="/" replace />} />
+                    <Route path="album/:provider/:externalId" element={appExperience === 'yimzo' ? <AlbumDetailPage /> : appExperience === 'yimly' ? <Library /> : <Navigate to="/" replace />} />
                     <Route path="playlist/:id" element={appExperience === 'yimzo' ? <PlaylistDetailPage /> : <Navigate to="/" replace />} />
                     <Route path="playlist/:provider/:externalId" element={appExperience === 'yimzo' ? <PlaylistDetailPage /> : <Navigate to="/" replace />} />
                     <Route path="song/:id" element={appExperience === 'yimly' ? <Library /> : <Navigate to="/" replace />} />

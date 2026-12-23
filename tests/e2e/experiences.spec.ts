@@ -751,3 +751,33 @@ test('Yimzo keyboard shortcuts match the Downtify dialog', async ({ page }) => {
   await page.keyboard.press('?');
   await expect(dialog).toBeVisible();
 });
+
+
+test('Yimzo album detail loads from the API on direct links and refresh', async ({ page }) => {
+  await mockCore(page, 'yimzo');
+  let detailRequests = 0;
+  let downloadPayload: Record<string, unknown> | null = null;
+  await page.route('**/api/discovery/albums/deezer/album-1', async route => {
+    detailRequests += 1;
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      entity: { id: 'deezer:album:album-1', type: 'album', provider: 'deezer', externalId: 'album-1', title: 'OK Computer', subtitle: 'Radiohead', artist: 'Radiohead', artworkUrl: null, releaseYear: 1997, trackCount: 1, state: 'catalogue_only', inLibrary: false },
+      tracks: [{ id: 'deezer:song:track-1', type: 'song', provider: 'deezer', externalId: 'track-1', title: 'Airbag', subtitle: 'Radiohead', artist: 'Radiohead', album: 'OK Computer', artworkUrl: null, duration: 284, trackNumber: 1, state: 'catalogue_only', inLibrary: false }],
+      providerWarnings: [],
+    }) });
+  });
+  await page.route('**/api/library/download-collection', async route => {
+    downloadPayload = route.request().postDataJSON() as Record<string, unknown>;
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ queuedCount: 1, tracks: [] }) });
+  });
+  await page.goto('/album/deezer/album-1');
+  await expect(page.locator('main[data-page="album"]')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'OK Computer', exact: true })).toBeVisible();
+  await expect(page.getByText('Airbag', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Download Airbag' }).click();
+  await expect.poll(() => downloadPayload).not.toBeNull();
+  expect(downloadPayload?.collectionType).toBe('song');
+  expect(downloadPayload?.externalId).toBe('track-1');
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'OK Computer', exact: true })).toBeVisible();
+  expect(detailRequests).toBeGreaterThanOrEqual(2);
+});
