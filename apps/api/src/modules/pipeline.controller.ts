@@ -172,14 +172,17 @@ export class PipelineController {
     const user = await requireUser(this.ctx, req);
     const trackId = String(songId ?? '').trim();
     if (!trackId) throw new BadRequestException('song_id is required');
-    if (!this.ctx.pipelineRepo.findDownloadTrackJob || !this.ctx.pipelineRepo.cancelDownloadTrackJob) {
+    const findTrack = this.ctx.pipelineRepo.findDownloadTrackJob;
+    const cancelTrack = this.ctx.pipelineRepo.cancelDownloadTrackJob;
+    if (!findTrack || !cancelTrack) {
       throw new InternalServerErrorException('Track-level queue cancellation is unavailable');
     }
-    const found = await this.ctx.pipelineRepo.findDownloadTrackJob(trackId);
+    const found = await findTrack.call(this.ctx.pipelineRepo, trackId);
     if (!found || (user.role !== 'admin' && found.job.userId !== user.sub)) {
       throw new NotFoundException('Queue item not found');
     }
-    const cancelled = await this.ctx.pipelineRepo.cancelDownloadTrackJob(
+    const cancelled = await cancelTrack.call(
+      this.ctx.pipelineRepo,
       trackId,
       user.role === 'admin' ? undefined : user.sub,
     );
