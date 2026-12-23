@@ -124,7 +124,7 @@ export default function ArtistDetailPage() {
     {error && <p role="alert" className="mx-4 rounded-lg border border-rose-400/20 bg-rose-400/5 px-3 py-2 text-sm text-rose-200 sm:mx-6 lg:mx-10">{error}</p>}
     <section className="flex flex-col gap-5 px-4 sm:px-6 lg:px-10">
       <nav aria-label="Artist sections" className="flex gap-2 overflow-x-auto border-b border-white/[0.08]">
-        {(['tracks', 'albums', 'related', 'bio'] as const).map(value => <button key={value} type="button" aria-pressed={tab === value} onClick={() => setTab(value)} className={`shrink-0 border-b-2 px-4 py-3 text-sm font-semibold capitalize ${tab === value ? 'border-[var(--yimzo-accent)] text-white' : 'border-transparent text-zinc-500 hover:text-white'}`}>{value === 'bio' ? 'Biography' : value}</button>)}
+        {(['tracks', 'albums', 'related', 'bio'] as const).map(value => <button key={value} type="button" aria-pressed={tab === value} onClick={() => setTab(value)} className={`shrink-0 border-b-2 px-4 py-3 text-sm font-semibold capitalize ${tab === value ? 'border-[var(--yimzo-accent)] text-white' : 'border-transparent text-zinc-500 hover:text-white'}`}>{value === 'bio' ? 'Biography' : value.charAt(0).toUpperCase() + value.slice(1)}</button>)}
       </nav>
       {tab === 'tracks' && <CatalogueTrackRows tracks={tracks} onPlay={playTrack} onDownload={downloadTrack} downloadingTrackId={downloadingId} />}
       {tab === 'albums' && <CatalogueGrid items={albums} kind="album" onOpen={album => navigate(`/discover?type=album&provider=${encodeURIComponent(album.provider)}&id=${encodeURIComponent(album.externalId)}`)} />}
