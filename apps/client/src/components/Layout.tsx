@@ -543,7 +543,7 @@ function NavigationSections({
             <NavItem to="/songs" icon={<Music className={iconSize} />} label="Songs" onNavigate={onNavigate} experience={experience} />
             <NavItem to="/library?tab=albums" icon={<Disc className={iconSize} />} label="Albums" onNavigate={onNavigate} experience={experience} />
             <NavItem to="/library?tab=artists" icon={<Mic className={iconSize} />} label="Artists" onNavigate={onNavigate} experience={experience} />
-            <NavItem to="/playlists" icon={<ListMusic className={iconSize} />} label="Playlists" onNavigate={onNavigate} experience={experience} />
+            <NavItem to="/library?tab=playlists" icon={<ListMusic className={iconSize} />} label="Playlists" onNavigate={onNavigate} experience={experience} />
           </div>
         )}
       </div>
