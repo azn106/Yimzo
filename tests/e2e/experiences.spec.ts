@@ -333,9 +333,24 @@ test('Yimzo Discover connects local playback and external track downloads', asyn
   await page.route('**/api/discovery/artists/deezer/artist-42', async route => {
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(detail) });
   });
-  let downloadBody: Record<string, unknown> | null = null;
+  const downloadBodies: Array<Record<string, unknown>> = [];
+  let favoriteBody: Record<string, unknown> | null = null;
+  await page.route('**/api/catalog/playlists', async route => {
+    await route.fulfill({
+      status: 200, contentType: 'application/json',
+      body: JSON.stringify({ playlists: [{ id: 7, name: 'Discover Test Playlist', canEdit: true }] }),
+    });
+  });
+  await page.route('**/api/catalog/favorites/external', async route => {
+    if (route.request().method() === 'GET') {
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ favorites: [] }) });
+      return;
+    }
+    favoriteBody = route.request().postDataJSON();
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true }) });
+  });
   await page.route('**/api/library/download-collection', async route => {
-    downloadBody = route.request().postDataJSON();
+    downloadBodies.push(route.request().postDataJSON());
     await route.fulfill({
       status: 200, contentType: 'application/json',
       body: JSON.stringify({ queuedCount: 1, reusedLocalSongIds: [], tracks: [{ title: "External Test Song", artist: "Discover Test Artist", action: "queued" }] }),
@@ -347,11 +362,29 @@ test('Yimzo Discover connects local playback and external track downloads', asyn
   await expect(page.getByRole('button', { name: 'Play Local Test Song' })).toBeEnabled();
   await expect(page.getByRole('button', { name: 'Play External Test Song' })).toHaveCount(0);
   const download = page.getByRole('button', { name: 'Download External Test Song' });
-  await expect(page.getByRole('button', { name: 'More options for External Test Song' })).toBeVisible();
+  const moreOptions = page.getByRole('button', { name: 'More options for External Test Song' });
+  await expect(moreOptions).toBeVisible();
+  await moreOptions.click();
+  await page.getByRole('menuitem', { name: 'Add/remove favourite' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Added “External Test Song” to favourites.' })).toBeVisible();
+  expect(favoriteBody).toMatchObject({
+    provider: 'deezer', externalId: 'external-99', title: 'External Test Song',
+    artist: 'Discover Test Artist',
+  });
+
+  await moreOptions.click();
+  await page.getByRole('menuitem', { name: 'Discover Test Playlist' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Queued “External Test Song” for “Discover Test Playlist”.' })).toBeVisible();
+  expect(downloadBodies[0]).toMatchObject({
+    collectionType: 'song', provider: 'deezer', externalId: 'external-99',
+    targetPlaylistId: 7,
+    tracks: [{ externalId: 'external-99', title: 'External Test Song', artist: 'Discover Test Artist' }],
+  });
+
   await expect(download).toBeEnabled();
   await download.click();
   await expect(page.getByRole('status').filter({ hasText: 'Queued “External Test Song” for download.' })).toBeVisible();
-  expect(downloadBody).toMatchObject({
+  expect(downloadBodies[1]).toMatchObject({
     collectionType: 'song',
     provider: 'deezer',
     externalId: 'external-99',
