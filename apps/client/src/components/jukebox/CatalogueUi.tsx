@@ -1,4 +1,4 @@
-import { Download, Heart, MoreHorizontal, Music2, Play } from 'lucide-react';
+import { Download, Heart, MoreHorizontal, Music2, Play, Trash2 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import SafeArtwork from './SafeArtwork';
 import type { DiscoveryItemDto } from '../../types/catalogue';
@@ -54,7 +54,7 @@ export function CatalogueGrid({ items, kind, onOpen, ranked = false }: {
     {items.map((item, index) => <CatalogueArtworkCard key={item.id} item={item} kind={kind} rank={ranked ? index + 1 : undefined} onOpen={() => onOpen(item)} />)}
   </div>;
 }
-export function CatalogueTrackRows({ tracks, onOpen, onPlay, onDownload, downloadingTrackId, onToggleFavorite, playlists, onAddToPlaylist }: {
+export function CatalogueTrackRows({ tracks, onOpen, onPlay, onDownload, downloadingTrackId, onToggleFavorite, playlists, onAddToPlaylist, onRemoveFromLibrary }: {
   tracks: CatalogueTrack[];
   onOpen?: (track: CatalogueTrack) => void;
   onPlay?: (track: CatalogueTrack) => void;
@@ -63,6 +63,7 @@ export function CatalogueTrackRows({ tracks, onOpen, onPlay, onDownload, downloa
   onToggleFavorite?: (track: CatalogueTrack) => void;
   playlists?: Array<{ id: number; name: string; canEdit?: boolean }>;
   onAddToPlaylist?: (track: CatalogueTrack, playlistId: number) => void;
+  onRemoveFromLibrary?: (track: CatalogueTrack) => void;
 }) {
   if (!tracks.length) return <p className="py-6 text-sm text-zinc-500">No tracks found.</p>;
   return <div className="divide-y divide-white/[0.055]">
@@ -90,6 +91,10 @@ export function CatalogueTrackRows({ tracks, onOpen, onPlay, onDownload, downloa
             <p className="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">Add to playlist</p>
             {playlists?.filter((playlist) => playlist.canEdit !== false).map((playlist) => <button key={playlist.id} type="button" role="menuitem" onClick={(event) => { onAddToPlaylist?.(track, playlist.id); const details = event.currentTarget.closest('details'); if (details) details.open = false; }} className="block w-full truncate rounded-lg px-3 py-2 text-left text-xs text-zinc-200 hover:bg-white/[0.07]">{playlist.name}</button>)}
             {(!playlists || playlists.filter((playlist) => playlist.canEdit !== false).length === 0) && <p className="px-3 py-2 text-xs text-zinc-500">No editable playlists</p>}
+            {track.libraryEntryId != null && onRemoveFromLibrary && <>
+              <div className="my-1 border-t border-white/[0.07]" />
+              <button type="button" role="menuitem" onClick={(event) => { onRemoveFromLibrary(track); const details = event.currentTarget.closest('details'); if (details) details.open = false; }} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium text-rose-300 hover:bg-rose-400/[0.08]"><Trash2 className="h-3.5 w-3.5" /> Remove from library</button>
+            </>}
           </div>
         </details>
       </div>;
