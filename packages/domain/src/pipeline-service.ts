@@ -98,6 +98,7 @@ export interface PipelineRepositoryPort {
   listMissingDownloadTracks?(userId?: number): Promise<Array<{ job: DownloadJobRecord; track: DownloadTrackJobRecord }>>;
   cancelDownloadJob(jobId: string): Promise<boolean>;
   cancelDownloadJobForUser?(jobId: string, userId: number): Promise<boolean>;
+  cancelDownloadTrackJob?(trackJobId: string, userId?: number): Promise<boolean>;
   finalizeCancelledDownloadTrack(trackJobId: string): Promise<void>;
   deleteDownloadJobArtifacts(jobId: string): Promise<void>;
   clearTerminalDownloadHistory(): Promise<number>;
