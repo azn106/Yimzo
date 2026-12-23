@@ -36,7 +36,7 @@ export default function ArtistDetailPage() {
         let provider = routeProvider || searchParams.get('provider') || '';
         let externalId = routeExternalId || searchParams.get('id') || '';
         if (!provider || !externalId) {
-          const name = decodeURIComponent(legacyId || searchParams.get('name') || '').trim();
+          const name = (legacyId || searchParams.get('name') || '').trim();
           if (!name) throw new Error('Artist details are missing from this link.');
           const results = await getJson<SearchResponse>(`/api/discovery/search?q=${encodeURIComponent(name)}&type=artist`, controller.signal);
           const match = results.catalogueArtists?.[0];
@@ -127,7 +127,7 @@ export default function ArtistDetailPage() {
         {(['tracks', 'albums', 'related', 'bio'] as const).map(value => <button key={value} type="button" aria-pressed={tab === value} onClick={() => setTab(value)} className={`shrink-0 border-b-2 px-4 py-3 text-sm font-semibold capitalize ${tab === value ? 'border-[var(--yimzo-accent)] text-white' : 'border-transparent text-zinc-500 hover:text-white'}`}>{value === 'bio' ? 'Biography' : value}</button>)}
       </nav>
       {tab === 'tracks' && <CatalogueTrackRows tracks={tracks} onPlay={playTrack} onDownload={downloadTrack} downloadingTrackId={downloadingId} />}
-      {tab === 'albums' && <CatalogueGrid items={albums} kind="album" onOpen={album => navigate(`/album/${encodeURIComponent(album.provider)}/${encodeURIComponent(album.externalId)}`)} />}
+      {tab === 'albums' && <CatalogueGrid items={albums} kind="album" onOpen={album => navigate(`/discover?type=album&provider=${encodeURIComponent(album.provider)}&id=${encodeURIComponent(album.externalId)}`)} />}
       {tab === 'related' && <CatalogueGrid items={related} kind="artist" onOpen={artist => navigate(`/artist/${encodeURIComponent(artist.provider)}/${encodeURIComponent(artist.externalId)}`)} />}
       {tab === 'bio' && <p className="max-w-4xl whitespace-pre-line text-sm leading-7 text-zinc-300">{detail?.bio || 'Artist biography is not available.'}</p>}
     </section>
