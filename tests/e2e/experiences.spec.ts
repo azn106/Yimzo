@@ -307,6 +307,57 @@ test('Yimzo Discover Hub renders recommendation shelves and hidden-artist UI', a
   await expect(dialog).not.toBeVisible();
 });
 
+test('Yimzo Discover connects local playback and external track downloads', async ({ page }) => {
+  await mockCore(page, 'yimzo');
+  const detail = {
+    entity: {
+      id: 'deezer:artist:artist-42', type: 'artist', provider: 'deezer',
+      externalId: 'artist-42', title: 'Discover Test Artist', subtitle: 'Artist',
+      artist: 'Discover Test Artist', artworkUrl: null, state: 'catalogue_only', inLibrary: false,
+    },
+    tracks: [
+      {
+        id: 'deezer:song:external-99', type: 'song', provider: 'deezer', externalId: 'external-99',
+        title: 'External Test Song', subtitle: 'Discover Test Artist', artist: 'Discover Test Artist',
+        album: 'Test Album', artworkUrl: null, duration: 210, state: 'catalogue_only', inLibrary: false,
+      },
+      {
+        id: 'deezer:song:local-42', type: 'song', provider: 'deezer', externalId: 'local-42',
+        title: 'Local Test Song', subtitle: 'Discover Test Artist', artist: 'Discover Test Artist',
+        album: 'Test Album', artworkUrl: null, duration: 180, state: 'ready_for_playback',
+        inLibrary: true, localSongId: 42,
+      },
+    ],
+    albums: [], relatedArtists: [], providerWarnings: [],
+  };
+  await page.route('**/api/discovery/artists/deezer/artist-42', async route => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(detail) });
+  });
+  let downloadBody: Record<string, unknown> | null = null;
+  await page.route('**/api/library/download-collection', async route => {
+    downloadBody = route.request().postDataJSON();
+    await route.fulfill({
+      status: 200, contentType: 'application/json',
+      body: JSON.stringify({ queued: 1, skipped: 0, failed: 0 }),
+    });
+  });
+
+  await page.goto('/discover?type=artist&provider=deezer&id=artist-42');
+  await expect(page.getByRole('heading', { name: 'Discover Test Artist', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Play Local Test Song' })).toBeEnabled();
+  const download = page.getByRole('button', { name: 'Download External Test Song' });
+  await expect(download).toBeEnabled();
+  await download.click();
+  await expect(page.getByRole('status').filter({ hasText: 'Added “External Test Song” to the download queue.' })).toBeVisible();
+  expect(downloadBody).toMatchObject({
+    collectionType: 'song',
+    provider: 'deezer',
+    externalId: 'external-99',
+    title: 'External Test Song',
+    tracks: [{ externalId: 'external-99', title: 'External Test Song', artist: 'Discover Test Artist' }],
+  });
+});
+
 test('Yimzo Year Recap renders the full yearly listening UI and opens from Statistics', async ({ page }) => {
   await mockCore(page, 'yimzo');
   const year = new Date().getFullYear();
