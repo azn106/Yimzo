@@ -147,7 +147,7 @@ export class PipelineController {
             artwork: track.artworkUrl ?? '',
           },
           status,
-          progress: track.status === 'ready' ? 100 : track.progress,
+          progress: track.status === 'ready' ? 100 : (track.progress ?? 0),
           filename: track.outputPath ?? undefined,
           message: track.error ?? '',
           position: track.position,
