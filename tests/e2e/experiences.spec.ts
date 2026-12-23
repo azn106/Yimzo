@@ -197,6 +197,21 @@ test('Yimzo playlist detail route renders the rebuilt playlist UI', async ({ pag
 
 test('Yimzo search page fetches live catalogue results and filters them', async ({ page }) => {
   await mockCore(page, 'yimzo');
+  await page.route('**/api/playlists', async route => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      playlists: [{ id: 42, name: 'Road Trip', canEdit: true }],
+    }) });
+  });
+  const favoriteRequests: string[] = [];
+  await page.route('**/api/favorites/external', async route => {
+    if (route.request().method() === 'PUT') favoriteRequests.push(route.request().method());
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ favorites: [], ok: true }) });
+  });
+  let playlistDownload: Record<string, unknown> | null = null;
+  await page.route('**/api/library/download-collection', async route => {
+    playlistDownload = route.request().postDataJSON() as Record<string, unknown>;
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ queuedCount: 1, tracks: [] }) });
+  });
   await page.route('**/api/discovery/search?**', async route => {
     const url = new URL(route.request().url());
     const type = url.searchParams.get('type');
@@ -211,7 +226,7 @@ test('Yimzo search page fetches live catalogue results and filters them', async 
         title: 'OK Computer', subtitle: 'Radiohead', artist: 'Radiohead', artworkUrl: null,
         state: 'catalogue_only', inLibrary: false,
       }],
-      catalogueArtists: [], cataloguePlaylists: [],
+      catalogueArtists: [], cataloguePlaylists: [], providerWarnings: [],
     }) });
   });
   await page.goto('/search');
@@ -227,6 +242,15 @@ test('Yimzo search page fetches live catalogue results and filters them', async 
   await page.getByRole('group', { name: 'Filter results' }).getByRole('button', { name: 'Albums', exact: true }).click();
   await expect(page.getByText('OK Computer', { exact: true })).toBeVisible();
   await expect(page.getByText('No Surprises', { exact: true })).not.toBeVisible();
+  await page.getByRole('group', { name: 'Filter results' }).getByRole('button', { name: 'Songs', exact: true }).click();
+  await expect(page.getByText('No Surprises', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'More options for No Surprises' }).click();
+  await page.getByRole('menuitem', { name: 'Add/remove favourite' }).click();
+  await expect.poll(() => favoriteRequests.length).toBe(1);
+  await page.getByRole('button', { name: 'More options for No Surprises' }).click();
+  await page.getByRole('menuitem', { name: 'Road Trip' }).click();
+  await expect.poll(() => playlistDownload).not.toBeNull();
+  expect(playlistDownload?.targetPlaylistId).toBe(42);
 });
 test('Yimzo link page renders import preview and selection UI', async ({ page }) => {
   await mockCore(page, 'yimzo');
