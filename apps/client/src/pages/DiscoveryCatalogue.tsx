@@ -129,6 +129,46 @@ export default function DiscoveryCatalogue() {
     });
   }, [playSong]);
 
+  const [playlists, setPlaylists] = useState<Array<{ id: number; name: string; canEdit?: boolean }>>([]);
+  useEffect(() => {
+    let active = true;
+    void getJson<{ playlists?: Array<{ id: number; name: string; canEdit?: boolean }> }>('/api/catalog/playlists')
+      .then((payload) => { if (active) setPlaylists(payload.playlists || []); })
+      .catch(() => { if (active) setPlaylists([]); });
+    return () => { active = false; };
+  }, []);
+
+  const addTrackToPlaylist = useCallback(async (track: CatalogueTrack, playlistId: number) => {
+    setActionError('');
+    setActionMessage('');
+    try {
+      const artist = track.artist || track.subtitle || 'Unknown Artist';
+      const response = track.localSongId
+        ? await fetch(`/api/catalog/playlists/${playlistId}/songs`, {
+            method: 'POST', credentials: 'include',
+            headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+            body: JSON.stringify({ songIds: [track.localSongId] }),
+          })
+        : await fetch('/api/library/download-collection', {
+            method: 'POST', credentials: 'include',
+            headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              collectionType: 'song', provider: track.provider, externalId: track.externalId,
+              title: track.title, artist, artworkUrl: track.artworkUrl, targetPlaylistId: playlistId,
+              tracks: [{ provider: track.provider, externalId: track.externalId, title: track.title, artist,
+                album: track.album, artworkUrl: track.artworkUrl, duration: track.duration ?? 0,
+                trackNumber: track.trackNumber, discNumber: track.discNumber, releaseYear: track.releaseYear,
+                isrc: track.isrc, versionTag: track.versionTag }],
+            }),
+          });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload?.message || payload?.error || `Playlist update failed (HTTP ${response.status})`);
+      const name = playlists.find((playlist) => playlist.id === playlistId)?.name || 'playlist';
+      setActionMessage(track.localSongId ? `Added “${track.title}” to “${name}”.` : `Queued “${track.title}” for “${name}”.`);
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : 'Track could not be added to the playlist.');
+    }
+  }, [playlists]);
   const toggleFavorite = useCallback(async (track: CatalogueTrack) => {
     setActionError('');
     setActionMessage('');
@@ -377,16 +417,16 @@ export default function DiscoveryCatalogue() {
         {detail.providerWarnings?.length ? <p className="text-xs text-amber-200/80">{detail.providerWarnings.join(' ')}</p> : null}
         {detail.entity.type === 'artist' ? <>
           <div className="grid gap-6 xl:grid-cols-[minmax(250px,0.85fr)_minmax(280px,1fr)_minmax(320px,1.25fr)]">
-            <CatalogueSection title="Popular tracks" subtitle="The artist's most popular songs"><CatalogueTrackRows tracks={detail.tracks.slice(0, 12)} onOpen={(track) => openItem(track)} onPlay={playTrack} onDownload={downloadTrack} downloadingTrackId={downloadingTrackId} onToggleFavorite={toggleFavorite} /></CatalogueSection>
+            <CatalogueSection title="Popular tracks" subtitle="The artist's most popular songs"><CatalogueTrackRows tracks={detail.tracks.slice(0, 12)} onOpen={(track) => openItem(track)} onPlay={playTrack} onDownload={downloadTrack} downloadingTrackId={downloadingTrackId} onToggleFavorite={toggleFavorite} playlists={playlists} onAddToPlaylist={addTrackToPlaylist} /></CatalogueSection>
             <CatalogueSection title="Discography" subtitle="Select an album to view its full tracklist">
               {(detail.albums || []).length ? <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-2">{(detail.albums || []).map((album) => <CatalogueArtworkCard key={album.id} item={album} kind="album" onOpen={() => setParams((current) => { const next = new URLSearchParams(current); next.set('album', album.externalId); return next; })} />)}</div> : <CatalogueEmpty title="No albums listed" />}
             </CatalogueSection>
             <CatalogueSection title={selectedAlbumDetail?.entity.title || 'Album tracklist'} subtitle={selectedAlbumDetail ? selectedAlbumDetail.entity.subtitle || 'Selected album' : 'Choose an album from the discography'}>
-              {selectedAlbumLoading ? <div className="flex min-h-40 items-center justify-center gap-2 text-xs text-zinc-400"><Loader2 className="h-4 w-4 animate-spin" /> Loading album…</div> : selectedAlbumDetail ? <CatalogueTrackRows tracks={selectedAlbumDetail.tracks} onOpen={(track) => openItem(track)} onPlay={playTrack} onDownload={downloadTrack} downloadingTrackId={downloadingTrackId} onToggleFavorite={toggleFavorite} /> : <CatalogueEmpty title="Select an album" body="Its songs will appear here." />}
+              {selectedAlbumLoading ? <div className="flex min-h-40 items-center justify-center gap-2 text-xs text-zinc-400"><Loader2 className="h-4 w-4 animate-spin" /> Loading album…</div> : selectedAlbumDetail ? <CatalogueTrackRows tracks={selectedAlbumDetail.tracks} onOpen={(track) => openItem(track)} onPlay={playTrack} onDownload={downloadTrack} downloadingTrackId={downloadingTrackId} onToggleFavorite={toggleFavorite} playlists={playlists} onAddToPlaylist={addTrackToPlaylist} /> : <CatalogueEmpty title="Select an album" body="Its songs will appear here." />}
             </CatalogueSection>
           </div>
           {(detail.relatedArtists || []).length > 0 && <CatalogueSection title="Related artists" subtitle="Artists with a similar sound"><CatalogueGrid items={detail.relatedArtists || []} kind="artist" onOpen={openItem} /></CatalogueSection>}
-        </> : <CatalogueSection title={detail.entity.type === 'song' ? 'Track information' : 'Tracklist'} subtitle={detail.entity.type === 'playlist' ? 'Tracks in this playlist' : detail.entity.type === 'album' ? 'Album songs in catalogue order' : undefined}><CatalogueTrackRows tracks={detail.tracks} onOpen={(track) => openItem(track)} onPlay={playTrack} onDownload={downloadTrack} downloadingTrackId={downloadingTrackId} onToggleFavorite={toggleFavorite} /></CatalogueSection>}
+        </> : <CatalogueSection title={detail.entity.type === 'song' ? 'Track information' : 'Tracklist'} subtitle={detail.entity.type === 'playlist' ? 'Tracks in this playlist' : detail.entity.type === 'album' ? 'Album songs in catalogue order' : undefined}><CatalogueTrackRows tracks={detail.tracks} onOpen={(track) => openItem(track)} onPlay={playTrack} onDownload={downloadTrack} downloadingTrackId={downloadingTrackId} onToggleFavorite={toggleFavorite} playlists={playlists} onAddToPlaylist={addTrackToPlaylist} /></CatalogueSection>}
       </div>}
     </section> : query ? <section className="space-y-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"><div><p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[var(--yimzo-accent)]">Finder</p><h1 className="mt-1 text-2xl font-bold text-white">Results for “{query}”</h1><p className="mt-1 text-xs text-zinc-500">{loadingSearch ? 'Searching catalogue…' : 'Browse matching songs, albums, artists and playlists.'}</p></div><div className="flex flex-wrap gap-1.5">{filters.map((item) => <button key={item.id} type="button" onClick={() => setFilter(item.id)} className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${filter === item.id ? 'bg-[var(--yimzo-accent)] text-[#180d14]' : 'border border-white/[0.08] bg-white/[0.025] text-zinc-400 hover:text-white'}`}>{item.label}</button>)}</div></div>
