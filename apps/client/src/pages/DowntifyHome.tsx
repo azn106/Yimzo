@@ -90,6 +90,21 @@ type DownloadJobDto = {
   createdAt: string;
 };
 
+type CompatibleQueueEntry = {
+  song: {
+    song_id: string;
+    title: string;
+    artist: string;
+    album: string;
+    url: string;
+  };
+  status: 'queued' | 'downloading' | 'done' | 'error';
+  progress: number;
+  message: string;
+  position: number;
+  download_job_id: string;
+};
+
 type HomeEntry = {
   id: string | number;
   title: string;
@@ -214,7 +229,7 @@ export default function DowntifyHome() {
       fetchJson<{ playlists: PlaylistDto[] }>('/api/playlists', signal),
       fetchJson<{ items: SongDto[] }>('/api/songs?favoritesOnly=true&limit=6&sort=recent&order=desc', signal),
       fetchJson<{ items: ListenEventDto[] }>('/api/stats/listens?limit=6', signal),
-      fetchJson<{ jobs: DownloadJobDto[] }>('/api/downloader/jobs', signal),
+      fetchJson<CompatibleQueueEntry[]>('/api/queue', signal),
     ]);
     if (signal?.aborted) return;
 
@@ -231,8 +246,16 @@ export default function DowntifyHome() {
     else failures.push('favourites');
     if (recentResult.status === 'fulfilled') setRecent(recentResult.value.items);
     else failures.push('listening history');
-    if (jobsResult.status === 'fulfilled') setJobs(jobsResult.value.jobs);
-    else failures.push('downloads');
+    if (jobsResult.status === 'fulfilled') {
+      setJobs(jobsResult.value.map((entry) => ({
+        id: entry.song.song_id,
+        query: [entry.song.title, entry.song.artist].filter(Boolean).join(' — '),
+        status: entry.status === 'done' ? 'completed' : entry.status === 'error' ? 'failed' : entry.status,
+        progress: entry.status === 'done' ? 100 : entry.progress,
+        errorMessage: entry.message || null,
+        createdAt: '',
+      })));
+    } else failures.push('downloads');
 
     setLoadError(failures.length === 5
       ? 'Home data could not be loaded. Check your connection and try again.'
