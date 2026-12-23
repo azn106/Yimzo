@@ -338,7 +338,7 @@ test('Yimzo Discover connects local playback and external track downloads', asyn
     downloadBody = route.request().postDataJSON();
     await route.fulfill({
       status: 200, contentType: 'application/json',
-      body: JSON.stringify({ queued: 1, skipped: 0, failed: 0 }),
+      body: JSON.stringify({ queuedCount: 1, reusedLocalSongIds: [], tracks: [{ title: "External Test Song", artist: "Discover Test Artist", action: "queued" }] }),
     });
   });
 
@@ -349,7 +349,7 @@ test('Yimzo Discover connects local playback and external track downloads', asyn
   const download = page.getByRole('button', { name: 'Download External Test Song' });
   await expect(download).toBeEnabled();
   await download.click();
-  await expect(page.getByRole('status').filter({ hasText: 'Added “External Test Song” to the download queue.' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Queued “External Test Song” for download.' })).toBeVisible();
   expect(downloadBody).toMatchObject({
     collectionType: 'song',
     provider: 'deezer',
