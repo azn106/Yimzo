@@ -31,7 +31,7 @@ export default function PlaylistDetailPage() {
   const state = (location.state || {}) as { playlist?: any; tracks?: PlaylistTrack[]; missingTracks?: PlaylistTrack[]; failedTracks?: PlaylistTrack[]; batch?: any; loaded?: boolean; found?: boolean };
   const [resolvedPlaylist, setResolvedPlaylist] = useState<any>(state.playlist || null);
   const [resolvedTracks, setResolvedTracks] = useState<PlaylistTrack[]>(state.tracks || state.playlist?.tracks || []);
-  const [detailLoading, setDetailLoading] = useState(!state.playlist && Boolean(params.id));
+  const [detailLoading, setDetailLoading] = useState(!state.playlist && Number.isInteger(Number(params.id)) && Number(params.id) > 0);
   const [detailFound, setDetailFound] = useState(state.found !== false);
   const [detailError, setDetailError] = useState('');
   const playlist = resolvedPlaylist || state.playlist || {};
