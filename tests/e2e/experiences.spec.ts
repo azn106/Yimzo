@@ -55,6 +55,12 @@ async function mockCore(page: Page, experience: Experience) {
       payload = { albums: [] };
     } else if (pathname === '/api/playlists') {
       payload = { playlists: [] };
+    } else if (pathname === '/api/library/summary') {
+      payload = { totalSongs: 0, totalArtists: 0, totalAlbums: 0, totalPlaylists: 0, totalFileSizeBytes: 0, totalFavorites: 0, recentAlbums: [] };
+    } else if (pathname === '/api/stats/listens') {
+      payload = { items: [] };
+    } else if (pathname === '/api/queue') {
+      payload = [];
     } else if (pathname === '/api/libraries') {
       payload = { libraries: [] };
     } else if (pathname === '/api/users') {
