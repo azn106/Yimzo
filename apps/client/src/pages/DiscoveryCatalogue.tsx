@@ -132,7 +132,7 @@ export default function DiscoveryCatalogue() {
   const [playlists, setPlaylists] = useState<Array<{ id: number; name: string; canEdit?: boolean }>>([]);
   useEffect(() => {
     let active = true;
-    void getJson<{ playlists?: Array<{ id: number; name: string; canEdit?: boolean }> }>('/api/catalog/playlists')
+    void getJson<{ playlists?: Array<{ id: number; name: string; canEdit?: boolean }> }>('/api/playlists')
       .then((payload) => { if (active) setPlaylists(payload.playlists || []); })
       .catch(() => { if (active) setPlaylists([]); });
     return () => { active = false; };
@@ -144,7 +144,7 @@ export default function DiscoveryCatalogue() {
     try {
       const artist = track.artist || track.subtitle || 'Unknown Artist';
       const response = track.localSongId
-        ? await fetch(`/api/catalog/playlists/${playlistId}/songs`, {
+        ? await fetch(`/api/playlists/${playlistId}/songs`, {
             method: 'POST', credentials: 'include',
             headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
             body: JSON.stringify({ songIds: [track.localSongId] }),
@@ -175,9 +175,9 @@ export default function DiscoveryCatalogue() {
     const artist = track.artist || track.subtitle || 'Unknown Artist';
     try {
       if (track.localSongId) {
-        const current = await getJson<{ songIds?: number[] }>('/api/catalog/favorites');
+        const current = await getJson<{ songIds?: number[] }>('/api/favorites');
         const isFavorite = (current.songIds || []).includes(track.localSongId);
-        const response = await fetch(`/api/catalog/favorites/${track.localSongId}`, {
+        const response = await fetch(`/api/favorites/${track.localSongId}`, {
           method: isFavorite ? 'DELETE' : 'POST',
           credentials: 'include',
           headers: { Accept: 'application/json' },
@@ -186,9 +186,9 @@ export default function DiscoveryCatalogue() {
         if (!response.ok) throw new Error(payload?.message || payload?.error || `Favourite update failed (HTTP ${response.status})`);
         setActionMessage(isFavorite ? `Removed “${track.title}” from favourites.` : `Added “${track.title}” to favourites.`);
       } else {
-        const current = await getJson<{ favorites?: Array<{ provider: string; externalId: string }> }>('/api/catalog/favorites/external');
+        const current = await getJson<{ favorites?: Array<{ provider: string; externalId: string }> }>('/api/favorites/external');
         const isFavorite = (current.favorites || []).some((item) => item.provider === track.provider && item.externalId === track.externalId);
-        const response = await fetch(`/api/catalog/favorites/external${isFavorite ? `/${encodeURIComponent(track.provider)}/${encodeURIComponent(track.externalId)}` : ''}`, {
+        const response = await fetch(`/api/favorites/external${isFavorite ? `/${encodeURIComponent(track.provider)}/${encodeURIComponent(track.externalId)}` : ''}`, {
           method: isFavorite ? 'DELETE' : 'PUT',
           credentials: 'include',
           headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
