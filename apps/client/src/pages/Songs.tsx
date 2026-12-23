@@ -36,15 +36,9 @@ export default function SongsPage() {
   const [error, setError] = useState('');
 
   const load = useCallback(async (signal?: AbortSignal) => {
-    const [home, playlistData, favoriteData] = await Promise.all([
-      getJson<HomePayload>('/api/discovery/home', signal),
-      getJson<{ playlists?: PlaylistOption[] }>('/api/playlists', signal),
-      getJson<{ favorites?: Array<{ provider: string; externalId: string }> }>('/api/favorites/external', signal),
-    ]);
+    const home = await getJson<HomePayload>('/api/discovery/home', signal);
     setTracks(Array.isArray(home.trendingTracks) ? home.trendingTracks : []);
     setWarnings(Array.isArray(home.providerWarnings) ? home.providerWarnings : []);
-    setPlaylists((playlistData.playlists ?? []).filter(item => item.canEdit !== false));
-    setFavoriteKeys(new Set((favoriteData.favorites ?? []).map(item => `${item.provider}:${item.externalId}`)));
   }, []);
 
   useEffect(() => {
@@ -56,6 +50,21 @@ export default function SongsPage() {
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [load]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void Promise.all([
+      getJson<{ playlists?: PlaylistOption[] }>('/api/playlists', controller.signal),
+      getJson<{ favorites?: Array<{ provider: string; externalId: string }> }>('/api/favorites/external', controller.signal),
+    ]).then(([playlistData, favoriteData]) => {
+      if (controller.signal.aborted) return;
+      setPlaylists((playlistData.playlists ?? []).filter(item => item.canEdit !== false));
+      setFavoriteKeys(new Set((favoriteData.favorites ?? []).map(item => `${item.provider}:${item.externalId}`)));
+    }).catch(cause => {
+      if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Song actions could not be loaded.');
+    });
+    return () => controller.abort();
+  }, []);
 
   const refresh = async () => {
     setRefreshing(true);
