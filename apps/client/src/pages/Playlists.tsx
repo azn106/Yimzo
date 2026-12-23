@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ListMusic, Plus, RefreshCw, Search, X } from 'lucide-react';
 import { CatalogueArtworkCard, CatalogueEmpty, CatalogueSection } from '../components/jukebox/CatalogueUi';
@@ -87,7 +88,7 @@ export default function PlaylistsPage() {
     finally { setRefreshing(false); }
   };
 
-  const createPlaylist = async (event: React.FormEvent) => {
+  const createPlaylist = async (event: FormEvent) => {
     event.preventDefault();
     if (!newName.trim() || creating) return;
     setCreating(true);
