@@ -27,6 +27,7 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Request, Response } from 'express';
+import type { SongRecord } from '@yimsta/db';
 import {
   AddPlaylistSongsSchema,
   AddImportedPlaylistSongsSchema,
@@ -1811,7 +1812,7 @@ export class CatalogController {
   async listLibraryVideos(@Req() req: Request) {
     await requireUser(this.ctx, req);
     const libraries = await this.ctx.catalogRepo.listLibraries();
-    const videos: Array<{ song: NonNullable<Awaited<ReturnType<typeof this.ctx.catalogRepo.findSongById>>>; file: NonNullable<Awaited<ReturnType<typeof resolveSongLibraryVideo>>> }> = [];
+    const videos: Array<{ song: SongRecord; file: NonNullable<Awaited<ReturnType<typeof resolveSongLibraryVideo>>> }> = [];
 
     for (const library of libraries) {
       const songs = await this.ctx.catalogRepo.findSongsByLibrary(library.id);
@@ -1841,7 +1842,7 @@ export class CatalogController {
             modifiedAt: file.modifiedAt.toISOString(),
           } : null;
         })
-        .filter((item): item is NonNullable<typeof item> => item !== null)
+        .filter((item) => item !== null)
         .sort((left, right) => right.modifiedAt.localeCompare(left.modifiedAt)),
     };
   }
