@@ -30,10 +30,12 @@ export default function LocalPlaylistImport({ onImported }: { onImported: () => 
   const [scanning, setScanning] = useState(false);
   const [importing, setImporting] = useState(false);
   const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
 
   const scan = async () => {
     setScanning(true);
     setError('');
+    setSuccess('');
     try {
       const result = await requestJson<{ playlists?: LocalPlaylist[] }>('/api/playlists/local-files');
       setItems(result.playlists || []);
@@ -50,6 +52,7 @@ export default function LocalPlaylistImport({ onImported }: { onImported: () => 
     if (!selected.length || importing) return;
     setImporting(true);
     setError('');
+    setSuccess('');
     try {
       const payload = selected.map(key => {
         const separator = key.indexOf(':');
@@ -66,6 +69,7 @@ export default function LocalPlaylistImport({ onImported }: { onImported: () => 
       });
       setSelected([]);
       setOpen(false);
+      setSuccess('Selected folder playlists were imported.');
       onImported();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Selected playlists could not be imported.');
@@ -105,6 +109,7 @@ export default function LocalPlaylistImport({ onImported }: { onImported: () => 
         </button>
       </div>
     </div>}
+    {success && <p role="status" className="border-t border-emerald-500/20 px-4 py-3 text-xs text-emerald-300">{success}</p>}
     {error && <p role="alert" className="border-t border-rose-500/20 px-4 py-3 text-xs text-rose-300">{error}</p>}
   </section>;
 }
