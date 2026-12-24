@@ -184,19 +184,21 @@ export default function LibraryPage() {
     finally { setCreating(false); }
   };
 
-  const addSelectedToPlaylist = async (playlistId: number) => {
-    if (!selected.length) return;
+  const addSongsToPlaylist = async (playlistId: number, songIds: number[]) => {
+    if (!songIds.length) return;
     setActionBusy(playlistId); setError('');
     try {
       await requestJson(`/api/playlists/${playlistId}/songs`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ songIds: selected }),
+        body: JSON.stringify({ songIds }),
       });
-      setNotice(`Added ${selected.length} selected tracks to the playlist.`);
-      setSelected([]);
+      setNotice(`Added ${songIds.length} track${songIds.length === 1 ? '' : 's'} to the playlist.`);
+      setSelected(current => current.filter(id => !songIds.includes(id)));
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Tracks could not be added.'); }
     finally { setActionBusy(null); }
   };
+
+  const addSelectedToPlaylist = (playlistId: number) => addSongsToPlaylist(playlistId, selected);
 
   const deletePlaylist = async (playlist: Playlist) => {
     if (!window.confirm(`Delete playlist “${playlist.name}”? This cannot be undone.`)) return;
@@ -253,7 +255,7 @@ export default function LibraryPage() {
         <input type="checkbox" aria-label={`Select ${song.title}`} checked={selected.includes(song.id)} onChange={()=>toggleSelected(song.id)} className="accent-[var(--yimzo-accent)]"/>
         <div className="flex min-w-0 items-center gap-3"><div className="size-10 shrink-0 overflow-hidden rounded-lg bg-white/[0.05]">{song.artworkUrl ? <img src={song.artworkUrl} alt="" loading="lazy" className="h-full w-full object-cover"/> : <div className="grid h-full place-items-center text-zinc-600"><Music2 size={16}/></div>}</div><div className="min-w-0"><p className="truncate text-xs font-semibold text-zinc-200">{song.title}</p><p className="truncate text-[11px] text-zinc-500">{song.artist}</p></div></div>
         <span className="hidden truncate text-xs text-zinc-500 sm:block">{song.album || '—'}</span><span className="text-[10px] font-semibold capitalize text-zinc-500">{song.variant || 'original'}</span><span className="text-right text-[11px] tabular-nums text-zinc-600">{durationLabel(song.duration)}</span>
-        <button type="button" onClick={()=>playTracks([song])} aria-label={`Play ${song.title}`} className="grid size-8 place-items-center rounded-full text-zinc-400 hover:bg-[var(--yimzo-accent)]/15 hover:text-[var(--yimzo-accent)]"><Play size={14}/></button><details className="relative"><summary aria-label={`More options for ${song.title}`} className="grid size-8 cursor-pointer list-none place-items-center rounded-full text-zinc-400 hover:bg-white/[0.06] [&::-webkit-details-marker]:hidden"><MoreHorizontal size={15}/></summary><div className="absolute right-0 top-9 z-30 min-w-40 rounded-xl border border-white/10 bg-[#1b1d23] p-1.5 shadow-2xl"><button type="button" onClick={()=>void toggleFavorite(song)} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs text-zinc-200 hover:bg-white/[0.07]"><Heart size={13} className={favoriteIds.has(song.id) ? "fill-current text-[var(--yimzo-accent)]" : "text-zinc-400"}/>{favoriteIds.has(song.id) ? "Remove favourite" : "Add to favourites"}</button></div></details>
+        <button type="button" onClick={()=>playTracks([song])} aria-label={`Play ${song.title}`} className="grid size-8 place-items-center rounded-full text-zinc-400 hover:bg-[var(--yimzo-accent)]/15 hover:text-[var(--yimzo-accent)]"><Play size={14}/></button><details className="relative"><summary aria-label={`More options for ${song.title}`} className="grid size-8 cursor-pointer list-none place-items-center rounded-full text-zinc-400 hover:bg-white/[0.06] [&::-webkit-details-marker]:hidden"><MoreHorizontal size={15}/></summary><div className="absolute right-0 top-9 z-30 min-w-40 rounded-xl border border-white/10 bg-[#1b1d23] p-1.5 shadow-2xl"><button type="button" onClick={()=>void toggleFavorite(song)} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs text-zinc-200 hover:bg-white/[0.07]"><Heart size={13} className={favoriteIds.has(song.id) ? "fill-current text-[var(--yimzo-accent)]" : "text-zinc-400"}/>{favoriteIds.has(song.id) ? "Remove favourite" : "Add to favourites"}</button>{playlists.filter(item=>item.canEdit!==false).length>0 && <div className="my-1 border-t border-white/[0.07] pt-1"><p className="px-3 py-1 text-[9px] font-bold uppercase tracking-wider text-zinc-500">Add to playlist</p>{playlists.filter(item=>item.canEdit!==false).map(item=><button key={item.id} type="button" disabled={actionBusy===item.id} onClick={()=>void addSongsToPlaylist(item.id,[song.id])} className="block w-full truncate rounded-lg px-3 py-2 text-left text-xs text-zinc-200 hover:bg-white/[0.07] disabled:opacity-50">{item.name}</button>)}</div>}</div></details>
       </div>)}
       {!filteredSongs.length && <div className="p-12 text-center text-sm text-zinc-500">{query ? 'No tracks match your filter.' : 'Your library has no tracks yet.'}</div>}
     </section>
