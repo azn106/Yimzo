@@ -229,7 +229,7 @@ export default function LibraryPage() {
         <p className="text-[10px] font-bold uppercase tracking-[.2em] text-[var(--yimzo-accent)]">Your collection</p>
         <h1 className="mt-1 text-2xl font-bold tracking-tight text-white sm:text-3xl">Library</h1>
         <p className="mt-1 text-sm text-zinc-400">Your saved music, albums, artists and playlists.</p>
-        <p className="mt-2 text-xs text-zinc-500">{loading ? 'Loading your collection…' : `${count.toLocaleString()} ${tab === 'tracks' ? 'tracks' : tab === 'albums' ? 'albums' : tab === 'artists' ? 'artists' : tab === 'playlists' ? 'playlists' : 'items'}`}</p>
+        <p className="mt-2 text-xs text-zinc-500">{loading ? 'Loading your collection…' : tab === 'videos' ? 'Browse saved music videos' : `${count.toLocaleString()} ${tab === 'tracks' ? 'tracks' : tab === 'albums' ? 'albums' : tab === 'artists' ? 'artists' : 'playlists'}`}</p>
       </div>
       <div className="flex flex-wrap gap-2">
         {tab === 'playlists' && <button type="button" onClick={() => setCreateOpen(true)} className="inline-flex h-9 items-center gap-2 rounded-xl bg-[var(--yimzo-accent)] px-3 text-xs font-bold text-[#180d14] hover:brightness-110"><Plus size={14}/>Create playlist</button>}
