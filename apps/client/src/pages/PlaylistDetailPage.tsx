@@ -34,6 +34,7 @@ type Playlist = {
   ownerName?: string | null;
   sharedUsers?: SharedUser[];
   tracks?: PlaylistTrack[];
+  hiddenCount?: number;
 };
 type SearchPayload = { catalogueSongs?: CatalogueTrack[]; providerWarnings?: string[] };
 
