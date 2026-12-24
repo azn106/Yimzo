@@ -1053,6 +1053,32 @@ test('Yimzo Settings reports media library API failures instead of silently succ
 });
 
 
+test('Yimzo Settings reports karaoke defaults server sync failures', async ({ page }) => {
+  await mockCore(page, 'yimzo');
+  let savePayload: Record<string, unknown> | null = null;
+  await page.route('**/api/karaoke/settings/karaoke-defaults', async route => {
+    if (route.request().method() === 'GET') {
+      await route.fulfill({
+        status: 200, contentType: 'application/json',
+        body: JSON.stringify({ settings: { audioMode: 'instrumental', lyricsMode: 'elrc' } }),
+      });
+      return;
+    }
+    savePayload = route.request().postDataJSON() as Record<string, unknown>;
+    await route.fulfill({
+      status: 503, contentType: 'application/json',
+      body: JSON.stringify({ error: 'Karaoke settings service is unavailable.' }),
+    });
+  });
+
+  await page.goto('/settings');
+  await page.getByRole('button', { name: 'Apps', exact: true }).click();
+  await page.getByTestId('audio-mode-original-btn').click();
+  await expect.poll(() => savePayload).not.toBeNull();
+  expect(savePayload).toEqual({ settings: { audioMode: 'original', lyricsMode: 'elrc' } });
+  await expect(page.getByText('Saved on this device only — server sync failed. Retry to sync.')).toBeVisible();
+});
+
 test('Yimzo album detail connects external favourites, playlist adds and downloads', async ({ page }) => {
   await mockCore(page, 'yimzo');
   await page.route('**/api/playlists', async route => route.fulfill({

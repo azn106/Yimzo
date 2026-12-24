@@ -1,5 +1,3 @@
-import { getAuthToken } from '../lib/auth';
-
 export type AudioMode = 'instrumental' | 'original';
 export type LyricsMode = 'elrc' | 'lrc';
 
@@ -85,28 +83,35 @@ export async function saveKaraokeDefaultsSettings(settings: KaraokeDefaultsSetti
       localStorage.setItem(KARAOKE_DEFAULTS_STORAGE_KEY, JSON.stringify(canonical));
       window.dispatchEvent(new CustomEvent('yimly_karaoke_defaults_changed', { detail: canonical }));
     }
-  } catch (e) {}
+  } catch {
+    // The API remains the source of truth if local storage is unavailable.
+  }
 
   try {
-    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-    try {
-      const token = getAuthToken();
-      if (token) headers['Authorization'] = `Bearer ${token}`;
-    } catch (e) {}
-
     const res = await fetch('/api/karaoke/settings/karaoke-defaults', {
       method: 'PUT',
-      headers,
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ settings: canonical }),
     });
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.settings) {
-        return resolveKaraokeDefaultsSettings(data.settings);
-      }
+    const payload = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(payload.error || payload.message || `Server rejected karaoke defaults settings (${res.status})`);
     }
-  } catch (err) {
-    console.warn('[KaraokeDefaults] Failed to save server karaoke defaults settings:', err);
+    if (!payload || !payload.settings) {
+      throw new Error('Server returned an invalid karaoke defaults settings response');
+    }
+    const saved = resolveKaraokeDefaultsSettings(payload.settings);
+    try {
+      if (typeof window !== 'undefined') {
+        localStorage.setItem(KARAOKE_DEFAULTS_STORAGE_KEY, JSON.stringify(saved));
+      }
+    } catch {
+      // The server save succeeded; local caching is optional.
+    }
+    return saved;
+  } catch (error) {
+    console.warn('[KaraokeDefaults] Failed to save server karaoke defaults settings:', error);
+    throw error;
   }
-  return canonical;
 }
