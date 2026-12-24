@@ -255,7 +255,7 @@ test('Yimzo playlist detail connects playlist editing, local and external song a
   }));
   await page.route('**/api/playlists/17/songs', async route => {
     localAddPayload = route.request().postDataJSON() as Record<string, unknown>;
-    songs = [...songs, { id: 321, playlistSongId: 502, position: 1, title: 'Local Search Result', artist: 'Local Artist', duration: 200 }];
+    songs = [...songs, { id: 321, playlistSongId: 502, position: 1, title: 'Local Search Result', artist: 'Local Artist', duration: 200, artworkUrl: null }];
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true }) });
   });
   await page.route('**/api/library/download-collection', async route => {
