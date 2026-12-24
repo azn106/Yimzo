@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { RefreshCw, FolderOpen, Check } from 'lucide-react';
+import { RefreshCw, Check } from 'lucide-react';
 
 type LocalPlaylist = {
   libraryId: number;
@@ -9,6 +9,7 @@ type LocalPlaylist = {
   matchedEntries: number;
   missingEntries: number;
   repeatedEntries: number;
+  sourceHash: string;
 };
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
@@ -52,7 +53,11 @@ export default function LocalPlaylistImport({ onImported }: { onImported: () => 
     try {
       const payload = selected.map(key => {
         const separator = key.indexOf(':');
-        return { libraryId: Number(key.slice(0, separator)), relativePath: key.slice(separator + 1) };
+        const libraryId = Number(key.slice(0, separator));
+        const relativePath = key.slice(separator + 1);
+        const preview = items.find(item => item.libraryId === libraryId && item.relativePath === relativePath);
+        if (!preview) throw new Error('A selected playlist is missing from the preview. Scan folders again.');
+        return { libraryId, relativePath, sourceHash: preview.sourceHash };
       });
       await requestJson('/api/playlists/import-local-files', {
         method: 'POST',
