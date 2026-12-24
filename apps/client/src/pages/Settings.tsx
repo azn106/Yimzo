@@ -438,6 +438,8 @@ export default function Settings() {
       setTimeout(() => setDefaultsSavedMessage(''), 3000);
     } catch (e) {
       console.error('[Settings] Failed to save karaoke defaults:', e);
+      setDefaultsSavedMessage('Saved on this device only — server sync failed. Retry to sync.');
+      setTimeout(() => setDefaultsSavedMessage(''), 5000);
     } finally {
       setSavingDefaults(false);
     }
@@ -923,6 +925,8 @@ export default function Settings() {
                                 }
                               } catch (e) {
                                 console.error('Failed to delete custom font:', e);
+                                alert('Could not remove the custom font from the server. Your saved font settings were kept.');
+                                return;
                               }
                               updateSetting((prev) => ({
                                 ...prev,
