@@ -86,8 +86,14 @@ export default function LibraryPage() {
   const load = useCallback(async (signal?: AbortSignal) => {
     setError('');
     if (tab === 'tracks') {
-      const data = await requestJson<Payload<Song>>('/api/songs?limit=500&sort=recent&order=desc', { signal });
-      if (!signal?.aborted) setSongs(data.items || data.songs || []);
+      const [data, playlistData] = await Promise.all([
+        requestJson<Payload<Song>>('/api/songs?limit=500&sort=recent&order=desc', { signal }),
+        requestJson<Payload<Playlist>>('/api/playlists', { signal }),
+      ]);
+      if (!signal?.aborted) {
+        setSongs(data.items || data.songs || []);
+        setPlaylists(playlistData.playlists || []);
+      }
     } else if (tab === 'albums') {
       const data = await requestJson<Payload<Album>>('/api/albums', { signal });
       if (!signal?.aborted) setAlbums(data.items || data.albums || []);
