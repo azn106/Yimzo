@@ -225,7 +225,7 @@ export default function LibraryPage() {
         <input type="checkbox" aria-label={`Select ${song.title}`} checked={selected.includes(song.id)} onChange={()=>toggleSelected(song.id)} className="accent-[var(--yimzo-accent)]"/>
         <div className="flex min-w-0 items-center gap-3"><div className="size-10 shrink-0 overflow-hidden rounded-lg bg-white/[0.05]">{song.artworkUrl ? <img src={song.artworkUrl} alt="" loading="lazy" className="h-full w-full object-cover"/> : <div className="grid h-full place-items-center text-zinc-600"><Music2 size={16}/></div>}</div><div className="min-w-0"><p className="truncate text-xs font-semibold text-zinc-200">{song.title}</p><p className="truncate text-[11px] text-zinc-500">{song.artist}</p></div></div>
         <span className="hidden truncate text-xs text-zinc-500 sm:block">{song.album || '—'}</span><span className="text-[10px] font-semibold capitalize text-zinc-500">{song.variant || 'original'}</span><span className="text-right text-[11px] tabular-nums text-zinc-600">{durationLabel(song.duration)}</span>
-        <button type="button" onClick={()=>playTracks([song])} aria-label={`Play ${song.title}`} className="sr-only">Play</button>
+        <button type="button" onClick={()=>playTracks([song])} aria-label={`Play ${song.title}`} className="grid size-8 place-items-center rounded-full text-zinc-400 hover:bg-[var(--yimzo-accent)]/15 hover:text-[var(--yimzo-accent)]"><Play size={14}/></button>
       </div>)}
       {!filteredSongs.length && <div className="p-12 text-center text-sm text-zinc-500">{query ? 'No tracks match your filter.' : 'Your library has no tracks yet.'}</div>}
     </section>
