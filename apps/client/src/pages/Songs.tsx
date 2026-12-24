@@ -29,6 +29,8 @@ export default function SongsPage() {
   const [warnings, setWarnings] = useState<string[]>([]);
   const [playlists, setPlaylists] = useState<PlaylistOption[]>([]);
   const [favoriteKeys, setFavoriteKeys] = useState<Set<string>>(() => new Set());
+  const [localFavoriteIds, setLocalFavoriteIds] = useState<Set<number>>(() => new Set());
+  const [actionMessage, setActionMessage] = useState('');
   const [filter, setFilter] = useState<AvailabilityFilter>('all');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -56,10 +58,12 @@ export default function SongsPage() {
     void Promise.all([
       getJson<{ playlists?: PlaylistOption[] }>('/api/playlists', controller.signal),
       getJson<{ favorites?: Array<{ provider: string; externalId: string }> }>('/api/favorites/external', controller.signal),
-    ]).then(([playlistData, favoriteData]) => {
+      getJson<{ songIds?: number[] }>('/api/favorites', controller.signal),
+    ]).then(([playlistData, favoriteData, localFavoriteData]) => {
       if (controller.signal.aborted) return;
       setPlaylists((playlistData.playlists ?? []).filter(item => item.canEdit !== false));
       setFavoriteKeys(new Set((favoriteData.favorites ?? []).map(item => `${item.provider}:${item.externalId}`)));
+      setLocalFavoriteIds(new Set(localFavoriteData.songIds ?? []));
     }).catch(cause => {
       if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Song actions could not be loaded.');
     });
@@ -128,17 +132,43 @@ export default function SongsPage() {
     });
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(payload?.message || payload?.error || `Download request failed (HTTP ${response.status})`);
+    return payload as { queuedCount?: number };
   }, []);
 
   const queueTrack = async (track: CatalogueTrack, targetPlaylistId?: number) => {
     setDownloadingTrackId(track.id);
     setError('');
-    try { await downloadTrack(track, targetPlaylistId); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : 'Download could not be queued.'); }
+    setActionMessage('');
+    try {
+      const result = await downloadTrack(track, targetPlaylistId);
+      const playlistName = playlists.find(item => item.id === targetPlaylistId)?.name;
+      setActionMessage(targetPlaylistId
+        ? `Queued “${track.title}” for “${playlistName || 'playlist'}”.`
+        : result.queuedCount
+          ? `Queued “${track.title}” for download.`
+          : `Download request accepted for “${track.title}”.`);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Download could not be queued.'); }
     finally { setDownloadingTrackId(undefined); }
   };
 
   const toggleFavorite = useCallback(async (track: CatalogueTrack) => {
+    if (track.localSongId) {
+      const isFavorite = localFavoriteIds.has(track.localSongId);
+      const response = await fetch(`/api/favorites/${track.localSongId}`, {
+        method: isFavorite ? 'DELETE' : 'POST',
+        credentials: 'include',
+        headers: { Accept: 'application/json' },
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload?.message || payload?.error || 'Favourite update failed.');
+      setLocalFavoriteIds(previous => {
+        const next = new Set(previous);
+        if (isFavorite) next.delete(track.localSongId!); else next.add(track.localSongId!);
+        return next;
+      });
+      setActionMessage(isFavorite ? `Removed “${track.title}” from favourites.` : `Added “${track.title}” to favourites.`);
+      return;
+    }
     const key = `${track.provider}:${track.externalId}`;
     const isFavorite = favoriteKeys.has(key);
     const response = await fetch(isFavorite
@@ -165,7 +195,8 @@ export default function SongsPage() {
       if (isFavorite) next.delete(key); else next.add(key);
       return next;
     });
-  }, [favoriteKeys]);
+    setActionMessage(isFavorite ? `Removed “${track.title}” from favourites.` : `Added “${track.title}” to favourites.`);
+  }, [favoriteKeys, localFavoriteIds]);
 
   const removeFromLibrary = async (track: CatalogueTrack) => {
     if (track.libraryEntryId == null) return;
@@ -175,6 +206,7 @@ export default function SongsPage() {
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(payload?.message || payload?.error || 'Could not remove library entry.');
     setTracks(current => current.filter(item => item.id !== track.id));
+    setActionMessage(`Removed “${track.title}” from your library.`);
   };
 
   const counts = useMemo(() => ({
@@ -203,6 +235,7 @@ export default function SongsPage() {
 
     {warnings.length > 0 && <p role="status" className="text-xs text-amber-200/80">{warnings.join(' ')}</p>}
     {error && <p role="alert" className="rounded-xl border border-rose-400/20 bg-rose-400/[0.05] px-4 py-3 text-xs text-rose-200">{error}</p>}
+    {actionMessage && <p role="status" className="rounded-xl border border-emerald-400/20 bg-emerald-400/[0.05] px-4 py-3 text-xs text-emerald-200">{actionMessage}</p>}
 
     {loading && <div className="flex flex-col gap-3" aria-busy="true" aria-label="Loading songs">{Array.from({ length: 8 }, (_, index) => <div key={index} className="h-16 animate-pulse rounded-xl bg-white/[0.04]" />)}</div>}
     {!loading && !error && tracks.length === 0 && <CatalogueEmpty title="No chart songs available" body="The external chart has not returned any tracks yet. Refresh to try again." />}
@@ -216,7 +249,22 @@ export default function SongsPage() {
           downloadingTrackId={downloadingTrackId}
           onToggleFavorite={track => { void toggleFavorite(track).catch(cause => setError(cause instanceof Error ? cause.message : 'Favourite update failed.')); }}
           playlists={playlists}
-          onAddToPlaylist={(track, playlistId) => { void queueTrack(track, playlistId); }}
+          onAddToPlaylist={(track, playlistId) => {
+            if (track.localSongId) {
+              void fetch(`/api/playlists/${playlistId}/songs`, {
+                method: 'POST', credentials: 'include',
+                headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+                body: JSON.stringify({ songIds: [track.localSongId] }),
+              }).then(async response => {
+                const payload = await response.json().catch(() => ({}));
+                if (!response.ok) throw new Error(payload?.message || payload?.error || 'Playlist update failed.');
+                const name = playlists.find(item => item.id === playlistId)?.name || 'playlist';
+                setActionMessage(`Added “${track.title}” to “${name}”.`);
+              }).catch(cause => setError(cause instanceof Error ? cause.message : 'Track could not be added to the playlist.'));
+            } else {
+              void queueTrack(track, playlistId);
+            }
+          }}
           onRemoveFromLibrary={track => { void removeFromLibrary(track).catch(cause => setError(cause instanceof Error ? cause.message : 'Could not remove library entry.')); }}
         />
       </div> : <CatalogueEmpty title="No songs match this filter" body="Try another availability filter." />}
