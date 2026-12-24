@@ -1870,11 +1870,54 @@ export class CatalogController {
       '.webm': 'video/webm',
       '.mov': 'video/quicktime',
     };
+    const stat = await fs.stat(file.filePath);
+    const fileSize = stat.size;
+    const rangeHeader = req.headers.range;
     res.setHeader('Content-Type', mimeByExtension[file.extension] ?? 'application/octet-stream');
     res.setHeader('Accept-Ranges', 'bytes');
     res.setHeader('Cache-Control', 'private, max-age=3600');
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.sendFile(file.filePath);
+
+    let start = 0;
+    let end = Math.max(0, fileSize - 1);
+    let statusCode = 200;
+    if (typeof rangeHeader === 'string') {
+      const match = /^bytes=(\\d*)-(\\d*)$/.exec(rangeHeader.trim());
+      if (!match || (!match[1] && !match[2]) || fileSize <= 0) {
+        res.setHeader('Content-Range', `bytes */${fileSize}`);
+        res.status(416).end();
+        return;
+      }
+      if (!match[1]) {
+        const suffixLength = Number(match[2]);
+        if (!Number.isSafeInteger(suffixLength) || suffixLength <= 0) {
+          res.setHeader('Content-Range', `bytes */${fileSize}`);
+          res.status(416).end();
+          return;
+        }
+        start = Math.max(0, fileSize - suffixLength);
+      } else {
+        start = Number(match[1]);
+        end = match[2] ? Number(match[2]) : end;
+      }
+      if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || start >= fileSize || end < start) {
+        res.setHeader('Content-Range', `bytes */${fileSize}`);
+        res.status(416).end();
+        return;
+      }
+      end = Math.min(end, fileSize - 1);
+      statusCode = 206;
+      res.setHeader('Content-Range', `bytes ${start}-${end}/${fileSize}`);
+    }
+
+    res.status(statusCode);
+    res.setHeader('Content-Length', String(end - start + 1));
+    const stream = fsSync.createReadStream(file.filePath, { start, end });
+    stream.on('error', () => {
+      if (!res.headersSent) res.status(500).end();
+      else res.destroy();
+    });
+    stream.pipe(res);
   }
 
   @Get('library/summary')
