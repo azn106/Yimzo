@@ -828,6 +828,25 @@ test('Yimzo Songs page loads the external chart and wires download and favourite
   await mockCore(page, 'yimzo');
   let downloadPayload: Record<string, unknown> | null = null;
   let favoriteMethod = '';
+  await page.route('**/api/discovery/home', async route => route.fulfill({
+    status: 200, contentType: 'application/json', body: JSON.stringify({ trendingTracks: [
+      { id: 'demo-track', type: 'song', provider: 'deezer', externalId: 'demo-track', title: 'Demo Track', subtitle: 'Demo Artist', artist: 'Demo Artist', artworkUrl: null, state: 'catalogue_only', inLibrary: false },
+      { id: 'local-track', type: 'song', provider: 'local', externalId: 'local-123', localSongId: 123, title: 'Local Track', subtitle: 'Local Artist', artist: 'Local Artist', artworkUrl: null, state: 'available_locally', inLibrary: true, libraryEntryId: 77 },
+    ], providerWarnings: [] }),
+  }));
+  let localFavoriteMethod = '';
+  let localPlaylistPayload: Record<string, unknown> | null = null;
+  await page.route('**/api/favorites', async route => route.fulfill({
+    status: 200, contentType: 'application/json', body: JSON.stringify({ songIds: [] }),
+  }));
+  await page.route('**/api/favorites/123', async route => {
+    localFavoriteMethod = route.request().method();
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true }) });
+  });
+  await page.route('**/api/playlists/41/songs', async route => {
+    localPlaylistPayload = route.request().postDataJSON() as Record<string, unknown>;
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true }) });
+  });
   await page.route('**/api/playlists', async route => route.fulfill({
     status: 200, contentType: 'application/json', body: JSON.stringify({ playlists: [{ id: 41, name: 'Road Trip', canEdit: true }] }),
   }));
@@ -853,6 +872,15 @@ test('Yimzo Songs page loads the external chart and wires download and favourite
   await page.getByRole('button', { name: 'More options for Demo Track' }).click();
   await page.getByRole('menuitem', { name: 'Add/remove favourite' }).click();
   await expect.poll(() => favoriteMethod).toBe('PUT');
+  await page.getByRole('button', { name: 'More options for Local Track' }).click();
+  await page.getByRole('menuitem', { name: 'Add/remove favourite' }).click();
+  await expect.poll(() => localFavoriteMethod).toBe('POST');
+  await page.getByRole('button', { name: 'More options for Local Track' }).click();
+  await page.getByRole('menuitem', { name: 'Road Trip' }).click();
+  await expect.poll(() => localPlaylistPayload).not.toBeNull();
+  expect(localPlaylistPayload).toEqual({ songIds: [123] });
+  await expect(page.getByRole('status')).toContainText('Added “Local Track” to “Road Trip”.');
+
   await page.getByRole('button', { name: 'More options for Demo Track' }).click();
   await page.getByRole('menuitem', { name: 'Road Trip' }).click();
   await expect.poll(() => downloadPayload).not.toBeNull();
