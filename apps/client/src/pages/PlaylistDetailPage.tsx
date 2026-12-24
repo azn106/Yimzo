@@ -53,7 +53,7 @@ export default function PlaylistDetailPage() {
   const params = useParams();
   const location = useLocation();
   const navigate = useNavigate();
-  const { playQueue, isPlaying, currentSong, pause, resume } = usePlayback();
+  const { playQueue, isPlaying, currentSong, pause } = usePlayback();
   const state = (location.state || {}) as { playlist?: Playlist; tracks?: PlaylistTrack[]; missingTracks?: PlaylistTrack[]; failedTracks?: PlaylistTrack[]; batch?: any; loaded?: boolean; found?: boolean };
   const [playlist, setPlaylist] = useState<Playlist | null>(state.playlist || null);
   const [tracks, setTracks] = useState<PlaylistTrack[]>(state.tracks || []);
@@ -84,7 +84,6 @@ export default function PlaylistDetailPage() {
   const canEdit = Boolean(playlist?.canEdit);
   const isOwner = Boolean(playlist?.isOwner);
   const title = playlist?.name || playlist?.title || params.id || params.externalId || 'Playlist';
-  const batch = state.batch || null;
   const missingTracks = state.missingTracks || [];
   const failedTracks = state.failedTracks || [];
 
