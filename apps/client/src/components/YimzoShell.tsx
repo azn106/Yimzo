@@ -111,7 +111,7 @@ export default function YimzoShell({ user, onLogout, installPromptEvent, onInsta
     </div>
   );
   return (
-    <div data-yimzo-shell className="flex h-[100dvh] min-h-0 overflow-hidden bg-[#0b0c0e] text-zinc-100" style={{ '--yimzo-accent': '#1AD05C', '--yimzo-accent-soft': 'rgba(26,208,92,.11)', '--yimzo-accent-border': 'rgba(26,208,92,.25)' } as CSSProperties}>
+    <div data-yimzo-shell className="flex h-[100dvh] min-h-0 overflow-hidden bg-[#0b0c0e] text-zinc-100" style={{ '--yimzo-accent': '#F472B6', '--yimzo-accent-soft': 'rgba(244,114,182,.11)', '--yimzo-accent-border': 'rgba(244,114,182,.25)' } as CSSProperties}>
       <aside className={'hidden shrink-0 border-r border-white/[0.07] bg-[#0f1012] transition-[width] duration-200 md:block ' + (sidebarCollapsed ? 'w-[72px]' : 'w-[72px] xl:w-[248px]')}>{sidebar()}</aside>
       {mobileOpen && <div className="fixed inset-0 z-[100] md:hidden"><button type="button" aria-label="Close navigation" onClick={closeMobile} className="absolute inset-0 bg-black/70 backdrop-blur-sm" /><aside className="relative h-full w-[min(84vw,300px)] border-r border-white/10 bg-[#0f1012] shadow-2xl">{sidebar(true)}</aside></div>}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -129,7 +129,7 @@ export default function YimzoShell({ user, onLogout, installPromptEvent, onInsta
           <div className="relative">
             <button type="button" onClick={() => setDownloadOverlayOpen((open) => !open)} aria-expanded={downloadOverlayOpen} aria-label="Open download panel" className="inline-flex h-10 shrink-0 items-center gap-2 rounded-xl border border-white/[0.09] bg-white/[0.04] px-3 text-xs font-semibold text-zinc-200 transition hover:border-[var(--yimzo-accent-border)] hover:bg-[var(--yimzo-accent-soft)]">
               <Download className="h-4 w-4 text-[var(--yimzo-accent)]" /><span className="hidden sm:inline">Downloads</span>
-              {downloadJobs.some((job) => ['queued', 'processing', 'downloading'].includes(String(job.status))) && <i className="h-1.5 w-1.5 rounded-full bg-emerald-300" />}
+              {downloadJobs.some((job) => ['queued', 'processing', 'downloading'].includes(String(job.status))) && <i className="h-1.5 w-1.5 rounded-full bg-pink-300" />}
             </button>
             {downloadOverlayOpen && <div className="absolute right-0 top-[calc(100%+12px)] z-50 w-[min(90vw,360px)] rounded-2xl border border-white/10 bg-[#15171c] p-4 shadow-2xl shadow-black/40">
               <div className="flex items-center justify-between"><div><p className="text-sm font-bold text-white">Download queue</p><p className="mt-1 text-[11px] text-zinc-500">Live server activity · refreshes every 5 seconds</p></div><button type="button" onClick={() => setDownloadOverlayOpen(false)} aria-label="Close download panel" className="rounded-lg p-1.5 text-zinc-500 hover:bg-white/[0.06] hover:text-white"><X className="h-4 w-4" /></button></div>
