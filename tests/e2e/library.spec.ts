@@ -35,7 +35,7 @@ async function mockYimzo(page: Page) {
     else if (pathname === '/api/songs') payload = { items: [librarySong], total: 1, nextCursor: null };
     else if (pathname === '/api/albums') payload = { albums: libraryAlbums };
     else if (pathname === '/api/artists') payload = { artists: [{ id: 21, name: 'Radiohead', songCount: 37, artworkUrl: null }] };
-    else if (pathname === '/api/playlists' && method === 'GET') payload = { playlists: [{ id: 31, name: 'Late Night', songCount: 4, isPublic: false, isOwner: true, canEdit: true }] };
+    else if (pathname === '/api/playlists' && method === 'GET') payload = { playlists: [{ id: 31, name: 'Late Night', songCount: 4, isPublic: false, isOwner: true, canEdit: true }, { id: 32, name: 'Shared Mix', songCount: 6, isPublic: false, isOwner: false, canEdit: false, ownerName: 'Friend' }, { id: 33, name: 'Public Mix', songCount: 8, isPublic: true, isOwner: false, canEdit: false, ownerName: 'Another Listener' }] };
     else if (pathname === '/api/playlists' && method === 'POST') payload = { playlist: { id: 77, name: 'Test Playlist', songCount: 0, isPublic: false, isOwner: true, canEdit: true } };
     else if (pathname === '/api/favorites') payload = { songIds: [] };
     else if (pathname === '/api/playlists/local-files') payload = { playlists: [{
@@ -91,6 +91,16 @@ test('Yimzo library playlist creation is connected to the playlist API', async (
   await dialog.getByRole('textbox', { name: 'Playlist name' }).fill('Test Playlist');
   await dialog.getByRole('button', { name: 'Create playlist', exact: true }).click();
   await expect(page).toHaveURL(/\/playlist\/77$/);
+});
+
+test('Yimzo Library separates shared playlists from the public playlist directory', async ({ page }) => {
+  await mockYimzo(page);
+  await page.goto('/library/playlists');
+  await expect(page.getByRole('heading', { name: 'Shared with you' })).toBeVisible();
+  await expect(page.getByText('Shared Mix')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Public playlists' })).toBeVisible();
+  await expect(page.getByText('Public Mix')).toBeVisible();
+  await expect(page.getByText('Late Night')).toBeVisible();
 });
 
 test('Yimzo Library previews and imports selected M3U playlists from registered folders', async ({ page }) => {
