@@ -44,6 +44,8 @@ export default function VideoLibraryPanel({ refreshToken = 0 }: { refreshToken?:
 
   useEffect(() => {
     let cancelled = false;
+    setLoading(true);
+    setError('');
     void loadVideos()
       .then(items => { if (!cancelled) setVideos(items); })
       .catch(cause => { if (!cancelled) setError(cause instanceof Error ? cause.message : 'Video library could not be loaded.'); })
@@ -90,7 +92,7 @@ export default function VideoLibraryPanel({ refreshToken = 0 }: { refreshToken?:
           {filtered.map(video => <article key={video.songId} className="group min-w-0">
             <button type="button" onClick={() => setActive(video)} className="relative block w-full overflow-hidden rounded-xl border border-white/[0.08] bg-[#1b1d22] text-left">
               <div className="aspect-video">{video.artworkUrl ? <img src={video.artworkUrl} alt="" loading="lazy" className="h-full w-full object-cover"/> : <div className="grid h-full place-items-center"><Film className="h-9 w-9 text-zinc-600"/></div>}</div>
-              <span className="absolute bottom-2 right-2 rounded bg-black/80 px-1.5 py-1 text-[10px] tabular-nums text-white">{durationLabel(video.duration)}</span>
+              <span className="absolute bottom-2 right-2 rounded bg-black/80 px-1.5 py-1 text-[10px] tabular-nums text-white">{'Song ' + durationLabel(video.duration)}</span>
               <span className="absolute inset-0 grid place-items-center bg-black/0 transition-colors group-hover:bg-black/35"><span className="grid size-11 scale-90 place-items-center rounded-full bg-[var(--yimzo-accent)] text-[#180d14] opacity-0 transition-all group-hover:scale-100 group-hover:opacity-100"><Play size={17} fill="currentColor"/></span></span>
             </button>
             <div className="mt-2 min-w-0"><p className="truncate text-sm font-semibold text-zinc-200">{video.title}</p><p className="mt-0.5 truncate text-xs text-zinc-500">{video.artist}</p><p className="mt-1 flex items-center gap-1 text-[10px] text-zinc-600"><Clock3 size={10}/>{sizeLabel(video.sizeBytes)}</p></div>
