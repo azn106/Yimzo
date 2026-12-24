@@ -33,6 +33,7 @@ type Playlist = {
   coverUrl?: string | null;
   ownerName?: string | null;
   sharedUsers?: SharedUser[];
+  tracks?: PlaylistTrack[];
 };
 type SearchPayload = { catalogueSongs?: CatalogueTrack[]; providerWarnings?: string[] };
 
@@ -56,7 +57,7 @@ export default function PlaylistDetailPage() {
   const { playQueue, isPlaying, currentSong, pause } = usePlayback();
   const state = (location.state || {}) as { playlist?: Playlist; tracks?: PlaylistTrack[]; missingTracks?: PlaylistTrack[]; failedTracks?: PlaylistTrack[]; batch?: any; loaded?: boolean; found?: boolean };
   const [playlist, setPlaylist] = useState<Playlist | null>(state.playlist || null);
-  const [tracks, setTracks] = useState<PlaylistTrack[]>(state.tracks || []);
+  const [tracks, setTracks] = useState<PlaylistTrack[]>(state.tracks || state.playlist?.tracks || []);
   const [loading, setLoading] = useState(!state.playlist && Number(params.id) > 0);
   const [error, setError] = useState('');
   const [actionMessage, setActionMessage] = useState('');
@@ -314,8 +315,8 @@ export default function PlaylistDetailPage() {
             <button type="button" onClick={() => isCurrentPlaylistPlaying ? pause() : playAll()} aria-label={isCurrentPlaylistPlaying ? 'Pause playlist' : 'Play playlist'} className="flex size-14 shrink-0 items-center justify-center rounded-full bg-[var(--yimzo-accent)] text-black shadow-lg">{isCurrentPlaylistPlaying ? <Pause size={20} fill="currentColor"/> : <Play size={20} fill="currentColor"/>}</button>
             <button type="button" onClick={playAll} className="flex h-10 items-center gap-2 rounded-full px-3 text-xs font-semibold text-zinc-300 hover:bg-white/[0.07]"><Play size={14}/>Play all</button>
             {canEdit && <button type="button" onClick={() => {setSearchTerm('');setSearchResults([]);setDialog('add')}} className="flex h-10 items-center gap-2 rounded-full px-3 text-xs font-semibold text-zinc-300 hover:bg-white/[0.07]"><Plus size={15}/>Add songs</button>}
-            {canEdit && <button type="button" onClick={() => coverInputRef.current?.click()} disabled={coverBusy} className="flex h-10 items-center gap-2 rounded-full px-3 text-xs font-semibold text-zinc-300 hover:bg-white/[0.07]"><Upload size={14}/>Upload cover</button>}
-            {canEdit && playlist.coverUrl && <button type="button" onClick={() => void deleteCover()} disabled={coverBusy} className="flex h-10 items-center gap-2 rounded-full px-3 text-xs font-semibold text-zinc-300 hover:bg-white/[0.07]"><Trash2 size={14}/>Remove cover</button>}
+            {isOwner && <button type="button" onClick={() => coverInputRef.current?.click()} disabled={coverBusy} className="flex h-10 items-center gap-2 rounded-full px-3 text-xs font-semibold text-zinc-300 hover:bg-white/[0.07]"><Upload size={14}/>Upload cover</button>}
+            {isOwner && playlist.coverUrl && <button type="button" onClick={() => void deleteCover()} disabled={coverBusy} className="flex h-10 items-center gap-2 rounded-full px-3 text-xs font-semibold text-zinc-300 hover:bg-white/[0.07]"><Trash2 size={14}/>Remove cover</button>}
             {isOwner && <button type="button" onClick={() => {setEditName(playlist.name || '');setEditDescription(playlist.description || '');setIsPublic(Boolean(playlist.isPublic));setDialog('edit')}} className="flex h-10 items-center gap-2 rounded-full px-3 text-xs font-semibold text-zinc-300 hover:bg-white/[0.07]"><Pencil size={14}/>Edit details</button>}
             {!isOwner && <button type="button" onClick={() => {setCopyName(`Copy of ${title}`);setDialog('copy')}} className="flex h-10 items-center gap-2 rounded-full px-3 text-xs font-semibold text-zinc-300 hover:bg-white/[0.07]">Save copy</button>}
             {isOwner && <button type="button" onClick={() => setDialog('share')} className="flex h-10 items-center gap-2 rounded-full px-3 text-xs font-semibold text-zinc-300 hover:bg-white/[0.07]">Sharing settings</button>}
