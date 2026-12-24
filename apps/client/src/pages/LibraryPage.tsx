@@ -3,7 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import {
   Album as AlbumIcon, ArrowDownWideNarrow, Grid2X2, HardDrive,
   List, ListMusic, Music2, Plus, RefreshCw, Search, Shuffle, Trash2,
-  Users, Video, WandSparkles, Play, X,
+  Users, Video, WandSparkles, Play, X, Heart, MoreHorizontal,
 } from 'lucide-react';
 import { usePlayback, type PlaybackSong } from '../context/PlaybackContext.tsx';
 
