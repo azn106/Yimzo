@@ -927,5 +927,5 @@ test('Yimzo Settings reports media library API failures instead of silently succ
   await page.getByPlaceholder('e.g. /media').fill('/outside/media');
   await page.getByRole('button', { name: 'Add Library', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('Library path is outside the allowed media root.');
-  await expect(page.getByLabel('Library Display Name')).toHaveValue('External Music');
+  await expect(page.getByPlaceholder('e.g. Main Karaoke Collection')).toHaveValue('External Music');
 });
