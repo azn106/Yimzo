@@ -48,6 +48,7 @@ import {
 } from '@yimsta/contracts';
 import { DomainAuthError, isPathWithinRoot, readMp3Metadata, validateMediaLibraryPath, writeMp3Tags } from '@yimsta/domain';
 import { discoverLocalPlaylistFiles, type DiscoveredLocalPlaylist } from './local-playlist-files.js';
+import { resolveSongLibraryVideo } from './library-video-files.js';
 import { extractGuestToken, requireAdmin, requireUser, tryOptionalUser } from '../runtime/auth-guards.js';
 import { extractUploadedArtworkPayload } from '../runtime/safe-url-artwork.js';
 import { YIMSTA_CONTEXT, type YimstaContext } from '../runtime/yimsta-context.js';
@@ -1804,6 +1805,74 @@ export class CatalogController {
       playedAt: input.playedAt ? new Date(input.playedAt) : new Date(),
     });
     return { ok: true, duplicate: result.duplicate, totalRecorded: result.totalRecorded };
+  }
+
+  @Get('library/videos')
+  async listLibraryVideos(@Req() req: Request) {
+    await requireUser(this.ctx, req);
+    const libraries = await this.ctx.catalogRepo.listLibraries();
+    const videos: Array<{ song: NonNullable<Awaited<ReturnType<typeof this.ctx.catalogRepo.findSongById>>>; file: NonNullable<Awaited<ReturnType<typeof resolveSongLibraryVideo>>> }> = [];
+
+    for (const library of libraries) {
+      const songs = await this.ctx.catalogRepo.findSongsByLibrary(library.id);
+      for (const song of songs) {
+        if (song.isHidden || !song.mainAudioPath) continue;
+        const file = await resolveSongLibraryVideo(library.path, song.mainAudioPath);
+        if (file) videos.push({ song, file });
+      }
+    }
+
+    const songDtos = await this.ctx.catalogService.toSongDtos(videos.map((item) => item.song));
+    const dtoById = new Map(songDtos.map((song) => [song.id, song]));
+    return {
+      videos: videos
+        .map(({ song, file }) => {
+          const dto = dtoById.get(song.id);
+          return dto ? {
+            songId: song.id,
+            title: dto.title,
+            artist: dto.artist,
+            album: dto.album,
+            duration: dto.duration,
+            artworkUrl: dto.artworkUrl,
+            fileUrl: `/api/library/videos/${song.id}/file`,
+            fileName: file.fileName,
+            sizeBytes: file.sizeBytes,
+            modifiedAt: file.modifiedAt.toISOString(),
+          } : null;
+        })
+        .filter((item): item is NonNullable<typeof item> => item !== null)
+        .sort((left, right) => right.modifiedAt.localeCompare(left.modifiedAt)),
+    };
+  }
+
+  @Get('library/videos/:songId/file')
+  async streamLibraryVideo(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Param('songId', ParseIntPipe) songId: number,
+  ) {
+    await requireUser(this.ctx, req);
+    const song = await this.ctx.catalogRepo.findSongById(songId);
+    if (!song || song.isHidden || !song.mainAudioPath) {
+      throw new NotFoundException('Music video not found');
+    }
+    const library = await this.ctx.catalogRepo.findLibraryById(song.libraryId);
+    if (!library) throw new NotFoundException('Music video not found');
+    const file = await resolveSongLibraryVideo(library.path, song.mainAudioPath);
+    if (!file) throw new NotFoundException('Music video not found');
+
+    const mimeByExtension: Record<string, string> = {
+      '.mp4': 'video/mp4',
+      '.mkv': 'video/x-matroska',
+      '.webm': 'video/webm',
+      '.mov': 'video/quicktime',
+    };
+    res.setHeader('Content-Type', mimeByExtension[file.extension] ?? 'application/octet-stream');
+    res.setHeader('Accept-Ranges', 'bytes');
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.sendFile(file.filePath);
   }
 
   @Get('library/summary')
