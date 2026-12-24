@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { usePlayback, type PlaybackSong } from '../context/PlaybackContext.tsx';
 import VirtualGrid from '../components/library/VirtualGrid.tsx';
+import LocalPlaylistImport from '../components/library/LocalPlaylistImport.tsx';
 
 type Tab = 'albums' | 'artists' | 'playlists' | 'tracks' | 'videos';
 type Song = {
