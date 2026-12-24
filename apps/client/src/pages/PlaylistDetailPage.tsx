@@ -88,6 +88,9 @@ export default function PlaylistDetailPage() {
   const canEdit = Boolean(playlist?.canEdit);
   const isOwner = Boolean(playlist?.isOwner);
   const title = playlist?.name || playlist?.title || params.id || params.externalId || 'Playlist';
+  const missingTracks = state.missingTracks || [];
+  const failedTracks = state.failedTracks || [];
+  const batch = state.batch || null;
 
   const load = async (signal?: AbortSignal) => {
     const data = await requestJson<{ playlist: Playlist; songs?: PlaylistTrack[]; sharedUsers?: SharedUser[] }>(`/api/playlists/${playlistId}`, { signal });
