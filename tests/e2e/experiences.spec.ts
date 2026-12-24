@@ -821,3 +821,41 @@ test('Yimzo Songs page loads the external chart and wires download and favourite
   await expect(page.getByText('Demo Track', { exact: true })).toBeVisible();
 });
 
+
+
+test('Yimzo Playlists page shows server and curated playlists and opens a direct playlist link', async ({ page }) => {
+  await mockCore(page, 'yimzo');
+  await page.route('**/api/playlists', async route => route.fulfill({
+    status: 200, contentType: 'application/json',
+    body: JSON.stringify({ playlists: [{ id: 42, name: 'Road Trip', songCount: 2, isPublic: false }] }),
+  }));
+  await page.route('**/api/discovery/home', async route => route.fulfill({
+    status: 200, contentType: 'application/json',
+    body: JSON.stringify({ curatedPlaylists: [{
+      id: 'deezer:external-mix', type: 'playlist', provider: 'deezer', externalId: 'external-mix',
+      title: 'External Mix', subtitle: 'Curated collection', artworkUrl: null,
+      state: 'catalogue_only', inLibrary: false,
+    }], providerWarnings: [] }),
+  }));
+  await page.route('**/api/playlists/42', async route => route.fulfill({
+    status: 200, contentType: 'application/json',
+    body: JSON.stringify({ playlist: { id: 42, name: 'Road Trip', isPublic: false }, songs: [{
+      id: 9, title: 'Drive', artist: 'The Cars', album: 'Candy-O', duration: 220,
+    }] }),
+  }));
+
+  await page.goto('/playlists');
+  await expect(page.getByRole('heading', { name: 'Playlists', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Your playlists' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Discover playlists' })).toBeVisible();
+  await expect(page.getByText('Road Trip', { exact: true })).toBeVisible();
+  await expect(page.getByText('External Mix', { exact: true })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Open playlist Road Trip' }).click();
+  await expect(page).toHaveURL(/playlist.42$/);
+  await expect(page.getByRole('heading', { name: 'Road Trip', exact: true })).toBeVisible();
+  await expect(page.getByText('Drive', { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Road Trip', exact: true })).toBeVisible();
+  await expect(page.getByText('Drive', { exact: true })).toBeVisible();
+});

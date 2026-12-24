@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useState, type CSSProperties, type FormEvent } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { Activity, AudioLines, ChartNoAxesCombined, Mic2, ChartNoAxesColumn, ListTodo, WandSparkles, Gauge, ChevronLeft, ChevronRight, Download, LayoutDashboard, Library, LogOut, Menu, MoreHorizontal, Search, Settings, Keyboard, Smartphone, Users, X, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { Activity, AudioLines, ChartNoAxesCombined, Mic2, ChartNoAxesColumn, ListTodo, WandSparkles, Gauge, ChevronLeft, ChevronRight, Download, LayoutDashboard, Library, ListMusic, LogOut, Menu, MoreHorizontal, Music2, Search, Settings, Keyboard, Smartphone, Users, X, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import YimzoMiniPlayer from './YimzoMiniPlayer';
 
 interface InstallPromptEvent extends Event { prompt: () => Promise<void>; userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>; }
@@ -11,6 +11,8 @@ const navigation = [
   { label: 'Discover', to: '/catalogue', icon: Library, end: false },
   { label: 'Search', to: '/search', icon: Search, end: false },
   { label: 'Library', to: '/library', icon: Library, end: false },
+  { label: 'Songs', to: '/songs', icon: Music2, end: false },
+  { label: 'Playlists', to: '/playlists', icon: ListMusic, end: false },
   { label: 'Downloads', to: '/download', icon: Download, end: false },
   { label: 'Queue', to: '/queue', icon: ListTodo, end: false },
   { label: 'Monitor', to: '/monitor', icon: Activity, end: false },

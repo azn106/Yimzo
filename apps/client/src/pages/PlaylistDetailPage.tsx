@@ -1,5 +1,5 @@
-import { useMemo, useRef, useState } from 'react';
-import { Link, useLocation, useParams } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ArrowUpDown, Clock3, Copy, Disc3, Download, FileArchive, Globe, GripVertical, Heart, Link2, ListMusic, MoreHorizontal, Pause, Pencil, Play, Plus, Search, Share2, Shuffle, Trash2, Upload, Users, X } from 'lucide-react';
 
 type PlaylistTrack = {
@@ -27,10 +27,16 @@ function durationLabel(value: PlaylistTrack['duration']) {
 export default function PlaylistDetailPage() {
   const params = useParams();
   const location = useLocation();
+  const navigate = useNavigate();
   const state = (location.state || {}) as { playlist?: any; tracks?: PlaylistTrack[]; missingTracks?: PlaylistTrack[]; failedTracks?: PlaylistTrack[]; batch?: any; loaded?: boolean; found?: boolean };
-  const playlist = state.playlist || {};
+  const [resolvedPlaylist, setResolvedPlaylist] = useState<any>(state.playlist || null);
+  const [resolvedTracks, setResolvedTracks] = useState<PlaylistTrack[]>(state.tracks || state.playlist?.tracks || []);
+  const [detailLoading, setDetailLoading] = useState(!state.playlist && Number.isInteger(Number(params.id)) && Number(params.id) > 0);
+  const [detailFound, setDetailFound] = useState(state.found !== false);
+  const [detailError, setDetailError] = useState('');
+  const playlist = resolvedPlaylist || state.playlist || {};
   const title = playlist.title || playlist.name || params.id || params.externalId || 'Playlist';
-  const tracks = Array.isArray(playlist.tracks) ? playlist.tracks : Array.isArray(state.tracks) ? state.tracks : [];
+  const tracks = Array.isArray(playlist.tracks) ? playlist.tracks : resolvedTracks;
   const missingTracks = Array.isArray(state.missingTracks) ? state.missingTracks : [];
   const failedTracks = Array.isArray(state.failedTracks) ? state.failedTracks : [];
   const batch = playlist.batch || state.batch || null;
@@ -48,8 +54,36 @@ export default function PlaylistDetailPage() {
   const [showShare, setShowShare] = useState(false);
   const [showDiagnostics, setShowDiagnostics] = useState(false);
   const [showHidden, setShowHidden] = useState(false);
-  const loaded = state.loaded !== false;
-  const found = state.found !== false;
+  const loaded = state.loaded !== false && !detailLoading;
+  const found = state.found !== false && detailFound;
+
+  useEffect(() => {
+    if (params.provider && params.externalId) {
+      navigate(`/discover?type=playlist&provider=${encodeURIComponent(params.provider)}&id=${encodeURIComponent(params.externalId)}`, { replace: true });
+      return;
+    }
+    const playlistId = Number(params.id);
+    if (!Number.isInteger(playlistId) || playlistId <= 0 || state.playlist) return;
+    const controller = new AbortController();
+    setDetailLoading(true);
+    setDetailError('');
+    void fetch(`/api/playlists/${playlistId}`, { credentials: 'include', headers: { Accept: 'application/json' }, signal: controller.signal })
+      .then(async response => {
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(payload?.message || payload?.error || `Playlist request failed (HTTP ${response.status})`);
+        if (!payload?.playlist) throw new Error('The server returned an invalid playlist response.');
+        setResolvedPlaylist({ ...payload.playlist, tracks: Array.isArray(payload.songs) ? payload.songs : [] });
+        setResolvedTracks(Array.isArray(payload.songs) ? payload.songs : []);
+        setDetailFound(true);
+      })
+      .catch(cause => {
+        if (controller.signal.aborted) return;
+        setDetailFound(false);
+        setDetailError(cause instanceof Error ? cause.message : 'Playlist could not be loaded.');
+      })
+      .finally(() => { if (!controller.signal.aborted) setDetailLoading(false); });
+    return () => controller.abort();
+  }, [navigate, params.id, params.provider, params.externalId, state.playlist]);
 
   const visibleTracks = useMemo(() => {
     const source = view === 'missing' ? missingTracks : view === 'failed' ? failedTracks : tracks;
@@ -67,7 +101,7 @@ export default function PlaylistDetailPage() {
   }, [tracks, missingTracks, view, query, sort]);
 
   if (!loaded) return <main className="mx-auto flex max-w-[1680px] flex-col gap-7 px-4 pt-8 sm:px-6 lg:px-10" aria-busy="true"><div className="flex gap-6"><div className="size-48 animate-pulse rounded-2xl bg-white/[0.06]"/><div className="flex-1 space-y-4 pt-8"><div className="h-3 w-24 rounded bg-white/[0.06]"/><div className="h-12 w-2/3 rounded bg-white/[0.06]"/><div className="h-4 w-1/2 rounded bg-white/[0.06]"/></div></div><div className="h-14 rounded-xl bg-white/[0.04]"/><div className="h-14 rounded-xl bg-white/[0.04]"/></main>;
-  if (!found) return <main className="mx-auto flex max-w-[1680px] flex-col items-center gap-3 px-4 pt-24 text-center"><ListMusic size={34} className="text-zinc-500"/><h1 className="text-xl font-semibold text-white">Playlist not found</h1><p className="text-sm text-zinc-500">This playlist may have been removed from the library.</p><Link to="/library/playlists" className="mt-2 rounded-xl bg-white/[0.08] px-4 py-2 text-xs font-semibold text-white">Back to playlists</Link></main>;
+  if (!found) return <main className="mx-auto flex max-w-[1680px] flex-col items-center gap-3 px-4 pt-24 text-center"><ListMusic size={34} className="text-zinc-500"/><h1 className="text-xl font-semibold text-white">Playlist not found</h1><p className="text-sm text-zinc-500">{detailError || 'This playlist may have been removed from the library.'}</p><Link to="/library/playlists" className="mt-2 rounded-xl bg-white/[0.08] px-4 py-2 text-xs font-semibold text-white">Back to playlists</Link></main>;
 
   const totalDuration = tracks.reduce((sum, track) => sum + (Number(track.duration) || 0), 0);
   const duration = totalDuration > 0 ? Math.floor(totalDuration / 60) + ' min' : '';
