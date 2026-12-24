@@ -351,6 +351,9 @@ export default function Settings() {
 
   // Media Libraries State
   const [libraries, setLibraries] = useState<any[]>([]);
+  const [librariesLoading, setLibrariesLoading] = useState(false);
+  const [librariesError, setLibrariesError] = useState('');
+  const [libraryMessage, setLibraryMessage] = useState('');
   const [newLibName, setNewLibName] = useState('');
   const [newLibPath, setNewLibPath] = useState('');
   const [libToRemove, setLibToRemove] = useState<any>(null);
@@ -499,61 +502,84 @@ export default function Settings() {
   };
 
   const fetchLibraries = async () => {
+    setLibrariesLoading(true);
+    setLibrariesError('');
     try {
-      const res = await fetch('/api/libraries');
-      if (res.ok && res.headers.get('content-type')?.includes('application/json')) {
-        const payload = await res.json();
-        setLibraries(Array.isArray(payload?.libraries) ? payload.libraries : []);
-      }
-    } catch (e) {
-      console.error('Failed to fetch libraries:', e);
+      const res = await fetch('/api/libraries', { credentials: 'include', cache: 'no-store' });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(payload.error || payload.message || `Unable to load media libraries (HTTP ${res.status}).`);
+      setLibraries(Array.isArray(payload?.libraries) ? payload.libraries : []);
+    } catch (error) {
+      setLibrariesError(error instanceof Error ? error.message : 'Unable to load media libraries.');
+    } finally {
+      setLibrariesLoading(false);
     }
   };
 
   const addLibrary = async (e: FormEvent) => {
     e.preventDefault();
-    if (!newLibName || !newLibPath) return;
-    
-    await fetch('/api/libraries', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: newLibName, path: newLibPath })
-    });
-    setNewLibName('');
-    setNewLibPath('');
-    fetchLibraries();
+    const name = newLibName.trim();
+    const path = newLibPath.trim();
+    if (!name || !path) return;
+    setLibraryMessage('');
+    setLibrariesError('');
+    try {
+      const res = await fetch('/api/libraries', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ name, path }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(payload.error || payload.message || `Unable to add media library (HTTP ${res.status}).`);
+      setNewLibName('');
+      setNewLibPath('');
+      setLibraryMessage(payload.scan?.queued || payload.scan?.queued === true ? 'Library added and scan queued.' : 'Library added successfully.');
+      await fetchLibraries();
+    } catch (error) {
+      setLibrariesError(error instanceof Error ? error.message : 'Unable to add media library.');
+    }
   };
 
   const removeLibrary = async () => {
     if (!libToRemove) return;
+    setLibraryMessage('');
+    setLibrariesError('');
     try {
-      const res = await fetch(`/api/libraries/${libToRemove.id}`, { method: 'DELETE' });
-      if (res.ok) {
-        setLibToRemove(null);
-        fetchLibraries();
-      } else {
-        let data: any = {};
-        if (res.headers.get('content-type')?.includes('application/json')) {
-          try {
-            data = await res.json();
-          } catch (e) {
-            console.error('Failed to parse error json', e);
-          }
-        }
-        alert(`Failed to remove library: ${data.error || res.statusText || 'Unknown error'}`);
-      }
-    } catch (err) {
-      alert('Error removing library.');
+      const res = await fetch(`/api/libraries/${encodeURIComponent(String(libToRemove.id))}`, {
+        method: 'DELETE',
+        credentials: 'include',
+        headers: { Accept: 'application/json' },
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(payload.error || payload.message || `Unable to remove media library (HTTP ${res.status}).`);
+      setLibToRemove(null);
+      setLibraryMessage('Media library removed.');
+      await fetchLibraries();
+    } catch (error) {
+      setLibrariesError(error instanceof Error ? error.message : 'Unable to remove media library.');
     }
   };
 
   const scanLibrary = async (id: number) => {
     setScanningId(id);
-    await fetch(`/api/libraries/${id}/scan`, { method: 'POST' });
-    setTimeout(() => {
+    setLibraryMessage('');
+    setLibrariesError('');
+    try {
+      const res = await fetch(`/api/libraries/${encodeURIComponent(String(id))}/scan`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { Accept: 'application/json' },
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(payload.error || payload.message || `Unable to scan media library (HTTP ${res.status}).`);
+      setLibraryMessage(payload.queued ? 'Library scan queued.' : 'Library scan completed.');
+      await fetchLibraries();
+    } catch (error) {
+      setLibrariesError(error instanceof Error ? error.message : 'Unable to scan media library.');
+    } finally {
       setScanningId(null);
-      fetchLibraries();
-    }, 2000);
+    }
   };
 
   // Update & Persist Lyrics Appearance Settings
