@@ -13,8 +13,7 @@ const navigation = [
   { label: 'Library', to: '/library', icon: Library, end: false },
   { label: 'Songs', to: '/songs', icon: Music2, end: false },
   { label: 'Playlists', to: '/playlists', icon: ListMusic, end: false },
-  { label: 'Downloads', to: '/download', icon: Download, end: false },
-  { label: 'Queue', to: '/queue', icon: ListTodo, end: false },
+  { label: 'Downloads', to: '/queue', icon: Download, end: false },
   { label: 'Monitor', to: '/monitor', icon: Activity, end: false },
   { label: 'Podcasts', to: '/podcasts', icon: Mic2, end: false },
   { label: 'Charts', to: '/charts', icon: ChartNoAxesCombined, end: false },
@@ -169,7 +168,7 @@ export default function YimzoShell({ user, onLogout, installPromptEvent, onInsta
         <main className="min-h-0 flex-1 overflow-y-auto pb-2"><div className="mx-auto min-h-full w-full max-w-[1680px] px-4 py-6 pb-5 sm:px-6 sm:py-8 lg:px-10"><Suspense fallback={<div className="flex min-h-64 items-center justify-center text-sm text-zinc-400" role="status" aria-live="polite">Loading page...</div>}><Outlet context={{ user }} /></Suspense></div></main>
         <div className="sticky bottom-[calc(56px+env(safe-area-inset-bottom))] z-40 shrink-0 md:bottom-0"><YimzoMiniPlayer /></div>
         <nav aria-label="Mobile navigation" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-white/[0.08] bg-[#101115]/95 px-2 pb-[env(safe-area-inset-bottom)] pt-1.5 backdrop-blur-xl md:hidden">
-          {navigation.filter((item) => ['/','/catalogue','/library','/download'].includes(item.to)).map((item) => { const Icon = item.icon; return <NavLink key={item.to} to={item.to} end={item.end} className={({ isActive }) => 'flex min-h-[50px] flex-col items-center justify-center gap-1 rounded-lg text-[10px] font-semibold transition ' + (isActive ? 'text-[var(--yimzo-accent)]' : 'text-zinc-500 hover:text-zinc-200')}><Icon className="h-[19px] w-[19px]" /><span>{item.label === 'Overview' ? 'Home' : item.label}</span></NavLink>; })}
+          {navigation.filter((item) => ['/','/catalogue','/library','/queue'].includes(item.to)).map((item) => { const Icon = item.icon; return <NavLink key={item.to} to={item.to} end={item.end} className={({ isActive }) => 'flex min-h-[50px] flex-col items-center justify-center gap-1 rounded-lg text-[10px] font-semibold transition ' + (isActive ? 'text-[var(--yimzo-accent)]' : 'text-zinc-500 hover:text-zinc-200')}><Icon className="h-[19px] w-[19px]" /><span>{item.label === 'Overview' ? 'Home' : item.label}</span></NavLink>; })}
           <button type="button" onClick={() => setMobileMoreOpen(true)} aria-expanded={mobileMoreOpen} className="flex min-h-[50px] flex-col items-center justify-center gap-1 rounded-lg text-[10px] font-semibold text-zinc-500 hover:text-zinc-200"><MoreHorizontal className="h-[19px] w-[19px]" /><span>More</span></button>
         </nav>
         {mobileMoreOpen && <div className="fixed inset-0 z-[90] md:hidden">
@@ -177,7 +176,7 @@ export default function YimzoShell({ user, onLogout, installPromptEvent, onInsta
           <section className="absolute inset-x-0 bottom-0 rounded-t-[22px] border-t border-white/10 bg-[#15171c] px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-3 shadow-2xl">
             <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-white/20" />
             <div className="mb-3 flex items-center justify-between"><p className="text-sm font-bold text-white">More</p><button type="button" onClick={closeMore} aria-label="Close more menu" className="rounded-lg p-2 text-zinc-400 hover:bg-white/[0.06]"><X className="h-4 w-4" /></button></div>
-            {navigation.filter((item) => ['/search','/queue','/monitor','/podcasts','/charts','/stats','/similar','/maintenance','/pipelines'].includes(item.to) || (item.to === '/users' && user?.role === 'admin')).map((item) => { const Icon = item.icon; return <NavLink key={item.to} to={item.to} onClick={closeMore} className="flex h-12 items-center gap-3 rounded-xl px-3 text-sm font-medium text-zinc-300 hover:bg-white/[0.05]"><Icon className="h-4 w-4 text-zinc-500" />{item.label}<ChevronRight className="ml-auto h-4 w-4 text-zinc-600" /></NavLink>; })}
+            {navigation.filter((item) => ['/search','/monitor','/podcasts','/charts','/stats','/similar','/maintenance','/pipelines'].includes(item.to) || (item.to === '/users' && user?.role === 'admin')).map((item) => { const Icon = item.icon; return <NavLink key={item.to} to={item.to} onClick={closeMore} className="flex h-12 items-center gap-3 rounded-xl px-3 text-sm font-medium text-zinc-300 hover:bg-white/[0.05]"><Icon className="h-4 w-4 text-zinc-500" />{item.label}<ChevronRight className="ml-auto h-4 w-4 text-zinc-600" /></NavLink>; })}
             <button type="button" onClick={() => { closeMore(); navigate('/settings'); }} className="flex h-12 w-full items-center gap-3 rounded-xl px-3 text-sm font-medium text-zinc-300 hover:bg-white/[0.05]"><Settings className="h-4 w-4 text-zinc-500" />Settings<ChevronRight className="ml-auto h-4 w-4 text-zinc-600" /></button>
             <button type="button" onClick={() => { closeMore(); onLogout(); }} className="flex h-12 w-full items-center gap-3 rounded-xl px-3 text-sm font-medium text-zinc-400 hover:bg-rose-400/[0.07] hover:text-rose-300"><LogOut className="h-4 w-4" />Sign out</button>
           </section>
