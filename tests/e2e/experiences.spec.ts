@@ -170,6 +170,47 @@ test('Yimzo artist detail loads from the API on direct links and refresh', async
   expect(detailRequests).toBeGreaterThanOrEqual(2);
 });
 
+test('Yimzo artist detail connects external favourites, playlist adds and downloads', async ({ page }) => {
+  await mockCore(page, 'yimzo');
+  await page.route('**/api/playlists', async route => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ playlists: [{ id: 7, name: 'Artist Mix', canEdit: true }] }) });
+  });
+  await page.route('**/api/discovery/artists/deezer/radiohead', async route => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      entity: { id: 'deezer:artist:radiohead', type: 'artist', provider: 'deezer', externalId: 'radiohead', title: 'Radiohead', subtitle: '', artworkUrl: null, state: 'catalogue_only', inLibrary: false },
+      tracks: [{ id: 'deezer:song:1', type: 'song', provider: 'deezer', externalId: '1', title: 'No Surprises', subtitle: 'Radiohead', artist: 'Radiohead', album: 'OK Computer', artworkUrl: null, duration: 229, state: 'catalogue_only', inLibrary: false }],
+      albums: [], relatedArtists: [], bio: null,
+    }) });
+  });
+  let favoritePayload: Record<string, unknown> | null = null;
+  let downloadPayload: Record<string, unknown> | null = null;
+  await page.route('**/api/favorites/external', async route => {
+    if (route.request().method() === 'GET') {
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ favorites: [] }) });
+      return;
+    }
+    favoritePayload = route.request().postDataJSON();
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true }) });
+  });
+  await page.route('**/api/library/download-collection', async route => {
+    downloadPayload = route.request().postDataJSON();
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ queuedCount: 1, reusedLocalSongIds: [], tracks: [{ action: 'queued' }] }) });
+  });
+  await page.goto('/artist/deezer/radiohead');
+  await expect(page.getByRole('heading', { name: 'Radiohead', exact: true })).toBeVisible();
+  const more = page.getByRole('button', { name: 'More options for No Surprises' });
+  await more.click();
+  await page.getByRole('menuitem', { name: 'Add/remove favourite' }).click();
+  await expect(page.getByRole('status')).toContainText('Added “No Surprises” to favourites.');
+  expect(favoritePayload).toMatchObject({ provider: 'deezer', externalId: '1', title: 'No Surprises', artist: 'Radiohead' });
+  await more.click();
+  await page.getByRole('menuitem', { name: 'Artist Mix' }).click();
+  await expect(page.getByRole('status')).toContainText('Queued “No Surprises” for “Artist Mix”.');
+  expect(downloadPayload).toMatchObject({ collectionType: 'song', provider: 'deezer', externalId: '1', targetPlaylistId: 7 });
+  await page.getByRole('button', { name: 'Download No Surprises' }).click();
+  await expect(page.getByRole('status')).toContainText('Queued “No Surprises” for download.');
+  expect(downloadPayload).toMatchObject({ collectionType: 'song', provider: 'deezer', externalId: '1' });
+});
 test('Yimzo legacy artist links resolve by catalogue search', async ({ page }) => {
   await mockCore(page, 'yimzo');
   await page.route('**/api/discovery/search?**', async route => {
