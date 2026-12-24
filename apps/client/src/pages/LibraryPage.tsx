@@ -1,119 +1,244 @@
-import { useMemo, useState } from 'react';
-import type { ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
-  Album, ArrowDownWideNarrow, ChevronDown, Download, Grid2X2,
-  HardDrive, List, ListMusic, Music2, Plus, RefreshCw, Search, Shuffle,
-  Trash2, Users, Video, WandSparkles, Play, X, Link2, Globe2, Share2,
+  Album as AlbumIcon, ArrowDownWideNarrow, Check, Grid2X2, HardDrive,
+  List, ListMusic, Music2, Plus, RefreshCw, Search, Shuffle, Trash2,
+  Users, Video, WandSparkles, Play, X, Download,
 } from 'lucide-react';
+import { usePlayback, type PlaybackSong } from '../context/PlaybackContext.tsx';
 
 type Tab = 'albums' | 'artists' | 'playlists' | 'tracks' | 'videos';
+type Song = {
+  id: number; title: string; artist: string; artists?: Array<{ id: number; name: string }>;
+  album?: string | null; albumId?: number | null; duration?: number; variant?: 'original' | 'instrumental' | 'vocal';
+  hasArtwork?: boolean; artworkUrl?: string | null; artworkPath?: string | null;
+  hasOriginal?: boolean; hasInstrumental?: boolean; hasVocal?: boolean; createdAt?: string;
+};
+type Album = { id: number; title: string; artistName: string; year?: number | null; songCount: number; artworkUrl?: string | null };
+type Artist = { id: number; name: string; songCount: number; artworkUrl?: string | null; artistArtworkUrl?: string | null };
+type Playlist = { id: number; name: string; description?: string | null; songCount?: number; isPublic?: boolean; isOwner?: boolean; canEdit?: boolean; coverUrl?: string | null; ownerName?: string | null };
+type Payload<T> = { items?: T[]; songs?: T[]; albums?: T[]; artists?: T[]; playlists?: T[]; total?: number; nextCursor?: string | null };
+
 const tabs: { id: Tab; label: string; icon: typeof Music2 }[] = [
-  { id: 'albums', label: 'Albums', icon: Album },
+  { id: 'albums', label: 'Albums', icon: AlbumIcon },
   { id: 'artists', label: 'Artists', icon: Users },
   { id: 'playlists', label: 'Playlists', icon: ListMusic },
   { id: 'tracks', label: 'Tracks', icon: Music2 },
   { id: 'videos', label: 'Videos', icon: Video },
 ];
-const examples = [
-  { title: 'Everything In Its Right Place', artist: 'Radiohead', album: 'Kid A', format: 'FLAC', duration: '4:11' },
-  { title: 'No Surprises', artist: 'Radiohead', album: 'OK Computer', format: 'MP3', duration: '3:49' },
-  { title: 'Weird Fishes/Arpeggi', artist: 'Radiohead', album: 'In Rainbows', format: 'FLAC', duration: '5:18' },
-  { title: 'Reckoner', artist: 'Radiohead', album: 'In Rainbows', format: 'FLAC', duration: '4:50' },
-  { title: 'Karma Police', artist: 'Radiohead', album: 'OK Computer', format: 'MP3', duration: '4:21' },
-  { title: 'Jigsaw Falling Into Place', artist: 'Radiohead', album: 'In Rainbows', format: 'FLAC', duration: '4:09' },
-];
-const collections = [
-  { title: 'In Rainbows', subtitle: 'Radiohead · 2007 · 10 tracks', icon: Album },
-  { title: 'OK Computer', subtitle: 'Radiohead · 1997 · 12 tracks', icon: Album },
-  { title: 'Kid A', subtitle: 'Radiohead · 2000 · 10 tracks', icon: Album },
-  { title: 'Radiohead', subtitle: '6 albums · 42 tracks', icon: Users },
-  { title: 'Weekend Mix', subtitle: '18 tracks · Updated recently', icon: ListMusic },
-  { title: 'Late Night', subtitle: '12 tracks · Personal playlist', icon: ListMusic },
-];
 
-function ActionButton({ children, onClick, primary = false, disabled = false }: {
-  children: ReactNode; onClick?: () => void; primary?: boolean; disabled?: boolean;
-}) {
-  return <button type="button" onClick={onClick} disabled={disabled}
-    className={`inline-flex h-9 items-center justify-center gap-2 rounded-xl px-3 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${primary ? 'bg-[var(--yimzo-accent)] text-black hover:brightness-110' : 'border border-white/[0.09] text-zinc-300 hover:bg-white/[0.05]'}`}>
-    {children}
-  </button>;
+async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(url, {
+    credentials: 'include',
+    headers: { Accept: 'application/json', ...(init?.headers || {}) },
+    ...init,
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(payload?.message || payload?.error || `Request failed (HTTP ${response.status})`);
+  return payload as T;
+}
+
+function durationLabel(value?: number) {
+  if (!value || !Number.isFinite(value)) return '—';
+  return `${Math.floor(value / 60)}:${String(Math.floor(value % 60)).padStart(2, '0')}`;
+}
+function toPlaybackSong(song: Song): PlaybackSong {
+  return {
+    id: song.id, title: song.title, artist: song.artist,
+    artists: song.artists?.map(item => ({ id: item.id, name: item.name })),
+    album: song.album || undefined, albumId: song.albumId,
+    duration: song.duration, hasArtwork: Boolean(song.artworkUrl || song.hasArtwork),
+    hasInstrumental: song.hasInstrumental, hasVocal: song.hasVocal,
+    artworkPath: song.artworkUrl || song.artworkPath || null, variant: song.variant || 'original',
+  };
+}
+
+function Artwork({ src, title, round = false }: { src?: string | null; title: string; round?: boolean }) {
+  return <div className={`grid aspect-square shrink-0 place-items-center overflow-hidden border border-white/[0.07] bg-[#1b1d22] ${round ? 'rounded-full' : 'rounded-xl'}`}>
+    {src ? <img src={src} alt="" loading="lazy" className="h-full w-full object-cover" /> : <Music2 className="h-9 w-9 text-zinc-600" aria-label={title} />}
+  </div>;
 }
 
 export default function LibraryPage() {
   const params = useParams();
   const navigate = useNavigate();
-  const tab = (tabs.some((item) => item.id === params.tab) ? params.tab : 'albums') as Tab;
+  const { playQueue } = usePlayback();
+  const tab = (tabs.some(item => item.id === params.tab) ? params.tab : 'albums') as Tab;
+  const [songs, setSongs] = useState<Song[]>([]);
+  const [albums, setAlbums] = useState<Album[]>([]);
+  const [artists, setArtists] = useState<Artist[]>([]);
+  const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [query, setQuery] = useState('');
-  const [format, setFormat] = useState('All formats');
-  const [sort, setSort] = useState('Recently added');
+  const [version, setVersion] = useState('all');
+  const [sort, setSort] = useState('recent');
   const [view, setView] = useState<'grid' | 'list'>('grid');
-  const [selected, setSelected] = useState<string[]>([]);
+  const [selected, setSelected] = useState<number[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [modal, setModal] = useState<'create' | 'import' | 'share' | null>(null);
-  const [showShared, setShowShared] = useState(true);
-  const change = (next: Tab) => { setSelected([]); setQuery(''); navigate(next === 'albums' ? '/library' : '/library/' + next, { replace: true }); };
-  const filtered = useMemo(() => examples.filter((item) => {
-    const matches = [item.title, item.artist, item.album].some((value) => value.toLowerCase().includes(query.toLowerCase()));
-    return matches && (tab !== 'tracks' || format === 'All formats' || item.format === format);
-  }), [query, format, tab]);
-  const placeholder = (label: string) => setNotice(label + ' will be connected during the backend phase.');
-  const toggleSelected = (title: string) => setSelected((current) => current.includes(title) ? current.filter((item) => item !== title) : [...current, title]);
-  const isCollectionTab = tab === 'albums' || tab === 'artists' || tab === 'playlists';
+  const [createOpen, setCreateOpen] = useState(false);
+  const [newName, setNewName] = useState('');
+  const [newDescription, setNewDescription] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [actionBusy, setActionBusy] = useState<number | null>(null);
 
-  return <main className="mx-auto flex max-w-[1680px] flex-col gap-6 px-4 pb-28 pt-6 sm:px-6 md:pt-8 lg:px-10" data-page="library">
+  const load = useCallback(async (signal?: AbortSignal) => {
+    setError('');
+    if (tab === 'tracks') {
+      const data = await requestJson<Payload<Song>>('/api/songs?limit=500&sort=recent&order=desc', { signal });
+      if (!signal?.aborted) setSongs(data.items || data.songs || []);
+    } else if (tab === 'albums') {
+      const data = await requestJson<Payload<Album>>('/api/albums', { signal });
+      if (!signal?.aborted) setAlbums(data.items || data.albums || []);
+    } else if (tab === 'artists') {
+      const data = await requestJson<Payload<Artist>>('/api/artists', { signal });
+      if (!signal?.aborted) setArtists(data.items || data.artists || []);
+    } else if (tab === 'playlists') {
+      const data = await requestJson<Payload<Playlist>>('/api/playlists', { signal });
+      if (!signal?.aborted) setPlaylists(data.playlists || []);
+    }
+  }, [tab]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true);
+    setSelected([]);
+    void load(controller.signal)
+      .catch(cause => { if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Library could not be loaded.'); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [load]);
+
+  const refresh = async () => {
+    setRefreshing(true);
+    try { await load(); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : 'Library could not be refreshed.'); }
+    finally { setRefreshing(false); }
+  };
+
+  const filteredSongs = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    return songs.filter(song => {
+      const matches = !needle || [song.title, song.artist, song.album].some(value => String(value || '').toLowerCase().includes(needle));
+      return matches && (version === 'all' || song.variant === version);
+    }).sort((a, b) => sort === 'title' ? a.title.localeCompare(b.title) : sort === 'artist' ? a.artist.localeCompare(b.artist) : sort === 'album' ? String(a.album || '').localeCompare(String(b.album || '')) : String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+  }, [songs, query, version, sort]);
+  const filteredAlbums = useMemo(() => albums.filter(item => !query.trim() || `${item.title} ${item.artistName}`.toLowerCase().includes(query.trim().toLowerCase())).sort((a,b) => sort === 'title' ? a.title.localeCompare(b.title) : sort === 'artist' ? a.artistName.localeCompare(b.artistName) : b.id-a.id), [albums, query, sort]);
+  const filteredArtists = useMemo(() => artists.filter(item => !query.trim() || item.name.toLowerCase().includes(query.trim().toLowerCase())).sort((a,b) => sort === 'title' ? a.name.localeCompare(b.name) : b.songCount-a.songCount), [artists, query, sort]);
+  const filteredPlaylists = useMemo(() => playlists.filter(item => !query.trim() || `${item.name} ${item.description || ''} ${item.ownerName || ''}`.toLowerCase().includes(query.trim().toLowerCase())).sort((a,b) => sort === 'title' ? a.name.localeCompare(b.name) : b.id-a.id), [playlists, query, sort]);
+
+  const changeTab = (next: Tab) => {
+    setSelected([]); setQuery(''); setVersion('all');
+    navigate(next === 'albums' ? '/library' : `/library/${next}`);
+  };
+  const playTracks = (list: Song[], shuffle = false) => {
+    const queue = list.map(toPlaybackSong);
+    if (shuffle) queue.sort(() => Math.random() - 0.5);
+    if (queue.length) playQueue(queue);
+  };
+  const toggleSelected = (id: number) => setSelected(current => current.includes(id) ? current.filter(item => item !== id) : [...current, id]);
+
+  const createPlaylist = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!newName.trim() || creating) return;
+    setCreating(true); setError('');
+    try {
+      const result = await requestJson<{ playlist: Playlist }>('/api/playlists', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: newName.trim(), description: newDescription.trim() || undefined, isPublic: false }),
+      });
+      if (!result.playlist?.id) throw new Error('The server returned an invalid playlist.');
+      setPlaylists(current => [result.playlist, ...current]);
+      setCreateOpen(false); setNewName(''); setNewDescription('');
+      navigate(`/playlist/${result.playlist.id}`);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Playlist could not be created.'); }
+    finally { setCreating(false); }
+  };
+
+  const addSelectedToPlaylist = async (playlistId: number) => {
+    if (!selected.length) return;
+    setActionBusy(playlistId); setError('');
+    try {
+      await requestJson(`/api/playlists/${playlistId}/songs`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ songIds: selected }),
+      });
+      setNotice(`Added ${selected.length} selected tracks to the playlist.`);
+      setSelected([]);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Tracks could not be added.'); }
+    finally { setActionBusy(null); }
+  };
+
+  const deletePlaylist = async (playlist: Playlist) => {
+    if (!window.confirm(`Delete playlist “${playlist.name}”? This cannot be undone.`)) return;
+    try {
+      await requestJson(`/api/playlists/${playlist.id}`, { method: 'DELETE' });
+      setPlaylists(current => current.filter(item => item.id !== playlist.id));
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Playlist could not be deleted.'); }
+  };
+
+  const isCollectionTab = tab === 'albums' || tab === 'artists' || tab === 'playlists';
+  const count = tab === 'tracks' ? filteredSongs.length : tab === 'albums' ? filteredAlbums.length : tab === 'artists' ? filteredArtists.length : tab === 'playlists' ? filteredPlaylists.length : 0;
+
+  return <main className="mx-auto flex w-full max-w-[1680px] flex-col gap-6 px-4 pb-28 pt-6 sm:px-6 md:pt-8 lg:px-10" data-page="library">
     <header className="flex flex-wrap items-start justify-between gap-3">
-      <div className="min-w-0"><p className="text-[10px] font-bold uppercase tracking-[.2em] text-[var(--yimzo-accent)]">Your collection</p><h1 className="mt-1 text-2xl font-bold tracking-tight text-white sm:text-3xl">Library</h1><p className="mt-1 text-sm text-zinc-400">Your saved music, organised in one place.</p><p className="mt-2 text-xs text-zinc-600">0 tracks <span className="px-1">·</span> 0 albums <span className="px-1">·</span> 0 artists <span className="px-1">·</span> 0 B</p></div>
+      <div className="min-w-0">
+        <p className="text-[10px] font-bold uppercase tracking-[.2em] text-[var(--yimzo-accent)]">Your collection</p>
+        <h1 className="mt-1 text-2xl font-bold tracking-tight text-white sm:text-3xl">Library</h1>
+        <p className="mt-1 text-sm text-zinc-400">Your saved music, albums, artists and playlists.</p>
+        <p className="mt-2 text-xs text-zinc-500">{loading ? 'Loading your collection…' : `${count.toLocaleString()} ${tab === 'tracks' ? 'tracks' : tab === 'albums' ? 'albums' : tab === 'artists' ? 'artists' : tab === 'playlists' ? 'playlists' : 'items'}`}</p>
+      </div>
       <div className="flex flex-wrap gap-2">
-        {tab === 'playlists' && <ActionButton primary onClick={() => setModal('import')}><Link2 size={14}/>Import playlist</ActionButton>}
-        {tab === 'playlists' && <ActionButton primary onClick={() => setModal('create')}><Plus size={14}/>Create playlist</ActionButton>}
-        <ActionButton onClick={() => placeholder('Upgrade')}><WandSparkles size={14}/>Upgrade</ActionButton>
-        <ActionButton onClick={() => navigate('/storage')}><HardDrive size={14}/>Storage</ActionButton>
-        <ActionButton onClick={() => navigate('/trash')}><Trash2 size={14}/>Trash</ActionButton>
-        <button type="button" aria-label="Refresh library" onClick={() => placeholder('Refresh library')} className="grid size-9 place-items-center rounded-xl border border-white/[0.09] text-zinc-400 hover:bg-white/[0.05]"><RefreshCw size={14}/></button>
+        {tab === 'playlists' && <button type="button" onClick={() => setCreateOpen(true)} className="inline-flex h-9 items-center gap-2 rounded-xl bg-[var(--yimzo-accent)] px-3 text-xs font-bold text-[#180d14] hover:brightness-110"><Plus size={14}/>Create playlist</button>}
+        <button type="button" onClick={() => navigate('/upgrade')} className="inline-flex h-9 items-center gap-2 rounded-xl border border-white/[0.09] px-3 text-xs font-semibold text-zinc-300 hover:bg-white/[0.05]"><WandSparkles size={14}/>Upgrade</button>
+        <button type="button" onClick={() => navigate('/storage')} className="inline-flex h-9 items-center gap-2 rounded-xl border border-white/[0.09] px-3 text-xs font-semibold text-zinc-300 hover:bg-white/[0.05]"><HardDrive size={14}/>Storage</button>
+        <button type="button" onClick={() => navigate('/trash')} className="inline-flex h-9 items-center gap-2 rounded-xl border border-white/[0.09] px-3 text-xs font-semibold text-zinc-300 hover:bg-white/[0.05]"><Trash2 size={14}/>Trash</button>
+        <button type="button" aria-label="Refresh library" onClick={() => void refresh()} disabled={refreshing || loading} className="grid size-9 place-items-center rounded-xl border border-white/[0.09] text-zinc-400 hover:bg-white/[0.05] disabled:opacity-50"><RefreshCw size={14} className={refreshing ? 'animate-spin' : ''}/></button>
       </div>
     </header>
 
     <nav className="flex gap-1 overflow-x-auto border-b border-white/[0.08]" role="tablist" aria-label="Library categories">
-      {tabs.map((item) => { const Icon = item.icon; return <button key={item.id} type="button" role="tab" aria-selected={tab === item.id} onClick={() => change(item.id)} className={'-mb-px inline-flex shrink-0 items-center gap-2 border-b-2 px-4 py-3 text-sm font-semibold ' + (tab === item.id ? 'border-[var(--yimzo-accent)] text-white' : 'border-transparent text-zinc-500 hover:text-zinc-200')}><Icon size={16}/>{item.label}</button>; })}
+      {tabs.map(item => { const Icon = item.icon; return <button key={item.id} type="button" role="tab" aria-selected={tab === item.id} onClick={() => changeTab(item.id)} className={'-mb-px inline-flex shrink-0 items-center gap-2 border-b-2 px-4 py-3 text-sm font-semibold ' + (tab === item.id ? 'border-[var(--yimzo-accent)] text-white' : 'border-transparent text-zinc-500 hover:text-zinc-200')}><Icon size={16}/>{item.label}</button>; })}
     </nav>
 
-    {tab === 'videos' ? <section className="relative isolate flex min-h-[260px] flex-col justify-end overflow-hidden rounded-2xl border border-white/[0.08] bg-[#17191d] p-6 sm:min-h-[340px] sm:p-8">
-      <div className="absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_85%_20%,rgba(244,114,182,.16),transparent_48%),linear-gradient(100deg,rgba(0,0,0,.72),transparent)]"/>
-      <p className="text-[10px] font-bold uppercase tracking-[.18em] text-[var(--yimzo-accent)]">Your collection</p><h2 className="mt-2 text-2xl font-bold text-white sm:text-4xl">Your video library</h2><p className="mt-2 max-w-xl text-sm text-zinc-400">Watch saved music videos and pick up where you left off.</p>
-      <div className="mt-5 flex gap-2"><ActionButton primary onClick={() => placeholder('Play latest')}><Play size={14}/>Play latest</ActionButton><ActionButton onClick={() => placeholder('Shuffle videos')}><Shuffle size={14}/>Shuffle all</ActionButton></div>
-    </section> : <div className="flex flex-wrap items-center gap-2">
-      <label className="flex h-10 min-w-0 flex-1 basis-56 items-center gap-2 rounded-xl border border-white/[0.09] bg-[#141619] px-3 sm:max-w-xs"><Search size={15} className="text-zinc-500"/><input aria-label="Filter library" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={'Filter ' + tab + '…'} className="min-w-0 flex-1 bg-transparent text-xs text-white outline-none placeholder:text-zinc-600"/></label>
-      {tab === 'tracks' && <div className="flex gap-1" role="group" aria-label="Filter by audio format">{['All formats','FLAC','MP3'].map((item) => <button key={item} type="button" aria-pressed={format === item} onClick={() => setFormat(item)} className={'rounded-lg px-3 py-2 text-[11px] font-semibold ' + (format === item ? 'bg-[var(--yimzo-accent)]/15 text-[var(--yimzo-accent)]' : 'text-zinc-500 hover:bg-white/[0.04]')}>{item}</button>)}</div>}
-      <div className="ml-auto flex flex-wrap items-center gap-2">
-        <label className="flex h-10 items-center gap-2 rounded-xl border border-white/[0.09] bg-[#141619] px-3 text-xs text-zinc-500"><ArrowDownWideNarrow size={14}/><span className="sr-only">Sort library</span><select aria-label="Sort library" value={sort} onChange={(event) => setSort(event.target.value)} className="bg-transparent text-zinc-300 outline-none"><option>Recently added</option><option>Name</option><option>Artist</option><option>Release date</option><option>Track count</option></select></label>
+    {tab !== 'videos' && <div className="flex flex-wrap items-center gap-2">
+      <label className="flex h-10 min-w-0 flex-1 basis-56 items-center gap-2 rounded-xl border border-white/[0.09] bg-[#141619] px-3 sm:max-w-xs"><Search size={15} className="text-zinc-500"/><input aria-label="Filter library" value={query} onChange={event => setQuery(event.target.value)} placeholder={`Filter ${tab}…`} className="min-w-0 flex-1 bg-transparent text-xs text-white outline-none placeholder:text-zinc-600"/></label>
+      {tab === 'tracks' && <div className="flex gap-1" role="group" aria-label="Filter by version">{[['all','All versions'],['original','Original'],['instrumental','Instrumental'],['vocal','Vocal']].map(([value,label]) => <button key={value} type="button" aria-pressed={version === value} onClick={() => setVersion(value)} className={'rounded-lg px-3 py-2 text-[11px] font-semibold ' + (version === value ? 'bg-[var(--yimzo-accent)]/15 text-[var(--yimzo-accent)]' : 'text-zinc-500 hover:bg-white/[0.04]')}>{label}</button>)}</div>}
+      <div className="ml-auto flex items-center gap-2">
+        <label className="flex h-10 items-center gap-2 rounded-xl border border-white/[0.09] bg-[#141619] px-3 text-xs text-zinc-500"><ArrowDownWideNarrow size={14}/><span className="sr-only">Sort library</span><select aria-label="Sort library" value={sort} onChange={event => setSort(event.target.value)} className="bg-transparent text-zinc-300 outline-none"><option value="recent">Recently added</option><option value="title">Name</option><option value="artist">Artist</option><option value="album">Album</option></select></label>
         {isCollectionTab && <div className="flex rounded-xl border border-white/[0.09] bg-[#141619] p-1"><button type="button" onClick={() => setView('grid')} aria-label="Grid view" aria-pressed={view === 'grid'} className={'grid size-8 place-items-center rounded-lg ' + (view === 'grid' ? 'bg-white/[0.1] text-white' : 'text-zinc-600')}><Grid2X2 size={15}/></button><button type="button" onClick={() => setView('list')} aria-label="List view" aria-pressed={view === 'list'} className={'grid size-8 place-items-center rounded-lg ' + (view === 'list' ? 'bg-white/[0.1] text-white' : 'text-zinc-600')}><List size={15}/></button></div>}
       </div>
     </div>}
 
-    {tab === 'tracks' && <div className="flex flex-wrap items-center gap-2"><ActionButton primary onClick={() => placeholder('Play all')}><Play size={14}/>Play all</ActionButton><ActionButton onClick={() => placeholder('Shuffle library')}><Shuffle size={14}/>Shuffle</ActionButton><span className="ml-auto text-xs text-zinc-500">{filtered.length} tracks</span></div>}
+    {tab === 'tracks' && !loading && !error && <div className="flex flex-wrap items-center gap-2"><button type="button" onClick={() => playTracks(filteredSongs)} disabled={!filteredSongs.length} className="inline-flex h-9 items-center gap-2 rounded-xl bg-[var(--yimzo-accent)] px-3 text-xs font-bold text-[#180d14] disabled:opacity-40"><Play size={14}/>Play all</button><button type="button" onClick={() => playTracks(filteredSongs, true)} disabled={!filteredSongs.length} className="inline-flex h-9 items-center gap-2 rounded-xl border border-white/[0.09] px-3 text-xs font-semibold text-zinc-300 disabled:opacity-40"><Shuffle size={14}/>Shuffle</button><span className="ml-auto text-xs text-zinc-500">{filteredSongs.length} tracks</span></div>}
 
-    {tab === 'tracks' && selected.length > 0 && <section className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--yimzo-accent)]/25 bg-[var(--yimzo-accent)]/[0.06] p-3" aria-label="Selected tracks actions">
-      <span className="mr-auto text-xs font-semibold text-white">{selected.length} selected</span><ActionButton onClick={() => placeholder('Play selected')}><Play size={13}/>Play</ActionButton><ActionButton onClick={() => placeholder('Add selected to playlist')}><Plus size={13}/>Add to playlist</ActionButton><ActionButton onClick={() => placeholder('Download selected')}><Download size={13}/>Download ZIP</ActionButton><button type="button" aria-label="Clear selection" onClick={() => setSelected([])} className="grid size-9 place-items-center rounded-lg text-zinc-400 hover:bg-white/[0.05]"><X size={15}/></button>
-    </section>}
+    {tab === 'tracks' && selected.length > 0 && <section className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--yimzo-accent)]/25 bg-[var(--yimzo-accent)]/[0.06] p-3" aria-label="Selected tracks actions"><span className="mr-auto text-xs font-semibold text-white">{selected.length} selected</span><button type="button" onClick={() => playTracks(filteredSongs.filter(item => selected.includes(item.id)))} className="inline-flex h-9 items-center gap-2 rounded-lg border border-white/10 px-3 text-xs text-zinc-200"><Play size={13}/>Play</button><select aria-label="Add selected tracks to playlist" defaultValue="" onChange={event => { const id = Number(event.target.value); if (id) void addSelectedToPlaylist(id); event.target.value = ''; }} disabled={!playlists.length || actionBusy !== null} className="h-9 max-w-48 rounded-lg border border-white/10 bg-[#17191d] px-2 text-xs text-zinc-200"><option value="">Add to playlist…</option>{playlists.filter(item => item.canEdit !== false).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select><button type="button" onClick={() => setSelected([])} className="grid size-9 place-items-center rounded-lg text-zinc-400 hover:bg-white/[0.05]" aria-label="Clear selection"><X size={15}/></button></section>}
 
-    {tab === 'tracks' ? <section className="overflow-hidden rounded-2xl border border-white/[0.08] bg-[#141619]">
-      <div className="grid grid-cols-[32px_minmax(0,1fr)_minmax(0,.8fr)_76px_54px] gap-3 border-b border-white/[0.07] px-4 py-3 text-[10px] font-bold uppercase tracking-wider text-zinc-600"><span/><span>Track</span><span className="hidden sm:block">Album</span><span>Format</span><span className="text-right">Time</span></div>
-      {filtered.map((item, index) => <div key={item.title} className="grid grid-cols-[32px_minmax(0,1fr)_minmax(0,.8fr)_76px_54px] items-center gap-3 border-b border-white/[0.05] px-4 py-3 last:border-0 hover:bg-white/[0.025]">
-        <input type="checkbox" aria-label={'Select ' + item.title} checked={selected.includes(item.title)} onChange={() => toggleSelected(item.title)} className="accent-[var(--yimzo-accent)]"/>
-        <div className="flex min-w-0 items-center gap-3"><div className="grid size-10 shrink-0 place-items-center rounded-lg bg-white/[0.06] text-zinc-500"><Music2 size={17}/></div><div className="min-w-0"><p className="truncate text-xs font-semibold text-zinc-200">{item.title}</p><p className="truncate text-[11px] text-zinc-500">{item.artist}</p></div></div>
-        <span className="hidden truncate text-xs text-zinc-500 sm:block">{item.album}</span><span className="text-[10px] font-semibold text-zinc-500">{item.format}</span><span className="text-right text-[11px] tabular-nums text-zinc-600">{item.duration}</span>
+    {error && <div role="alert" className="flex items-center justify-between gap-3 rounded-xl border border-rose-400/20 bg-rose-400/[0.06] px-4 py-3 text-xs text-rose-200"><span>{error}</span><button type="button" onClick={() => void refresh()} className="shrink-0 underline">Retry</button></div>}
+    {notice && <div role="status" className="flex items-center justify-between gap-3 rounded-xl border border-[var(--yimzo-accent)]/20 bg-[var(--yimzo-accent)]/[0.06] px-4 py-3 text-xs text-zinc-300"><span>{notice}</span><button type="button" onClick={() => setNotice('')} aria-label="Dismiss notice"><X size={14}/></button></div>}
+
+    {loading ? <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6" aria-busy="true">{Array.from({length:12},(_,index)=><div key={index}><div className="aspect-square animate-pulse rounded-xl bg-white/[0.05]"/><div className="mt-3 h-3 w-3/4 animate-pulse rounded bg-white/[0.05]"/><div className="mt-2 h-2 w-1/2 animate-pulse rounded bg-white/[0.04]"/></div>)}</div>
+    : tab === 'tracks' ? <section className="overflow-hidden rounded-2xl border border-white/[0.08] bg-[#141619]">
+      <div className="grid grid-cols-[32px_minmax(0,1fr)_minmax(0,.8fr)_100px_54px] gap-3 border-b border-white/[0.07] px-4 py-3 text-[10px] font-bold uppercase tracking-wider text-zinc-600"><span/><span>Track</span><span className="hidden sm:block">Album</span><span>Version</span><span className="text-right">Time</span></div>
+      {filteredSongs.map((song,index)=><div key={song.id} className="grid grid-cols-[32px_minmax(0,1fr)_minmax(0,.8fr)_100px_54px] items-center gap-3 border-b border-white/[0.05] px-4 py-3 last:border-0 hover:bg-white/[0.025]">
+        <input type="checkbox" aria-label={`Select ${song.title}`} checked={selected.includes(song.id)} onChange={()=>toggleSelected(song.id)} className="accent-[var(--yimzo-accent)]"/>
+        <div className="flex min-w-0 items-center gap-3"><div className="size-10 shrink-0 overflow-hidden rounded-lg bg-white/[0.05]">{song.artworkUrl ? <img src={song.artworkUrl} alt="" loading="lazy" className="h-full w-full object-cover"/> : <div className="grid h-full place-items-center text-zinc-600"><Music2 size={16}/></div>}</div><div className="min-w-0"><p className="truncate text-xs font-semibold text-zinc-200">{song.title}</p><p className="truncate text-[11px] text-zinc-500">{song.artist}</p></div></div>
+        <span className="hidden truncate text-xs text-zinc-500 sm:block">{song.album || '—'}</span><span className="text-[10px] font-semibold capitalize text-zinc-500">{song.variant || 'original'}</span><span className="text-right text-[11px] tabular-nums text-zinc-600">{durationLabel(song.duration)}</span>
+        <button type="button" onClick={()=>playTracks([song])} aria-label={`Play ${song.title}`} className="sr-only">Play</button>
       </div>)}
-      {filtered.length === 0 && <div className="p-12 text-center text-sm text-zinc-500">No tracks match your filter.</div>}
-    </section> : tab === 'videos' ? <section className="flex flex-col gap-3"><div className="flex items-center justify-between"><h2 className="text-xl font-semibold text-white">Continue watching</h2><span className="text-xs text-zinc-600">Recently played</span></div><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{[1,2,3].map((item) => <div key={item} className="overflow-hidden rounded-xl border border-dashed border-white/[0.1] bg-[#141619]"><div className="grid aspect-video place-items-center text-zinc-700"><Video size={25}/></div><div className="p-3"><div className="h-2 w-2/3 rounded bg-white/[0.06]"/><div className="mt-2 h-2 w-1/3 rounded bg-white/[0.04]"/></div></div>)}</div></section> : <section className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-2"><h2 className="mr-auto text-xl font-semibold text-white">Your {tab}</h2><span className="text-xs text-zinc-600">0 items</span></div>
-      {view === 'grid' ? <div className="grid grid-cols-2 gap-x-5 gap-y-7 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6">{collections.filter((item) => tab === 'albums' ? item.icon === Album : tab === 'artists' ? item.icon === Users : item.icon === ListMusic).filter((item) => (item.title + item.subtitle).toLowerCase().includes(query.toLowerCase())).map((item) => { const Icon = item.icon; return <article key={item.title} className="group min-w-0"><div className="relative aspect-square overflow-hidden rounded-xl border border-white/[0.07] bg-[#1b1d22]"><div className="absolute inset-0 bg-[radial-gradient(circle_at_70%_20%,rgba(244,114,182,.15),transparent_55%)]"/><div className="relative grid h-full place-items-center text-zinc-600"><Icon size={38}/></div><button type="button" aria-label={'More options for ' + item.title} onClick={() => setModal(tab === 'playlists' ? 'share' : null)} className="absolute right-2 top-2 grid size-8 place-items-center rounded-full bg-black/60 text-white opacity-0 backdrop-blur transition-opacity group-hover:opacity-100 focus:opacity-100"><ChevronDown size={16}/></button><button type="button" aria-label={'Play ' + item.title} onClick={() => placeholder('Play ' + item.title)} className="absolute bottom-3 right-3 grid size-10 place-items-center rounded-full bg-[var(--yimzo-accent)] text-black shadow-lg"><Play size={15}/></button></div><p className="mt-2 truncate text-sm font-semibold text-zinc-200">{item.title}</p><p className="mt-0.5 truncate text-xs text-zinc-500">{item.subtitle}</p></article>; })}</div> : <div className="overflow-hidden rounded-2xl border border-white/[0.08] bg-[#141619]">{collections.filter((item) => tab === 'albums' ? item.icon === Album : tab === 'artists' ? item.icon === Users : item.icon === ListMusic).filter((item) => (item.title + item.subtitle).toLowerCase().includes(query.toLowerCase())).map((item) => { const Icon = item.icon; return <div key={item.title} className="flex items-center gap-3 border-b border-white/[0.05] p-3 last:border-0"><div className="grid size-11 place-items-center rounded-lg bg-white/[0.05] text-zinc-500"><Icon size={18}/></div><div className="min-w-0 flex-1"><p className="truncate text-xs font-semibold text-zinc-200">{item.title}</p><p className="truncate text-[11px] text-zinc-500">{item.subtitle}</p></div><button type="button" aria-label={'More options for ' + item.title} onClick={() => setModal('share')} className="grid size-9 place-items-center rounded-lg text-zinc-500 hover:bg-white/[0.05]"><ChevronDown size={16}/></button></div>; })}</div>}
-      {tab === 'playlists' && <div className="grid gap-3 rounded-2xl border border-white/[0.08] bg-[#141619] p-4 sm:grid-cols-2"><button type="button" onClick={() => setModal('import')} className="flex items-center gap-3 rounded-xl border border-dashed border-white/[0.1] p-4 text-left hover:bg-white/[0.03]"><Link2 size={19} className="text-[var(--yimzo-accent)]"/><span><b className="block text-xs text-zinc-200">Saved links</b><small className="text-[11px] text-zinc-500">Import and keep music links</small></span></button><button type="button" onClick={() => setShowShared(!showShared)} className="flex items-center gap-3 rounded-xl border border-dashed border-white/[0.1] p-4 text-left hover:bg-white/[0.03]"><Globe2 size={19} className="text-[var(--yimzo-accent)]"/><span><b className="block text-xs text-zinc-200">Shared playlists</b><small className="text-[11px] text-zinc-500">Playlists shared with you and public collections</small></span><span className="ml-auto text-xs text-zinc-500">{showShared ? 'Hide' : 'Show'}</span></button></div>}
-      {tab === 'playlists' && showShared && <div className="grid gap-3 sm:grid-cols-2"><section className="rounded-xl border border-white/[0.08] bg-[#141619] p-4"><h3 className="text-sm font-semibold text-white">Shared with you</h3><p className="mt-1 text-xs text-zinc-500">Playlists shared by other listeners will appear here.</p><div className="mt-4 flex items-center gap-2 text-xs text-zinc-600"><Share2 size={14}/>No shared playlists yet</div></section><section className="rounded-xl border border-white/[0.08] bg-[#141619] p-4"><h3 className="text-sm font-semibold text-white">Public playlists</h3><p className="mt-1 text-xs text-zinc-500">Discover public playlists and collections you follow.</p><div className="mt-4 flex items-center gap-2 text-xs text-zinc-600"><Globe2 size={14}/>No public playlists loaded</div></section></div>}
-    </section>}
+      {!filteredSongs.length && <div className="p-12 text-center text-sm text-zinc-500">{query ? 'No tracks match your filter.' : 'Your library has no tracks yet.'}</div>}
+    </section>
+    : tab === 'albums' || tab === 'artists' || tab === 'playlists' ? (count === 0 ? <div className="rounded-2xl border border-dashed border-white/[0.1] px-6 py-16 text-center"><Music2 className="mx-auto h-8 w-8 text-zinc-600"/><h2 className="mt-3 text-sm font-semibold text-zinc-200">{query ? 'No matches found' : `No ${tab} in your library yet`}</h2><p className="mt-1 text-xs text-zinc-500">{query ? 'Try a different filter.' : 'Items will appear here when they are added to your server library.'}</p></div> : view === 'grid' ? <div className="grid grid-cols-2 gap-x-5 gap-y-7 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6">
+      {tab === 'albums' && filteredAlbums.map(item=><button key={item.id} type="button" onClick={()=>navigate(`/album/${item.id}`)} className="group min-w-0 text-left"><Artwork src={item.artworkUrl} title={item.title}/><p className="mt-2 truncate text-sm font-semibold text-zinc-200 group-hover:text-[var(--yimzo-accent)]">{item.title}</p><p className="mt-0.5 truncate text-xs text-zinc-500">{item.artistName} · {item.songCount} tracks</p></button>)}
+      {tab === 'artists' && filteredArtists.map(item=><button key={item.id} type="button" onClick={()=>navigate(`/artist/${item.id}`)} className="group min-w-0 text-center"><Artwork src={item.artworkUrl || item.artistArtworkUrl} title={item.name} round/><p className="mt-2 truncate text-sm font-semibold text-zinc-200 group-hover:text-[var(--yimzo-accent)]">{item.name}</p><p className="mt-0.5 truncate text-xs text-zinc-500">{item.songCount} tracks</p></button>)}
+      {tab === 'playlists' && filteredPlaylists.map(item=><div key={item.id} className="group min-w-0"><button type="button" onClick={()=>navigate(`/playlist/${item.id}`)} className="block w-full text-left"><Artwork src={item.coverUrl ? item.coverUrl : null} title={item.name}/><p className="mt-2 truncate text-sm font-semibold text-zinc-200 group-hover:text-[var(--yimzo-accent)]">{item.name}</p><p className="mt-0.5 truncate text-xs text-zinc-500">{item.songCount ?? 0} tracks · {item.isPublic ? 'Public' : 'Private'}</p></button>{item.isOwner !== false && <button type="button" onClick={()=>void deletePlaylist(item)} className="mt-2 inline-flex items-center gap-1 text-[11px] text-zinc-500 hover:text-rose-300"><Trash2 size={12}/>Delete playlist</button>}</div>)}
+    </div> : <div className="-mx-3 overflow-hidden rounded-xl">
+      {tab === 'albums' && filteredAlbums.map(item=><button key={item.id} type="button" onClick={()=>navigate(`/album/${item.id}`)} className="flex w-full items-center gap-3 border-b border-white/[0.05] px-3 py-2.5 text-left hover:bg-white/[0.03]"><div className="size-12 shrink-0 overflow-hidden rounded-lg">{item.artworkUrl ? <img src={item.artworkUrl} alt="" className="h-full w-full object-cover"/> : <div className="grid h-full place-items-center bg-white/[0.05]"><AlbumIcon size={17}/></div>}</div><span className="min-w-0 flex-1"><b className="block truncate text-sm text-zinc-200">{item.title}</b><small className="text-xs text-zinc-500">{item.artistName} · {item.songCount} tracks</small></span></button>)}
+      {tab === 'artists' && filteredArtists.map(item=><button key={item.id} type="button" onClick={()=>navigate(`/artist/${item.id}`)} className="flex w-full items-center gap-3 border-b border-white/[0.05] px-3 py-2.5 text-left hover:bg-white/[0.03]"><div className="size-12 shrink-0 overflow-hidden rounded-full">{item.artworkUrl || item.artistArtworkUrl ? <img src={item.artworkUrl || item.artistArtworkUrl || ''} alt="" className="h-full w-full object-cover"/> : <div className="grid h-full place-items-center bg-white/[0.05]"><Users size={17}/></div>}</div><span className="min-w-0 flex-1"><b className="block truncate text-sm text-zinc-200">{item.name}</b><small className="text-xs text-zinc-500">{item.songCount} tracks</small></span></button>)}
+      {tab === 'playlists' && filteredPlaylists.map(item=><div key={item.id} className="flex items-center gap-3 border-b border-white/[0.05] px-3 py-2.5"><button type="button" onClick={()=>navigate(`/playlist/${item.id}`)} className="min-w-0 flex-1 text-left"><b className="block truncate text-sm text-zinc-200">{item.name}</b><small className="text-xs text-zinc-500">{item.songCount ?? 0} tracks · {item.isPublic ? 'Public' : 'Private'}</small></button>{item.isOwner !== false && <button type="button" onClick={()=>void deletePlaylist(item)} aria-label={`Delete ${item.name}`} className="rounded-lg p-2 text-zinc-500 hover:text-rose-300"><Trash2 size={15}/></button>}</div>)}
+    </div>) : <section className="relative isolate flex min-h-[260px] flex-col justify-end overflow-hidden rounded-2xl border border-white/[0.08] bg-[#17191d] p-6 sm:min-h-[340px] sm:p-8"><div className="absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_85%_20%,rgba(244,114,182,.16),transparent_48%),linear-gradient(100deg,rgba(0,0,0,.72),transparent)]"/><p className="text-[10px] font-bold uppercase tracking-[.18em] text-[var(--yimzo-accent)]">Your collection</p><h2 className="mt-2 text-2xl font-bold text-white sm:text-4xl">Video library</h2><p className="mt-2 max-w-xl text-sm text-zinc-400">Video-library storage and playback are not currently exposed by the Yimzo API. This tab is intentionally read-only rather than showing sample videos or fake controls.</p></section>}
 
-    {notice && <div role="status" className="flex items-center justify-between gap-3 rounded-xl border border-[var(--yimzo-accent)]/20 bg-[var(--yimzo-accent)]/[0.06] px-4 py-3 text-xs text-zinc-300"><span>{notice}</span><button type="button" aria-label="Dismiss notice" onClick={() => setNotice('')}><X size={14}/></button></div>}
-    {modal && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm" onClick={() => setModal(null)}><section role="dialog" aria-modal="true" aria-labelledby="library-modal-title" className="w-full max-w-md rounded-2xl border border-white/[0.1] bg-[#17191d] p-5 shadow-2xl" onClick={(event) => event.stopPropagation()}><div className="flex items-center justify-between"><h2 id="library-modal-title" className="text-base font-bold text-white">{modal === 'create' ? 'Create playlist' : modal === 'import' ? 'Import playlist' : 'Playlist options'}</h2><button type="button" aria-label="Close dialog" onClick={() => setModal(null)} className="grid size-8 place-items-center rounded-lg text-zinc-400 hover:bg-white/[0.06]"><X size={16}/></button></div><p className="mt-3 text-sm text-zinc-400">{modal === 'create' ? 'Playlist creation will be connected during the backend phase.' : modal === 'import' ? 'Paste a playlist link to preview and import it. Link processing will be connected during the backend phase.' : 'Sharing and playlist management actions will be connected during the backend phase.'}</p>{modal === 'import' && <input aria-label="Playlist URL" placeholder="Paste playlist URL…" className="mt-4 h-10 w-full rounded-xl border border-white/[0.1] bg-black/20 px-3 text-sm text-white outline-none placeholder:text-zinc-600"/>}<div className="mt-5 flex justify-end"><ActionButton primary onClick={() => setModal(null)}>Close</ActionButton></div></section></div>}
+    {createOpen && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm" onMouseDown={event=>{if(event.target===event.currentTarget)setCreateOpen(false);}}><form onSubmit={createPlaylist} role="dialog" aria-modal="true" aria-labelledby="create-library-playlist-title" className="w-full max-w-md rounded-2xl border border-white/[0.1] bg-[#17191d] p-5 shadow-2xl"><div className="flex items-center justify-between"><h2 id="create-library-playlist-title" className="text-base font-bold text-white">Create playlist</h2><button type="button" onClick={()=>setCreateOpen(false)} aria-label="Close dialog" className="grid size-8 place-items-center rounded-lg text-zinc-400 hover:bg-white/[0.06]"><X size={16}/></button></div><label className="mt-4 block text-xs font-semibold text-zinc-300">Playlist name<input autoFocus required maxLength={100} value={newName} onChange={event=>setNewName(event.target.value)} placeholder="Playlist name" className="mt-2 h-10 w-full rounded-xl border border-white/[0.1] bg-black/20 px-3 text-sm text-white outline-none focus:border-[var(--yimzo-accent)]"/></label><label className="mt-4 block text-xs font-semibold text-zinc-300">Description (optional)<textarea maxLength={500} rows={3} value={newDescription} onChange={event=>setNewDescription(event.target.value)} placeholder="Add a description" className="mt-2 w-full rounded-xl border border-white/[0.1] bg-black/20 px-3 py-2 text-sm text-white outline-none focus:border-[var(--yimzo-accent)]"/></label><div className="mt-5 flex justify-end gap-2"><button type="button" onClick={()=>setCreateOpen(false)} className="h-9 rounded-xl border border-white/10 px-3 text-xs text-zinc-300">Cancel</button><button type="submit" disabled={!newName.trim()||creating} className="h-9 rounded-xl bg-[var(--yimzo-accent)] px-4 text-xs font-bold text-[#180d14] disabled:opacity-50">{creating?'Creating…':'Create playlist'}</button></div></form></div>}
   </main>;
 }
