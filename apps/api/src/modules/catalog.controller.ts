@@ -1297,6 +1297,7 @@ export class CatalogController {
         matchedEntries: playlist.matchedEntries,
         missingEntries: playlist.missingEntries,
         repeatedEntries: playlist.repeatedEntries,
+        sourceHash: playlist.sourceHash,
         entries: playlist.entries.map((entry) => ({
           sourcePosition: entry.sourcePosition,
           title: entry.title,
@@ -1322,7 +1323,7 @@ export class CatalogController {
     }
 
     const selected = rawItems.map((item) => {
-      const value = item as { libraryId?: unknown; relativePath?: unknown };
+      const value = item as { libraryId?: unknown; relativePath?: unknown; sourceHash?: unknown };
       const libraryId = Number(value?.libraryId);
       const relativePath = value?.relativePath;
       if (
@@ -1330,6 +1331,8 @@ export class CatalogController {
         libraryId <= 0 ||
         typeof relativePath !== 'string' ||
         !relativePath.trim() ||
+        typeof value.sourceHash !== 'string' ||
+        !/^[a-f0-9]{64}$/i.test(value.sourceHash) ||
         relativePath.length > 1024 ||
         path.posix.isAbsolute(relativePath) ||
         relativePath.includes('\\') ||
@@ -1337,7 +1340,7 @@ export class CatalogController {
       ) {
         throw new BadRequestException('Each selected playlist must use a registered library and a safe relative path');
       }
-      return { libraryId, relativePath };
+      return { libraryId, relativePath, sourceHash: value.sourceHash as string };
     });
     const uniqueKeys = new Set(selected.map((item) => `${item.libraryId}:${item.relativePath}`));
     if (uniqueKeys.size !== selected.length) {
@@ -1354,6 +1357,9 @@ export class CatalogController {
       const source = byKey.get(sourceId);
       if (!source) {
         throw new NotFoundException('A selected playlist is no longer available; refresh the preview and try again');
+      }
+      if (source.sourceHash !== item.sourceHash) {
+        throw new BadRequestException('A selected playlist changed after preview; refresh the preview before importing');
       }
 
       let playlist = await this.ctx.catalogRepo.findImportedPlaylist(user.sub, 'local-m3u', sourceId);
