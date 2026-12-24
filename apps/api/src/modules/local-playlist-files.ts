@@ -71,6 +71,7 @@ export async function readLocalPlaylistFile(filePath: string): Promise<LocalPlay
   let pendingTitle: string | null = null;
   let pendingDuration: number | null = null;
   let title = path.basename(filePath, path.extname(filePath));
+  if (title.toLowerCase() === 'playlist') title = path.basename(path.dirname(filePath));
 
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index].trim();
