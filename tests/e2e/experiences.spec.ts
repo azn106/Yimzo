@@ -908,3 +908,24 @@ test('Yimzo Downloads page shows live queue state and retries a failed track', a
   await page.getByRole('button', { name: 'Pause queue' }).click();
   await pauseRequest;
 });
+
+test('Yimzo Settings reports media library API failures instead of silently succeeding', async ({ page }) => {
+  await mockCore(page, 'yimzo');
+  await page.route('**/api/libraries', async route => {
+    if (route.request().method() === 'GET') {
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ libraries: [] }) });
+      return;
+    }
+    await route.fulfill({
+      status: 400, contentType: 'application/json',
+      body: JSON.stringify({ error: 'Library path is outside the allowed media root.' }),
+    });
+  });
+  await page.goto('/settings');
+  await page.getByRole('button', { name: 'Files', exact: true }).click();
+  await page.getByLabel('Library Display Name').fill('External Music');
+  await page.getByLabel('Folder Path on Host').fill('/outside/media');
+  await page.getByRole('button', { name: 'Add Library', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('Library path is outside the allowed media root.');
+  await expect(page.getByLabel('Library Display Name')).toHaveValue('External Music');
+});
