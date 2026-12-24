@@ -1373,8 +1373,8 @@ export class CatalogController {
       }
 
       const matched = source.entries
-        .filter((entry): entry is typeof entry & { songId: number } => entry.songId !== null)
-        .map((entry) => ({ songId: entry.songId, sourcePosition: entry.sourcePosition }));
+        .filter((entry) => entry.songId !== null)
+        .map((entry) => ({ songId: entry.songId as number, sourcePosition: entry.sourcePosition }));
       const current = await this.ctx.catalogRepo.getPlaylistWithSongs(playlist.id, user.sub);
       if (!current) throw new NotFoundException('Imported playlist could not be opened');
       const nextPositions = new Set(matched.map((entry) => entry.sourcePosition));
