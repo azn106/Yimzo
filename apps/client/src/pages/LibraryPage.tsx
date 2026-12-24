@@ -49,7 +49,7 @@ function toPlaybackSong(song: Song): PlaybackSong {
     album: song.album || undefined, albumId: song.albumId,
     duration: song.duration, hasArtwork: Boolean(song.artworkUrl || song.hasArtwork),
     hasInstrumental: song.hasInstrumental, hasVocal: song.hasVocal,
-    artworkPath: song.artworkUrl || song.artworkPath || null, variant: song.variant || 'original',
+    variant: song.variant || 'original',
   };
 }
 
@@ -221,7 +221,7 @@ export default function LibraryPage() {
     {loading ? <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6" aria-busy="true">{Array.from({length:12},(_,index)=><div key={index}><div className="aspect-square animate-pulse rounded-xl bg-white/[0.05]"/><div className="mt-3 h-3 w-3/4 animate-pulse rounded bg-white/[0.05]"/><div className="mt-2 h-2 w-1/2 animate-pulse rounded bg-white/[0.04]"/></div>)}</div>
     : tab === 'tracks' ? <section className="overflow-hidden rounded-2xl border border-white/[0.08] bg-[#141619]">
       <div className="grid grid-cols-[32px_minmax(0,1fr)_minmax(0,.8fr)_100px_54px_36px] gap-3 border-b border-white/[0.07] px-4 py-3 text-[10px] font-bold uppercase tracking-wider text-zinc-600"><span/><span>Track</span><span className="hidden sm:block">Album</span><span>Version</span><span className="text-right">Time</span><span/> </div>
-      {filteredSongs.map((song,index)=><div key={song.id} className="grid grid-cols-[32px_minmax(0,1fr)_minmax(0,.8fr)_100px_54px_36px] items-center gap-3 border-b border-white/[0.05] px-4 py-3 last:border-0 hover:bg-white/[0.025]">
+      {filteredSongs.map(song=><div key={song.id} className="grid grid-cols-[32px_minmax(0,1fr)_minmax(0,.8fr)_100px_54px_36px] items-center gap-3 border-b border-white/[0.05] px-4 py-3 last:border-0 hover:bg-white/[0.025]">
         <input type="checkbox" aria-label={`Select ${song.title}`} checked={selected.includes(song.id)} onChange={()=>toggleSelected(song.id)} className="accent-[var(--yimzo-accent)]"/>
         <div className="flex min-w-0 items-center gap-3"><div className="size-10 shrink-0 overflow-hidden rounded-lg bg-white/[0.05]">{song.artworkUrl ? <img src={song.artworkUrl} alt="" loading="lazy" className="h-full w-full object-cover"/> : <div className="grid h-full place-items-center text-zinc-600"><Music2 size={16}/></div>}</div><div className="min-w-0"><p className="truncate text-xs font-semibold text-zinc-200">{song.title}</p><p className="truncate text-[11px] text-zinc-500">{song.artist}</p></div></div>
         <span className="hidden truncate text-xs text-zinc-500 sm:block">{song.album || '—'}</span><span className="text-[10px] font-semibold capitalize text-zinc-500">{song.variant || 'original'}</span><span className="text-right text-[11px] tabular-nums text-zinc-600">{durationLabel(song.duration)}</span>
