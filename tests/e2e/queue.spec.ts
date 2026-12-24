@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 test('Yimzo Downloads manager renders live queue, filters failed tracks and pauses queue', async ({ page }) => {
+  let paused = false;
   await page.route('**/api/**', async route => {
     const pathname = new URL(route.request().url()).pathname;
     let payload: unknown = {};
@@ -13,10 +14,10 @@ test('Yimzo Downloads manager renders live queue, filters failed tracks and paus
       { song: { song_id: 'queued-1', title: 'Wait', artist: 'M83', album: 'Hurry Up, We’re Dreaming', duration: 307 }, status: 'queued', track_job_id: 'track-queued' },
       { song: { song_id: 'failed-1', title: 'Outro', artist: 'M83', album: 'Hurry Up, We’re Dreaming', duration: 243 }, status: 'error', message: 'No usable source found', track_job_id: 'track-failed', download_job_id: 'job-failed' },
     ];
-    else if (pathname === '/api/queue/state') payload = { paused: false, counts: { queued: 1, downloading: 1, failed: 1 }, bullmq: { waiting: 1, active: 1 } };
+    else if (pathname === '/api/queue/state') payload = { paused, counts: { queued: 1, downloading: 1, failed: 1 }, bullmq: { waiting: 1, active: 1 } };
     else if (pathname === '/api/downloader/queue/missing') payload = { items: [] };
-    else if (pathname === '/api/queue/pause') payload = { ok: true, paused: true };
-    else if (pathname === '/api/queue/resume') payload = { ok: true, paused: false };
+    else if (pathname === '/api/queue/pause') { paused = true; payload = { ok: true, paused: true }; }
+    else if (pathname === '/api/queue/resume') { paused = false; payload = { ok: true, paused: false }; }
     else if (pathname.startsWith('/api/downloader/')) payload = { ok: true };
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(payload) });
   });
