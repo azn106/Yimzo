@@ -1959,6 +1959,9 @@ export default function Settings() {
             <h3 className="text-lg font-bold text-white">Media Library Directories</h3>
           </div>
           
+          {librariesError && <p role="alert" className="rounded-xl border border-rose-500/20 bg-rose-500/10 px-4 py-3 text-sm text-rose-300">{librariesError}</p>}
+          {libraryMessage && <p role="status" className="rounded-xl border border-emerald-500/20 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-300">{libraryMessage}</p>}
+          {librariesLoading && <p role="status" className="text-xs text-zinc-500">Refreshing media libraries…</p>}
           <div className="bg-[#141622] border border-white/5 rounded-2xl overflow-hidden shadow-xl">
             <table className="w-full text-left text-sm">
               <thead className="bg-[#0E0F17] text-zinc-400 border-b border-white/5 text-xs font-semibold uppercase tracking-wider">
@@ -2001,10 +2004,10 @@ export default function Settings() {
                     </td>
                   </tr>
                 ))}
-                {libraries.length === 0 && (
+                {!librariesLoading && libraries.length === 0 && (
                   <tr>
                     <td colSpan={4} className="px-5 py-8 text-center text-zinc-500 text-sm">
-                      No media libraries configured. Add a directory path below.
+                      {librariesError ? 'Media libraries could not be loaded.' : 'No media libraries configured. Add a directory path below.'}
                     </td>
                   </tr>
                 )}
