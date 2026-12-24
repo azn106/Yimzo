@@ -283,7 +283,7 @@ test('Yimzo playlist detail connects playlist editing, local and external song a
 
   await dialog.getByRole('textbox', { name: 'Search songs to add' }).fill('External Search');
   await dialog.getByRole('button', { name: 'Search', exact: true }).click();
-  await dialog.getByRole('button', { name: 'Add', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Add', exact: true }).last().click();
   await expect.poll(() => externalDownloadPayload).not.toBeNull();
   expect(externalDownloadPayload).toMatchObject({ collectionType: 'song', provider: 'deezer', externalId: 'deezer-456', targetPlaylistId: 17 });
   await dialog.getByRole('button', { name: 'Close dialog' }).click();
