@@ -34,7 +34,7 @@ function sizeLabel(bytes: number): string {
     : (bytes / (1024 * 1024)).toFixed(0) + ' MB';
 }
 
-export default function VideoLibraryPanel() {
+export default function VideoLibraryPanel({ refreshToken = 0 }: { refreshToken?: number }) {
   const [videos, setVideos] = useState<LibraryVideo[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -49,7 +49,7 @@ export default function VideoLibraryPanel() {
       .catch(cause => { if (!cancelled) setError(cause instanceof Error ? cause.message : 'Video library could not be loaded.'); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, []);
+  }, [refreshToken]);
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
