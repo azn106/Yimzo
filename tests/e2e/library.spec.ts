@@ -1,20 +1,49 @@
 import { expect, test, type Page } from '@playwright/test';
 
+const librarySong = {
+  id: 101,
+  title: 'Everything In Its Right Place',
+  artist: 'Radiohead',
+  album: 'Kid A',
+  albumId: 11,
+  duration: 251,
+  variant: 'original',
+  hasArtwork: true,
+  artworkUrl: '/api/songs/101/artwork',
+  hasInstrumental: true,
+  hasVocal: true,
+  createdAt: '2026-12-20T12:00:00.000Z',
+};
+
+const libraryAlbums = [
+  { id: 11, title: 'Kid A', artistName: 'Radiohead', year: 2000, songCount: 10, artworkUrl: null },
+  { id: 12, title: 'In Rainbows', artistName: 'Radiohead', year: 2007, songCount: 10, artworkUrl: null },
+  { id: 13, title: 'OK Computer', artistName: 'Radiohead', year: 1997, songCount: 12, artworkUrl: null },
+];
+
 async function mockYimzo(page: Page) {
   await page.route('**/api/**', async (route) => {
-    const pathname = new URL(route.request().url()).pathname;
+    const request = route.request();
+    const pathname = new URL(request.url()).pathname;
+    const method = request.method();
     let payload: unknown = {};
     if (pathname === '/api/setup/status') payload = { setupCompleted: true };
     else if (pathname === '/api/app-config') payload = { appUrls: { yimly: 'https://yimly.example.invalid', yimsta: 'https://yimsta.example.invalid', yimzo: 'http://127.0.0.1:4173' } };
     else if (pathname === '/api/auth/me') payload = { user: { id: 1, username: 'admin', role: 'admin' } };
     else if (pathname === '/api/health') payload = { ok: true };
     else if (pathname === '/api/discovery/home') payload = { trendingTracks: [], popularAlbums: [], featuredArtists: [], curatedPlaylists: [], providerWarnings: [] };
+    else if (pathname === '/api/songs') payload = { items: [librarySong], total: 1, nextCursor: null };
+    else if (pathname === '/api/albums') payload = { albums: libraryAlbums };
+    else if (pathname === '/api/artists') payload = { artists: [{ id: 21, name: 'Radiohead', songCount: 37, artworkUrl: null }] };
+    else if (pathname === '/api/playlists' && method === 'GET') payload = { playlists: [{ id: 31, name: 'Late Night', songCount: 4, isPublic: false, isOwner: true, canEdit: true }] };
+    else if (pathname === '/api/playlists' && method === 'POST') payload = { playlist: { id: 77, name: 'Test Playlist', songCount: 0, isPublic: false, isOwner: true, canEdit: true } };
+    else if (pathname === '/api/favorites') payload = { songIds: [] };
     else if (pathname.startsWith('/api/downloader/jobs')) payload = { jobs: [] };
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(payload) });
   });
 }
 
-test('Yimzo library renders Downtify-style tabs, track list and selection controls', async ({ page }) => {
+test('Yimzo library loads catalogue tracks and supports selection playback', async ({ page }) => {
   await mockYimzo(page);
   await page.goto('/library');
   await expect(page.locator('main[data-page="library"]')).toBeVisible();
@@ -26,8 +55,7 @@ test('Yimzo library renders Downtify-style tabs, track list and selection contro
   await expect(page.getByText('Everything In Its Right Place')).toBeVisible();
   await page.getByRole('checkbox', { name: 'Select Everything In Its Right Place' }).check();
   await expect(page.getByText('1 selected')).toBeVisible();
-  await page.getByRole('button', { name: 'Download ZIP' }).click();
-  await expect(page.getByRole('status')).toContainText('will be connected during the backend phase');
+  await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeEnabled();
 });
 
 test('Yimzo library collection view supports filtering and grid/list switching', async ({ page }) => {
@@ -43,26 +71,23 @@ test('Yimzo library collection view supports filtering and grid/list switching',
   await expect(page.getByRole('button', { name: 'Grid view' })).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('Yimzo library playlist controls open create and import placeholders', async ({ page }) => {
+test('Yimzo library playlist creation is connected to the playlist API', async ({ page }) => {
   await mockYimzo(page);
   await page.goto('/library/playlists');
-  await expect(page.getByRole('heading', { name: 'Your playlists' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Library', exact: true })).toBeVisible();
+  await expect(page.getByText('Late Night')).toBeVisible();
   await page.getByRole('button', { name: 'Create playlist' }).first().click();
-  let dialog = page.getByRole('dialog', { name: 'Create playlist' });
+  const dialog = page.getByRole('dialog', { name: 'Create playlist' });
   await expect(dialog).toBeVisible();
-  await expect(dialog).toContainText('connected during the backend phase');
-  await dialog.getByRole('button', { name: 'Close dialog' }).click();
-  await page.getByRole('button', { name: 'Import playlist' }).click();
-  dialog = page.getByRole('dialog', { name: 'Import playlist' });
-  await expect(dialog.getByRole('textbox', { name: 'Playlist URL' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Shared with you', exact: true })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Public playlists', exact: true })).toBeVisible();
+  await dialog.getByRole('textbox', { name: 'Playlist name' }).fill('Test Playlist');
+  await dialog.getByRole('button', { name: 'Create playlist', exact: true }).click();
+  await expect(page).toHaveURL(/\/playlist\/77$/);
 });
 
-test('Yimzo library videos tab renders the video library layout', async ({ page }) => {
+test('Yimzo library videos tab clearly reports that video storage is not available', async ({ page }) => {
   await mockYimzo(page);
   await page.goto('/library/videos');
-  await expect(page.getByRole('heading', { name: 'Your video library' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Continue watching' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Play latest' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Video library' })).toBeVisible();
+  await expect(page.getByText(/Video-library storage and playback are not currently exposed by the Yimzo API/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Play latest' })).toHaveCount(0);
 });
