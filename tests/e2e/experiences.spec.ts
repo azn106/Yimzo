@@ -229,24 +229,77 @@ test('Yimzo legacy artist links resolve by catalogue search', async ({ page }) =
   await expect(page).toHaveURL('/artist/deezer/radiohead');
 });
 
-test('Yimzo playlist detail route renders the rebuilt playlist UI', async ({ page }) => {
+test('Yimzo playlist detail connects playlist editing, local and external song adds, and track removal', async ({ page }) => {
   await mockCore(page, 'yimzo');
-  await page.goto('/playlist/Weekend%20Mix');
+  let songs = [{ id: 88, playlistSongId: 501, position: 0, title: 'Existing Song', artist: 'Local Artist', album: 'Local Album', duration: 180, artworkUrl: null }];
+  let editPayload: Record<string, unknown> | null = null;
+  let localAddPayload: Record<string, unknown> | null = null;
+  let externalDownloadPayload: Record<string, unknown> | null = null;
+  let removedOccurrence = false;
+  await page.route('**/api/playlists/17', async route => {
+    if (route.request().method() === 'PATCH') {
+      editPayload = route.request().postDataJSON() as Record<string, unknown>;
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ playlist: { id: 17, name: 'Weekend Mix Updated', description: 'Updated details', isPublic: true, isOwner: true, canEdit: true, permission: 'owner' } }) });
+      return;
+    }
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      playlist: { id: 17, name: 'Weekend Mix', description: 'A test playlist', isPublic: false, isOwner: true, canEdit: true, permission: 'owner' },
+      songs, sharedUsers: [],
+    }) });
+  });
+  await page.route('**/api/discovery/search?**', async route => route.fulfill({
+    status: 200, contentType: 'application/json', body: JSON.stringify({ catalogueSongs: [
+      { id: 'local-song-1', type: 'song', provider: 'local', externalId: 'local-321', localSongId: 321, title: 'Local Search Result', artist: 'Local Artist', subtitle: 'Local Artist', state: 'available_locally', inLibrary: true },
+      { id: 'deezer-song-2', type: 'song', provider: 'deezer', externalId: 'deezer-456', title: 'External Search Result', artist: 'External Artist', subtitle: 'External Artist', state: 'catalogue_only', inLibrary: false },
+    ] }),
+  }));
+  await page.route('**/api/playlists/17/songs', async route => {
+    localAddPayload = route.request().postDataJSON() as Record<string, unknown>;
+    songs = [...songs, { id: 321, playlistSongId: 502, position: 1, title: 'Local Search Result', artist: 'Local Artist', album: 'Local Album', duration: 200, artworkUrl: null }];
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true }) });
+  });
+  await page.route('**/api/library/download-collection', async route => {
+    externalDownloadPayload = route.request().postDataJSON() as Record<string, unknown>;
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ queuedCount: 1, tracks: [] }) });
+  });
+  await page.route('**/api/playlists/17/occurrences/501', async route => {
+    removedOccurrence = route.request().method() === 'DELETE';
+    songs = songs.filter(song => song.playlistSongId !== 501);
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true }) });
+  });
+
+  await page.goto('/playlist/17');
   await expect(page.getByRole('heading', { name: 'Weekend Mix', exact: true })).toBeVisible();
   await expect(page.getByRole('searchbox', { name: 'Search playlist tracks' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Play playlist' })).toBeVisible();
-  await expect(page.getByText('This playlist is empty', { exact: true })).toBeVisible();
+  await expect(page.getByText('Existing Song', { exact: true })).toBeVisible();
 
-  await page.getByRole('button', { name: 'Play playlist' }).click();
-  await expect(page.getByRole('button', { name: 'Pause playlist' })).toBeVisible();
   await page.getByRole('button', { name: 'Add songs' }).click();
   const dialog = page.getByRole('dialog', { name: 'Add songs to playlist' });
-  await expect(dialog).toBeVisible();
-  await expect(dialog.getByText('Song selection will be connected in the backend phase.')).toBeVisible();
+  await dialog.getByRole('textbox', { name: 'Search songs to add' }).fill('Local Search');
+  await dialog.getByRole('button', { name: 'Search', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Add', exact: true }).first().click();
+  await expect.poll(() => localAddPayload).not.toBeNull();
+  expect(localAddPayload).toEqual({ songIds: [321] });
+
+  await dialog.getByRole('textbox', { name: 'Search songs to add' }).fill('External Search');
+  await dialog.getByRole('button', { name: 'Search', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Add', exact: true }).last().click();
+  await expect.poll(() => externalDownloadPayload).not.toBeNull();
+  expect(externalDownloadPayload).toMatchObject({ collectionType: 'song', provider: 'deezer', externalId: 'deezer-456', targetPlaylistId: 17 });
   await dialog.getByRole('button', { name: 'Close dialog' }).click();
-  await expect(dialog).not.toBeVisible();
-  await page.getByLabel('Sort playlist tracks').selectOption('title');
-  await expect(page).toHaveURL(/\/playlist\/Weekend%20Mix$/);
+
+  await page.getByRole('button', { name: 'Remove Existing Song from playlist' }).click();
+  await expect.poll(() => removedOccurrence).toBe(true);
+
+  await page.getByRole('button', { name: 'Edit details' }).click();
+  const editDialog = page.getByRole('dialog', { name: 'Edit playlist details' });
+  await editDialog.getByLabel('Name').fill('Weekend Mix Updated');
+  await editDialog.getByLabel('Description').fill('Updated details');
+  await editDialog.getByLabel('Make playlist public').check();
+  await editDialog.getByRole('button', { name: 'Save changes' }).click();
+  await expect.poll(() => editPayload).not.toBeNull();
+  expect(editPayload).toMatchObject({ name: 'Weekend Mix Updated', description: 'Updated details', isPublic: true });
+  await expect(page.getByRole('heading', { name: 'Weekend Mix Updated', exact: true })).toBeVisible();
 });
 
 test('Yimzo search page fetches live catalogue results and filters them', async ({ page }) => {
