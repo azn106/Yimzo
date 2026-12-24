@@ -46,7 +46,8 @@ import {
   UpdateSongMetadataSchema,
   UpdateSongVisibilitySchema,
 } from '@yimsta/contracts';
-import { DomainAuthError, readMp3Metadata, validateMediaLibraryPath, writeMp3Tags } from '@yimsta/domain';
+import { DomainAuthError, isPathWithinRoot, readMp3Metadata, validateMediaLibraryPath, writeMp3Tags } from '@yimsta/domain';
+import { discoverLocalPlaylistFiles, type DiscoveredLocalPlaylist } from './local-playlist-files.js';
 import { extractGuestToken, requireAdmin, requireUser, tryOptionalUser } from '../runtime/auth-guards.js';
 import { extractUploadedArtworkPayload } from '../runtime/safe-url-artwork.js';
 import { YIMSTA_CONTEXT, type YimstaContext } from '../runtime/yimsta-context.js';
@@ -1250,6 +1251,152 @@ export class CatalogController {
       },
       artworkWarning,
     };
+  }
+
+  private async discoverRegisteredLocalPlaylists(): Promise<DiscoveredLocalPlaylist[]> {
+    const libraries = await this.ctx.catalogRepo.listLibraries();
+    const songIdsByAudioPath = new Map<string, number>();
+
+    for (const library of libraries) {
+      let realRoot: string;
+      try {
+        realRoot = await fs.realpath(library.path);
+      } catch {
+        continue;
+      }
+      const songs = await this.ctx.catalogRepo.findSongsByLibrary(library.id);
+      for (const song of songs) {
+        for (const audioPath of [song.mainAudioPath, song.instrumentalAudioPath, song.vocalAudioPath]) {
+          if (!audioPath) continue;
+          try {
+            if (!(await isPathWithinRoot(audioPath, realRoot))) continue;
+            const realAudioPath = await fs.realpath(audioPath);
+            if ((await fs.stat(realAudioPath)).isFile() && !songIdsByAudioPath.has(realAudioPath)) {
+              songIdsByAudioPath.set(realAudioPath, song.id);
+            }
+          } catch {
+            // Missing or inaccessible audio is not importable.
+          }
+        }
+      }
+    }
+
+    return discoverLocalPlaylistFiles(libraries, songIdsByAudioPath);
+  }
+
+  @Get('playlists/local-files')
+  async listLocalPlaylistFiles(@Req() req: Request) {
+    await requireUser(this.ctx, req);
+    const playlists = await this.discoverRegisteredLocalPlaylists();
+    return {
+      playlists: playlists.map((playlist) => ({
+        libraryId: playlist.libraryId,
+        relativePath: playlist.relativePath,
+        name: playlist.name,
+        totalEntries: playlist.totalEntries,
+        matchedEntries: playlist.matchedEntries,
+        missingEntries: playlist.missingEntries,
+        repeatedEntries: playlist.repeatedEntries,
+        entries: playlist.entries.map((entry) => ({
+          sourcePosition: entry.sourcePosition,
+          title: entry.title,
+          duration: entry.duration,
+          songId: entry.songId,
+        })),
+      })),
+      limits: {
+        maxPlaylistFiles: 500,
+        maxEntries: 100000,
+        maxFileBytes: 2097152,
+        maxLinesPerFile: 20000,
+      },
+    };
+  }
+
+  @Post('playlists/import-local-files')
+  async importLocalPlaylistFiles(@Req() req: Request, @Body() body: unknown) {
+    const user = await requireUser(this.ctx, req);
+    const rawItems = (body as { items?: unknown } | null)?.items;
+    if (!Array.isArray(rawItems) || rawItems.length < 1 || rawItems.length > 50) {
+      throw new BadRequestException('items must contain between 1 and 50 selected local playlists');
+    }
+
+    const selected = rawItems.map((item) => {
+      const value = item as { libraryId?: unknown; relativePath?: unknown };
+      const libraryId = Number(value?.libraryId);
+      const relativePath = value?.relativePath;
+      if (
+        !Number.isSafeInteger(libraryId) ||
+        libraryId <= 0 ||
+        typeof relativePath !== 'string' ||
+        !relativePath.trim() ||
+        relativePath.length > 1024 ||
+        path.posix.isAbsolute(relativePath) ||
+        relativePath.includes('\\') ||
+        relativePath.split('/').some((segment) => segment === '..' || segment === '.')
+      ) {
+        throw new BadRequestException('Each selected playlist must use a registered library and a safe relative path');
+      }
+      return { libraryId, relativePath };
+    });
+    const uniqueKeys = new Set(selected.map((item) => `${item.libraryId}:${item.relativePath}`));
+    if (uniqueKeys.size !== selected.length) {
+      throw new BadRequestException('Selected local playlists must be unique');
+    }
+
+    // Re-scan on import: never trust a stale preview or a client-supplied filesystem path.
+    const discovered = await this.discoverRegisteredLocalPlaylists();
+    const byKey = new Map(discovered.map((item) => [`${item.libraryId}:${item.relativePath}`, item]));
+    const results: Array<{ playlistId: number; name: string; imported: number; missing: number; repeated: number }> = [];
+
+    for (const item of selected) {
+      const sourceId = `${item.libraryId}:${item.relativePath}`;
+      const source = byKey.get(sourceId);
+      if (!source) {
+        throw new NotFoundException('A selected playlist is no longer available; refresh the preview and try again');
+      }
+
+      let playlist = await this.ctx.catalogRepo.findImportedPlaylist(user.sub, 'local-m3u', sourceId);
+      if (!playlist) {
+        try {
+          playlist = await this.ctx.catalogRepo.createPlaylist(
+            user.sub,
+            source.name,
+            `Imported from registered library: ${source.relativePath}`,
+            false,
+            { sourceType: 'local-m3u', sourceId },
+          );
+        } catch (error) {
+          playlist = await this.ctx.catalogRepo.findImportedPlaylist(user.sub, 'local-m3u', sourceId);
+          if (!playlist) throw error;
+        }
+      }
+
+      const matched = source.entries
+        .filter((entry): entry is typeof entry & { songId: number } => entry.songId !== null)
+        .map((entry) => ({ songId: entry.songId, sourcePosition: entry.sourcePosition }));
+      const current = await this.ctx.catalogRepo.getPlaylistWithSongs(playlist.id, user.sub);
+      if (!current) throw new NotFoundException('Imported playlist could not be opened');
+      const nextPositions = new Set(matched.map((entry) => entry.sourcePosition));
+      for (const occurrence of current.songOccurrences ?? []) {
+        if (!nextPositions.has(occurrence.position)) {
+          await this.ctx.catalogRepo.removePlaylistOccurrence(playlist.id, user.sub, occurrence.id);
+        }
+      }
+      for (let offset = 0; offset < matched.length; offset += 500) {
+        await this.ctx.catalogRepo.addImportedSongsToPlaylist(playlist.id, user.sub, matched.slice(offset, offset + 500));
+      }
+
+      results.push({
+        playlistId: playlist.id,
+        name: playlist.name,
+        imported: matched.length,
+        missing: source.missingEntries,
+        repeated: source.repeatedEntries,
+      });
+    }
+
+    return { ok: true, playlists: results };
   }
 
   @Get('playlists/:id')
