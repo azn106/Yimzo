@@ -859,3 +859,52 @@ test('Yimzo Playlists page shows server and curated playlists and opens a direct
   await expect(page.getByRole('heading', { name: 'Road Trip', exact: true })).toBeVisible();
   await expect(page.getByText('Drive', { exact: true })).toBeVisible();
 });
+
+test('Yimzo Downloads page shows live queue state and retries a failed track', async ({ page }) => {
+  await mockCore(page, 'yimzo');
+  const queueItems = [
+    { song: { song_id: 'track-active', title: 'Midnight City', artist: 'M83', album: 'Hurry Up, We’re Dreaming', duration: 244, artwork: null }, status: 'downloading', progress: 62, track_job_id: 'track-active', download_job_id: 'job-active' },
+    { song: { song_id: 'track-queued', title: 'Wait', artist: 'M83', album: 'Hurry Up, We’re Dreaming', duration: 307, artwork: null }, status: 'queued', progress: 0, track_job_id: 'track-queued', download_job_id: 'job-queued' },
+    { song: { song_id: 'track-failed', title: 'Outro', artist: 'M83', album: 'Hurry Up, We’re Dreaming', duration: 243, artwork: null }, status: 'error', progress: 0, message: 'No usable source found', track_job_id: 'track-failed', download_job_id: 'job-failed' },
+  ];
+  await page.route('**/api/queue', async route => {
+    if (route.request().method() === 'GET') {
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(queueItems) });
+      return;
+    }
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, cancelledJobs: 0 }) });
+  });
+  await page.route('**/api/queue/state', route => route.fulfill({
+    status: 200, contentType: 'application/json',
+    body: JSON.stringify({ paused: false, counts: { queued: 1, downloading: 1, failed: 1, ready: 0 }, bullmq: { waiting: 1, active: 1 } }),
+  }));
+  await page.route('**/api/downloader/queue/missing', route => route.fulfill({
+    status: 200, contentType: 'application/json', body: JSON.stringify({ items: [] }),
+  }));
+  let retriedTrack = '';
+  await page.route('**/api/downloader/tracks/*/retry', async route => {
+    retriedTrack = new URL(route.request().url()).pathname.split('/').at(-2) || '';
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, retriedCount: 1 }) });
+  });
+  await page.route('**/api/queue/pause', route => route.fulfill({
+    status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, paused: true }),
+  }));
+
+  await page.goto('/queue');
+  await expect(page.locator('main[data-page="downloads"]')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Downloads', exact: true })).toBeVisible();
+  await expect(page.getByText('Midnight City', { exact: true })).toBeVisible();
+  await expect(page.getByText('62%')).toHaveCount(0);
+  await expect(page.getByText('1 in progress · 1 queued · 1 failed')).toBeVisible();
+
+  await page.getByRole('button', { name: /Failed/ }).click();
+  await expect(page.getByText('Outro', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Retry', exact: true }).click();
+  await expect.poll(() => retriedTrack).toBe('track-failed');
+
+  const pauseRequest = page.waitForRequest(request =>
+    request.url().endsWith('/api/queue/pause') && request.method() === 'POST',
+  );
+  await page.getByRole('button', { name: 'Pause queue' }).click();
+  await pauseRequest;
+});
