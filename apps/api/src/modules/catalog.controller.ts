@@ -47,7 +47,7 @@ import {
   UpdateSongMetadataSchema,
   UpdateSongVisibilitySchema,
 } from '@yimsta/contracts';
-import { DomainAuthError, isPathWithinRoot, readMp3Metadata, validateMediaLibraryPath, writeMp3Tags } from '@yimsta/domain';
+import { DomainAuthError, readMp3Metadata, validateMediaLibraryPath, writeMp3Tags } from '@yimsta/domain';
 import { discoverLocalPlaylistFiles, type DiscoveredLocalPlaylist } from './local-playlist-files.js';
 import { resolveSongLibraryVideo } from './library-video-files.js';
 import { extractGuestToken, requireAdmin, requireUser, tryOptionalUser } from '../runtime/auth-guards.js';
@@ -1271,8 +1271,9 @@ export class CatalogController {
         for (const audioPath of [song.mainAudioPath, song.instrumentalAudioPath, song.vocalAudioPath]) {
           if (!audioPath) continue;
           try {
-            if (!(await isPathWithinRoot(audioPath, realRoot))) continue;
             const realAudioPath = await fs.realpath(audioPath);
+            const relativeAudioPath = path.relative(realRoot, realAudioPath);
+            if (!relativeAudioPath || relativeAudioPath.startsWith('..') || path.isAbsolute(relativeAudioPath)) continue;
             if ((await fs.stat(realAudioPath)).isFile() && !songIdsByAudioPath.has(realAudioPath)) {
               songIdsByAudioPath.set(realAudioPath, song.id);
             }
