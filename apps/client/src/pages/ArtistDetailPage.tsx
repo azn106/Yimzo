@@ -24,6 +24,9 @@ export default function ArtistDetailPage() {
   const [error, setError] = useState('');
   const [tab, setTab] = useState<'tracks' | 'albums' | 'related' | 'bio'>('tracks');
   const [downloadingId, setDownloadingId] = useState('');
+  const [playlists, setPlaylists] = useState<Array<{ id: number; name: string; canEdit?: boolean }>>([]);
+  const [actionMessage, setActionMessage] = useState('');
+  const [actionError, setActionError] = useState('');
 
   useEffect(() => {
     const controller = new AbortController();
@@ -57,6 +60,14 @@ export default function ArtistDetailPage() {
     return () => { active = false; controller.abort(); };
   }, [routeProvider, routeExternalId, legacyId, searchParams, navigate]);
 
+  useEffect(() => {
+    let active = true;
+    void getJson<{ playlists?: Array<{ id: number; name: string; canEdit?: boolean }> }>('/api/playlists')
+      .then(payload => { if (active) setPlaylists(payload.playlists || []); })
+      .catch(cause => { if (active) setActionError(cause instanceof Error ? cause.message : 'Playlists could not be loaded.'); });
+    return () => { active = false; };
+  }, []);
+
   const entity = detail?.entity;
   const tracks = detail?.tracks || [];
   const albums = detail?.albums || [];
@@ -68,6 +79,8 @@ export default function ArtistDetailPage() {
   };
   const downloadTrack = async (track: CatalogueTrack) => {
     setDownloadingId(track.id);
+    setActionError('');
+    setActionMessage('');
     try {
       const response = await fetch('/api/library/download-collection', {
         method: 'POST', credentials: 'include',
@@ -80,10 +93,74 @@ export default function ArtistDetailPage() {
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload?.message || payload?.error || 'Download could not be queued.');
+      setActionMessage(payload?.queuedCount > 0 ? 'Queued “' + track.title + '” for download.' : 'Download request accepted for “' + track.title + '”.');
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Download could not be queued.');
+      setActionError(cause instanceof Error ? cause.message : 'Download could not be queued.');
     } finally {
       setDownloadingId('');
+    }
+  };
+
+  const toggleFavorite = async (track: CatalogueTrack) => {
+    setActionError('');
+    setActionMessage('');
+    try {
+      if (track.localSongId) {
+        const current = await getJson<{ songIds?: number[] }>('/api/favorites');
+        const isFavorite = (current.songIds || []).includes(track.localSongId);
+        const response = await fetch('/api/favorites/' + track.localSongId, {
+          method: isFavorite ? 'DELETE' : 'POST', credentials: 'include', headers: { Accept: 'application/json' },
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(payload?.message || payload?.error || 'Favourite update failed (HTTP ' + response.status + ')');
+        setActionMessage(isFavorite ? 'Removed “' + track.title + '” from favourites.' : 'Added “' + track.title + '” to favourites.');
+      } else {
+        const current = await getJson<{ favorites?: Array<{ provider: string; externalId: string }> }>('/api/favorites/external');
+        const isFavorite = (current.favorites || []).some(item => item.provider === track.provider && item.externalId === track.externalId);
+        const response = await fetch('/api/favorites/external' + (isFavorite ? '/' + encodeURIComponent(track.provider) + '/' + encodeURIComponent(track.externalId) : ''), {
+          method: isFavorite ? 'DELETE' : 'PUT', credentials: 'include',
+          headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+          ...(!isFavorite ? { body: JSON.stringify({
+            provider: track.provider, externalId: track.externalId, title: track.title,
+            artist: track.artist || track.subtitle || artistName, album: track.album, artworkUrl: track.artworkUrl,
+            duration: track.duration, externalUrl: track.externalUrl,
+          }) } : {}),
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(payload?.message || payload?.error || 'Favourite update failed (HTTP ' + response.status + ')');
+        setActionMessage(isFavorite ? 'Removed “' + track.title + '” from favourites.' : 'Added “' + track.title + '” to favourites.');
+      }
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : 'Favourite could not be updated.');
+    }
+  };
+
+  const addTrackToPlaylist = async (track: CatalogueTrack, playlistId: number) => {
+    setActionError('');
+    setActionMessage('');
+    try {
+      const artist = track.artist || track.subtitle || artistName;
+      const response = track.localSongId
+        ? await fetch('/api/playlists/' + playlistId + '/songs', {
+            method: 'POST', credentials: 'include', headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+            body: JSON.stringify({ songIds: [track.localSongId] }),
+          })
+        : await fetch('/api/library/download-collection', {
+            method: 'POST', credentials: 'include', headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              collectionType: 'song', provider: track.provider, externalId: track.externalId,
+              title: track.title, artist, artworkUrl: track.artworkUrl, targetPlaylistId: playlistId,
+              tracks: [{ provider: track.provider, externalId: track.externalId, title: track.title, artist,
+                album: track.album, artworkUrl: track.artworkUrl, duration: track.duration ?? 0,
+                trackNumber: track.trackNumber, discNumber: track.discNumber, isrc: track.isrc, versionTag: track.versionTag }],
+            }),
+          });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload?.message || payload?.error || 'Playlist update failed (HTTP ' + response.status + ')');
+      const name = playlists.find(playlist => playlist.id === playlistId)?.name || 'playlist';
+      setActionMessage(track.localSongId ? 'Added “' + track.title + '” to “' + name + '”.' : 'Queued “' + track.title + '” for “' + name + '”.');
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : 'Track could not be added to the playlist.');
     }
   };
 
@@ -122,11 +199,13 @@ export default function ArtistDetailPage() {
     </header>
 
     {error && <p role="alert" className="mx-4 rounded-lg border border-rose-400/20 bg-rose-400/5 px-3 py-2 text-sm text-rose-200 sm:mx-6 lg:mx-10">{error}</p>}
+    {actionError && <p role="alert" className="mx-4 rounded-lg border border-rose-400/20 bg-rose-400/5 px-3 py-2 text-sm text-rose-200 sm:mx-6 lg:mx-10">{actionError}</p>}
+    {actionMessage && <p role="status" className="mx-4 rounded-lg border border-emerald-400/20 bg-emerald-400/5 px-3 py-2 text-sm text-emerald-200 sm:mx-6 lg:mx-10">{actionMessage}</p>}
     <section className="flex flex-col gap-5 px-4 sm:px-6 lg:px-10">
       <nav aria-label="Artist sections" className="flex gap-2 overflow-x-auto border-b border-white/[0.08]">
         {(['tracks', 'albums', 'related', 'bio'] as const).map(value => <button key={value} type="button" aria-pressed={tab === value} onClick={() => setTab(value)} className={`shrink-0 border-b-2 px-4 py-3 text-sm font-semibold capitalize ${tab === value ? 'border-[var(--yimzo-accent)] text-white' : 'border-transparent text-zinc-500 hover:text-white'}`}>{value === 'bio' ? 'Biography' : value.charAt(0).toUpperCase() + value.slice(1)}</button>)}
       </nav>
-      {tab === 'tracks' && <CatalogueTrackRows tracks={tracks} onPlay={playTrack} onDownload={downloadTrack} downloadingTrackId={downloadingId} />}
+      {tab === 'tracks' && <CatalogueTrackRows tracks={tracks} onPlay={playTrack} onDownload={downloadTrack} downloadingTrackId={downloadingId} onToggleFavorite={toggleFavorite} playlists={playlists} onAddToPlaylist={addTrackToPlaylist} />}
       {tab === 'albums' && <CatalogueGrid items={albums} kind="album" onOpen={album => navigate(`/discover?type=album&provider=${encodeURIComponent(album.provider)}&id=${encodeURIComponent(album.externalId)}`)} />}
       {tab === 'related' && <CatalogueGrid items={related} kind="artist" onOpen={artist => navigate(`/artist/${encodeURIComponent(artist.provider)}/${encodeURIComponent(artist.externalId)}`)} />}
       {tab === 'bio' && <p className="max-w-4xl whitespace-pre-line text-sm leading-7 text-zinc-300">{detail?.bio || 'Artist biography is not available.'}</p>}
