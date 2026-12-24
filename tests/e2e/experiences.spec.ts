@@ -970,3 +970,51 @@ test('Yimzo Settings reports media library API failures instead of silently succ
   await expect(page.getByRole('alert')).toContainText('Library path is outside the allowed media root.');
   await expect(page.getByPlaceholder('e.g. Main Karaoke Collection')).toHaveValue('External Music');
 });
+
+
+test('Yimzo album detail connects external favourites, playlist adds and downloads', async ({ page }) => {
+  await mockCore(page, 'yimzo');
+  await page.route('**/api/playlists', async route => route.fulfill({
+    status: 200, contentType: 'application/json',
+    body: JSON.stringify({ playlists: [{ id: 17, name: 'Album Mix', canEdit: true }] }),
+  }));
+  await page.route('**/api/discovery/albums/deezer/album-actions', async route => route.fulfill({
+    status: 200, contentType: 'application/json',
+    body: JSON.stringify({
+      entity: { id: 'deezer:album:album-actions', type: 'album', provider: 'deezer', externalId: 'album-actions', title: 'In Rainbows', subtitle: 'Radiohead', artist: 'Radiohead', artworkUrl: null, releaseYear: 2007, trackCount: 1, state: 'catalogue_only', inLibrary: false },
+      tracks: [{ id: 'deezer:song:track-actions', type: 'song', provider: 'deezer', externalId: 'track-actions', title: 'Nude', subtitle: 'Radiohead', artist: 'Radiohead', album: 'In Rainbows', artworkUrl: null, duration: 255, trackNumber: 3, state: 'catalogue_only', inLibrary: false }],
+      providerWarnings: [],
+    }),
+  }));
+  let favoritePayload: Record<string, unknown> | null = null;
+  let downloadPayload: Record<string, unknown> | null = null;
+  await page.route('**/api/favorites/external', async route => {
+    if (route.request().method() === 'GET') {
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ favorites: [] }) });
+      return;
+    }
+    favoritePayload = route.request().postDataJSON() as Record<string, unknown>;
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true }) });
+  });
+  await page.route('**/api/library/download-collection', async route => {
+    downloadPayload = route.request().postDataJSON() as Record<string, unknown>;
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ queuedCount: 1, tracks: [] }) });
+  });
+
+  await page.goto('/album/deezer/album-actions');
+  await expect(page.getByRole('heading', { name: 'In Rainbows', exact: true })).toBeVisible();
+  const more = page.getByRole('button', { name: 'More options for Nude' });
+  await more.click();
+  await page.getByRole('menuitem', { name: 'Add/remove favourite' }).click();
+  await expect(page.getByRole('status')).toContainText('Added “Nude” to favourites.');
+  expect(favoritePayload).toMatchObject({ provider: 'deezer', externalId: 'track-actions', title: 'Nude', artist: 'Radiohead' });
+
+  await more.click();
+  await page.getByRole('menuitem', { name: 'Album Mix' }).click();
+  await expect(page.getByRole('status')).toContainText('Queued “Nude” for “Album Mix”.');
+  expect(downloadPayload).toMatchObject({ collectionType: 'song', provider: 'deezer', externalId: 'track-actions', targetPlaylistId: 17 });
+
+  await page.getByRole('button', { name: 'Download Nude' }).click();
+  await expect(page.getByRole('status')).toContainText('Queued “Nude” for download.');
+  expect(downloadPayload).toMatchObject({ collectionType: 'song', provider: 'deezer', externalId: 'track-actions' });
+});
