@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { isPathWithinRoot, SUPPORTED_AUDIO_EXTENSIONS } from '@yimsta/domain';
+import { SUPPORTED_AUDIO_EXTENSIONS } from '@yimsta/domain';
 
 export const MAX_LOCAL_PLAYLIST_BYTES = 2 * 1024 * 1024;
 export const MAX_LOCAL_PLAYLIST_LINES = 20_000;
@@ -24,6 +24,7 @@ export interface LocalPlaylistEntry {
 export interface LocalPlaylistDocument {
   title: string;
   entries: LocalPlaylistEntry[];
+  sourceHash: string;
 }
 
 export interface DiscoveredLocalPlaylist {
@@ -102,7 +103,7 @@ export async function readLocalPlaylistFile(filePath: string): Promise<LocalPlay
     pendingDuration = null;
   }
 
-  return { title: safeText(title) || 'Imported playlist', entries };
+  return { title: safeText(title) || 'Imported playlist', entries, sourceHash: createHash('sha256').update(data).digest('hex') };
 }
 
 export async function resolveLocalPlaylistAudioPath(
@@ -115,18 +116,15 @@ export async function resolveLocalPlaylistAudioPath(
   if (/^[a-z]:[\\/]/i.test(entry) || entry.startsWith('\\\\')) return null;
 
   const candidate = path.isAbsolute(entry) ? path.resolve(entry) : path.resolve(playlistDirectory, entry);
-  if (!(await isPathWithinRoot(candidate, libraryRoot))) return null;
-
   let realCandidate: string;
-  let realRoot: string;
   try {
-    [realCandidate, realRoot] = await Promise.all([fs.realpath(candidate), fs.realpath(libraryRoot)]);
+    realCandidate = await fs.realpath(candidate);
     const stat = await fs.stat(realCandidate);
     if (!stat.isFile()) return null;
   } catch {
     return null;
   }
-  const relative = path.relative(realRoot, realCandidate);
+  const relative = path.relative(path.resolve(libraryRoot), realCandidate);
   if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) return null;
   if (!SUPPORTED_AUDIO_EXTENSIONS.has(path.extname(realCandidate).toLowerCase())) return null;
   return realCandidate;
@@ -165,10 +163,8 @@ export async function discoverLocalPlaylistFiles(
           continue;
         }
         if (!entry.isFile() || !/\.m3u8?$/i.test(entry.name)) continue;
-        if (!(await isPathWithinRoot(fullPath, realRoot))) continue;
         const document = await readLocalPlaylistFile(fullPath);
         if (!document) continue;
-        const sourceHash = createHash('sha256').update(await fs.readFile(fullPath)).digest('hex');
 
         const matchedEntries: DiscoveredLocalPlaylist['entries'] = [];
         const seenSongIds = new Set<number>();
@@ -193,7 +189,7 @@ export async function discoverLocalPlaylistFiles(
           matchedEntries: matchedEntries.filter((entry) => entry.songId !== null).length,
           missingEntries: matchedEntries.filter((entry) => entry.songId === null).length,
           repeatedEntries,
-          sourceHash,
+          sourceHash: document.sourceHash,
           entries: matchedEntries,
         });
       }
