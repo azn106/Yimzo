@@ -31,7 +31,7 @@ function LocalPlaylistCard({ playlist, onOpen }: { playlist: LocalPlaylist; onOp
   const cover = playlist.coverImageUrl && /^(https?:|data:)/i.test(playlist.coverImageUrl)
     ? playlist.coverImageUrl
     : playlist.coverPath || playlist.coverImageUrl ? `/api/playlists/${playlist.id}/cover` : null;
-  return <button type="button" onClick={onOpen} className="group min-w-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--yimzo-accent)]">
+  return <button type="button" aria-label={`Open playlist ${playlist.name}`} onClick={onOpen} className="group min-w-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--yimzo-accent)]">
     <div className="relative aspect-square overflow-hidden rounded-xl border border-white/[0.07] bg-[#17191d]">
       {cover ? <img src={cover} alt="" loading="lazy" className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.035]" /> : <div className="grid h-full w-full place-items-center text-zinc-600"><ListMusic className="h-12 w-12" /></div>}
       <span className="absolute bottom-2 right-2 rounded-full border border-white/10 bg-black/65 px-2 py-1 text-[10px] font-semibold text-zinc-200 backdrop-blur">{playlist.isPublic ? 'Public' : 'Private'}</span>
