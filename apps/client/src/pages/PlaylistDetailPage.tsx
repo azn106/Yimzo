@@ -61,7 +61,6 @@ export default function PlaylistDetailPage() {
   const [error, setError] = useState('');
   const [actionMessage, setActionMessage] = useState('');
   const [query, setQuery] = useState('');
-  const [view, setView] = useState<'all' | 'missing' | 'failed'>('all');
   const [sort, setSort] = useState<'order' | 'title' | 'artist' | 'album'>('order');
   const [reordering, setReordering] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -84,8 +83,6 @@ export default function PlaylistDetailPage() {
   const canEdit = Boolean(playlist?.canEdit);
   const isOwner = Boolean(playlist?.isOwner);
   const title = playlist?.name || playlist?.title || params.id || params.externalId || 'Playlist';
-  const missingTracks = state.missingTracks || [];
-  const failedTracks = state.failedTracks || [];
 
   const load = async (signal?: AbortSignal) => {
     const data = await requestJson<{ playlist: Playlist; songs?: PlaylistTrack[]; sharedUsers?: SharedUser[] }>(`/api/playlists/${playlistId}`, { signal });
@@ -116,7 +113,7 @@ export default function PlaylistDetailPage() {
   }, [navigate, params.id, params.provider, params.externalId]);
 
   const visibleTracks = useMemo(() => {
-    const source = view === 'missing' ? missingTracks : view === 'failed' ? failedTracks : tracks;
+    const source = tracks;
     const needle = query.trim().toLowerCase();
     const filtered = source.filter(track => {
       const artist = Array.isArray(track.artists) ? track.artists.map(item => typeof item === 'string' ? item : item.name).join(', ') : track.artist || '';
@@ -127,7 +124,7 @@ export default function PlaylistDetailPage() {
       const value = (track: PlaylistTrack) => sort === 'artist' ? (Array.isArray(track.artists) ? String(track.artists[0] || '') : track.artist || '') : sort === 'album' ? (track.album || track.albumName || '') : (track.title || track.name || '');
       return value(a).localeCompare(value(b));
     });
-  }, [tracks, missingTracks, failedTracks, view, query, sort]);
+  }, [tracks, query, sort]);
 
   const searchSongs = async (event?: FormEvent) => {
     event?.preventDefault();
@@ -341,8 +338,8 @@ export default function PlaylistDetailPage() {
       <section className="flex flex-col gap-3" aria-label="Playlist tracks">
         <div className="flex flex-wrap items-center gap-2">
           <label className="flex h-10 min-w-0 flex-1 basis-56 items-center gap-2.5 rounded-xl border border-white/[0.08] bg-[#141619] px-3"><Search size={16} className="text-zinc-500"/><input type="search" aria-label="Search playlist tracks" value={query} onChange={event => setQuery(event.target.value)} placeholder="Search playlist…" className="h-full min-w-0 flex-1 bg-transparent text-sm text-white outline-none"/>{query && <button type="button" aria-label="Clear playlist search" onClick={() => setQuery('')}><X size={14}/></button>}</label>
-          <label className="ml-auto flex h-10 items-center gap-2 rounded-xl border border-white/[0.08] bg-[#141619] px-3 text-xs text-zinc-500"><ArrowUpDown size={14}/><select aria-label="Sort playlist tracks" value={sort} onChange={event => setSort(event.target.value as typeof sort)} className="bg-transparent text-zinc-300 outline-none"><option value="order">Playlist order</option><option value="title">Title</option><option value="artist">Artist</option><option value="album">Album</option></select></label>
-          {canEdit && <button type="button" onClick={() => setReordering(value => !value)} aria-pressed={reordering} className="inline-flex h-10 items-center gap-2 rounded-xl border border-white/[0.08] px-3 text-xs font-semibold text-zinc-300"><GripVertical size={14}/>{reordering ? 'Done' : 'Reorder'}</button>}
+          <label className="ml-auto flex h-10 items-center gap-2 rounded-xl border border-white/[0.08] bg-[#141619] px-3 text-xs text-zinc-500"><ArrowUpDown size={14}/><select aria-label="Sort playlist tracks" value={sort} disabled={reordering} onChange={event => setSort(event.target.value as typeof sort)} className="bg-transparent text-zinc-300 outline-none"><option value="order">Playlist order</option><option value="title">Title</option><option value="artist">Artist</option><option value="album">Album</option></select></label>
+          {canEdit && <button type="button" onClick={() => { setSort('order'); setQuery(''); setReordering(value => !value); }} aria-pressed={reordering} className="inline-flex h-10 items-center gap-2 rounded-xl border border-white/[0.08] px-3 text-xs font-semibold text-zinc-300"><GripVertical size={14}/>{reordering ? 'Done' : 'Reorder'}</button>}
         </div>
         <div className="overflow-hidden rounded-xl border border-white/[0.07]">
           <div className="grid h-10 grid-cols-[32px_minmax(0,1fr)_minmax(90px,.7fr)_64px] items-center gap-3 border-b border-white/[0.08] bg-white/[0.025] px-3 text-[10px] font-bold uppercase tracking-wider text-zinc-500 sm:grid-cols-[32px_minmax(0,1.5fr)_minmax(110px,.8fr)_minmax(70px,.5fr)_100px]"><span className="text-center">#</span><span>Title</span><span className="hidden sm:block">Album</span><span className="text-right"><Clock3 size={13} className="inline"/></span><span/></div>
