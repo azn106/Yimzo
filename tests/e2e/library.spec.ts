@@ -119,4 +119,10 @@ test('Yimzo library virtualizes large collection grids', async ({ page }) => {
   const mountedTiles = await grid.locator('article').count();
   expect(mountedTiles).toBeGreaterThan(0);
   expect(mountedTiles).toBeLessThan(500);
+  await page.getByRole('button', { name: 'List view' }).click();
+  const list = page.locator('[data-virtualized="list"]');
+  await expect(list).toBeVisible();
+  const mountedRows = await list.locator('article, [class*="flex h-full"]').count();
+  expect(mountedRows).toBeGreaterThan(0);
+  expect(mountedRows).toBeLessThan(500);
 });
