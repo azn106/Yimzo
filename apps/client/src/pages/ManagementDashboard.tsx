@@ -76,12 +76,12 @@ export default function ManagementDashboard() {
   return (
     <div className="mx-auto w-full max-w-[1680px] space-y-10 px-4 pb-12 pt-6 sm:px-6 md:pt-8 lg:px-10">
       <section className="relative isolate overflow-hidden rounded-3xl border border-white/[0.08] bg-[#121518] px-6 py-7 sm:px-8 sm:py-9">
-        <div className="pointer-events-none absolute -right-16 -top-24 -z-10 h-72 w-72 rounded-full bg-emerald-400/[0.09] blur-3xl" />
-        <div className="pointer-events-none absolute -bottom-32 right-1/3 -z-10 h-56 w-56 rounded-full bg-emerald-300/[0.05] blur-3xl" />
+        <div className="pointer-events-none absolute -right-16 -top-24 -z-10 h-72 w-72 rounded-full bg-pink-400/[0.09] blur-3xl" />
+        <div className="pointer-events-none absolute -bottom-32 right-1/3 -z-10 h-56 w-56 rounded-full bg-pink-300/[0.05] blur-3xl" />
         <div className="flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
           <div className="max-w-2xl">
-            <p className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.2em] text-[#1AD05C]">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#1AD05C]" />
+            <p className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.2em] text-[#F472B6]">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#F472B6]" />
               Yimzo control centre
             </p>
             <h2 className="mt-3 text-3xl font-semibold tracking-tight text-white sm:text-4xl">Your audio workspace.</h2>
@@ -89,7 +89,7 @@ export default function ManagementDashboard() {
               Manage your shared music catalogue, bring new music in, and keep audio processing moving.
             </p>
           </div>
-          <Link to="/download" className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-[#1AD05C] px-5 py-3 text-sm font-bold text-[#07140d] transition hover:bg-[#16A34A] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1AD05C]">
+          <Link to="/download" className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-[#F472B6] px-5 py-3 text-sm font-bold text-[#07140d] transition hover:bg-[#DB2777] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F472B6]">
             <Download className="h-4 w-4" />
             Import music
             <ArrowUpRight className="h-4 w-4" />
@@ -107,17 +107,17 @@ export default function ManagementDashboard() {
         </div>
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           {stats.map(({ label, value, icon: Icon, note, to }) => (
-            <Link key={label} to={to} className="group rounded-2xl border border-white/[0.07] bg-[#111417] p-5 transition duration-200 hover:-translate-y-0.5 hover:border-emerald-400/30 hover:bg-[#121a15]">
+            <Link key={label} to={to} className="group rounded-2xl border border-white/[0.07] bg-[#111417] p-5 transition duration-200 hover:-translate-y-0.5 hover:border-pink-400/30 hover:bg-[#121a15]">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-medium text-zinc-400">{label}</span>
-                <span className="grid h-9 w-9 place-items-center rounded-xl border border-white/[0.07] bg-white/[0.035] text-[#1AD05C]">
+                <span className="grid h-9 w-9 place-items-center rounded-xl border border-white/[0.07] bg-white/[0.035] text-[#F472B6]">
                   <Icon className="h-4 w-4" />
                 </span>
               </div>
               <p className="mt-5 text-3xl font-semibold tabular-nums tracking-tight text-white">{value.toLocaleString()}</p>
               <div className="mt-2 flex items-center justify-between gap-2">
                 <span className="text-[11px] text-zinc-600">{note}</span>
-                <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-zinc-600 transition group-hover:text-[#1AD05C]" />
+                <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-zinc-600 transition group-hover:text-[#F472B6]" />
               </div>
             </Link>
           ))}
@@ -132,13 +132,13 @@ export default function ManagementDashboard() {
           </div>
           <div className="grid gap-3 lg:grid-cols-3">
             {actions.map(({ title, description, icon: Icon, to, label }) => (
-              <Link key={title} to={to} className="group flex min-h-48 flex-col rounded-2xl border border-white/[0.07] bg-[#111417] p-5 transition hover:border-emerald-400/25 hover:bg-[#121a15]">
-                <span className="grid h-10 w-10 place-items-center rounded-xl border border-emerald-300/15 bg-emerald-300/[0.07] text-[#1AD05C]">
+              <Link key={title} to={to} className="group flex min-h-48 flex-col rounded-2xl border border-white/[0.07] bg-[#111417] p-5 transition hover:border-pink-400/25 hover:bg-[#121a15]">
+                <span className="grid h-10 w-10 place-items-center rounded-xl border border-pink-300/15 bg-pink-300/[0.07] text-[#F472B6]">
                   <Icon className="h-[18px] w-[18px]" />
                 </span>
                 <h4 className="mt-5 text-sm font-semibold text-zinc-100">{title}</h4>
                 <p className="mt-2 flex-1 text-xs leading-5 text-zinc-500">{description}</p>
-                <span className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-[#1AD05C]">
+                <span className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-[#F472B6]">
                   {label}<ArrowUpRight className="h-3.5 w-3.5 transition group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
                 </span>
               </Link>
@@ -155,7 +155,7 @@ export default function ManagementDashboard() {
             <div className="flex items-center gap-3">
               <span className={`grid h-10 w-10 place-items-center rounded-xl border ${
                 data.apiHealthy === null ? 'border-white/10 bg-white/[0.04] text-zinc-400'
-                  : data.apiHealthy ? 'border-emerald-300/20 bg-emerald-300/[0.08] text-emerald-300'
+                  : data.apiHealthy ? 'border-pink-300/20 bg-pink-300/[0.08] text-pink-300'
                     : 'border-rose-300/20 bg-rose-300/[0.08] text-rose-300'
               }`}>
                 {data.apiHealthy === null ? <Server className="h-4 w-4" /> : data.apiHealthy ? <CheckCircle2 className="h-4 w-4" /> : <AlertCircle className="h-4 w-4" />}
@@ -163,7 +163,7 @@ export default function ManagementDashboard() {
               <div className="min-w-0">
                 <p className="text-sm font-semibold text-zinc-100">Yimzo Core API</p>
                 <p className={`mt-0.5 text-xs ${
-                  data.apiHealthy === null ? 'text-zinc-500' : data.apiHealthy ? 'text-emerald-300' : 'text-rose-300'
+                  data.apiHealthy === null ? 'text-zinc-500' : data.apiHealthy ? 'text-pink-300' : 'text-rose-300'
                 }`}>
                   {data.apiHealthy === null ? 'Checking service health…' : data.apiHealthy ? 'Connected and responding' : 'Health check failed'}
                 </p>
