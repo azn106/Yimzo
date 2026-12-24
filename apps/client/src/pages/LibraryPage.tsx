@@ -68,6 +68,7 @@ export default function LibraryPage() {
   const [albums, setAlbums] = useState<Album[]>([]);
   const [artists, setArtists] = useState<Artist[]>([]);
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
+  const [favoriteIds, setFavoriteIds] = useState<Set<number>>(() => new Set());
   const [query, setQuery] = useState('');
   const [version, setVersion] = useState('all');
   const [sort, setSort] = useState('recent');
@@ -86,13 +87,15 @@ export default function LibraryPage() {
   const load = useCallback(async (signal?: AbortSignal) => {
     setError('');
     if (tab === 'tracks') {
-      const [data, playlistData] = await Promise.all([
+      const [data, playlistData, favorites] = await Promise.all([
         requestJson<Payload<Song>>('/api/songs?limit=500&sort=recent&order=desc', { signal }),
         requestJson<Payload<Playlist>>('/api/playlists', { signal }).catch(() => ({ playlists: [] })),
+        requestJson<{ songIds?: number[] }>('/api/favorites', { signal }).catch(() => ({ songIds: [] })),
       ]);
       if (!signal?.aborted) {
         setSongs(data.items || data.songs || []);
         setPlaylists(playlistData.playlists || []);
+        setFavoriteIds(new Set(favorites.songIds || []));
       }
     } else if (tab === 'albums') {
       const data = await requestJson<Payload<Album>>('/api/albums', { signal });
@@ -144,6 +147,14 @@ export default function LibraryPage() {
     if (queue.length) playQueue(queue);
   };
   const toggleSelected = (id: number) => setSelected(current => current.includes(id) ? current.filter(item => item !== id) : [...current, id]);
+  const toggleFavorite = async (song: Song) => {
+    const isFavorite = favoriteIds.has(song.id);
+    try {
+      await requestJson(`/api/favorites/${song.id}`, { method: isFavorite ? 'DELETE' : 'POST' });
+      setFavoriteIds(current => { const next = new Set(current); if (isFavorite) next.delete(song.id); else next.add(song.id); return next; });
+      setNotice(isFavorite ? `Removed “${song.title}” from favourites.` : `Added “${song.title}” to favourites.`);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Favourite could not be updated.'); }
+  };
 
   const createPlaylist = async (event: FormEvent) => {
     event.preventDefault();
@@ -231,7 +242,7 @@ export default function LibraryPage() {
         <input type="checkbox" aria-label={`Select ${song.title}`} checked={selected.includes(song.id)} onChange={()=>toggleSelected(song.id)} className="accent-[var(--yimzo-accent)]"/>
         <div className="flex min-w-0 items-center gap-3"><div className="size-10 shrink-0 overflow-hidden rounded-lg bg-white/[0.05]">{song.artworkUrl ? <img src={song.artworkUrl} alt="" loading="lazy" className="h-full w-full object-cover"/> : <div className="grid h-full place-items-center text-zinc-600"><Music2 size={16}/></div>}</div><div className="min-w-0"><p className="truncate text-xs font-semibold text-zinc-200">{song.title}</p><p className="truncate text-[11px] text-zinc-500">{song.artist}</p></div></div>
         <span className="hidden truncate text-xs text-zinc-500 sm:block">{song.album || '—'}</span><span className="text-[10px] font-semibold capitalize text-zinc-500">{song.variant || 'original'}</span><span className="text-right text-[11px] tabular-nums text-zinc-600">{durationLabel(song.duration)}</span>
-        <button type="button" onClick={()=>playTracks([song])} aria-label={`Play ${song.title}`} className="grid size-8 place-items-center rounded-full text-zinc-400 hover:bg-[var(--yimzo-accent)]/15 hover:text-[var(--yimzo-accent)]"><Play size={14}/></button>
+        <button type="button" onClick={()=>playTracks([song])} aria-label={`Play ${song.title}`} className="grid size-8 place-items-center rounded-full text-zinc-400 hover:bg-[var(--yimzo-accent)]/15 hover:text-[var(--yimzo-accent)]"><Play size={14}/></button><details className="relative"><summary aria-label={`More options for ${song.title}`} className="grid size-8 cursor-pointer list-none place-items-center rounded-full text-zinc-400 hover:bg-white/[0.06] [&::-webkit-details-marker]:hidden"><MoreHorizontal size={15}/></summary><div className="absolute right-0 top-9 z-30 min-w-40 rounded-xl border border-white/10 bg-[#1b1d23] p-1.5 shadow-2xl"><button type="button" onClick={()=>void toggleFavorite(song)} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs text-zinc-200 hover:bg-white/[0.07]"><Heart size={13} className={favoriteIds.has(song.id) ? "fill-current text-[var(--yimzo-accent)]" : "text-zinc-400"}/>{favoriteIds.has(song.id) ? "Remove favourite" : "Add to favourites"}</button></div></details>
       </div>)}
       {!filteredSongs.length && <div className="p-12 text-center text-sm text-zinc-500">{query ? 'No tracks match your filter.' : 'Your library has no tracks yet.'}</div>}
     </section>
