@@ -351,6 +351,9 @@ export default function Settings() {
 
   // Media Libraries State
   const [libraries, setLibraries] = useState<any[]>([]);
+  const [librariesLoading, setLibrariesLoading] = useState(false);
+  const [librariesError, setLibrariesError] = useState('');
+  const [libraryMessage, setLibraryMessage] = useState('');
   const [newLibName, setNewLibName] = useState('');
   const [newLibPath, setNewLibPath] = useState('');
   const [libToRemove, setLibToRemove] = useState<any>(null);
@@ -499,61 +502,84 @@ export default function Settings() {
   };
 
   const fetchLibraries = async () => {
+    setLibrariesLoading(true);
+    setLibrariesError('');
     try {
-      const res = await fetch('/api/libraries');
-      if (res.ok && res.headers.get('content-type')?.includes('application/json')) {
-        const payload = await res.json();
-        setLibraries(Array.isArray(payload?.libraries) ? payload.libraries : []);
-      }
-    } catch (e) {
-      console.error('Failed to fetch libraries:', e);
+      const res = await fetch('/api/libraries', { credentials: 'include', cache: 'no-store' });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(payload.error || payload.message || `Unable to load media libraries (HTTP ${res.status}).`);
+      setLibraries(Array.isArray(payload?.libraries) ? payload.libraries : []);
+    } catch (error) {
+      setLibrariesError(error instanceof Error ? error.message : 'Unable to load media libraries.');
+    } finally {
+      setLibrariesLoading(false);
     }
   };
 
   const addLibrary = async (e: FormEvent) => {
     e.preventDefault();
-    if (!newLibName || !newLibPath) return;
-    
-    await fetch('/api/libraries', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: newLibName, path: newLibPath })
-    });
-    setNewLibName('');
-    setNewLibPath('');
-    fetchLibraries();
+    const name = newLibName.trim();
+    const path = newLibPath.trim();
+    if (!name || !path) return;
+    setLibraryMessage('');
+    setLibrariesError('');
+    try {
+      const res = await fetch('/api/libraries', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ name, path }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(payload.error || payload.message || `Unable to add media library (HTTP ${res.status}).`);
+      setNewLibName('');
+      setNewLibPath('');
+      setLibraryMessage(payload.scan?.queued || payload.scan?.queued === true ? 'Library added and scan queued.' : 'Library added successfully.');
+      await fetchLibraries();
+    } catch (error) {
+      setLibrariesError(error instanceof Error ? error.message : 'Unable to add media library.');
+    }
   };
 
   const removeLibrary = async () => {
     if (!libToRemove) return;
+    setLibraryMessage('');
+    setLibrariesError('');
     try {
-      const res = await fetch(`/api/libraries/${libToRemove.id}`, { method: 'DELETE' });
-      if (res.ok) {
-        setLibToRemove(null);
-        fetchLibraries();
-      } else {
-        let data: any = {};
-        if (res.headers.get('content-type')?.includes('application/json')) {
-          try {
-            data = await res.json();
-          } catch (e) {
-            console.error('Failed to parse error json', e);
-          }
-        }
-        alert(`Failed to remove library: ${data.error || res.statusText || 'Unknown error'}`);
-      }
-    } catch (err) {
-      alert('Error removing library.');
+      const res = await fetch(`/api/libraries/${encodeURIComponent(String(libToRemove.id))}`, {
+        method: 'DELETE',
+        credentials: 'include',
+        headers: { Accept: 'application/json' },
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(payload.error || payload.message || `Unable to remove media library (HTTP ${res.status}).`);
+      setLibToRemove(null);
+      setLibraryMessage('Media library removed.');
+      await fetchLibraries();
+    } catch (error) {
+      setLibrariesError(error instanceof Error ? error.message : 'Unable to remove media library.');
     }
   };
 
   const scanLibrary = async (id: number) => {
     setScanningId(id);
-    await fetch(`/api/libraries/${id}/scan`, { method: 'POST' });
-    setTimeout(() => {
+    setLibraryMessage('');
+    setLibrariesError('');
+    try {
+      const res = await fetch(`/api/libraries/${encodeURIComponent(String(id))}/scan`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { Accept: 'application/json' },
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(payload.error || payload.message || `Unable to scan media library (HTTP ${res.status}).`);
+      setLibraryMessage(payload.queued ? 'Library scan queued.' : 'Library scan completed.');
+      await fetchLibraries();
+    } catch (error) {
+      setLibrariesError(error instanceof Error ? error.message : 'Unable to scan media library.');
+    } finally {
       setScanningId(null);
-      fetchLibraries();
-    }, 2000);
+    }
   };
 
   // Update & Persist Lyrics Appearance Settings
@@ -1933,6 +1959,9 @@ export default function Settings() {
             <h3 className="text-lg font-bold text-white">Media Library Directories</h3>
           </div>
           
+          {librariesError && <p role="alert" className="rounded-xl border border-rose-500/20 bg-rose-500/10 px-4 py-3 text-sm text-rose-300">{librariesError}</p>}
+          {libraryMessage && <p role="status" className="rounded-xl border border-emerald-500/20 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-300">{libraryMessage}</p>}
+          {librariesLoading && <p role="status" className="text-xs text-zinc-500">Refreshing media libraries…</p>}
           <div className="bg-[#141622] border border-white/5 rounded-2xl overflow-hidden shadow-xl">
             <table className="w-full text-left text-sm">
               <thead className="bg-[#0E0F17] text-zinc-400 border-b border-white/5 text-xs font-semibold uppercase tracking-wider">
@@ -1975,10 +2004,10 @@ export default function Settings() {
                     </td>
                   </tr>
                 ))}
-                {libraries.length === 0 && (
+                {!librariesLoading && libraries.length === 0 && (
                   <tr>
                     <td colSpan={4} className="px-5 py-8 text-center text-zinc-500 text-sm">
-                      No media libraries configured. Add a directory path below.
+                      {librariesError ? 'Media libraries could not be loaded.' : 'No media libraries configured. Add a directory path below.'}
                     </td>
                   </tr>
                 )}
