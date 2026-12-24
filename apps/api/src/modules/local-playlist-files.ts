@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { isPathWithinRoot, SUPPORTED_AUDIO_EXTENSIONS } from '@yimsta/domain';
@@ -33,6 +34,7 @@ export interface DiscoveredLocalPlaylist {
   matchedEntries: number;
   missingEntries: number;
   repeatedEntries: number;
+  sourceHash: string;
   entries: Array<LocalPlaylistEntry & { songId: number | null }>;
 }
 
@@ -166,6 +168,7 @@ export async function discoverLocalPlaylistFiles(
         if (!(await isPathWithinRoot(fullPath, realRoot))) continue;
         const document = await readLocalPlaylistFile(fullPath);
         if (!document) continue;
+        const sourceHash = createHash('sha256').update(await fs.readFile(fullPath)).digest('hex');
 
         const matchedEntries: DiscoveredLocalPlaylist['entries'] = [];
         const seenSongIds = new Set<number>();
@@ -190,6 +193,7 @@ export async function discoverLocalPlaylistFiles(
           matchedEntries: matchedEntries.filter((entry) => entry.songId !== null).length,
           missingEntries: matchedEntries.filter((entry) => entry.songId === null).length,
           repeatedEntries,
+          sourceHash,
           entries: matchedEntries,
         });
       }
