@@ -62,6 +62,8 @@ test('Yimzo library collection view supports filtering and grid/list switching',
   await mockYimzo(page);
   await page.goto('/library/albums');
   await expect(page.getByText('In Rainbows')).toBeVisible();
+  await expect(page.locator('[data-virtualized="grid"]')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Play album Kid A' })).toBeVisible();
   await page.getByRole('textbox', { name: 'Filter library' }).fill('Kid A');
   await expect(page.getByText('Kid A')).toBeVisible();
   await expect(page.getByText('OK Computer')).not.toBeVisible();
@@ -90,4 +92,31 @@ test('Yimzo library videos tab clearly reports that video storage is not availab
   await expect(page.getByRole('heading', { name: 'Video library' })).toBeVisible();
   await expect(page.getByText(/Video-library storage and playback are not currently exposed by the Yimzo API/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Play latest' })).toHaveCount(0);
+});
+
+
+test('Yimzo library virtualizes large collection grids', async ({ page }) => {
+  await mockYimzo(page);
+  await page.route('**/api/albums', async route => {
+    const albums = Array.from({ length: 500 }, (_, index) => ({
+      id: index + 1,
+      title: `Album ${String(index + 1).padStart(3, '0')}`,
+      artistName: 'Test Artist',
+      year: 2000,
+      songCount: 10,
+      artworkUrl: null,
+    }));
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ albums }),
+    });
+  });
+  await page.goto('/library/albums');
+  const grid = page.locator('[data-virtualized="grid"]');
+  await expect(grid).toBeVisible();
+  await expect(grid.locator('article').first()).toBeVisible();
+  const mountedTiles = await grid.locator('article').count();
+  expect(mountedTiles).toBeGreaterThan(0);
+  expect(mountedTiles).toBeLessThan(500);
 });
