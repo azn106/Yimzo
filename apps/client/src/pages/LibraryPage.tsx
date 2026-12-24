@@ -88,7 +88,7 @@ export default function LibraryPage() {
     if (tab === 'tracks') {
       const [data, playlistData] = await Promise.all([
         requestJson<Payload<Song>>('/api/songs?limit=500&sort=recent&order=desc', { signal }),
-        requestJson<Payload<Playlist>>('/api/playlists', { signal }),
+        requestJson<Payload<Playlist>>('/api/playlists', { signal }).catch(() => ({ playlists: [] })),
       ]);
       if (!signal?.aborted) {
         setSongs(data.items || data.songs || []);
