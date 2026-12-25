@@ -103,6 +103,13 @@ describe('shared pipeline response contracts', () => {
         sourceUrl: 'https://example.com/track',
       }],
     })).toThrow();
+    expect(() => CreateDownloadJobSchema.parse({
+      tracks: [{
+        title: 'Track',
+        artist: 'Artist',
+        sourceUrl: 'https://soundcloud.com/example/track',
+      }],
+    })).toThrow();
   });
 
   it('validates download job list items including raw job and track records', () => {
