@@ -14,15 +14,15 @@ Guest karaoke requests are different: `getGuestToken(sessionId)` reads the exist
 
 The global interceptor is an authentication/credentials safeguard, not a complete API client. It does not standardise response parsing, DTO validation, error types, retries or endpoint contracts.
 
-### 2. Shared Zod contracts exist, but the client cannot currently import them
+### 2. Shared Zod contracts are now available to the client
 
 `packages/contracts` contains Zod request schemas and inferred TypeScript types for authentication, catalogue, pipelines, rooms, lyrics, outbox and realtime operations, plus selected response DTO schemas.
 
-The client package `apps/client/package.json` does not currently declare `@yimsta/contracts` as a dependency. The frontend therefore maintains local types in `apps/client/src/types/catalogue.ts` and inline response types in individual pages instead of consistently consuming the shared contracts.
+The client package now declares `@yimsta/contracts` as a workspace dependency. Catalogue DTOs are re-exported from the shared package; other response shapes are still declared inline in individual pages and need gradual migration.
 
 The local duplicate catalogue interfaces have now been replaced with type re-exports from `@yimsta/contracts`. The shared `SongDtoSchema` was tightened to match `CatalogService.toSongDto()`, which always returns a numeric library ID, vocal availability, a known separation status, nullable separation error/timestamps and an attempts count.
 
-The API service implementation was checked before tightening those fields. This avoids making the client stricter than the real response. Remaining auth, pipeline and room response contracts still need their own endpoint-by-endpoint review.
+The API service implementation was checked before tightening those fields. This avoids making the client stricter than the real response. Auth and room response DTOs have been checked against their controllers and domain return types. Pipeline response DTO coverage remains incomplete.
 
 ### 3. Response-contract coverage is uneven
 
@@ -33,7 +33,7 @@ The API service implementation was checked before tightening those fields. This 
 
 ### 4. Request helpers are duplicated by page
 
-There is no single shared `apiRequest` / `apiJson` client. Current patterns include:
+A shared base `apiRequest` / `apiJson` client now exists, but existing pages have not yet migrated. Current page patterns include:
 - Local `getJson<T>` helpers in Discovery, Artist, Album, Songs and Playlists pages.
 - A separate `requestJson<T>` helper in Queue.
 - Direct `fetch` calls throughout Download, Settings, playback and replacement flows.
@@ -63,13 +63,8 @@ The client workspace now depends on `@yimsta/contracts`, and unit tests exercise
 
 ## Phase 1 implementation design
 
-1. Add `@yimsta/contracts` as a workspace dependency of the client only after confirming package build order and lockfile behaviour.
-2. Introduce a small typed request layer:
-   - `apiRequest()` for raw `Response` access.
-   - `apiJson<T>()` for JSON responses.
-   - `ApiError` with HTTP status, API error code, message, details and request/correlation ID where supplied.
-   - Default cookie credentials, while allowing explicit guest Authorization headers.
-   - Support for `AbortSignal`, custom headers, JSON bodies and query parameters.
+1. Keep the `@yimsta/contracts` workspace dependency and confirm package build order and lockfile consistency in CI.
+2. Extend the base request layer only when real endpoint requirements demand it; it already provides raw `Response`, JSON parsing, structured `ApiError`, cookie credentials, caller headers and `AbortSignal` support.
 3. Use shared contract types and Zod response schemas where they accurately describe the API. Resolve nullability and status mismatches before migrating each endpoint.
 4. Keep download/import, streaming/media, guest-room and realtime operations on specialised paths where their semantics require it.
 5. Migrate one page/subsystem at a time, with contract tests and regression tests; do not perform a risky global search-and-replace.
@@ -82,4 +77,4 @@ The client workspace now depends on `@yimsta/contracts`, and unit tests exercise
 - Abort signals and caller-provided headers work.
 - Mutating operations are never automatically retried by the shared client.
 - Streaming/media responses remain accessible as raw responses.
-- Local DTOs are reconciled with actual API payloads and shared schemas.
+- Catalogue DTOs are shared; remaining auth, pipeline and room contracts are checked against actual payloads, with pipeline response DTOs still to be added.
