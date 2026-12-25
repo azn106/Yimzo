@@ -249,6 +249,7 @@ export interface TrackDownloadExecutor {
     query: string,
     source: 'youtube_music' | 'youtube',
     signal?: AbortSignal,
+    timeoutMs?: number,
   ): Promise<YouTubeCandidate[]>;
   downloadAudio(params: {
     track: DownloadTrackJobRecord;
@@ -608,6 +609,7 @@ export class YtDlpTrackExecutor implements TrackDownloadExecutor {
     query: string,
     source: 'youtube_music' | 'youtube',
     signal?: AbortSignal,
+    timeoutMs = 45_000,
   ): Promise<YouTubeCandidate[]> {
     const bin = resolveYtDlpBinPath(this.ytdlpBinPath);
     const sourceArg = source === 'youtube_music'
@@ -635,7 +637,7 @@ export class YtDlpTrackExecutor implements TrackDownloadExecutor {
           '5',
           sourceArg,
         ],
-        { timeoutMs: 45_000, signal, sigtermGraceMs: this.sigtermGraceMs },
+        { timeoutMs, signal, sigtermGraceMs: this.sigtermGraceMs },
       );
       const trimmedStdout = stdout.trim();
       if (!trimmedStdout) return [];
@@ -706,6 +708,7 @@ export class YtDlpTrackExecutor implements TrackDownloadExecutor {
     format?: string;
     bitrateKbps?: number;
     youtubeUrl?: string;
+    maxAttempts?: number;
   }): Promise<void> {
     await fs.mkdir(path.dirname(params.targetAudioPath), { recursive: true });
 
@@ -738,6 +741,7 @@ export class YtDlpTrackExecutor implements TrackDownloadExecutor {
     const outputTemplate = path.join(parsedTarget.dir, `${parsedTarget.name}.%(ext)s`);
     const expectedConvertedPath = path.join(parsedTarget.dir, `${parsedTarget.name}.${format}`);
 
+    const maxAttempts = Math.max(1, Math.min(5, params.maxAttempts ?? this.maxAttempts));
     const attemptConfigs: Array<{
       url: string;
       useTvSamsungClient: boolean;
@@ -745,7 +749,7 @@ export class YtDlpTrackExecutor implements TrackDownloadExecutor {
     }> = [
       { url: initialSourceArg, useTvSamsungClient: true, includeRemoteEjs: true },
     ];
-    if (this.maxAttempts > 1) {
+    if (maxAttempts > 1) {
       if (initialSourceArg !== check.canonicalUrl) {
         attemptConfigs.push({
           url: check.canonicalUrl,
@@ -762,7 +766,7 @@ export class YtDlpTrackExecutor implements TrackDownloadExecutor {
 
     let lastError: unknown = null;
     let strategyIndex = 0;
-    for (let attempt = 0; attempt < this.maxAttempts; attempt++) {
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
       if (params.signal?.aborted) {
         throw new Error('Download aborted');
       }
@@ -819,11 +823,11 @@ export class YtDlpTrackExecutor implements TrackDownloadExecutor {
         }
         if (
           strategyIndex < attemptConfigs.length - 1 &&
-          (isYtDlpClientOrExtractionError(err) || attempt + 1 === this.maxAttempts - 1)
+          (isYtDlpClientOrExtractionError(err) || attempt + 1 === maxAttempts - 1)
         ) {
           strategyIndex++;
         }
-        if (attempt + 1 < this.maxAttempts) {
+        if (attempt + 1 < maxAttempts) {
           await sleepAbortable(this.retryBaseDelayMs * (attempt + 1), params.signal);
         }
       } finally {
