@@ -171,7 +171,7 @@ The former Yimly UI is removed. The old Yimly hostname and `YIMLY_URL` remain co
 ## Current execution status
 
 - Initial Downtify parity audit: complete as a source-level gap register; runtime verification remains part of implementation.
-- Client API boundary audit: source-level review complete; typed client and DTO alignment are still Phase 1 implementation work.
+- Client API boundary: source audit and base typed client are complete; catalogue DTOs are shared; pipeline response DTOs remain open.
 - Phase 1: in progress on [PR #69](https://github.com/azn106/Yimzo/pull/69); CI and final diff audit pending.
 - Existing Library work: [PR #68](https://github.com/azn106/Yimzo/pull/68) remains separate and must receive its own final diff review.
 - No changes from this roadmap work have been merged to `main` or deployed.
