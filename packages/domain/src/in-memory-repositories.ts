@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import {
+  DownloadSourcesSettingsSchema,
   DownloaderSettingsSchema,
   type LyricProviderId,
   type OutboxEventEnvelope,
@@ -2811,11 +2812,16 @@ export class InMemoryPipelineRepository implements PipelineRepositoryPort {
   async getRuntimePipelineSettings(): Promise<RuntimePipelineSettings> {
     const rawDl = this.store.data.settings.get('downloader');
     const dlParsed = DownloaderSettingsSchema.safeParse(rawDl ?? {});
+    const rawSources = this.store.data.settings.get('downloadSources');
+    const sourcesParsed = DownloadSourcesSettingsSchema.safeParse(rawSources ?? {});
     const rawLyr = this.store.data.settings.get('lyricProviders') as
       | { providers?: LyricProviderId[]; leadInMs?: number }
       | undefined;
 
     return {
+      downloadSources: sourcesParsed.success
+        ? sourcesParsed.data
+        : structuredClone(DEFAULT_RUNTIME_PIPELINE_SETTINGS.downloadSources),
       downloader: dlParsed.success ? dlParsed.data : { ...DEFAULT_RUNTIME_PIPELINE_SETTINGS.downloader },
       lyricProviders: {
         providers: rawLyr?.providers?.length
