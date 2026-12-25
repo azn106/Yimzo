@@ -2,7 +2,7 @@
 
 **Audit date:** 25 December 2026  
 **Scope:** Yimzo React/TypeScript client, shared contracts, authentication and API request patterns.  
-**Status:** Source-level audit complete; shared client implementation remains a Phase 1 task.
+**Status:** Source-level audit complete; the base shared request client is implemented and covered by unit tests. Page migration and DTO reconciliation remain open.
 
 ## Findings
 
@@ -46,6 +46,17 @@ A shared client must not flatten these workflows into generic request behaviour:
 - Listening-history submission is deliberately injectable and retryable after failure.
 - Media/audio playback uses streaming responses, byte ranges, tickets or long-lived connections and should retain raw `Response` access where required.
 - Socket.IO and realtime event contracts remain separate from ordinary JSON requests.
+
+## Base client implemented
+
+`apps/client/src/lib/api-client.ts` now provides:
+- `apiRequest()` for raw `Response` access, including streaming/binary workflows.
+- `apiJson<T>()` for JSON responses, optional runtime schema parsing and 204 handling.
+- `ApiError` with status, code, details, request ID and original payload.
+- Cookie credentials by default and explicit caller-supplied guest Authorization headers.
+- No automatic retry behaviour.
+
+The client workspace now depends on `@yimsta/contracts`, and unit tests exercise the shared request layer with the real `UserSummarySchema`. Existing pages have not yet been migrated; the global auth fetch interceptor remains in place during the gradual migration.
 
 ## Phase 1 implementation design
 
