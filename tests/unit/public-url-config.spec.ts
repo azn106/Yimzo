@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { loadConfig, parseAppOrigins } from '../../packages/config/dist/env.js';
 
 describe('Yimzo Public URL, APP_ORIGIN and Multi-Origin Parsing Suite', () => {
-  it('loads the three independent public app URLs from environment variables', () => {
+  it('loads both active app URLs and the legacy Yimly origin from environment variables', () => {
     const config = loadConfig({
       NODE_ENV: 'test',
       YIMLY_URL: 'https://jukebox.example.test',
@@ -24,7 +24,7 @@ describe('Yimzo Public URL, APP_ORIGIN and Multi-Origin Parsing Suite', () => {
     expect(allowedOrigins.has('https://karaoke.example.test')).toBe(true);
   });
 
-  it('automatically includes YIMLY_URL, YIMSTA_URL and YIMZO_URL even when APP_ORIGIN is omitted or empty', () => {
+  it('includes active app URLs and the legacy Yimly origin when APP_ORIGIN is omitted or empty', () => {
     const withEmptyOrigin = loadConfig({
       NODE_ENV: 'test',
       APP_ORIGIN: '',
@@ -59,7 +59,7 @@ describe('Yimzo Public URL, APP_ORIGIN and Multi-Origin Parsing Suite', () => {
     expect(config.appUrls.yimsta).toBe('https://yimsta.robinhort.link');
   });
 
-  it('parses APP_ORIGIN with three public origins and backwards compatibility', () => {
+  it('parses APP_ORIGIN with two active origins, the legacy origin and localhost', () => {
     const raw = 'https://yimly.robinhort.link,https://yimsta.robinhort.link,https://yimzo.robinhort.link,http://localhost:5173';
     const parsed = parseAppOrigins(raw);
 
@@ -89,6 +89,12 @@ describe('Yimzo deployment launcher & APP_ORIGIN validation consistency', () => 
     const requiredMatch = deployPs1.match(/\$required\s*=\s*@\(([^)]+)\)/);
     expect(requiredMatch).toBeTruthy();
     expect(requiredMatch![1]).not.toContain('APP_ORIGIN');
+    expect(requiredMatch![1]).toContain('YIMSTA_URL');
+    expect(requiredMatch![1]).toContain('YIMZO_URL');
+    expect(requiredMatch![1]).not.toContain('YIMLY_URL');
+    expect(deployPs1).toContain("$activeUrls = @($env['YIMSTA_URL'], $env['YIMZO_URL'])");
+    expect(setupPs1).not.toContain("Enter Yimly Jukebox public URL");
+    expect(setupPs1).toContain('Legacy Yimly origin');
     expect(deployPs1).not.toContain('APP_ORIGIN does not include');
 
     // Both setup and deploy reject identical JWT_SECRET and GUEST_JWT_SECRET and share placeholder detection
