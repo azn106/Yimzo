@@ -5,6 +5,7 @@ import {
   List, ListMusic, Music2, Plus, RefreshCw, Search, Shuffle, Trash2,
   Users, Video, WandSparkles, Play, X, Heart, MoreHorizontal,
 } from 'lucide-react';
+import { apiJson } from '../lib/api-client.js';
 import { usePlayback, type PlaybackSong } from '../context/PlaybackContext.tsx';
 import VirtualGrid from '../components/library/VirtualGrid.tsx';
 import LocalPlaylistImport from '../components/library/LocalPlaylistImport.tsx';
@@ -32,16 +33,8 @@ const tabs: { id: Tab; label: string; icon: typeof Music2 }[] = [
 ];
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(url, {
-    credentials: 'include',
-    headers: { Accept: 'application/json', ...(init?.headers || {}) },
-    ...init,
-  });
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(payload?.message || payload?.error || `Request failed (HTTP ${response.status})`);
-  return payload as T;
+  return apiJson<T>(url, init);
 }
-
 function durationLabel(value?: number) {
   if (!value || !Number.isFinite(value)) return '—';
   return `${Math.floor(value / 60)}:${String(Math.floor(value % 60)).padStart(2, '0')}`;
