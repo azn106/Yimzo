@@ -52,13 +52,13 @@ describe('Yimzo first-run public app URL normalization', () => {
   });
 });
 
-describe('Independent app identity resolution, manifests, and redirect hardening', () => {
+describe('Yimzo and Yimsta app identity resolution, manifests, and redirect hardening', () => {
   it('maps each application domain and configured URL to its distinct identity and accent color', () => {
-    expect(APP_IDENTITIES.yimly.accent).toBe('#F472B6');
     expect(APP_IDENTITIES.yimsta.accent).toBe('#F472B6');
     expect(APP_IDENTITIES.yimzo.accent).toBe('#F472B6');
 
-    expect(resolveAppExperienceFromInputs({ host: 'yimly.robinhort.link', hostname: 'yimly.robinhort.link' })).toBe('yimly');
+    expect(resolveAppExperienceFromInputs({ host: 'yimly.robinhort.link', hostname: 'yimly.robinhort.link' })).toBe('yimzo');
+    expect(Object.keys(APP_IDENTITIES).sort()).toEqual(['yimsta', 'yimzo']);
     expect(resolveAppExperienceFromInputs({ host: 'yimsta.robinhort.link', hostname: 'yimsta.robinhort.link' })).toBe('yimsta');
     expect(resolveAppExperienceFromInputs({ host: 'yimzo.robinhort.link', hostname: 'yimzo.robinhort.link' })).toBe('yimzo');
 
@@ -66,9 +66,9 @@ describe('Independent app identity resolution, manifests, and redirect hardening
       resolveAppExperienceFromInputs({
         host: 'music.custom.org',
         hostname: 'music.custom.org',
-        appUrls: { yimly: 'https://music.custom.org', yimsta: 'https://sing.custom.org', yimzo: 'https://ctrl.custom.org' },
+        appUrls: { yimsta: 'https://sing.custom.org', yimzo: 'https://music.custom.org' },
       }),
-    ).toBe('yimly');
+    ).toBe('yimzo');
 
     expect(
       resolveAppExperienceFromInputs({
@@ -76,12 +76,12 @@ describe('Independent app identity resolution, manifests, and redirect hardening
         hostname: 'localhost',
         search: '?app=yimly',
       }),
-    ).toBe('yimly');
+    ).toBe('yimzo');
   });
 
-  it('provides distinct PWA manifest files and icons for Yimly, Yimsta, and Yimzo', () => {
+  it('provides distinct PWA manifest files and icons for Yimsta and Yimzo only', () => {
     const publicDir = path.resolve(process.cwd(), 'apps/client/public');
-    for (const id of ['yimly', 'yimsta', 'yimzo'] as const) {
+    for (const id of ['yimsta', 'yimzo'] as const) {
       const cfg = APP_IDENTITIES[id];
       const manifestPath = path.join(publicDir, cfg.manifest.replace(/^\//, ''));
       expect(fsSync.existsSync(manifestPath)).toBe(true);
