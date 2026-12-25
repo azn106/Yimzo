@@ -2,7 +2,7 @@
   "id": "/?app=yimzo",
   "name": "Yimzo",
   "short_name": "Yimzo",
-  "description": "Audio engine and music platform management.",
+  "description": "Discover, manage and play your music with Yimzo.",
   "start_url": "/?app=yimzo",
   "scope": "/",
   "display": "standalone",
