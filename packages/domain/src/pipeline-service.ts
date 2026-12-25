@@ -366,6 +366,8 @@ export class PipelineService {
             provenance: r.provenance ?? undefined,
             spotifyUrl: r.spotifyUrl,
             youtubeUrl: r.youtubeUrl,
+            sourceUrl: r.sourceUrl,
+            sourceProvider: r.sourceProvider,
             artworkUrl: r.artworkUrl ?? undefined,
           });
         }

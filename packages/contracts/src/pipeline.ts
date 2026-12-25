@@ -213,6 +213,7 @@ export const DownloadTrackJobRecordDtoSchema = z.object({
   youtubeUrl: z.string().nullable(),
   artworkUrl: z.string().nullable(),
   sourceUrl: z.string().nullable().optional(),
+  sourceProvider: DownloadSourceIdSchema.nullable().optional(),
   outputPath: z.string().nullable().optional(),
   progress: ProgressPercentSchema.optional(),
   metadata: CanonicalDownloadTrackMetadataSchema.nullable().optional(),

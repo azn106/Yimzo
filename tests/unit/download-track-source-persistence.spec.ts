@@ -95,6 +95,44 @@ describe('download track source persistence', () => {
     });
   });
 
+  it('propagates provider identity returned by the resolver into the persisted download job', async () => {
+    const store = new InMemoryYimstaStore();
+    const repository = new InMemoryPipelineRepository(store);
+    const service = new PipelineService(
+      repository,
+      {
+        resolveQuery: async () => [{
+          id: 'resolved-soundcloud-snooze',
+          title: 'Snooze',
+          artist: 'SZA',
+          artists: ['SZA'],
+          album: 'SOS',
+          duration: 202,
+          source: 'spotify',
+          sourceUrl: 'https://soundcloud.com/example/snooze',
+          sourceProvider: 'soundcloud',
+          artworkUrl: null,
+        }],
+      },
+    );
+
+    const created = await service.createDownloadJob({
+      userId: 1,
+      defaultLibraryId: 1,
+      request: { urlOrQuery: 'SZA - Snooze' },
+    });
+
+    expect(created.tracks[0]).toMatchObject({
+      sourceUrl: 'https://soundcloud.com/example/snooze',
+      sourceProvider: 'soundcloud',
+    });
+    const reloaded = await repository.findDownloadJob(created.job.id);
+    expect(reloaded?.tracks[0]).toMatchObject({
+      sourceUrl: 'https://soundcloud.com/example/snooze',
+      sourceProvider: 'soundcloud',
+    });
+  });
+
   it('keeps legacy YouTube-only records valid when no generic source URL exists', async () => {
     const store = new InMemoryYimstaStore();
     const repository = new InMemoryPipelineRepository(store);
