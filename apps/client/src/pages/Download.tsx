@@ -63,6 +63,12 @@ interface ActiveTrackJob {
   artist: string;
   album: string;
   trackNumber?: number;
+  position?: number;
+  songId?: number | null;
+  duration?: number;
+  spotifyUrl?: string | null;
+  youtubeUrl?: string | null;
+  artworkUrl?: string | null;
   status: 'queued' | 'searching' | 'downloading' | 'tagging' | 'completed' | 'failed' | 'cancelled';
   progress: number;
   error?: string;
@@ -194,6 +200,12 @@ export default function DownloadMusic() {
       artist: track.artist,
       album: track.album ?? '',
       trackNumber: track.position,
+      position: track.position,
+      songId: track.songId,
+      duration: track.duration,
+      spotifyUrl: track.spotifyUrl,
+      youtubeUrl: track.youtubeUrl,
+      artworkUrl: track.artworkUrl,
       status: track.status === 'ready' ? 'completed' :
         track.status === 'processing' || track.status === 'cancelling' || track.status === 'downloading'
           ? 'downloading' : track.status,
@@ -708,6 +720,9 @@ export default function DownloadMusic() {
             artist: track.artist,
             album: track.album || undefined,
             duration: track.duration,
+            spotifyUrl: track.spotifyUrl || undefined,
+            youtubeUrl: track.youtubeUrl || undefined,
+            artworkUrl: track.artworkUrl || undefined,
           })),
         }),
       }, CreateDownloadJobResponseSchema);
