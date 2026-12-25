@@ -75,7 +75,7 @@ interface ResolvedResult {
   spotifyId?: string;
   title?: string;
   artist?: string;
-  artworkUrl?: string;
+  artworkUrl?: string | null;
   query?: string;
   tracks: ResolvedTrack[];
   message?: string;
@@ -219,7 +219,7 @@ export default function DownloadMusic() {
     if (!entry) return null;
     const rawJob = entry.job;
     const status: ActiveJob['status'] =
-      entry.status === 'completed' || entry.status === 'ready' ? 'completed' :
+      entry.status === 'completed' ? 'completed' :
       entry.status === 'processing' || entry.status === 'cancelling' ? 'downloading' : entry.status;
     const tracks: ActiveTrackJob[] = entry.tracks.map((track) => ({
       id: track.id,
