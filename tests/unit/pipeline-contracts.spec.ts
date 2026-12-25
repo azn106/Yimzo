@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   ActiveReplacementJobsResponseSchema,
+  CreateDownloadJobSchema,
   DownloadJobListItemDtoSchema,
   DownloadQueueStateDtoSchema,
   MissingDownloadTracksResponseSchema,
@@ -79,6 +80,29 @@ describe('shared pipeline response contracts', () => {
       hasMore: false,
       nextOffset: 1,
     })).toMatchObject({ type: 'playlist', totalTracks: 1, hasMore: false });
+  });
+
+  it('accepts provider-neutral source references while retaining legacy YouTube fields', () => {
+    const request = CreateDownloadJobSchema.parse({
+      tracks: [{
+        title: 'Track',
+        artist: 'Artist',
+        sourceProvider: 'soundcloud',
+        sourceUrl: 'https://soundcloud.com/example/track',
+      }],
+    });
+    expect(request.tracks?.[0]).toMatchObject({
+      sourceProvider: 'soundcloud',
+      sourceUrl: 'https://soundcloud.com/example/track',
+    });
+    expect(() => CreateDownloadJobSchema.parse({
+      tracks: [{
+        title: 'Track',
+        artist: 'Artist',
+        sourceProvider: 'unknown-provider',
+        sourceUrl: 'https://example.com/track',
+      }],
+    })).toThrow();
   });
 
   it('validates download job list items including raw job and track records', () => {
