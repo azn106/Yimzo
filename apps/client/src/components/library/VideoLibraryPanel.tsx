@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Clapperboard, Play, Search, Shuffle, X, Clock3, Film } from 'lucide-react';
+import { apiJson } from '../../lib/api-client.js';
 
 type LibraryVideo = {
   songId: number;
@@ -15,12 +16,9 @@ type LibraryVideo = {
 };
 
 async function loadVideos(): Promise<LibraryVideo[]> {
-  const response = await fetch('/api/library/videos', { credentials: 'include', headers: { Accept: 'application/json' } });
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(payload?.message || 'Video library could not be loaded.');
-  return Array.isArray(payload?.videos) ? payload.videos : [];
+  const payload = await apiJson<{ videos?: LibraryVideo[] }>('/api/library/videos');
+  return Array.isArray(payload.videos) ? payload.videos : [];
 }
-
 function durationLabel(value?: number): string {
   if (!value || !Number.isFinite(value)) return '—';
   const seconds = Math.floor(value);
