@@ -59,7 +59,8 @@ The former Yimly UI is removed. The old Yimly hostname and `YIMLY_URL` remain co
 - [ ] Implement SoundCloud provider.
 - [ ] Implement Soulseek / slskd provider.
 - [ ] Implement Deemix provider where supported and legally/configurationally available.
-- [ ] Add source enable/disable, ordering, fallback and provider-specific configuration. (Typed contract and validated persistence in the existing settings store are complete; API/UI and worker integration remain.)
+- [x] Add source enable/disable, ordering and fallback configuration UI/API with validated persistence.
+- [x] Apply enabled-provider filtering, configured order and fallback in the worker for implemented YouTube providers; apply provider-specific search timeouts and download retry limits.
 - [ ] Add connection tests, health/status feedback, per-provider failure reasons, retries and timeouts.
 - [ ] Match supported formats, bitrates, quality, overwrite and verification preferences.
 - [ ] Add yt-dlp self-update and repair workflows.
