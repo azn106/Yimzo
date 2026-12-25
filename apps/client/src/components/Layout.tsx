@@ -371,7 +371,7 @@ export default function Layout({ experience }: { experience: AppExperience }) {
           </button>
         </div>
 
-        {/* Centre content occupies the middle column; compact player overlays only this area when right panel is hidden. */}
+        {/* Main content area for the Yimsta experience. */}
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[#0A0B10]">
           <main className="min-h-0 min-w-0 flex-1 overflow-y-auto pb-8">
             <Suspense
@@ -386,9 +386,6 @@ export default function Layout({ experience }: { experience: AppExperience }) {
           </main>
         </div>
       </div>
-
-      {/* Right panel is a separate full-height grid column, visible only on desktop music routes */}
-      
     </div>
   );
 }
