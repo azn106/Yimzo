@@ -304,6 +304,7 @@ export interface DownloadTrackJobRecord {
   artworkUrl: string | null;
   /** Optional source/output metadata persisted by the download pipeline. */
   sourceUrl?: string | null;
+  sourceProvider?: string | null;
   outputPath?: string | null;
   progress?: number;
   metadata?: CanonicalDownloadTrackMetadata | null;
