@@ -40,7 +40,14 @@ async function requestJson<T>(
   init?: RequestInit,
   schema?: { parse(value: unknown): T },
 ): Promise<T> {
-  return apiJson<T>(url, init, schema);
+  return apiJson<T>(url, {
+    ...init,
+    headers: {
+      Accept: 'application/json',
+      ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
+      ...init?.headers,
+    },
+  }, schema);
 }
 
 function durationLabel(value?: number) {
