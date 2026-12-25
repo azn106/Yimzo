@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, FormEvent } from 'react';
+import type { DownloadSourcesSettings } from '@yimsta/contracts';
 import { useOutletContext } from 'react-router-dom';
 import { 
   Plus, Folder, RefreshCw, Trash2, AlertCircle, HardDrive, Search, 
@@ -36,6 +37,148 @@ import {
   AudioMode,
   LyricsMode,
 } from '../utils/karaokeDefaultsSettings';
+
+function DownloadSourcesSettingsCard() {
+  const [settings, setSettings] = useState<DownloadSourcesSettings | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+
+  const refresh = async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const response = await fetch('/api/settings/download-sources', {
+        credentials: 'include',
+        cache: 'no-store',
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.message || payload.error || 'Unable to load source settings');
+      setSettings(payload.settings);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Unable to load source settings');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => { void refresh(); }, []);
+
+  const save = async () => {
+    if (!settings) return;
+    setSaving(true);
+    setMessage('');
+    setError('');
+    try {
+      const response = await fetch('/api/settings/download-sources', {
+        method: 'PUT',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(settings),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.message || payload.error || 'Unable to save source settings');
+      setSettings(payload.settings);
+      setMessage('Download source preferences saved.');
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Unable to save source settings');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const updateProvider = (index: number, patch: Partial<DownloadSourcesSettings['providers'][number]>) => {
+    setSettings((current) => current ? ({
+      ...current,
+      providers: current.providers.map((provider, i) => i === index ? { ...provider, ...patch } : provider),
+    }) : current);
+  };
+
+  const moveProvider = (index: number, direction: -1 | 1) => {
+    setSettings((current) => {
+      if (!current) return current;
+      const next = [...current.providers];
+      const target = index + direction;
+      if (target < 0 || target >= next.length) return current;
+      [next[index], next[target]] = [next[target], next[index]];
+      return { ...current, providers: next };
+    });
+  };
+
+  const providerNames: Record<string, string> = {
+    youtube_music: 'YouTube Music',
+    youtube: 'YouTube',
+    soundcloud: 'SoundCloud',
+    soulseek: 'Soulseek / slskd',
+    deemix: 'Deemix',
+  };
+  const implemented = new Set(['youtube_music', 'youtube']);
+
+  return (
+    <section className="space-y-4 rounded-2xl border border-white/10 bg-[#12131D] p-5 md:p-6">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h3 className="text-lg font-black text-white">Download sources</h3>
+          <p className="mt-1 text-xs text-zinc-400">Choose active providers, set their priority and configure fallback, timeouts and attempts.</p>
+        </div>
+        <span className="rounded-full border border-pink-400/20 bg-pink-400/10 px-3 py-1 text-xs font-semibold text-pink-300">Provider preferences</span>
+      </div>
+      {loading && <p className="text-sm text-zinc-400">Loading source preferences…</p>}
+      {error && <p role="alert" className="rounded-xl border border-rose-400/20 bg-rose-400/10 p-3 text-xs text-rose-300">{error}</p>}
+      {settings && <>
+        <label className="flex items-center justify-between gap-4 rounded-xl border border-white/5 bg-[#08090E] p-4">
+          <span><span className="block text-sm font-semibold text-white">Try the next provider if a source fails</span><span className="mt-1 block text-xs text-zinc-500">Continue through enabled, implemented providers in priority order.</span></span>
+          <input type="checkbox" checked={settings.fallbackEnabled} onChange={(event) => setSettings({ ...settings, fallbackEnabled: event.target.checked })} className="h-4 w-4 accent-[#EC4899]" />
+        </label>
+        <div className="space-y-2">
+          {settings.providers.map((provider, index) => {
+            const ready = implemented.has(provider.id);
+            return (
+              <div key={provider.id} className="rounded-xl border border-white/10 bg-[#08090E] p-4">
+                <div className="flex flex-wrap items-center gap-3">
+                  <div className="flex min-w-0 flex-1 items-center gap-3">
+                    <div className="flex flex-col gap-1">
+                      <button type="button" aria-label={`Move ${providerNames[provider.id]} up`} disabled={index === 0 || saving} onClick={() => moveProvider(index, -1)} className="rounded p-1 text-zinc-400 hover:bg-white/10 hover:text-white disabled:opacity-25"><ChevronUp className="h-4 w-4" /></button>
+                      <button type="button" aria-label={`Move ${providerNames[provider.id]} down`} disabled={index === settings.providers.length - 1 || saving} onClick={() => moveProvider(index, 1)} className="rounded p-1 text-zinc-400 hover:bg-white/10 hover:text-white disabled:opacity-25"><ChevronDown className="h-4 w-4" /></button>
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold text-white">{providerNames[provider.id] || provider.id}</p>
+                      <p className="mt-0.5 text-xs text-zinc-500">{ready ? 'Available provider' : 'Adapter not implemented yet — kept disabled'}</p>
+                    </div>
+                  </div>
+                  <label className="flex items-center gap-2 text-xs font-semibold text-zinc-300">
+                    <input type="checkbox" checked={provider.enabled && ready} disabled={!ready || saving} onChange={(event) => updateProvider(index, { enabled: event.target.checked })} className="h-4 w-4 accent-[#EC4899]" />
+                    Enabled
+                  </label>
+                </div>
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  <label className="space-y-1 text-xs text-zinc-400">Timeout (seconds)
+                    <input type="number" min={1} max={120} step={1} value={Math.round(provider.timeoutMs / 1000)} disabled={saving} onChange={(event) => updateProvider(index, { timeoutMs: Math.max(1000, Math.min(120000, Number(event.target.value || 1) * 1000)) })} className="w-full rounded-lg border border-white/10 bg-[#141622] px-3 py-2 text-sm text-white disabled:opacity-50" />
+                  </label>
+                  <label className="space-y-1 text-xs text-zinc-400">Maximum attempts
+                    <select value={provider.maxAttempts} disabled={saving} onChange={(event) => updateProvider(index, { maxAttempts: Number(event.target.value) })} className="w-full rounded-lg border border-white/10 bg-[#141622] px-3 py-2 text-sm text-white disabled:opacity-50">
+                      {[1, 2, 3, 4, 5].map((attempt) => <option key={attempt} value={attempt}>{attempt}</option>)}
+                    </select>
+                  </label>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/5 pt-4">
+          <div className="min-w-0 flex-1">
+            {message && <p role="status" className="text-xs font-semibold text-emerald-300">{message}</p>}
+            {!message && !error && <p className="text-xs text-zinc-500">Changes are applied when saved. New providers remain unavailable until their adapters are implemented.</p>}
+          </div>
+          <button type="button" disabled={saving || loading} onClick={() => void save()} className="inline-flex items-center gap-2 rounded-xl bg-[#EC4899] px-5 py-2.5 text-xs font-bold text-white transition hover:bg-[#DB2777] disabled:opacity-50">
+            <Save className="h-4 w-4" />{saving ? 'Saving…' : 'Save source preferences'}
+          </button>
+        </div>
+      </>}
+    </section>
+  );
+}
 
 const LYRIC_FONT_WEIGHTS: Record<string, Array<{ value: string; label: string }>> = {
   ltkaraoke: [
@@ -1543,6 +1686,8 @@ export default function Settings() {
           </div>
         </form>
       </section>)}
+
+      <DownloadSourcesSettingsCard />
 
       {/* ========================================================= */}
       {/* SECTION: BACKGROUND MUSIC                                 */}
