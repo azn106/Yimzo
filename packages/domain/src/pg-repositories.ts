@@ -4236,7 +4236,16 @@ export class PgPipelineRepository implements PipelineRepositoryPort {
     );
     const map = new Map<string, unknown>();
     for (const r of res.rows) {
-      map.set(r.key, typeof r.value === 'string' ? JSON.parse(r.value) : r.value);
+      if (typeof r.value !== 'string') {
+        map.set(r.key, r.value);
+        continue;
+      }
+      try {
+        map.set(r.key, JSON.parse(r.value));
+      } catch {
+        // Invalid persisted JSON is handled by the corresponding schema fallback below.
+        map.set(r.key, r.value);
+      }
     }
     const dlParsed = DownloaderSettingsSchema.safeParse(map.get('downloader') ?? {});
     const sourcesParsed = DownloadSourcesSettingsSchema.safeParse(map.get('downloadSources') ?? {});
