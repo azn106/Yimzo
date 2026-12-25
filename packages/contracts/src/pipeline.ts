@@ -91,6 +91,14 @@ export const CreateDownloadJobSchema = z.object({
         metadata: z.record(z.unknown()).optional(),
         sessionId: z.string().optional(),
         queueItemId: z.number().int().positive().optional(),
+      }).superRefine((track, context) => {
+        if (Boolean(track.sourceUrl) !== Boolean(track.sourceProvider)) {
+          context.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ['sourceUrl'],
+            message: 'sourceUrl and sourceProvider must be supplied together',
+          });
+        }
       }),
     )
     .max(100)
