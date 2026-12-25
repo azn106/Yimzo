@@ -112,6 +112,32 @@ describe('shared pipeline response contracts', () => {
     })).toThrow();
   });
 
+  it('rejects incomplete provider references in resolved tracks', () => {
+    const baseTrack = {
+      id: 'track-1',
+      title: 'Track',
+      artist: 'Artist',
+      source: 'youtube' as const,
+      artworkUrl: null,
+    };
+    expect(() => ResolvedCollectionPageSchema.parse({
+      type: 'track',
+      tracks: [{ ...baseTrack, sourceUrl: 'https://soundcloud.com/example/track' }],
+      hasMore: false,
+      nextOffset: 1,
+    })).toThrow();
+    expect(ResolvedCollectionPageSchema.parse({
+      type: 'track',
+      tracks: [{
+        ...baseTrack,
+        sourceProvider: 'soundcloud',
+        sourceUrl: 'https://soundcloud.com/example/track',
+      }],
+      hasMore: false,
+      nextOffset: 1,
+    })).toMatchObject({ tracks: [{ sourceProvider: 'soundcloud' }] });
+  });
+
   it('validates download job list items including raw job and track records', () => {
     expect(DownloadJobListItemDtoSchema.parse(jobEntry)).toMatchObject({
       id: 'dl_job_1',
