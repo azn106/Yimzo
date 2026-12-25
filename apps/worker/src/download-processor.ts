@@ -258,6 +258,7 @@ export interface TrackDownloadExecutor {
     format?: string;
     bitrateKbps?: number;
     youtubeUrl?: string;
+    maxAttempts?: number;
   }): Promise<void>;
 }
 
