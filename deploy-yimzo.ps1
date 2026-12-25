@@ -79,6 +79,10 @@ function Test-EnvComplete {
         Write-Host '[INFO] Yimsta and Yimzo must use two distinct public URLs.' -ForegroundColor Yellow
         return $false
     }
+    if ($env.ContainsKey('YIMLY_URL') -and -not [string]::IsNullOrWhiteSpace($env['YIMLY_URL']) -and -not (Test-PublicOrigin -Value $env['YIMLY_URL'])) {
+        Write-Host '[INFO] Legacy YIMLY_URL must be a valid HTTPS origin when configured.' -ForegroundColor Yellow
+        return $false
+    }
 
     # YIMLY_URL is optional compatibility-only origin data for older bookmarks.
     # APP_ORIGIN is optional for additional origins; @yimsta/config includes the
