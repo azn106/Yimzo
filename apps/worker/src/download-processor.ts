@@ -1901,6 +1901,14 @@ export class TrackPipelineProcessor {
       };
 
       const explicitSource = resolveExplicitDownloadSource(track);
+      if (explicitSource.provider === 'youtube_music' || explicitSource.provider === 'youtube') {
+        const configuredProvider = runtimeSettings.downloadSources.providers.find(
+          (provider) => provider.id === explicitSource.provider,
+        );
+        if (!configuredProvider?.enabled) {
+          throw new Error(`The explicitly selected download provider ${explicitSource.provider} is disabled`);
+        }
+      }
       const hasExplicitYoutubeUrl = Boolean(track.youtubeUrl || explicitSource.url);
       let effectiveYoutubeUrl = explicitSource.url;
       let matchedSource: 'youtube_music' | 'youtube' | null =
@@ -1940,7 +1948,7 @@ export class TrackPipelineProcessor {
         // Keep executor-level metadata resolution as a compatibility path for
         // integrations that can resolve a track without a prevalidated URL.
         // The production yt-dlp executor still rejects missing URLs safely.
-      } else {
+      } else if (!explicitSource.provider) {
         try {
           const parsedHost = new URL(effectiveYoutubeUrl).hostname.toLowerCase();
           if (parsedHost === 'music.youtube.com') {
