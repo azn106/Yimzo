@@ -16,7 +16,7 @@ The global interceptor is an authentication/credentials safeguard, not a complet
 
 ### 2. Shared Zod contracts exist, but the client cannot currently import them
 
-`packages/contracts` contains schemas and inferred TypeScript types for authentication, catalogue, pipelines, rooms, lyrics, outbox and realtime operations.
+`packages/contracts` contains Zod request schemas and inferred TypeScript types for authentication, catalogue, pipelines, rooms, lyrics, outbox and realtime operations, plus selected response DTO schemas.
 
 The client package `apps/client/package.json` does not currently declare `@yimsta/contracts` as a dependency. The frontend therefore maintains local types in `apps/client/src/types/catalogue.ts` and inline response types in individual pages instead of consistently consuming the shared contracts.
 
@@ -24,7 +24,14 @@ The local duplicate catalogue interfaces have now been replaced with type re-exp
 
 The API service implementation was checked before tightening those fields. This avoids making the client stricter than the real response. Remaining auth, pipeline and room response contracts still need their own endpoint-by-endpoint review.
 
-### 3. Request helpers are duplicated by page
+### 3. Response-contract coverage is uneven
+
+- Authentication responses already have shared `UserSummary` and `UserSessionDto` contracts. The auth service returns `UserSummary`; the sessions controller maps its records to the `UserSessionDto` shape.
+- Karaoke room state already has shared `SessionStateDto`, `QueueItemDto` and playback pulse contracts. `SessionCoordinator` returns the shared `SessionStateDto` type.
+- Catalogue `SongDto` now uses the shared type in the API and frontend. The client no longer keeps a second local interface; the shared schema now requires the fields that `CatalogService.toSongDto()` always supplies.
+- Pipeline request schemas and status unions exist, but full response DTO schemas for download jobs, per-track jobs, queue summaries and replacement jobs are not yet centralised. The client still defines some of these response shapes locally.
+
+### 4. Request helpers are duplicated by page
 
 There is no single shared `apiRequest` / `apiJson` client. Current patterns include:
 - Local `getJson<T>` helpers in Discovery, Artist, Album, Songs and Playlists pages.
@@ -34,7 +41,7 @@ There is no single shared `apiRequest` / `apiJson` client. Current patterns incl
 
 Error handling differs by page. Some helpers parse `message` or `error` from JSON; others construct status-only errors; download import has its own detailed recovery and checkpoint errors.
 
-### 4. Specialised operations must remain specialised
+### 5. Specialised operations must remain specialised
 
 A shared client must not flatten these workflows into generic request behaviour:
 - Download creation/import uses pagination, idempotency safeguards, checkpoints, cancellation and explicit recovery. Do not automatically retry mutations or create a second job after an ambiguous timeout.
