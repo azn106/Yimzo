@@ -451,6 +451,8 @@ export class PipelineService {
         spotifyUrl: t.spotifyUrl ?? null,
         youtubeUrl: t.youtubeUrl ?? null,
         artworkUrl: t.artworkUrl ?? null,
+        sourceUrl: t.sourceUrl ?? null,
+        sourceProvider: t.sourceProvider ?? null,
         metadata: trackMetadata,
         status: 'queued',
         songId: null,
