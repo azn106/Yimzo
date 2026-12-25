@@ -18,6 +18,22 @@ test('Yimzo Downloads manager renders live queue, filters failed tracks and paus
     else if (pathname === '/api/downloader/queue/missing') payload = { items: [] };
     else if (pathname === '/api/queue/pause') { paused = true; payload = { ok: true, paused: true }; }
     else if (pathname === '/api/queue/resume') { paused = false; payload = { ok: true, paused: false }; }
+    else if (pathname.startsWith('/api/downloader/tracks/') && pathname.endsWith('/retry')) payload = {
+      ok: true,
+      job: {
+        id: 'job-failed', userId: 1, libraryId: 1, sourceUrlOrQuery: 'M83',
+        status: 'queued', totalTracks: 1, completedTracks: 0, failedTracks: 0,
+        error: null, createdAt: '2026-12-25T00:00:00.000Z', updatedAt: '2026-12-25T00:00:00.000Z',
+      },
+      retriedCount: 1,
+      retriedTracks: [{
+        id: 'track-failed', downloadJobId: 'job-failed', title: 'Outro', artist: 'M83',
+        album: 'Hurry Up, We’re Dreaming', duration: 243, spotifyUrl: null, youtubeUrl: null,
+        artworkUrl: null, status: 'queued', songId: null, sessionId: null, queueItemId: null,
+        error: null, aggregateVersion: 1,
+        createdAt: '2026-12-25T00:00:00.000Z', updatedAt: '2026-12-25T00:00:00.000Z',
+      }],
+    };
     else if (pathname.startsWith('/api/downloader/')) payload = { ok: true };
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(payload) });
   });
