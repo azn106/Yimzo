@@ -130,6 +130,27 @@ export default function Layout({ experience }: { experience: AppExperience }) {
     };
   }, []);
 
+  useEffect(() => {
+    const mqlDesktopTV = window.matchMedia(
+      '(min-width: 900px) and (min-height: 500px), (orientation: landscape) and (min-width: 800px) and (min-height: 480px)'
+    );
+    const onChangeDesktopTV = (event: MediaQueryListEvent | MediaQueryList) => {
+      if (event.matches) setMobileMenuOpen(false);
+    };
+    if (mqlDesktopTV.addEventListener) {
+      mqlDesktopTV.addEventListener('change', onChangeDesktopTV as (event: MediaQueryListEvent) => void);
+    } else {
+      mqlDesktopTV.addListener(onChangeDesktopTV);
+    }
+    return () => {
+      if (mqlDesktopTV.removeEventListener) {
+        mqlDesktopTV.removeEventListener('change', onChangeDesktopTV as (event: MediaQueryListEvent) => void);
+      } else {
+        mqlDesktopTV.removeListener(onChangeDesktopTV);
+      }
+    };
+  }, []);
+
   const [isWideLandscapeScreen, setIsWideLandscapeScreen] = useState(() => {
     if (typeof window === 'undefined') return false;
     return deviceType === 'tv' &&
