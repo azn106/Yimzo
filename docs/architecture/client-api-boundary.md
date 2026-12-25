@@ -22,7 +22,7 @@ The client package now declares `@yimsta/contracts` as a workspace dependency. C
 
 The local duplicate catalogue interfaces have now been replaced with type re-exports from `@yimsta/contracts`. The shared `SongDtoSchema` was tightened to match `CatalogService.toSongDto()`, which always returns a numeric library ID, vocal availability, a known separation status, nullable separation error/timestamps and an attempts count.
 
-The API service implementation was checked before tightening those fields. This avoids making the client stricter than the real response. Auth and room response DTOs have been checked against their controllers and domain return types. Pipeline response DTO schemas are now implemented and have unit fixtures; CI and final diff review are pending.
+The API service implementation was checked before tightening those fields. This avoids making the client stricter than the real response. Auth and room response DTOs have been checked against their controllers and domain return types. Pipeline response DTO schemas are implemented and covered by unit fixtures. The initial full CI run passed; final diff review is in progress.
 
 ### 3. Response-contract coverage is uneven
 
@@ -77,4 +77,4 @@ The client workspace now depends on `@yimsta/contracts`, and unit tests exercise
 - Abort signals and caller-provided headers work.
 - Mutating operations are never automatically retried by the shared client.
 - Streaming/media responses remain accessible as raw responses.
-- Catalogue DTOs are shared; remaining auth, pipeline and room contracts are checked against actual payloads, with pipeline response DTOs still to be added.
+- Catalogue DTOs are shared; auth, pipeline and room contracts are checked against actual payloads. Pipeline response DTO schemas are implemented; migrating page consumers and adding runtime validation at endpoint boundaries remain follow-up work.
