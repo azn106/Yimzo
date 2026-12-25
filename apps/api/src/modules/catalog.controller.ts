@@ -49,7 +49,7 @@ import {
 } from '@yimsta/contracts';
 import { DomainAuthError, readMp3Metadata, validateMediaLibraryPath, writeMp3Tags } from '@yimsta/domain';
 import { discoverLocalPlaylistFiles, type DiscoveredLocalPlaylist } from './local-playlist-files.js';
-import { resolveSongLibraryVideo } from './library-video-files.js';
+import { parseLibraryVideoRange, resolveSongLibraryVideo } from './library-video-files.js';
 import { extractGuestToken, requireAdmin, requireUser, tryOptionalUser } from '../runtime/auth-guards.js';
 import { extractUploadedArtworkPayload } from '../runtime/safe-url-artwork.js';
 import { YIMSTA_CONTEXT, type YimstaContext } from '../runtime/yimsta-context.js';
@@ -1878,35 +1878,19 @@ export class CatalogController {
     res.setHeader('Cache-Control', 'private, max-age=3600');
     res.setHeader('X-Content-Type-Options', 'nosniff');
 
-    let start = 0;
-    let end = Math.max(0, fileSize - 1);
-    let statusCode = 200;
-    if (typeof rangeHeader === 'string') {
-      const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim());
-      if (!match || (!match[1] && !match[2]) || fileSize <= 0) {
-        res.setHeader('Content-Range', `bytes */${fileSize}`);
-        res.status(416).end();
-        return;
-      }
-      if (!match[1]) {
-        const suffixLength = Number(match[2]);
-        if (!Number.isSafeInteger(suffixLength) || suffixLength <= 0) {
-          res.setHeader('Content-Range', `bytes */${fileSize}`);
-          res.status(416).end();
-          return;
-        }
-        start = Math.max(0, fileSize - suffixLength);
-      } else {
-        start = Number(match[1]);
-        end = match[2] ? Number(match[2]) : end;
-      }
-      if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || start >= fileSize || end < start) {
-        res.setHeader('Content-Range', `bytes */${fileSize}`);
-        res.status(416).end();
-        return;
-      }
-      end = Math.min(end, fileSize - 1);
-      statusCode = 206;
+    const parsedRange = typeof rangeHeader === 'string'
+      ? parseLibraryVideoRange(rangeHeader, fileSize)
+      : null;
+    if (typeof rangeHeader === 'string' && !parsedRange) {
+      res.setHeader('Content-Range', `bytes */${fileSize}`);
+      res.status(416).end();
+      return;
+    }
+
+    const start = parsedRange?.start ?? 0;
+    const end = parsedRange?.end ?? Math.max(0, fileSize - 1);
+    const statusCode = parsedRange ? 206 : 200;
+    if (parsedRange) {
       res.setHeader('Content-Range', `bytes ${start}-${end}/${fileSize}`);
     }
 
