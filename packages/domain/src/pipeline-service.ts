@@ -8,7 +8,7 @@ import {
   type ReplaceAudioRequest,
   type ReplaceInstrumentalRequest,
   type ReplacementJobType,
-  type ResolvedCollectionPage,
+  type ResolvedCollectionPage as ResolvedCollectionPageContract,
   type ResolvedTrack,
   type SongSeparationUpdatedPayload,
 } from '@yimsta/contracts';
@@ -149,7 +149,7 @@ export interface PipelineRepositoryPort {
   getRuntimePipelineSettings(): Promise<RuntimePipelineSettings>;
 }
 
-export type { ResolvedCollectionPage } from '@yimsta/contracts';
+export type ResolvedCollectionPage = ResolvedCollectionPageContract;
 
 export interface ExternalResolverPort {
   resolveQuery(query: string, limit: number, offset: number): Promise<ResolvedTrack[]>;
