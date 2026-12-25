@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { InMemoryYimstaStore } from '@yimsta/db';
-import { InMemoryPipelineRepository } from '@yimsta/domain';
+import { InMemoryPipelineRepository, PipelineService } from '@yimsta/domain';
 
 describe('download track source persistence', () => {
   it('retains a selected provider URL and output metadata when a job is reloaded', async () => {
@@ -34,6 +34,7 @@ describe('download track source persistence', () => {
         youtubeUrl: null,
         artworkUrl: null,
         sourceUrl: 'https://soundcloud.com/example/snooze',
+        sourceProvider: 'soundcloud',
         outputPath: '/downloads/SZA/SOS/Snooze.mp3',
         progress: 37,
         metadata: null,
@@ -54,9 +55,43 @@ describe('download track source persistence', () => {
 
     expect(reloaded?.tracks[0]).toMatchObject({
       sourceUrl: 'https://soundcloud.com/example/snooze',
+      sourceProvider: 'soundcloud',
       youtubeUrl: null,
       outputPath: '/downloads/SZA/SOS/Snooze.mp3',
       progress: 37,
+    });
+  });
+
+  it('copies provider-neutral source identity from the request into the persisted track record', async () => {
+    const store = new InMemoryYimstaStore();
+    const repository = new InMemoryPipelineRepository(store);
+    const service = new PipelineService(
+      repository,
+      { resolveQuery: async () => [] },
+      { enqueueDownloadTrack: async () => {}, enqueueReplacement: async () => {} },
+    );
+
+    const created = await service.createDownloadJob({
+      userId: 1,
+      defaultLibraryId: 1,
+      request: {
+        tracks: [{
+          title: 'Snooze',
+          artist: 'SZA',
+          sourceUrl: 'https://soundcloud.com/example/snooze',
+          sourceProvider: 'soundcloud',
+        }],
+      },
+    });
+
+    expect(created.tracks[0]).toMatchObject({
+      sourceUrl: 'https://soundcloud.com/example/snooze',
+      sourceProvider: 'soundcloud',
+    });
+    const reloaded = await repository.findDownloadJob(created.job.id);
+    expect(reloaded?.tracks[0]).toMatchObject({
+      sourceUrl: 'https://soundcloud.com/example/snooze',
+      sourceProvider: 'soundcloud',
     });
   });
 
