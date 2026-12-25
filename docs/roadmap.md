@@ -41,7 +41,8 @@ The former Yimly UI is removed. The old Yimly hostname and `YIMLY_URL` remain co
 - [ ] Pass CI for [PR #69](https://github.com/azn106/Yimzo/pull/69).
 - [ ] Complete final diff audit and merge Phase 1 app-boundary changes to `main`.
 - [x] Complete the source-level API-client, DTO and authentication-boundary audit; record findings in [client API boundary audit](architecture/client-api-boundary.md).
-- [ ] Add the shared contracts dependency to the client and implement a typed API request/error layer; reconcile DTO nullability against actual API responses before migrating pages.
+- [x] Add `@yimsta/contracts` as a client workspace dependency and implement base `apiRequest` / `apiJson` helpers with structured `ApiError` handling and unit tests.
+- [ ] Migrate page-specific request helpers one subsystem at a time and reconcile DTO nullability against actual API payloads before each migration.
 - [x] Verify no stale Yimly UI routes, assets or selectable identities remain; retain only documented compatibility and historical references.
 
 **Phase 1 acceptance:** Yimzo and Yimsta load their correct experiences; the old Yimly entry points open Yimzo; Yimsta's karaoke screens remain unchanged; all shared services and existing data remain intact.
