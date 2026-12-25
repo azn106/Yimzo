@@ -1,6 +1,12 @@
 import { useState, useEffect, FormEvent } from 'react';
 import { apiJson, apiRequest } from '../lib/api-client.js';
-import { CreateDownloadJobResponseSchema, DownloadJobsResponseSchema, ResolvedCollectionPageResponseSchema, type DownloadJobsResponse } from '@yimsta/contracts';
+import {
+  CreateDownloadJobResponseSchema,
+  DownloadJobsResponseSchema,
+  ResolvedCollectionPageResponseSchema,
+  type DownloadJobsResponse,
+  type ResolvedTrack as PipelineResolvedTrack,
+} from '@yimsta/contracts';
 import { Link, useOutletContext } from 'react-router-dom';
 import {
   clearPlaylistImportCheckpoint,
@@ -20,9 +26,7 @@ import {
 interface ResolvedTrack {
   title: string;
   artist: string;
-  album: string | null;
-  id?: string;
-  source?: 'spotify' | 'youtube';
+  album: string;
   trackNumber?: number;
   totalTracks?: number;
   discNumber?: number;
@@ -39,6 +43,29 @@ interface ResolvedTrack {
   isrc?: string;
   spotifyId?: string;
   provenance?: string;
+}
+
+function fromPipelineTrack(track: PipelineResolvedTrack): ResolvedTrack {
+  return {
+    title: track.title,
+    artist: track.artist,
+    album: track.album ?? '',
+    trackNumber: track.trackNumber ?? undefined,
+    totalTracks: track.totalTracks ?? undefined,
+    discNumber: track.discNumber ?? undefined,
+    releaseYear: track.releaseYear ?? undefined,
+    releaseDate: track.releaseDate ?? undefined,
+    artworkUrl: track.artworkUrl ?? undefined,
+    duration: track.duration,
+    youtubeUrl: track.youtubeUrl,
+    spotifyUrl: track.spotifyUrl,
+    artists: track.artists,
+    albumArtist: track.albumArtist ?? undefined,
+    genre: track.genre ?? undefined,
+    isrc: track.isrc ?? undefined,
+    spotifyId: track.spotifyId ?? undefined,
+    provenance: track.provenance ?? undefined,
+  };
 }
 
 interface ResolvedResult {
@@ -238,11 +265,12 @@ export default function DownloadMusic() {
     try {
       const query = inputVal.trim();
       const pageSize = 50;
-      let data = await apiJson('/api/downloader/resolve', {
+      const resolvedPage = await apiJson('/api/downloader/resolve', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ query, limit: pageSize, offset: 0 }),
       }, ResolvedCollectionPageResponseSchema);
+      let data = { ...resolvedPage, tracks: resolvedPage.tracks.map(fromPipelineTrack) };
 
       // Collections are imports, not search results. Resolve every page before
       // presenting them so Select All genuinely means all tracks.
@@ -255,11 +283,12 @@ export default function DownloadMusic() {
             throw new Error('This collection exceeds the safe limit of 10,000 tracks. No partial import was started.');
           }
           const requestedOffset = nextOffset;
-          const pageData = await apiJson('/api/downloader/resolve', {
+          const pageResponse = await apiJson('/api/downloader/resolve', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ query, limit: pageSize, offset: requestedOffset }),
           }, ResolvedCollectionPageResponseSchema);
+          const pageData = { ...pageResponse, tracks: pageResponse.tracks.map(fromPipelineTrack) };
           if (pageData.type !== data.type || pageData.id !== data.id) {
             throw new Error('Collection identity changed while loading pages; refusing a partial import.');
           }
@@ -302,11 +331,12 @@ export default function DownloadMusic() {
     setLoadingMoreResults(true);
     setResolveError('');
     try {
-      const data = await apiJson('/api/downloader/resolve', {
+      const pageResponse = await apiJson('/api/downloader/resolve', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ query: result.query || inputVal.trim(), limit: 10, offset: result.nextOffset ?? result.tracks.length }),
       }, ResolvedCollectionPageResponseSchema);
+      const data = { ...pageResponse, tracks: pageResponse.tracks.map(fromPipelineTrack) };
 
       const existingKeys = new Set(result.tracks.map((track) => `${track.title.trim().toLowerCase()}|${track.artist.trim().toLowerCase()}`));
       const newTracks: ResolvedTrack[] = (Array.isArray(data.tracks) ? data.tracks : []).filter((track: ResolvedTrack) => {
