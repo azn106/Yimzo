@@ -40,8 +40,9 @@ The former Yimly UI is removed. The old Yimly hostname and `YIMLY_URL` remain co
 - [x] Update architecture documentation to reflect the two-experience product.
 - [ ] Pass CI for [PR #69](https://github.com/azn106/Yimzo/pull/69).
 - [ ] Complete final diff audit and merge Phase 1 app-boundary changes to `main`.
-- [ ] Finish the TypeScript API-client/DTO/error-handling boundary audit before broad page implementation.
-- [ ] Verify no stale Yimly UI routes, assets or selectable identities remain; retain only documented compatibility and historical references.
+- [x] Complete the source-level API-client, DTO and authentication-boundary audit; record findings in [client API boundary audit](architecture/client-api-boundary.md).
+- [ ] Add the shared contracts dependency to the client and implement a typed API request/error layer; reconcile DTO nullability against actual API responses before migrating pages.
+- [x] Verify no stale Yimly UI routes, assets or selectable identities remain; retain only documented compatibility and historical references.
 
 **Phase 1 acceptance:** Yimzo and Yimsta load their correct experiences; the old Yimly entry points open Yimzo; Yimsta's karaoke screens remain unchanged; all shared services and existing data remain intact.
 
@@ -166,6 +167,7 @@ The former Yimly UI is removed. The old Yimly hostname and `YIMLY_URL` remain co
 ## Current execution status
 
 - Initial Downtify parity audit: complete as a source-level gap register; runtime verification remains part of implementation.
+- Client API boundary audit: source-level review complete; typed client and DTO alignment are still Phase 1 implementation work.
 - Phase 1: in progress on [PR #69](https://github.com/azn106/Yimzo/pull/69); CI and final diff audit pending.
 - Existing Library work: [PR #68](https://github.com/azn106/Yimzo/pull/68) remains separate and must receive its own final diff review.
 - No changes from this roadmap work have been merged to `main` or deployed.
