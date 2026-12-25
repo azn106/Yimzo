@@ -173,6 +173,51 @@ function YouTubeCookiesCard() {
     </section>
   );
 }
+function YtDlpDiagnosticsCard() {
+  const [diagnostics, setDiagnostics] = useState<{ state: string; version: string | null; checkedAt: string | null; error: string | null } | null>(null);
+  const [message, setMessage] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    const refresh = async () => {
+      try {
+        const response = await fetch('/api/youtube/yt-dlp', { credentials: 'include', cache: 'no-store' });
+        const payload = await response.json();
+        if (!response.ok) throw new Error(payload.error || 'Unable to read yt-dlp diagnostics');
+        if (active) {
+          setDiagnostics(payload);
+          setMessage('');
+        }
+      } catch (error) {
+        if (active) setMessage(error instanceof Error ? error.message : 'yt-dlp diagnostics unavailable');
+      }
+    };
+    void refresh();
+    const interval = window.setInterval(() => { void refresh(); }, 60_000);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, []);
+
+  const available = diagnostics?.state === 'available';
+  return (
+    <section className="space-y-3 rounded-2xl border border-white/10 bg-[#12131D] p-5 md:p-6">
+      <div className="flex items-center gap-3">
+        <div className="rounded-xl border border-pink-400/25 bg-pink-400/10 p-2 text-pink-300"><ShieldCheck className="h-5 w-5" /></div>
+        <div><h2 className="text-lg font-black text-white">yt-dlp Runtime</h2><p className="text-xs text-zinc-400">Read-only diagnostics reported by the download worker.</p></div>
+      </div>
+      <div className="grid grid-cols-1 gap-3 rounded-xl border border-white/5 bg-white/5 p-3 sm:grid-cols-2">
+        <div><span className="block text-xs text-zinc-500">Executable status</span><span className={available ? 'font-bold text-emerald-400' : 'font-bold text-amber-400'}>{available ? 'Available' : diagnostics?.state === 'unavailable' ? 'Unavailable' : 'Waiting for worker'}</span></div>
+        <div><span className="block text-xs text-zinc-500">Installed version</span><span className="font-medium text-zinc-200">{diagnostics?.version ?? 'Not reported'}</span></div>
+        <div className="sm:col-span-2"><span className="block text-xs text-zinc-500">Last checked</span><span className="text-sm text-zinc-300">{diagnostics?.checkedAt ? new Date(diagnostics.checkedAt).toLocaleString() : 'Not checked yet'}</span></div>
+      </div>
+      {(diagnostics?.error || message) && <p role="status" className="rounded-lg border border-amber-400/20 bg-amber-400/10 p-2.5 text-xs text-amber-300">{diagnostics?.error || message}</p>}
+      <p className="text-xs text-zinc-500">This panel does not modify or update the worker binary. Updates remain controlled through checksum-verified worker image releases.</p>
+    </section>
+  );
+}
+
 function SystemDoctorPanel() {
   const [health, setHealth] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -724,7 +769,7 @@ export default function Settings() {
         </nav>
         <main className="flex min-w-0 flex-col gap-8">
           <div className="flex flex-col gap-1"><h2 className="text-xl font-bold text-white">{settingsSections.find((item) => item.id === activeSection)?.label}</h2><p className="text-sm text-zinc-400">{settingsSections.find((item) => item.id === activeSection)?.description}</p></div>
-          {activeSection === 'general' && <YouTubeCookiesCard />}
+          {activeSection === 'general' && <><YouTubeCookiesCard /><YtDlpDiagnosticsCard /></>}
 
       {/* ========================================================= */}
       {/* SECTION: LYRICS APPEARANCE SETTINGS                       */}

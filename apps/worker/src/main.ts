@@ -28,6 +28,7 @@ import { ArtistArtworkProviders } from './artist-artwork-providers.js';
 import { processArtistArtworkJob, shouldEnqueueArtistArtwork } from './artist-artwork-worker.js';
 import { AudioEngineClient, CancellationNotConfirmedError } from './audio-engine-client.js';
 import { DownloadQueuePausedError, TrackPipelineProcessor, YtDlpTrackExecutor } from './download-processor.js';
+import { inspectYtDlpRuntime } from './ytdlp-diagnostics.js';
 import { GPU_SEPARATION_LOCK_KEY, withGlobalGpuLock } from './gpu-lock.js';
 import { LibraryWatcher } from './library-watcher.js';
 import { BullMqSeparationQueue } from './separation-queue.js';
@@ -543,6 +544,7 @@ async function bootstrap(): Promise<void> {
   let recommendationWorker: Worker | null = null;
   let artistArtworkRefreshInterval: ReturnType<typeof setInterval> | null = null;
   let catalogueCacheWarmInterval: ReturnType<typeof setInterval> | null = null;
+  let ytDlpDiagnosticsInterval: ReturnType<typeof setInterval> | null = null;
   let recoveryInterval: ReturnType<typeof setInterval> | null = null;
   let watcher: LibraryWatcher | null = null;
   const workerShutdownController = new AbortController();
@@ -610,6 +612,10 @@ async function bootstrap(): Promise<void> {
         clearInterval(catalogueCacheWarmInterval);
         catalogueCacheWarmInterval = null;
       }
+      if (ytDlpDiagnosticsInterval) {
+        clearInterval(ytDlpDiagnosticsInterval);
+        ytDlpDiagnosticsInterval = null;
+      }
       workerShutdownController.abort();
       watcher?.stop();
       await runWithTimeout(
@@ -659,6 +665,23 @@ async function bootstrap(): Promise<void> {
     });
     redis = redisHandle.redis;
     logger.info('Worker Redis connection verified');
+
+    const publishYtDlpDiagnostics = async () => {
+      try {
+        const diagnostics = await inspectYtDlpRuntime(config.storage.ytdlpBinPath);
+        await redis!.set('yimzo:worker:ytdlp:diagnostics:v1', JSON.stringify(diagnostics), 'EX', 600);
+        if (diagnostics.state === 'available') {
+          logger.info({ version: diagnostics.version }, 'yt-dlp runtime diagnostics updated');
+        } else {
+          logger.warn({ error: diagnostics.error }, 'yt-dlp runtime diagnostics unavailable');
+        }
+      } catch (error) {
+        logger.warn({ error }, 'Unable to publish yt-dlp runtime diagnostics');
+      }
+    };
+    void publishYtDlpDiagnostics();
+    ytDlpDiagnosticsInterval = setInterval(() => { void publishYtDlpDiagnostics(); }, 5 * 60 * 1000);
+    ytDlpDiagnosticsInterval.unref?.();
 
     const catalogRepo = new PgCatalogRepository(dbHandle);
     const pipelineRepo = new PgPipelineRepository(dbHandle);
