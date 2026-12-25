@@ -46,6 +46,14 @@ export const ResolvedTrackSchema = z.object({
   sourceUrl: z.string().trim().url().optional(),
   sourceProvider: DownloadSourceIdSchema.optional(),
   artworkUrl: z.string().nullable().default(null),
+}).superRefine((track, context) => {
+  if (Boolean(track.sourceUrl) !== Boolean(track.sourceProvider)) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['sourceUrl'],
+      message: 'sourceUrl and sourceProvider must be supplied together',
+    });
+  }
 });
 export type ResolvedTrack = z.infer<typeof ResolvedTrackSchema>;
 
