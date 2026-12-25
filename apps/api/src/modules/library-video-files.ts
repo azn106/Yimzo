@@ -13,7 +13,7 @@ export interface LibraryVideoByteRange {
 /** Parses one RFC 7233 byte range supported by the library video endpoint. */
 export function parseLibraryVideoRange(header: string, fileSize: number): LibraryVideoByteRange | null {
   if (!Number.isSafeInteger(fileSize) || fileSize <= 0) return null;
-  const match = /^bytes=(\\d*)-(\\d*)$/.exec(header.trim());
+  const match = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
   if (!match || (!match[1] && !match[2])) return null;
 
   let start: number;
