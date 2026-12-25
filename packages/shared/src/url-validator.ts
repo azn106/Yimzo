@@ -353,7 +353,7 @@ export function validateDownloadSourceUrl(
     return { valid: false, error: 'Source URL must be a non-empty string' };
   }
   const trimmed = rawUrl.trim();
-  if (!trimmed || /[\\r\\n\\t\\0\\s]/.test(trimmed)) {
+  if (!trimmed || /[\r\n\t\0\s]/.test(trimmed)) {
     return { valid: false, error: 'Source URL contains invalid whitespace or control characters' };
   }
 
@@ -388,7 +388,7 @@ export function validateDownloadSourceUrl(
     return { valid: false, error: 'Non-standard source URL ports are prohibited' };
   }
 
-  const hostname = parsed.hostname.toLowerCase().replace(/\\.$/, '');
+  const hostname = parsed.hostname.toLowerCase().replace(/\.$/, '');
   if (!['soundcloud.com', 'www.soundcloud.com'].includes(hostname)) {
     return { valid: false, error: `Disallowed SoundCloud host "${hostname}"` };
   }
