@@ -44,7 +44,8 @@ The former Yimly UI is removed. The old Yimly hostname and `YIMLY_URL` remain co
 - [x] Complete the source-level API-client, DTO and authentication-boundary audit; record findings in [client API boundary audit](architecture/client-api-boundary.md).
 - [x] Add `@yimsta/contracts` as a client workspace dependency and implement base `apiRequest` / `apiJson` helpers with structured `ApiError` handling and unit tests.
 - [x] Reconcile the core catalogue SongDto against CatalogService responses and replace duplicate local catalogue interfaces with shared contract type exports.
-- [ ] Reconcile auth, pipeline and room response DTOs against actual API payloads before page migrations begin.
+- [x] Verify auth user/session responses and karaoke room state use the existing shared response DTO contracts.
+- [ ] Add and validate shared pipeline response DTOs for download jobs, track jobs, queue summaries and replacement jobs.
 - [x] Verify no stale Yimly UI routes, assets or selectable identities remain; retain only documented compatibility and historical references.
 
 **Phase 1 acceptance:** Yimzo and Yimsta load their correct experiences; the old Yimly entry points open Yimzo; Yimsta's karaoke screens remain unchanged; all shared services and existing data remain intact.
