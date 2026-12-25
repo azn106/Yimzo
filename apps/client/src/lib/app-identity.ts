@@ -41,9 +41,9 @@ export const APP_IDENTITIES: Record<AppExperience, AppIdentityConfig> = {
   yimzo: {
     id: 'yimzo',
     name: 'Yimzo',
-    subtitle: 'Audio engine & platform control',
-    scopeLabel: 'Management',
-    description: 'Audio engine and music platform management.',
+    subtitle: 'Music, discovery & audio management',
+    scopeLabel: 'Music Platform',
+    description: 'Discover, manage and play your music with Yimzo.'
     accent: '#F472B6',
     accentHover: '#DB2777',
     accentGlow: 'rgba(244, 114, 182, 0.28)',
