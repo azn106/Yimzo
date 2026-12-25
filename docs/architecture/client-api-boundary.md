@@ -20,13 +20,9 @@ The global interceptor is an authentication/credentials safeguard, not a complet
 
 The client package `apps/client/package.json` does not currently declare `@yimsta/contracts` as a dependency. The frontend therefore maintains local types in `apps/client/src/types/catalogue.ts` and inline response types in individual pages instead of consistently consuming the shared contracts.
 
-Examples of potential drift between local and shared catalogue types include:
-- Local `SongDto.libraryId` permits `null`, while the shared `SongDtoSchema` currently requires a positive integer.
-- Local `SongDto.separationStatus` is an unrestricted string, while the shared schema defines the known status values.
-- Local `SongDto.hasVocal` is optional, while the shared schema requires a boolean.
-- Discovery and library DTOs are represented in both the shared contract package and local client types.
+The local duplicate catalogue interfaces have now been replaced with type re-exports from `@yimsta/contracts`. The shared `SongDtoSchema` was tightened to match `CatalogService.toSongDto()`, which always returns a numeric library ID, vocal availability, a known separation status, nullable separation error/timestamps and an attempts count.
 
-These differences need to be reconciled against actual API responses before replacing local types. Do not blindly make the frontend stricter where the API legitimately returns nullable data; correct the shared contract or the endpoint response first.
+The API service implementation was checked before tightening those fields. This avoids making the client stricter than the real response. Remaining auth, pipeline and room response contracts still need their own endpoint-by-endpoint review.
 
 ### 3. Request helpers are duplicated by page
 
