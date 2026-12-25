@@ -28,7 +28,7 @@ The former Yimly UI is removed. The old Yimly hostname and `YIMLY_URL` remain co
 
 ## Phase 1 — Architecture and foundations
 
-**Status: IN PROGRESS**
+**Status: COMPLETE**
 
 - [x] Complete the initial like-for-like Downtify feature and settings audit and record the gap register.
 - [x] Confirm the two active experiences: Yimzo music platform and Yimsta karaoke.
@@ -51,6 +51,8 @@ The former Yimly UI is removed. The old Yimly hostname and `YIMLY_URL` remain co
 **Phase 1 acceptance:** Yimzo and Yimsta load their correct experiences; the old Yimly entry points open Yimzo; Yimsta's karaoke screens remain unchanged; all shared services and existing data remain intact.
 
 ## Phase 2 — Download sources and provider engine
+
+**Status: IN PROGRESS — YouTube Music provider audit and resilience work.**
 
 - [ ] Audit and implement YouTube Music provider parity.
 - [ ] Audit and implement YouTube provider parity.
@@ -171,9 +173,13 @@ The former Yimly UI is removed. The old Yimly hostname and `YIMLY_URL` remain co
 ## Current execution status
 
 - Initial Downtify parity audit: complete as a source-level gap register; runtime verification remains part of implementation.
-- Client API boundary: source audit, base typed client, catalogue DTO alignment, auth/room DTO review and pipeline response schemas are implemented. Download page migration merged in `1d9cee09`; Queue page migration is in progress on `roadmap/queue-page-api-contracts`.
-- Phase 1 app-boundary foundation: merged to `main` in `edc0a8b9`; shared pipeline response contracts merged in `8264d415`.
-- Existing Library work: [PR #68](https://github.com/azn106/Yimzo/pull/68) remains separate and must receive its own final diff review.
+- Phase 1 architecture and app-boundary foundation: complete and merged. Yimzo and Yimsta remain separate experiences; Yimly UI is removed.
+- Shared API client, catalogue DTO alignment, auth/room DTO review and shared pipeline response contracts: merged.
 - Download page API migration: [PR #71](https://github.com/azn106/Yimzo/pull/71) merged to `main` as `1d9cee09`; CI and final diff audit passed.
+- Queue page API migration: [PR #72](https://github.com/azn106/Yimzo/pull/72) merged to `main` as `f6aacd7e`; CI passed.
+- Library Downtify parity: [PR #68](https://github.com/azn106/Yimzo/pull/68) merged to `main` as `810b2bcf`; CI and final diff audit passed. The Library now uses live catalogue APIs, bounded paging, virtualized collections, safe local playlist import and authenticated local video playback. ZIP export and video downloading remain gaps.
+- Phase 2 — YouTube Music provider audit: Yimzo currently searches YouTube Music through yt-dlp's `#songs` search and prefers the explicitly tested `tv_samsung` player client. Downloads have a fallback to yt-dlp's default player-client selection. Cookie upload, private per-process copies, merge-back and scheduled renewal already exist.
+- Initial resilience finding: the default-client fallback was disabling the EJS JavaScript challenge solver even though the normal path and search path enable it. The active branch `roadmap/youtube-music-provider-resilience` corrects this and adds a regression test. CI and review are pending.
+- Remaining YouTube Music parity gaps to audit/implement: adaptive player-client health/self-repair, yt-dlp stable/nightly self-update and Deno management, richer signed-in YouTube Music catalogue lookup, and user-facing provider diagnostics/configuration.
+- Other Phase 2 providers still outstanding: SoundCloud, Soulseek/slskd and Deemix, plus provider ordering/fallback and source-specific settings.
 - No deployment has been performed.
-
