@@ -79,7 +79,7 @@ function Test-EnvComplete {
         Write-Host '[INFO] Yimsta and Yimzo must use two distinct public URLs.' -ForegroundColor Yellow
         return $false
     }
-    if ($env.ContainsKey('YIMLY_URL') -and -not [string]::IsNullOrWhiteSpace($env['YIMLY_URL']) -and -not (Test-PublicOrigin -Value $env['YIMLY_URL'])) {
+    if ($env.ContainsKey('YIMLY_URL') -and ([string]::IsNullOrWhiteSpace($env['YIMLY_URL']) -or -not (Test-PublicOrigin -Value $env['YIMLY_URL']))) {
         Write-Host '[INFO] Legacy YIMLY_URL must be a valid HTTPS origin when configured.' -ForegroundColor Yellow
         return $false
     }
