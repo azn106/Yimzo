@@ -546,7 +546,7 @@ export function buildYtDlpAudioDownloadArgs(params: {
   const format = normalizeYtDlpAudioFormat(params.format);
   const quality = bitrateToYtDlpQuality(params.bitrateKbps);
   const useTvSamsung = params.useTvSamsungClient !== false;
-  const includeRemoteEjs = params.includeRemoteEjs ?? useTvSamsung;
+  const includeRemoteEjs = params.includeRemoteEjs ?? true;
   const extractorArgs = useTvSamsung ? getYtDlpYouTubeExtractorArgs() : getYtDlpPoTokenArgs();
 
   return [
@@ -745,7 +745,7 @@ export class YtDlpTrackExecutor implements TrackDownloadExecutor {
       attemptConfigs.push({
         url: check.canonicalUrl,
         useTvSamsungClient: false,
-        includeRemoteEjs: false,
+        includeRemoteEjs: true,
       });
     }
 
