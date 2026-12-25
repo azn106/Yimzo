@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import {
+  DownloadSourcesSettingsSchema,
   DownloaderSettingsSchema,
   type LyricProviderId,
   type OutboxEventEnvelope,
@@ -4231,18 +4232,22 @@ export class PgPipelineRepository implements PipelineRepositoryPort {
 
   async getRuntimePipelineSettings(): Promise<RuntimePipelineSettings> {
     const res = await this.db.query(
-      `SELECT key, value FROM settings WHERE key IN ('downloader', 'lyricProviders')`,
+      `SELECT key, value FROM settings WHERE key IN ('downloader', 'downloadSources', 'lyricProviders')`,
     );
     const map = new Map<string, unknown>();
     for (const r of res.rows) {
       map.set(r.key, typeof r.value === 'string' ? JSON.parse(r.value) : r.value);
     }
     const dlParsed = DownloaderSettingsSchema.safeParse(map.get('downloader') ?? {});
+    const sourcesParsed = DownloadSourcesSettingsSchema.safeParse(map.get('downloadSources') ?? {});
     const rawLyr = map.get('lyricProviders') as
       | { providers?: LyricProviderId[]; leadInMs?: number }
       | undefined;
 
     return {
+      downloadSources: sourcesParsed.success
+        ? sourcesParsed.data
+        : structuredClone(DEFAULT_RUNTIME_PIPELINE_SETTINGS.downloadSources),
       downloader: dlParsed.success
         ? dlParsed.data
         : { ...DEFAULT_RUNTIME_PIPELINE_SETTINGS.downloader },
