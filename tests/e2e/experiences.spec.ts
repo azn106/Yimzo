@@ -990,9 +990,9 @@ test('Yimzo Playlists page shows server and curated playlists and opens a direct
 test('Yimzo Downloads page shows live queue state and retries a failed track', async ({ page }) => {
   await mockCore(page, 'yimzo');
   const queueItems = [
-    { song: { song_id: 'track-active', title: 'Midnight City', artist: 'M83', album: 'Hurry Up, We’re Dreaming', duration: 244, artwork: null }, status: 'downloading', progress: 62, track_job_id: 'track-active', download_job_id: 'job-active' },
-    { song: { song_id: 'track-queued', title: 'Wait', artist: 'M83', album: 'Hurry Up, We’re Dreaming', duration: 307, artwork: null }, status: 'queued', progress: 0, track_job_id: 'track-queued', download_job_id: 'job-queued' },
-    { song: { song_id: 'track-failed', title: 'Outro', artist: 'M83', album: 'Hurry Up, We’re Dreaming', duration: 243, artwork: null }, status: 'error', progress: 0, message: 'No usable source found', track_job_id: 'track-failed', download_job_id: 'job-failed' },
+    { song: { song_id: 'track-active', title: 'Midnight City', artist: 'M83', album: 'Hurry Up, We’re Dreaming', duration: 244, url: '', artwork: '' }, status: 'downloading', progress: 62, message: '', track_job_id: 'track-active', download_job_id: 'job-active' },
+    { song: { song_id: 'track-queued', title: 'Wait', artist: 'M83', album: 'Hurry Up, We’re Dreaming', duration: 307, url: '', artwork: '' }, status: 'queued', progress: 0, message: '', track_job_id: 'track-queued', download_job_id: 'job-queued' },
+    { song: { song_id: 'track-failed', title: 'Outro', artist: 'M83', album: 'Hurry Up, We’re Dreaming', duration: 243, url: '', artwork: '' }, status: 'error', progress: 0, message: 'No usable source found', track_job_id: 'track-failed', download_job_id: 'job-failed' },
   ];
   await page.route('**/api/queue', async route => {
     if (route.request().method() === 'GET') {
@@ -1003,7 +1003,7 @@ test('Yimzo Downloads page shows live queue state and retries a failed track', a
   });
   await page.route('**/api/queue/state', route => route.fulfill({
     status: 200, contentType: 'application/json',
-    body: JSON.stringify({ paused: false, counts: { queued: 1, downloading: 1, failed: 1, ready: 0 }, bullmq: { waiting: 1, active: 1 } }),
+    body: JSON.stringify({ paused: false, counts: { queued: 1, downloading: 1, processing: 0, failed: 1, cancelled: 0, ready: 0 }, bullmq: { waiting: 1, active: 1 } }),
   }));
   await page.route('**/api/downloader/queue/missing', route => route.fulfill({
     status: 200, contentType: 'application/json', body: JSON.stringify({ items: [] }),
@@ -1011,7 +1011,22 @@ test('Yimzo Downloads page shows live queue state and retries a failed track', a
   let retriedTrack = '';
   await page.route('**/api/downloader/tracks/*/retry', async route => {
     retriedTrack = new URL(route.request().url()).pathname.split('/').at(-2) || '';
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, retriedCount: 1 }) });
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      ok: true,
+      job: {
+        id: 'job-failed', userId: 1, libraryId: 1, sourceUrlOrQuery: 'M83',
+        status: 'queued', totalTracks: 1, completedTracks: 0, failedTracks: 0,
+        error: null, createdAt: '2026-12-25T00:00:00.000Z', updatedAt: '2026-12-25T00:00:00.000Z',
+      },
+      retriedCount: 1,
+      retriedTracks: [{
+        id: 'track-failed', downloadJobId: 'job-failed', title: 'Outro', artist: 'M83',
+        album: 'Hurry Up, We’re Dreaming', duration: 243, spotifyUrl: null, youtubeUrl: null,
+        artworkUrl: null, status: 'queued', songId: null, sessionId: null, queueItemId: null,
+        error: null, aggregateVersion: 1,
+        createdAt: '2026-12-25T00:00:00.000Z', updatedAt: '2026-12-25T00:00:00.000Z',
+      }],
+    }) });
   });
   await page.route('**/api/queue/pause', route => route.fulfill({
     status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, paused: true }),
