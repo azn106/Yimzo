@@ -27,6 +27,7 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Request, Response } from 'express';
+import type { SongRecord } from '@yimsta/db';
 import {
   AddPlaylistSongsSchema,
   AddImportedPlaylistSongsSchema,
@@ -47,6 +48,8 @@ import {
   UpdateSongVisibilitySchema,
 } from '@yimsta/contracts';
 import { DomainAuthError, readMp3Metadata, validateMediaLibraryPath, writeMp3Tags } from '@yimsta/domain';
+import { discoverLocalPlaylistFiles, type DiscoveredLocalPlaylist } from './local-playlist-files.js';
+import { parseLibraryVideoRange, resolveSongLibraryVideo } from './library-video-files.js';
 import { extractGuestToken, requireAdmin, requireUser, tryOptionalUser } from '../runtime/auth-guards.js';
 import { extractUploadedArtworkPayload } from '../runtime/safe-url-artwork.js';
 import { YIMSTA_CONTEXT, type YimstaContext } from '../runtime/yimsta-context.js';
@@ -1252,6 +1255,159 @@ export class CatalogController {
     };
   }
 
+  private async discoverRegisteredLocalPlaylists(): Promise<DiscoveredLocalPlaylist[]> {
+    const libraries = await this.ctx.catalogRepo.listLibraries();
+    const songIdsByAudioPath = new Map<string, number>();
+
+    for (const library of libraries) {
+      let realRoot: string;
+      try {
+        realRoot = await fs.realpath(library.path);
+      } catch {
+        continue;
+      }
+      const songs = await this.ctx.catalogRepo.findSongsByLibrary(library.id);
+      for (const song of songs) {
+        for (const audioPath of [song.mainAudioPath, song.instrumentalAudioPath, song.vocalAudioPath]) {
+          if (!audioPath) continue;
+          try {
+            const realAudioPath = await fs.realpath(audioPath);
+            const relativeAudioPath = path.relative(realRoot, realAudioPath);
+            if (!relativeAudioPath || relativeAudioPath.startsWith('..') || path.isAbsolute(relativeAudioPath)) continue;
+            if ((await fs.stat(realAudioPath)).isFile() && !songIdsByAudioPath.has(realAudioPath)) {
+              songIdsByAudioPath.set(realAudioPath, song.id);
+            }
+          } catch {
+            // Missing or inaccessible audio is not importable.
+          }
+        }
+      }
+    }
+
+    return discoverLocalPlaylistFiles(libraries, songIdsByAudioPath);
+  }
+
+  @Get('playlists/local-files')
+  async listLocalPlaylistFiles(@Req() req: Request) {
+    await requireUser(this.ctx, req);
+    const playlists = await this.discoverRegisteredLocalPlaylists();
+    return {
+      playlists: playlists.map((playlist) => ({
+        libraryId: playlist.libraryId,
+        relativePath: playlist.relativePath,
+        name: playlist.name,
+        totalEntries: playlist.totalEntries,
+        matchedEntries: playlist.matchedEntries,
+        missingEntries: playlist.missingEntries,
+        repeatedEntries: playlist.repeatedEntries,
+        sourceHash: playlist.sourceHash,
+        entries: playlist.entries.map((entry) => ({
+          sourcePosition: entry.sourcePosition,
+          title: entry.title,
+          duration: entry.duration,
+          songId: entry.songId,
+        })),
+      })),
+      limits: {
+        maxPlaylistFiles: 500,
+        maxEntries: 100000,
+        maxFileBytes: 2097152,
+        maxLinesPerFile: 20000,
+      },
+    };
+  }
+
+  @Post('playlists/import-local-files')
+  async importLocalPlaylistFiles(@Req() req: Request, @Body() body: unknown) {
+    const user = await requireUser(this.ctx, req);
+    const rawItems = (body as { items?: unknown } | null)?.items;
+    if (!Array.isArray(rawItems) || rawItems.length < 1 || rawItems.length > 50) {
+      throw new BadRequestException('items must contain between 1 and 50 selected local playlists');
+    }
+
+    const selected = rawItems.map((item) => {
+      const value = item as { libraryId?: unknown; relativePath?: unknown; sourceHash?: unknown };
+      const libraryId = Number(value?.libraryId);
+      const relativePath = value?.relativePath;
+      if (
+        !Number.isSafeInteger(libraryId) ||
+        libraryId <= 0 ||
+        typeof relativePath !== 'string' ||
+        !relativePath.trim() ||
+        typeof value.sourceHash !== 'string' ||
+        !/^[a-f0-9]{64}$/i.test(value.sourceHash) ||
+        relativePath.length > 1024 ||
+        path.posix.isAbsolute(relativePath) ||
+        relativePath.includes('\\') ||
+        relativePath.split('/').some((segment) => segment === '..' || segment === '.')
+      ) {
+        throw new BadRequestException('Each selected playlist must use a registered library and a safe relative path');
+      }
+      return { libraryId, relativePath, sourceHash: value.sourceHash as string };
+    });
+    const uniqueKeys = new Set(selected.map((item) => `${item.libraryId}:${item.relativePath}`));
+    if (uniqueKeys.size !== selected.length) {
+      throw new BadRequestException('Selected local playlists must be unique');
+    }
+
+    // Re-scan on import: never trust a stale preview or a client-supplied filesystem path.
+    const discovered = await this.discoverRegisteredLocalPlaylists();
+    const byKey = new Map(discovered.map((item) => [`${item.libraryId}:${item.relativePath}`, item]));
+    const results: Array<{ playlistId: number; name: string; imported: number; missing: number; repeated: number }> = [];
+
+    for (const item of selected) {
+      const sourceId = `${item.libraryId}:${item.relativePath}`;
+      const source = byKey.get(sourceId);
+      if (!source) {
+        throw new NotFoundException('A selected playlist is no longer available; refresh the preview and try again');
+      }
+      if (source.sourceHash !== item.sourceHash) {
+        throw new BadRequestException('A selected playlist changed after preview; refresh the preview before importing');
+      }
+
+      let playlist = await this.ctx.catalogRepo.findImportedPlaylist(user.sub, 'local-m3u', sourceId);
+      if (!playlist) {
+        try {
+          playlist = await this.ctx.catalogRepo.createPlaylist(
+            user.sub,
+            source.name,
+            `Imported from registered library: ${source.relativePath}`,
+            false,
+            { sourceType: 'local-m3u', sourceId },
+          );
+        } catch (error) {
+          playlist = await this.ctx.catalogRepo.findImportedPlaylist(user.sub, 'local-m3u', sourceId);
+          if (!playlist) throw error;
+        }
+      }
+
+      const matched = source.entries
+        .filter((entry) => entry.songId !== null)
+        .map((entry) => ({ songId: entry.songId as number, sourcePosition: entry.sourcePosition }));
+      const current = await this.ctx.catalogRepo.getPlaylistWithSongs(playlist.id, user.sub);
+      if (!current) throw new NotFoundException('Imported playlist could not be opened');
+      const nextPositions = new Set(matched.map((entry) => entry.sourcePosition));
+      for (const occurrence of current.songOccurrences ?? []) {
+        if (!nextPositions.has(occurrence.position)) {
+          await this.ctx.catalogRepo.removePlaylistOccurrence(playlist.id, user.sub, occurrence.id);
+        }
+      }
+      for (let offset = 0; offset < matched.length; offset += 500) {
+        await this.ctx.catalogRepo.addImportedSongsToPlaylist(playlist.id, user.sub, matched.slice(offset, offset + 500));
+      }
+
+      results.push({
+        playlistId: playlist.id,
+        name: playlist.name,
+        imported: matched.length,
+        missing: source.missingEntries,
+        repeated: source.repeatedEntries,
+      });
+    }
+
+    return { ok: true, playlists: results };
+  }
+
   @Get('playlists/:id')
   async getPlaylist(@Req() req: Request, @Param('id', ParseIntPipe) id: number) {
     const user = await requireUser(this.ctx, req);
@@ -1651,6 +1807,101 @@ export class CatalogController {
       playedAt: input.playedAt ? new Date(input.playedAt) : new Date(),
     });
     return { ok: true, duplicate: result.duplicate, totalRecorded: result.totalRecorded };
+  }
+
+  @Get('library/videos')
+  async listLibraryVideos(@Req() req: Request) {
+    await requireUser(this.ctx, req);
+    const libraries = await this.ctx.catalogRepo.listLibraries();
+    const videos: Array<{ song: SongRecord; file: NonNullable<Awaited<ReturnType<typeof resolveSongLibraryVideo>>> }> = [];
+
+    for (const library of libraries) {
+      const songs = await this.ctx.catalogRepo.findSongsByLibrary(library.id);
+      for (const song of songs) {
+        if (song.isHidden || !song.mainAudioPath) continue;
+        const file = await resolveSongLibraryVideo(library.path, song.mainAudioPath);
+        if (file) videos.push({ song, file });
+      }
+    }
+
+    const songDtos = await this.ctx.catalogService.toSongDtos(videos.map((item) => item.song));
+    const dtoById = new Map(songDtos.map((song) => [song.id, song]));
+    return {
+      videos: videos
+        .map(({ song, file }) => {
+          const dto = dtoById.get(song.id);
+          return dto ? {
+            songId: song.id,
+            title: dto.title,
+            artist: dto.artist,
+            album: dto.album,
+            duration: dto.duration,
+            artworkUrl: dto.artworkUrl,
+            fileUrl: `/api/library/videos/${song.id}/file`,
+            fileName: file.fileName,
+            sizeBytes: file.sizeBytes,
+            modifiedAt: file.modifiedAt.toISOString(),
+          } : null;
+        })
+        .filter((item) => item !== null)
+        .sort((left, right) => right.modifiedAt.localeCompare(left.modifiedAt)),
+    };
+  }
+
+  @Get('library/videos/:songId/file')
+  async streamLibraryVideo(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Param('songId', ParseIntPipe) songId: number,
+  ) {
+    await requireUser(this.ctx, req);
+    const song = await this.ctx.catalogRepo.findSongById(songId);
+    if (!song || song.isHidden || !song.mainAudioPath) {
+      throw new NotFoundException('Music video not found');
+    }
+    const library = await this.ctx.catalogRepo.findLibraryById(song.libraryId);
+    if (!library) throw new NotFoundException('Music video not found');
+    const file = await resolveSongLibraryVideo(library.path, song.mainAudioPath);
+    if (!file) throw new NotFoundException('Music video not found');
+
+    const mimeByExtension: Record<string, string> = {
+      '.mp4': 'video/mp4',
+      '.mkv': 'video/x-matroska',
+      '.webm': 'video/webm',
+      '.mov': 'video/quicktime',
+    };
+    const stat = await fs.stat(file.filePath);
+    const fileSize = stat.size;
+    const rangeHeader = req.headers.range;
+    res.setHeader('Content-Type', mimeByExtension[file.extension] ?? 'application/octet-stream');
+    res.setHeader('Accept-Ranges', 'bytes');
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+
+    const parsedRange = typeof rangeHeader === 'string'
+      ? parseLibraryVideoRange(rangeHeader, fileSize)
+      : null;
+    if (typeof rangeHeader === 'string' && !parsedRange) {
+      res.setHeader('Content-Range', `bytes */${fileSize}`);
+      res.status(416).end();
+      return;
+    }
+
+    const start = parsedRange?.start ?? 0;
+    const end = parsedRange?.end ?? Math.max(0, fileSize - 1);
+    const statusCode = parsedRange ? 206 : 200;
+    if (parsedRange) {
+      res.setHeader('Content-Range', `bytes ${start}-${end}/${fileSize}`);
+    }
+
+    res.status(statusCode);
+    res.setHeader('Content-Length', String(end - start + 1));
+    const stream = fsSync.createReadStream(file.filePath, { start, end });
+    stream.on('error', () => {
+      if (!res.headersSent) res.status(500).end();
+      else res.destroy();
+    });
+    stream.pipe(res);
   }
 
   @Get('library/summary')
