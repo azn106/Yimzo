@@ -20,24 +20,6 @@ export interface AppIdentityConfig {
 }
 
 export const APP_IDENTITIES: Record<AppExperience, AppIdentityConfig> = {
-  yimly: {
-    id: 'yimly',
-    name: 'Yimly',
-    subtitle: 'Music player & discovery',
-    scopeLabel: 'Music & Discovery',
-    description: 'Discover, organise and play your music.',
-    accent: '#F472B6',
-    accentHover: '#DB2777',
-    accentGlow: 'rgba(244, 114, 182, 0.28)',
-    accentSoft: 'rgba(244, 114, 182, 0.14)',
-    accentBorder: 'rgba(244, 114, 182, 0.34)',
-    manifest: '/manifest-yimly.webmanifest',
-    favicon: '/yimly-favicon.png',
-    appleTouchIcon: '/yimly-apple-touch-icon.png',
-    icon192: '/yimly-icon-192.png',
-    icon512: '/yimly-icon-512.png',
-    backgroundColor: '#10091F',
-  },
   yimsta: {
     id: 'yimsta',
     name: 'Yimsta',
@@ -79,7 +61,7 @@ export const APP_IDENTITIES: Record<AppExperience, AppIdentityConfig> = {
 const APP_PARAM_STORAGE_KEY = 'yim_active_app_experience';
 
 export function isAppExperience(value: unknown): value is AppExperience {
-  return value === 'yimly' || value === 'yimsta' || value === 'yimzo';
+  return value === 'yimsta' || value === 'yimzo';
 }
 
 export function resolveAppExperienceFromInputs(params: {
@@ -91,7 +73,7 @@ export function resolveAppExperienceFromInputs(params: {
 }): AppExperience {
   const currentHost = params.host.toLowerCase();
   if (params.appUrls) {
-    for (const experience of ['yimly', 'yimsta', 'yimzo'] as const) {
+    for (const experience of ['yimsta', 'yimzo'] as const) {
       const configuredUrl = params.appUrls[experience];
       if (typeof configuredUrl !== 'string' || !configuredUrl.trim()) continue;
       try {
@@ -105,7 +87,7 @@ export function resolveAppExperienceFromInputs(params: {
   }
 
   const hostLower = params.hostname.toLowerCase();
-  if (hostLower.includes('yimly') || hostLower.includes('jukebox')) return 'yimly';
+  if (hostLower.includes('yimly') || hostLower.includes('jukebox')) return 'yimzo';
   if (hostLower.includes('yimsta') || hostLower.includes('karaoke')) return 'yimsta';
   if (hostLower.includes('yimzo')) return 'yimzo';
 
