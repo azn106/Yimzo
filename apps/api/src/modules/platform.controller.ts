@@ -268,6 +268,31 @@ export class PlatformController {
     return new YouTubeCookieStore(filePath, this.ctx.redis);
   }
 
+  @Get('youtube/yt-dlp')
+  async getYtDlpRuntimeDiagnostics(@Req() req: Request) {
+    await requireAdmin(this.ctx, req);
+    if (!this.ctx.redis) return { state: 'unknown', version: null, checkedAt: null, error: 'Worker diagnostics are unavailable without Redis' };
+    try {
+      const raw = await this.ctx.redis.get('yimzo:worker:ytdlp:diagnostics:v1');
+      if (!raw) return { state: 'unknown', version: null, checkedAt: null, error: 'Worker has not reported yt-dlp diagnostics yet' };
+      const value = JSON.parse(raw) as Record<string, unknown>;
+      const validState = value.state === 'available' || value.state === 'unavailable';
+      const validVersion = value.version === null || typeof value.version === 'string';
+      const validCheckedAt = typeof value.checkedAt === 'string';
+      if (!validState || !validVersion || !validCheckedAt) {
+        return { state: 'unknown', version: null, checkedAt: null, error: 'Worker diagnostics payload is invalid' };
+      }
+      return {
+        state: value.state,
+        version: value.version,
+        checkedAt: value.checkedAt,
+        error: typeof value.error === 'string' ? value.error : null,
+      };
+    } catch {
+      return { state: 'unknown', version: null, checkedAt: null, error: 'Unable to read worker diagnostics' };
+    }
+  }
+
   @Get('youtube/cookies')
   async getYouTubeCookieStatus(@Req() req: Request) {
     await requireAdmin(this.ctx, req);
