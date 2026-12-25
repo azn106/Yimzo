@@ -123,9 +123,34 @@ test('Yimzo library videos tab loads the registered-library video catalogue', as
 });
 
 
+
+test('Yimzo Library loads additional album pages on demand', async ({ page }) => {
+  await mockYimzo(page);
+  let requests = 0;
+  await page.route('**/api/albums*', async route => {
+    requests += 1;
+    const cursor = new URL(route.request().url()).searchParams.get('cursor');
+    const albums = cursor
+      ? [{ id: 502, title: 'Second Page', artistName: 'Test Artist', year: 2001, songCount: 9, artworkUrl: null }]
+      : [{ id: 501, title: 'First Page', artistName: 'Test Artist', year: 2000, songCount: 10, artworkUrl: null }];
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ items: albums, total: 2, nextCursor: cursor ? null : 'album-page-2' }),
+    });
+  });
+  await page.goto('/library/albums');
+  await expect(page.getByText('First Page')).toBeVisible();
+  await expect(page.getByText('Second Page')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Load more' }).click();
+  await expect(page.getByText('Second Page')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Load more' })).toHaveCount(0);
+  expect(requests).toBe(2);
+});
+
 test('Yimzo library virtualizes large collection grids', async ({ page }) => {
   await mockYimzo(page);
-  await page.route('**/api/albums', async route => {
+  await page.route('**/api/albums*', async route => {
     const albums = Array.from({ length: 500 }, (_, index) => ({
       id: index + 1,
       title: `Album ${String(index + 1).padStart(3, '0')}`,
