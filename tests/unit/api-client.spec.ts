@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
+import { UserSummarySchema } from '@yimsta/contracts';
 import { ApiError, apiJson, apiRequest, type ApiFetch } from '../../apps/client/src/lib/api-client.ts';
 
 describe('shared client API request boundary', () => {
@@ -84,6 +85,24 @@ describe('shared client API request boundary', () => {
     };
 
     await expect(apiJson('/api/users/7', {}, schema, fetcher)).resolves.toEqual({ id: 7 });
+  });
+
+  it('accepts a shared Zod response schema from the contracts workspace', async () => {
+    const fetcher: ApiFetch = async () => new Response(JSON.stringify({
+      id: 7,
+      username: 'listener',
+      role: 'user',
+      createdAt: '2026-12-25T00:00:00.000Z',
+    }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+
+    await expect(apiJson('/api/users/7', {}, UserSummarySchema, fetcher)).resolves.toMatchObject({
+      id: 7,
+      username: 'listener',
+      role: 'user',
+    });
   });
 
   it('returns undefined for 204 responses and reports malformed JSON consistently', async () => {
