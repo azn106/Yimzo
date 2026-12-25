@@ -58,6 +58,15 @@ describe('Yimzo and Yimsta app identity resolution, manifests, and redirect hard
     expect(APP_IDENTITIES.yimzo.accent).toBe('#F472B6');
 
     expect(resolveAppExperienceFromInputs({ host: 'yimly.robinhort.link', hostname: 'yimly.robinhort.link' })).toBe('yimzo');
+    expect(resolveAppExperienceFromInputs({
+      host: 'yimly.robinhort.link',
+      hostname: 'yimly.robinhort.link',
+      // The API retains the old URL as an origin alias, but it must not select a third UI.
+      appUrls: {
+        yimsta: 'https://yimsta.robinhort.link',
+        yimzo: 'https://yimzo.robinhort.link',
+      },
+    })).toBe('yimzo');
     expect(Object.keys(APP_IDENTITIES).sort()).toEqual(['yimsta', 'yimzo']);
     expect(resolveAppExperienceFromInputs({ host: 'yimsta.robinhort.link', hostname: 'yimsta.robinhort.link' })).toBe('yimsta');
     expect(resolveAppExperienceFromInputs({ host: 'yimzo.robinhort.link', hostname: 'yimzo.robinhort.link' })).toBe('yimzo');
