@@ -1856,6 +1856,7 @@ export class TrackPipelineProcessor {
         return null;
       };
 
+      const hasExplicitYoutubeUrl = Boolean(track.youtubeUrl);
       let effectiveYoutubeUrl = track.youtubeUrl ?? null;
       let matchedSource: 'youtube_music' | 'youtube' | null = null;
       if (!effectiveYoutubeUrl) {
@@ -1919,7 +1920,9 @@ export class TrackPipelineProcessor {
       if (!reuseExistingOriginal) {
         const matchedSourceIndex = matchedSource ? enabledSources.indexOf(matchedSource) : -1;
         const fallbackSources = runtimeSettings.downloadSources.fallbackEnabled
-          ? enabledSources.slice(matchedSourceIndex + 1)
+          ? hasExplicitYoutubeUrl
+            ? enabledSources.filter((source) => source !== matchedSource)
+            : enabledSources.slice(matchedSourceIndex + 1)
           : [];
         const attemptSources: Array<'youtube_music' | 'youtube' | null> = [
           matchedSource,
