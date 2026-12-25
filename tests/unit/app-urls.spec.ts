@@ -93,6 +93,12 @@ describe('Yimzo and Yimsta app identity resolution, manifests, and redirect hard
       expect(fsSync.existsSync(path.join(publicDir, cfg.icon512.replace(/^\//, '')))).toBe(true);
       expect(fsSync.existsSync(path.join(publicDir, cfg.appleTouchIcon.replace(/^\//, '')))).toBe(true);
     }
+
+    // Existing Yimly PWA installs keep their manifest URL, but now update to Yimzo branding.
+    const legacyManifest = JSON.parse(fsSync.readFileSync(path.join(publicDir, 'manifest-yimly.webmanifest'), 'utf8'));
+    expect(legacyManifest.name).toBe('Yimzo');
+    expect(legacyManifest.start_url).toBe('/?app=yimzo');
+    expect(legacyManifest.icons.every((icon: { src: string }) => icon.src.includes('yimzo'))).toBe(true);
   });
 
   it('prevents open redirects while preserving valid relative targets across login', () => {
