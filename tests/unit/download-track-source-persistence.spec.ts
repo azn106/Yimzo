@@ -106,8 +106,8 @@ describe('download track source persistence', () => {
     const reloaded = await repository.findDownloadJob('job-legacy-source');
 
     expect(reloaded?.tracks[0]).toMatchObject({
-      sourceUrl: undefined,
       youtubeUrl: 'https://www.youtube.com/watch?v=abcdefghijk',
     });
+    expect(reloaded?.tracks[0]).not.toHaveProperty('sourceUrl');
   });
 });
