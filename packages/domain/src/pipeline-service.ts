@@ -1,7 +1,6 @@
 import crypto from 'node:crypto';
 import {
   DEFAULT_DOWNLOAD_SOURCES_SETTINGS,
-  DownloadSourcesSettingsSchema,
   DownloaderSettingsSchema,
   type CreateDownloadJobRequest,
   type DownloadSourcesSettings,
