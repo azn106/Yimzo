@@ -39,8 +39,8 @@ export async function inspectYtDlpRuntime(
       finish({ state: 'unavailable', version: null, checkedAt, error: 'yt-dlp executable could not be started' });
     });
     child.on('close', (code) => {
-      const version = output.trim().split(/\\s+/)[0] ?? '';
-      if (code === 0 && /^\\d{4}\\.\\d{2}\\.\\d{2}(?:\\.\\d+)?(?:[-+].*)?$/.test(version)) {
+      const version = output.trim().split(/\s+/)[0] ?? '';
+      if (code === 0 && /^\d{4}\.\d{2}\.\d{2}(?:\.\d+)?(?:[-+].*)?$/.test(version)) {
         finish({ state: 'available', version, checkedAt, error: null });
       } else {
         finish({ state: 'unavailable', version: null, checkedAt, error: 'yt-dlp returned an invalid version or exited unsuccessfully' });
