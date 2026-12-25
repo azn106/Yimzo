@@ -786,7 +786,7 @@ export default function DownloadMusic() {
           </div>
           <h1 className="text-3xl md:text-4xl font-black text-white tracking-tight">Download Music</h1>
           <p className="text-xs md:text-sm text-zinc-400 mt-1">
-            Search or paste Spotify, YouTube, or YouTube Music URLs to download songs directly into your Yimly library.
+            Search or paste Spotify, YouTube, or YouTube Music URLs to download songs directly into your Yimzo library.
           </p>
         </div>
 
@@ -1219,7 +1219,7 @@ export default function DownloadMusic() {
                 <div>
                   <div className="font-bold">Music Download Complete!</div>
                   <p className="text-[11px] text-emerald-400/80 mt-0.5">
-                    Newly downloaded tracks have been saved to your Yimly media directory and auto-rescanned into your music catalog.
+                    Newly downloaded tracks have been saved to your Yimzo media directory and auto-rescanned into your music catalog.
                   </p>
                 </div>
               </div>
