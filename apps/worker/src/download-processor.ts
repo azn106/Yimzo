@@ -54,6 +54,16 @@ import { validateArtworkImageBuffer } from './safe-artwork-fetch.js';
 import { SongArtworkResolver, type ResolvedSongArtwork } from './song-artwork-resolver.js';
 import { AudioEngineClient, CancellationNotConfirmedError } from './audio-engine-client.js';
 
+export function getImplementedDownloadSourceOrder(
+  settings: import('@yimsta/contracts').DownloadSourcesSettings,
+): Array<'youtube_music' | 'youtube'> {
+  const implementedSources = ['youtube_music', 'youtube'] as const;
+  return getEnabledDownloadSourceIds(settings, implementedSources).filter(
+    (source): source is (typeof implementedSources)[number] =>
+      implementedSources.includes(source as (typeof implementedSources)[number]),
+  );
+}
+
 function terminateSpawnedProcessGroup(pid: number | undefined): void {
   if (!pid) return;
   if (process.platform === 'win32') {
@@ -1790,14 +1800,7 @@ export class TrackPipelineProcessor {
 
       // Resolve candidates in the administrator-configured source order.
       // Only adapters that are actually implemented can be selected by the worker.
-      const implementedSources = ['youtube_music', 'youtube'] as const;
-      const enabledSources = getEnabledDownloadSourceIds(
-        runtimeSettings.downloadSources,
-        implementedSources,
-      ).filter(
-        (source): source is (typeof implementedSources)[number] =>
-          implementedSources.includes(source as (typeof implementedSources)[number]),
-      );
+      const enabledSources = getImplementedDownloadSourceOrder(runtimeSettings.downloadSources);
       const resolveMatchedYouTube = async (source: 'youtube_music' | 'youtube') => {
         const trackMeta = {
           title: track.title,
