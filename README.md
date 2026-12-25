@@ -15,7 +15,7 @@ Both browser experiences use one shared Yimzo Core API, Socket.IO gateway, Postg
 2. Open the cloned repository folder and double-click **Yimzo.bat**. This is the only user-facing launcher.
 3. On first run, the launcher calls `setup-yimzo.ps1` when `.env` is missing or incomplete. Enter the public URLs for Yimzo and Yimsta when prompted. The legacy YIMLY_URL is retained automatically for compatibility and is not a separate app.
 4. The deployment controller validates configuration, builds images, starts services and waits for health checks.
-5. Open the Management app and complete first-run setup. The initial media library defaults to `/media`.
+5. Open Yimzo and complete first-run setup. The initial media library defaults to `/media`.
 
 The Yimzo and Yimsta URLs identify the two active app experiences. The legacy Yimly origin also routes to the Yimzo UI for compatibility. These hostnames do not create separate APIs or web containers: they route to the same shared client and Core API/Socket.IO services.
 
