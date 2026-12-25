@@ -25,6 +25,7 @@ import {
   BackgroundMusicSettingsPayloadSchema,
   buildYimstaOpenApiDocument,
   DownloaderSettingsSchema,
+  DownloadSourcesSettingsSchema,
   KaraokeDefaultsSettingsPayloadSchema,
   LyricsAppearancePayloadSchema,
   RecordListenSchema,
@@ -201,6 +202,20 @@ export class PlatformController {
       DownloaderSettingsSchema.parse(dl);
     }
     return this.ctx.settingsStore.setMany(body);
+  }
+
+  @Get('settings/download-sources')
+  async getDownloadSourcesSettings(@Req() req: Request) {
+    await requireUser(this.ctx, req);
+    return { settings: await this.ctx.settingsStore.getDownloadSourcesSettings() };
+  }
+
+  @Put('settings/download-sources')
+  async updateDownloadSourcesSettings(@Req() req: Request, @Body() body: unknown) {
+    await requireAdmin(this.ctx, req);
+    const parsed = DownloadSourcesSettingsSchema.parse(body);
+    const settings = await this.ctx.settingsStore.setDownloadSourcesSettings(parsed);
+    return { settings };
   }
 
   @Get('karaoke/settings/lyrics')
