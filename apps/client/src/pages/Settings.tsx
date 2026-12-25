@@ -1685,9 +1685,8 @@ export default function Settings() {
             </button>
           </div>
         </form>
+        <DownloadSourcesSettingsCard />
       </section>)}
-
-      <DownloadSourcesSettingsCard />
 
       {/* ========================================================= */}
       {/* SECTION: BACKGROUND MUSIC                                 */}
