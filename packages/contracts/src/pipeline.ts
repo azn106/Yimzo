@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { SongDtoSchema } from './catalog.js';
+import { DownloadSourceIdSchema } from './download-sources.js';
 
 export const ResolveQuerySchema = z.object({
   query: z.string().trim().min(1).max(500),
@@ -42,6 +43,8 @@ export const ResolvedTrackSchema = z.object({
   source: z.enum(['spotify', 'youtube']),
   spotifyUrl: z.string().optional(),
   youtubeUrl: z.string().optional(),
+  sourceUrl: z.string().trim().url().optional(),
+  sourceProvider: DownloadSourceIdSchema.optional(),
   artworkUrl: z.string().nullable().default(null),
 });
 export type ResolvedTrack = z.infer<typeof ResolvedTrackSchema>;
@@ -82,6 +85,8 @@ export const CreateDownloadJobSchema = z.object({
         provenance: z.string().trim().max(200).optional(),
         spotifyUrl: z.string().optional(),
         youtubeUrl: z.string().optional(),
+        sourceUrl: z.string().trim().url().optional(),
+        sourceProvider: DownloadSourceIdSchema.optional(),
         artworkUrl: z.string().optional(),
         metadata: z.record(z.unknown()).optional(),
         sessionId: z.string().optional(),
