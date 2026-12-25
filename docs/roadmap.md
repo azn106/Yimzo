@@ -27,7 +27,7 @@ The former Yimly UI is removed. The old Yimly hostname and `YIMLY_URL` remain co
 
 ## Phase 1 — Architecture and foundations
 
-<badge>IN PROGRESS</badge>
+**Status: IN PROGRESS**
 
 - [x] Complete the initial like-for-like Downtify feature and settings audit and record the gap register.
 - [x] Confirm the two active experiences: Yimzo music platform and Yimsta karaoke.
