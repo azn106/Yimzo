@@ -16,6 +16,7 @@ The former Yimly UI is removed. The old Yimly hostname and `YIMLY_URL` remain co
 ## Delivery rules
 
 - Work in order, one page or shared subsystem at a time.
+- Migrate each page to the shared API client as that page/subsystem is implemented; do not perform a risky all-at-once rewrite.
 - Use **AUDIT → FIX/IMPLEMENT → TEST → DIFF AUDIT → ACCEPT/MERGE → NEXT**.
 - Compare against the current upstream Downtify baseline (3.16.1 at roadmap approval), not an old screenshot or stale fork.
 - Use TypeScript/TSX for Yimzo client work and preserve existing project conventions.
@@ -42,7 +43,7 @@ The former Yimly UI is removed. The old Yimly hostname and `YIMLY_URL` remain co
 - [ ] Complete final diff audit and merge Phase 1 app-boundary changes to `main`.
 - [x] Complete the source-level API-client, DTO and authentication-boundary audit; record findings in [client API boundary audit](architecture/client-api-boundary.md).
 - [x] Add `@yimsta/contracts` as a client workspace dependency and implement base `apiRequest` / `apiJson` helpers with structured `ApiError` handling and unit tests.
-- [ ] Migrate page-specific request helpers one subsystem at a time and reconcile DTO nullability against actual API payloads before each migration.
+- [ ] Reconcile the core auth, catalogue, pipeline and room response DTOs against actual API payloads; fix shared schemas before page migrations begin.
 - [x] Verify no stale Yimly UI routes, assets or selectable identities remain; retain only documented compatibility and historical references.
 
 **Phase 1 acceptance:** Yimzo and Yimsta load their correct experiences; the old Yimly entry points open Yimzo; Yimsta's karaoke screens remain unchanged; all shared services and existing data remain intact.
