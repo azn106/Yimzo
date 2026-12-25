@@ -1,96 +1,178 @@
-# Yimzo Roadmap
+# Yimzo Master Roadmap — Downtify Parity
 
-Work is delivered one controlled task at a time:
+**Confirmed: 25 December 2026.** This is the canonical implementation roadmap for Yimzo.
 
-**AUDIT → FIX/IMPLEMENT → TEST → DIFF AUDIT → ACCEPT/MERGE → NEXT**
+## Product direction
 
-No task is marked complete without evidence. Changes to user data, migrations, deployment volumes or source repositories require explicit safeguards. Original Yimly and Yimsta repositories remain untouched. Work is currently kept on the development branch; nothing has been merged to `main`.
+Yimzo should work like Downtify: the same user-facing pages, navigation, layouts, settings, controls, source choices and behaviours, implemented through Yimzo's own backend. Yimzo keeps its pink branding and adds its own instrumental/vocal separation, song-version handling, lyrics and karaoke-related audio features.
 
-## Phase 1 — Repository foundation
+There are two active user-facing experiences:
 
-- [x] Create private Yimzo repository.
-- [x] Establish development branch.
-- [x] Add root workspace and shared TypeScript configuration.
-- [x] Establish application/service folder boundaries.
-- [x] Record architecture, UI preservation and integration decisions.
-- [x] Add initial CI foundation-validation workflow.
-- [x] Validate foundation workflow on the Phase 1 branch.
+- **Yimzo:** the consolidated Downtify-style music platform — discovery, search, artists, albums, songs, playlists, library, player, downloads, settings and management.
+- **Yimsta:** the separate karaoke experience. Its UI and workflows remain untouched unless a specific change is explicitly approved.
 
-## Phase 2 — Backend integration
+The former Yimly UI is removed. The old Yimly hostname and `YIMLY_URL` remain compatibility-only and resolve to Yimzo; they do not represent a third application. The canonical Yimzo hostname remains unchanged.
 
-- [x] Port Yimsta NestJS API, Socket.IO gateway and runtime modules.
-- [x] Port config, contracts, PostgreSQL/Drizzle, domain and shared packages.
-- [x] Port Yimsta database migrations 0000–0013.
-- [x] Port worker download, replacement, artwork and GPU coordination code.
-- [x] Port Python audio engine and its test suite.
-- [x] Port backend unit and integration regression tests.
-- [x] Port PostgreSQL bootstrap and backup/restore scripts.
-- [x] Reconcile the active client shell with shared cookie authentication, setup, catalogue, downloader, replacement, lyrics, room REST and Socket.IO contracts.
-- [x] Generate and commit the combined workspace lockfile.
-- [x] Pass full workspace production build and type-check.
-- [x] Pass unit and integration regression tests, including PostgreSQL/Redis-backed checks.
-- [x] Pass Python audio-engine validation.
-- [x] Audit migration, environment and service contracts in the unified architecture.
-- [x] Adapt deployment routing so Yimly, Yimsta and Yimzo hostnames serve their selected experience through one client and shared API/realtime gateway.
+## Delivery rules
 
-**Phase 2 verification:** CI run [#105](https://github.com/azn106/Yimzo/actions/runs/46788805727) passed on 2026-12-02. No merge to `main` has occurred.
+- Work in order, one page or shared subsystem at a time.
+- Migrate each page to the shared API client as that page/subsystem is implemented; do not perform a risky all-at-once rewrite.
+- Use **AUDIT → FIX/IMPLEMENT → TEST → DIFF AUDIT → ACCEPT/MERGE → NEXT**.
+- Compare against the current upstream Downtify baseline (3.16.1 at roadmap approval), not an old screenshot or stale fork.
+- Use TypeScript/TSX for Yimzo client work and preserve existing project conventions.
+- A feature is complete only when its UI, API, permissions, persistence, errors and real behaviour are verified.
+- Do not count preview-only controls, hard-coded examples or disconnected pages as working features.
+- Preserve existing PostgreSQL data, migrations, media, paths, workers, queues, authentication, Docker, lockfile and CI.
+- Do not rename or rewrite shared internal packages solely to remove historical Yimsta naming; preserve the shared backend boundary.
+- No automatic deployment. Merge only after checks and final diff audit pass; the user tests on `main`.
 
-Phase 2 closes the shared backend and transport foundation; it does not claim that the three user-facing applications are visually complete. Remaining management workflows and approved media-layout work are tracked in Phases 4 and 5.
+## Phase 1 — Architecture and foundations
 
-### RM4 — Closed-session reconciliation & host heartbeat lifecycle
+**Status: IN PROGRESS**
 
-- [x] Reconcile `media.track.ready` outbox updates for closed/reaped sessions without reopening rooms or promoting playback, and synchronize client host heartbeat `fenceToken` / session expiry handling (verified via workspace typecheck, `@yimzo/client` build, and Vitest unit suites `rm4-closed-session-reconciliation.spec.ts` and `rm4-host-heartbeat.spec.ts`).
-- [ ] Run `tests/integration/rm4-closed-session-reconciliation.spec.ts` against a live PostgreSQL instance (`TEST_DATABASE_URL`; skipped in environments without PostgreSQL).
+- [x] Complete the initial like-for-like Downtify feature and settings audit and record the gap register.
+- [x] Confirm the two active experiences: Yimzo music platform and Yimsta karaoke.
+- [x] Confirm Yimzo and Yimsta use separate frontend route boundaries over the shared API.
+- [x] Remove the Yimly app identity and old Yimly Library route/page from the active frontend.
+- [x] Route legacy Yimly host and `?app=yimly` links to the Yimzo experience.
+- [x] Preserve the legacy PWA manifest URL as a Yimzo-branded migration manifest.
+- [x] Change first-paint Yimzo branding to the required pink theme.
+- [x] Update setup/deploy configuration so only Yimzo and Yimsta are active app URLs; keep Yimly origin compatibility-only.
+- [x] Update architecture documentation to reflect the two-experience product.
+- [ ] Pass CI for [PR #69](https://github.com/azn106/Yimzo/pull/69).
+- [ ] Complete final diff audit and merge Phase 1 app-boundary changes to `main`.
+- [x] Complete the source-level API-client, DTO and authentication-boundary audit; record findings in [client API boundary audit](architecture/client-api-boundary.md).
+- [x] Add `@yimsta/contracts` as a client workspace dependency and implement base `apiRequest` / `apiJson` helpers with structured `ApiError` handling and unit tests.
+- [x] Reconcile the core catalogue SongDto against CatalogService responses and replace duplicate local catalogue interfaces with shared contract type exports.
+- [x] Verify auth user/session responses and karaoke room state use the existing shared response DTO contracts.
+- [ ] Add and validate shared pipeline response DTOs for download jobs, track jobs, queue summaries and replacement jobs.
+- [x] Verify no stale Yimly UI routes, assets or selectable identities remain; retain only documented compatibility and historical references.
 
-## Phase 3 — Yimly and Yimsta client integration
+**Phase 1 acceptance:** Yimzo and Yimsta load their correct experiences; the old Yimly entry points open Yimzo; Yimsta's karaoke screens remain unchanged; all shared services and existing data remain intact.
 
-### Implemented; browser acceptance still open
+## Phase 2 — Download sources and provider engine
 
-- [x] Integrate the shared React/Vite client shell with separate Yimly, Yimsta and Yimzo experiences.
-- [x] Add experience-specific routing and navigation, including the Yimsta Home and Library routes.
-- [x] Connect integrated client flows to shared cookie authentication and Core API contracts.
-- [x] Integrate the Yimly catalogue browsing and baseline playlist operations.
-- [x] Integrate Yimsta song library selection and queueing into a selected active room.
-- [x] Integrate karaoke host/guest room routes, RoomSession, TV Stage and lyric rendering/reconnect paths.
-- [x] Add album artwork streaming and client rendering.
-- [x] Simplify Yimsta Home to the agreed Start Session focus.
+- [ ] Audit and implement YouTube Music provider parity.
+- [ ] Audit and implement YouTube provider parity.
+- [ ] Implement SoundCloud provider.
+- [ ] Implement Soulseek / slskd provider.
+- [ ] Implement Deemix provider where supported and legally/configurationally available.
+- [ ] Add source enable/disable, ordering, fallback and provider-specific configuration.
+- [ ] Add connection tests, health/status feedback, per-provider failure reasons, retries and timeouts.
+- [ ] Match supported formats, bitrates, quality, overwrite and verification preferences.
+- [ ] Add yt-dlp self-update and repair workflows.
+- [ ] Preserve Yimzo's current BullMQ download pipeline and existing media records.
 
-### Still required for Phase 3 acceptance
+**Phase 2 acceptance:** source selection, fallback and diagnostics behave like Downtify; downloads remain reliable through Yimzo's existing backend.
 
-- [ ] Run browser-level interaction tests against a running API/client stack.
-- [ ] Compare Yimly screens and interactions against the original Yimly experience; fix parity gaps.
-- [ ] Audit desktop and tablet layouts, navigation, library browsing and playback controls.
-- [ ] Audit mobile navigation, library, room joining and guest controller flows.
-- [ ] Audit TV Stage fullscreen, lyrics readability, responsive layout and playback continuity.
-- [ ] Verify end-to-end queue, playback, lyric timing, calibration and reconnect behaviour in a running session.
-- [ ] Set and preserve experience-specific browser tab titles (`"Yimly"`, `"Yimsta"`, `"Yimzo"`) across routes, refreshes and Docker/Caddy deployment, with matching favicons.
-- [ ] Complete the visual/interaction diff audit and record acceptance evidence.
+## Phase 3 — Player and streaming
 
-**Latest client change:** Yimsta Home was reduced to the Start Session-focused screen in commit `aeb50757a6a6b5967a7e971a4beb8d9ab8dfe909`. CI run [#131](https://github.com/azn106/Yimzo/actions/runs/46803624908) is running. The previous full CI run [#130](https://github.com/azn106/Yimzo/actions/runs/46797639053) passed builds, type-checks, regression tests, PostgreSQL/Redis checks, Python audio-engine validation and deployment configuration checks.
+- [ ] Stream external catalogue results without requiring a prior download.
+- [ ] Add stream resolution, caching and preloading parity.
+- [ ] Complete Now Playing, queue, lyrics, details and expanded-player panels.
+- [ ] Add queue persistence, resume, reorder, play-next and collection playback.
+- [ ] Add equalizer, presets, preamp and sleep timer.
+- [ ] Complete keyboard shortcuts, media keys and background playback.
+- [ ] Add device pairing, remote control, playback handoff and cross-device sync.
+- [ ] Integrate original, instrumental and vocal versions into the same player.
+- [ ] Preserve Yimsta karaoke playback and session behaviour.
 
-**Browser test harness:** Playwright smoke coverage is being added to CI for the three hostname-selected experiences, responsive entry screens and Yimsta Start Session interaction. These tests use a mocked Core API and are not a substitute for live-stack tests, visual parity review or TV Stage acceptance. Phase 3 remains open until the browser-level checks above are completed.
+**Phase 3 acceptance:** local and external tracks play consistently with Downtify controls, while Yimzo song versions remain available.
 
-## Phase 4 — Management
+## Phase 4 — Library and media management
 
-- [ ] Integrate download and processing management.
-- [ ] Integrate user and permission management.
-- [ ] Integrate library management and editing workflows, including song deletion.
-- [ ] Implement approved playlist management actions and validate their API contracts.
-- [ ] Validate management actions against API contracts.
+- [ ] Establish one authoritative, data-connected Yimzo Library route.
+- [ ] Complete external-folder indexing, sync, duplicate matching and primary-folder selection.
+- [ ] Connect library filters, sorting, layouts, multi-select and bulk actions.
+- [ ] Complete metadata editing, artwork management and reconciliation.
+- [ ] Add complete-album lookup and missing-track downloads.
+- [ ] Add album and playlist ZIP exports.
+- [ ] Complete trash, restore and safe permanent deletion.
+- [ ] Connect storage usage, largest files and growth forecast.
+- [ ] Complete library upgrade, low-bitrate report and YouTube upgrade workflows.
+- [ ] Add music-video search, download, storage and playback.
+- [ ] Implement library-only mode with server-side enforcement.
+- [ ] Preserve Yimzo instrumental/vocal assets and song-version associations.
 
-## Phase 5 — Media and deployment
+**Phase 4 acceptance:** real library files and database records can be managed safely through the Yimzo UI with Downtify-equivalent workflows.
 
-- [ ] Implement and verify the approved artist-folder media layout under the user library mount.
-- [ ] Validate artwork and lyrics sidecars, including artist artwork and embedded MP3 artwork.
-- [ ] Build unified first-run/update entry point with separate Yimly, Yimsta and Yimzo URLs.
-- [ ] Implement backup/restore and recovery.
-- [ ] Validate Docker Compose, Caddy and all health checks.
+## Phase 5 — Core catalogue pages
 
-## Phase 6 — Release readiness
+- [ ] Home: CSV import, expandable shelves, queue preview and complete shortcuts.
+- [ ] Search: music-video results, external streaming, result counts and show-all.
+- [ ] Discover: full recommendation shelves, recommended songs, artist actions and source badges.
+- [ ] Artists: play all, shuffle, queue all, top songs, profile editing, links and monitoring.
+- [ ] Albums: play all, shuffle, queue, complete-album download, ZIP and metadata editing.
+- [ ] Songs: metadata, lyrics timing/embedding, audio replacement, identification and ReplayGain.
+- [ ] Playlists: monitoring, M3U import/export, collaboration, following, hidden songs and diagnostics.
+- [ ] Preserve Yimzo external catalogue, availability states, favourites and download/add-to-playlist actions.
+- [ ] Verify every page against Downtify's current UI and real API behaviour.
 
-- [ ] Full end-to-end regression suite.
-- [ ] Desktop, mobile and TV Stage visual audit.
-- [ ] Security and secrets audit.
-- [ ] Clean first-run installation test.
-- [ ] In-place update and rollback test.
-- [ ] Final diff audit and release acceptance.
+**Phase 5 acceptance:** all main catalogue pages are fully connected, not visual-only prototypes.
+
+## Phase 6 — Queue and automation
+
+- [ ] Complete active, queued, done, failed, missing and all queue views.
+- [ ] Add provider-by-provider attempt history and failure diagnostics.
+- [ ] Add alternative download URL recovery.
+- [ ] Add download exclusions, focus mode and maintenance priorities.
+- [ ] Add memory-aware scheduling and disk-space protection.
+- [ ] Add queue virtualisation and large-queue performance safeguards.
+- [ ] Complete artist and playlist watches, scheduled checks and wanted releases.
+- [ ] Show watch origin, progress, missing tracks and recovery actions.
+- [ ] Preserve resumable Yimzo collection imports and current worker concurrency safeguards.
+
+**Phase 6 acceptance:** large queues and monitored collections behave reliably with Downtify-equivalent controls and clear recovery paths.
+
+## Phase 7 — Integrations and supporting services
+
+- [ ] Complete podcast search, RSS subscriptions, episode downloads and resume.
+- [ ] Implement saved external album and playlist links.
+- [ ] Audit and implement ListenBrainz and Spotify companion integrations.
+- [ ] Implement AcoustID identification.
+- [ ] Audit and implement Aurral integration.
+- [ ] Implement Subsonic / OpenSubsonic API and app passwords.
+- [ ] Complete Navidrome connection, scanning, playlist and ratings workflows.
+- [ ] Implement Discord, ntfy, Gotify and webhook notifications.
+- [ ] Add scheduled backups, backup listing/download and selective restore using existing backup scripts.
+- [ ] Complete device pairing and account device management.
+- [ ] Expand Doctor diagnostics, repair actions and diagnostic export.
+
+**Phase 7 acceptance:** integrations work end to end, with unavailable provider capabilities documented rather than represented by inactive controls.
+
+## Phase 8 — Statistics, accounts and settings
+
+- [ ] Complete listening/download statistics, charts and year recap.
+- [ ] Add recap sharing and image export.
+- [ ] Complete per-user libraries and download folders.
+- [ ] Complete playlist visibility, sharing, following and collaboration permissions.
+- [ ] Add user-specific hidden songs, albums and artists.
+- [ ] Complete account activity, session management and app-password controls.
+- [ ] Connect every Settings section, setting search, save action and test action.
+- [ ] Verify permissions, persistence, validation and defaults for every setting.
+- [ ] Verify responsive behaviour across desktop, mobile and supported TV/browser environments.
+
+**Phase 8 acceptance:** all Downtify settings and account features have real persistence and correct permission enforcement.
+
+## Phase 9 — Verification, acceptance and merge
+
+- [ ] Run TypeScript typecheck, lint and workspace production builds.
+- [ ] Run unit, integration and PostgreSQL/Redis-backed regression suites.
+- [ ] Run browser tests for every page and major workflow.
+- [ ] Run backend, worker and Python audio-engine validation.
+- [ ] Test large libraries, large queues and external streaming performance.
+- [ ] Complete security, permissions, secrets and API-exposure audit.
+- [ ] Complete desktop, mobile and TV UI comparison against Downtify.
+- [ ] Run final diff audit against Downtify and the existing Yimzo architecture.
+- [ ] Confirm no Yimsta changes, data wipes or media/migration regressions.
+- [ ] Merge accepted work to `main`.
+- [ ] User tests once on `main`; no automatic deployment.
+
+## Current execution status
+
+- Initial Downtify parity audit: complete as a source-level gap register; runtime verification remains part of implementation.
+- Client API boundary: source audit and base typed client are complete; catalogue DTOs are shared; pipeline response DTOs remain open.
+- Phase 1: in progress on [PR #69](https://github.com/azn106/Yimzo/pull/69); CI and final diff audit pending.
+- Existing Library work: [PR #68](https://github.com/azn106/Yimzo/pull/68) remains separate and must receive its own final diff review.
+- No changes from this roadmap work have been merged to `main` or deployed.
+

@@ -1,5 +1,7 @@
 # Yimly client ↔ Yimsta API integration audit
 
+> **Historical document:** this audit describes the former three-experience design. It is superseded by the current two-experience architecture: Yimzo is the music platform and Yimsta remains the separate karaoke experience. The Yimly UI has been removed; the old Yimly hostname is retained only as a compatibility alias to Yimzo.
+
 **Original source audit basis**
 - Yimly-Karaoke `main` at `f299251146d0f0b44bd3ba4ea48835b2bedde79e`
 - Yimsta `main` at `80d5d9706bf0161d03d0af7021dd2315e5561d40`

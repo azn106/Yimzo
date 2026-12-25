@@ -48,7 +48,7 @@ function Test-PublicOrigin {
 function Test-EnvComplete {
     param([string]$Path)
     $env = Get-EnvMap -Path $Path
-    $required = @('POSTGRES_USER','POSTGRES_PASSWORD','POSTGRES_DB','JWT_SECRET','GUEST_JWT_SECRET','YIMLY_URL','YIMSTA_URL','YIMZO_URL')
+    $required = @('POSTGRES_USER','POSTGRES_PASSWORD','POSTGRES_DB','JWT_SECRET','GUEST_JWT_SECRET','YIMSTA_URL','YIMZO_URL')
     foreach ($key in $required) {
         if (-not $env.ContainsKey($key) -or [string]::IsNullOrWhiteSpace($env[$key])) {
             Write-Host "[INFO] .env is missing $key." -ForegroundColor Yellow
@@ -68,20 +68,25 @@ function Test-EnvComplete {
         return $false
     }
 
-    $urls = @($env['YIMLY_URL'], $env['YIMSTA_URL'], $env['YIMZO_URL'])
-    foreach ($url in $urls) {
+    $activeUrls = @($env['YIMSTA_URL'], $env['YIMZO_URL'])
+    foreach ($url in $activeUrls) {
         if (-not (Test-PublicOrigin -Value $url)) {
-            Write-Host '[INFO] One or more public app URLs are not valid HTTPS origins.' -ForegroundColor Yellow
+            Write-Host '[INFO] YIMSTA_URL and YIMZO_URL must be valid HTTPS origins.' -ForegroundColor Yellow
             return $false
         }
     }
-    if (@($urls | Select-Object -Unique).Count -ne 3) {
-        Write-Host '[INFO] Yimly, Yimsta and Yimzo must have three distinct public URLs.' -ForegroundColor Yellow
+    if (@($activeUrls | Select-Object -Unique).Count -ne 2) {
+        Write-Host '[INFO] Yimsta and Yimzo must use two distinct public URLs.' -ForegroundColor Yellow
+        return $false
+    }
+    if ($env.ContainsKey('YIMLY_URL') -and ([string]::IsNullOrWhiteSpace($env['YIMLY_URL']) -or -not (Test-PublicOrigin -Value $env['YIMLY_URL']))) {
+        Write-Host '[INFO] Legacy YIMLY_URL must be a valid HTTPS origin when configured.' -ForegroundColor Yellow
         return $false
     }
 
-    # APP_ORIGIN is optional for additional origins; @yimsta/config automatically
-    # includes YIMLY_URL, YIMSTA_URL and YIMZO_URL when loading configuration.
+    # YIMLY_URL is optional compatibility-only origin data for older bookmarks.
+    # APP_ORIGIN is optional for additional origins; @yimsta/config includes the
+    # active YIMSTA_URL and YIMZO_URL plus the legacy YIMLY_URL when configured.
     return $true
 }
 

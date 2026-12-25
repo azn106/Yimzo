@@ -2,11 +2,12 @@
 
 ## Product shape
 
-Yimzo is one platform with three separate user-facing experiences:
+Yimzo is one platform with two user-facing experiences:
 
-1. **Yimsta — Karaoke** — Yimly's existing karaoke workflow and visual experience.
-2. **Yimly — Jukebox** — Yimly's existing music browsing and playback workflow.
-3. **Yimzo — Management** — administration of users, downloads, pipelines, library content and settings.
+1. **Yimzo — Music Platform** — the Downtify-style music discovery, playback, library, downloads, settings and audio-processing experience.
+2. **Yimsta — Karaoke** — the separate karaoke, lyrics and singing-room experience.
+
+The former Yimly hostname is a compatibility alias for Yimzo, not a third UI or a separate application.
 
 They share one identity system, catalogue, PostgreSQL database and media library. They are not separate products with separate databases.
 
@@ -14,7 +15,7 @@ They share one identity system, catalogue, PostgreSQL database and media library
 
 | Service | Responsibility |
 |---|---|
-| Client | React/Vite application hosting Karaoke, Jukebox and Management experiences |
+| Client | React/Vite application hosting the Yimzo music platform and Yimsta karaoke experiences |
 | API | NestJS HTTP API and application boundary |
 | Realtime | Socket.IO gateway for room state, playback and guest/host events |
 | Worker | BullMQ background jobs |
@@ -46,7 +47,7 @@ Safe staging, atomic replacement, version history, path traversal protection and
 - Mobile guests do not independently become playback authorities.
 - Room state and playback events must be recoverable after reconnects.
 - Lyrics use one shared playback/synchronisation engine for LRC and eLRC. Visual styles are separate built-in renderers layered over that engine.
-- Style 1 preserves the current Yimly lyrics presentation and is the default. Additional fixed, professionally designed styles can be added in later releases.
+- Style 1 preserves the current Yimsta lyrics presentation and is the default. Additional fixed, professionally designed styles can be added in later releases.
 - Users select an available built-in style; they do not freely rearrange or redesign its layout, animation, positioning or rendering behaviour.
 - Shared appearance settings apply across styles: one font-family setting and one font-size setting, plus configurable highlighted and unhighlighted lyric colours. The same font size must apply to both highlighted and unhighlighted text; highlighting must not independently resize text.
 - Optional supported appearance controls may include outline, shadow and lyric-panel/background opacity. A style may define how these settings are rendered, but unsupported controls should be clearly disabled or omitted rather than silently ignored.
@@ -57,9 +58,8 @@ Safe staging, atomic replacement, version history, path traversal protection and
 
 Each experience has its own settings interface and domain-specific controls:
 
-- **Yimly Settings:** jukebox playback and queue behaviour, background music, display/theme and audio defaults.
+- **Yimzo Settings:** music providers and source priorities, discovery, playback and queue behaviour, library/media storage, metadata, downloads, audio separation, users and permissions, health/diagnostics, backups/updates and deployment configuration.
 - **Yimsta Settings:** lyric style and appearance, LRC/eLRC preferences, lyric calibration/synchronisation, TV Stage, session/guest controls and karaoke playback/audio.
-- **Yimzo Management Settings:** users and permissions, library/media storage, download and processing configuration, health/diagnostics, backups/updates and the three app URLs/deployment configuration.
 
 Shared platform settings are owned centrally by Yimzo Core and exposed through the shared API. These include authentication/security, shared users and permissions, media-library configuration, server/API configuration and global branding/platform preferences. Each app presents the relevant settings in its own UI; there are no separate settings databases. The API owns persistence, validation, authorisation and defaults.
 
@@ -74,7 +74,7 @@ Shared platform settings are owned centrally by Yimzo Core and exposed through t
 
 ## Network routing
 
-Caddy must route the client application and API/realtime endpoints intentionally. Karaoke, Jukebox and Management are experiences in the same client application, not separate backends. Health checks must cover every required runtime service. No container should be built and started without being included in routing, orchestration or an explicitly documented internal-only role.
+Caddy must route the client application and API/realtime endpoints intentionally. Yimzo Music Platform and Yimsta Karaoke are experiences in the same client application, not separate backends. Health checks must cover every required runtime service. No container should be built and started without being included in routing, orchestration or an explicitly documented internal-only role.
 
 ## Installation and updates
 
@@ -93,6 +93,6 @@ Caddy must route the client application and API/realtime endpoints intentionally
 - Type checking and production builds for all applications.
 - API/worker integration tests against PostgreSQL and Redis.
 - Audio-engine process/cancellation tests.
-- Frontend regression tests for the preserved Yimly workflows and every supported lyrics renderer.
+- Frontend regression tests for the Yimzo music platform, preserved Yimsta karaoke workflows and every supported lyrics renderer.
 - Migration, Docker Compose and installation/update validation.
 - Diff audit and explicit acceptance before merge.

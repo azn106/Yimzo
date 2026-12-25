@@ -1,22 +1,23 @@
 # Yimzo
 
-Yimzo is the shared platform for three separate user-facing experiences:
+Yimzo is the shared platform for two user-facing experiences:
 
-- **Yimly** — Jukebox
-- **Yimsta** — Karaoke
-- **Yimzo** — Management
+- **Yimzo** — music discovery, playback, library management, downloads and audio processing, built toward full Downtify feature parity.
+- **Yimsta** — the separate karaoke and singing-room experience.
 
-All three browser experiences use one shared Yimzo Core API, Socket.IO gateway, PostgreSQL/Drizzle database, Redis coordination, BullMQ workers and Python audio engine. Browser clients never connect directly to PostgreSQL, Redis or the host filesystem.
+The former Yimly hostname is retained only as a compatibility origin and now opens the Yimzo experience; there is no separate Yimly UI.
+
+Both browser experiences use one shared Yimzo Core API, Socket.IO gateway, PostgreSQL/Drizzle database, Redis coordination, BullMQ workers and Python audio engine. Browser clients never connect directly to PostgreSQL, Redis or the host filesystem.
 
 ## First deployment (Windows / Docker Desktop)
 
 1. Clone the private Yimzo repository.
 2. Open the cloned repository folder and double-click **Yimzo.bat**. This is the only user-facing launcher.
-3. On first run, the launcher calls `setup-yimzo.ps1` when `.env` is missing or incomplete. Enter a separate public URL for Yimly, Yimsta and Yimzo when prompted.
+3. On first run, the launcher calls `setup-yimzo.ps1` when `.env` is missing or incomplete. Enter the public URLs for Yimzo and Yimsta when prompted. The legacy YIMLY_URL is retained automatically for compatibility and is not a separate app.
 4. The deployment controller validates configuration, builds images, starts services and waits for health checks.
-5. Open the Management app and complete first-run setup. The initial media library defaults to `/media`.
+5. Open Yimzo and complete first-run setup. The initial media library defaults to `/media`.
 
-Public URLs identify the three app experiences. They do not create three APIs or three separate web containers: all three hostnames route to the same shared client and Core API/Socket.IO services.
+The Yimzo and Yimsta URLs identify the two active app experiences. The legacy Yimly origin also routes to the Yimzo UI for compatibility. These hostnames do not create separate APIs or web containers: they route to the same shared client and Core API/Socket.IO services.
 
 ## Launcher workflow
 
