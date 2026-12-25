@@ -52,7 +52,7 @@ The former Yimly UI is removed. The old Yimly hostname and `YIMLY_URL` remain co
 
 ## Phase 2 — Download sources and provider engine
 
-**Status: IN PROGRESS — provider configuration contract foundation.**
+**Status: IN PROGRESS — typed contract, validated persistence, authenticated settings API/UI, and worker source-priority integration are implemented; provider adapters and end-to-end diagnostics remain.**
 
 - [ ] Audit and implement YouTube Music provider parity.
 - [ ] Audit and implement YouTube provider parity.
