@@ -22,14 +22,14 @@ The client package now declares `@yimsta/contracts` as a workspace dependency. C
 
 The local duplicate catalogue interfaces have now been replaced with type re-exports from `@yimsta/contracts`. The shared `SongDtoSchema` was tightened to match `CatalogService.toSongDto()`, which always returns a numeric library ID, vocal availability, a known separation status, nullable separation error/timestamps and an attempts count.
 
-The API service implementation was checked before tightening those fields. This avoids making the client stricter than the real response. Auth and room response DTOs have been checked against their controllers and domain return types. Pipeline response DTO coverage remains incomplete.
+The API service implementation was checked before tightening those fields. This avoids making the client stricter than the real response. Auth and room response DTOs have been checked against their controllers and domain return types. Pipeline response DTO schemas are now implemented and have unit fixtures; CI and final diff review are pending.
 
 ### 3. Response-contract coverage is uneven
 
 - Authentication responses already have shared `UserSummary` and `UserSessionDto` contracts. The auth service returns `UserSummary`; the sessions controller maps its records to the `UserSessionDto` shape.
 - Karaoke room state already has shared `SessionStateDto`, `QueueItemDto` and playback pulse contracts. `SessionCoordinator` returns the shared `SessionStateDto` type.
 - Catalogue `SongDto` now uses the shared type in the API and frontend. The client no longer keeps a second local interface; the shared schema now requires the fields that `CatalogService.toSongDto()` always supplies.
-- Pipeline request schemas and status unions exist, but full response DTO schemas for download jobs, per-track jobs, queue summaries and replacement jobs are not yet centralised. The client still defines some of these response shapes locally.
+- Pipeline response schemas now cover resolver collection pages, download job/list/track records, queue items and state, missing tracks, retry/cancel actions, replacement jobs and separation responses. They are based on controller responses and repository record mappings; client pages still have local view models that will be migrated during their page phases.
 
 ### 4. Request helpers are duplicated by page
 
@@ -67,7 +67,7 @@ The client workspace now depends on `@yimsta/contracts`, and unit tests exercise
 2. Extend the base request layer only when real endpoint requirements demand it; it already provides raw `Response`, JSON parsing, structured `ApiError`, cookie credentials, caller headers and `AbortSignal` support.
 3. Use shared contract types and Zod response schemas where they accurately describe the API. Resolve nullability and status mismatches before migrating each endpoint.
 4. Keep download/import, streaming/media, guest-room and realtime operations on specialised paths where their semantics require it.
-5. Migrate one page/subsystem at a time, with contract tests and regression tests; do not perform a risky global search-and-replace.
+5. Migrate each page/subsystem to these contracts one at a time, with contract tests and regression tests; do not perform a risky global search-and-replace.
 
 ## Acceptance checks
 
