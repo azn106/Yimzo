@@ -6,7 +6,7 @@
 
 # Public HTTPS terminates at Cloudflare Tunnel / the upstream edge.
 # All three app hostnames share this browser client; the client selects the
-# Yimly, Yimsta or Yimzo experience from the public app URL configuration.
+# Yimzo or Yimsta experience from the public app URL configuration; legacy Yimly hosts resolve to Yimzo.
 :80 {
     encode gzip zstd
 
