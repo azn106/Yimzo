@@ -132,7 +132,7 @@
       (function() {
         window.__yim_app_started = false;
         window.onerror = function(msg, url, line, col, error) {
-          if (window.__yimly_started) return;
+          if (window.__yim_app_started) return;
           var root = document.getElementById('root');
           if (root && !root.hasChildNodes()) {
             var cfg = window.__yim_app_config || { name: 'Yimzo', theme: '#F472B6', themeSoft: 'rgba(244,114,182,0.14)', appIcon: '/yimzo-icon-192.png' };
