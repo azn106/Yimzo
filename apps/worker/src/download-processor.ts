@@ -55,6 +55,49 @@ import { validateArtworkImageBuffer } from './safe-artwork-fetch.js';
 import { SongArtworkResolver, type ResolvedSongArtwork } from './song-artwork-resolver.js';
 import { AudioEngineClient, CancellationNotConfirmedError } from './audio-engine-client.js';
 
+export interface ExplicitDownloadSource {
+  provider: 'youtube_music' | 'youtube' | 'soundcloud' | 'soulseek' | 'deemix' | null;
+  url: string | null;
+}
+
+/**
+ * Resolve a persisted provider identity without ever treating one provider's
+ * URL as another provider's input. Only the established YouTube executors are
+ * currently runnable; other explicit providers fail closed until adapters land.
+ */
+export function resolveExplicitDownloadSource(track: Pick<DownloadTrackJobRecord, 'sourceUrl' | 'sourceProvider' | 'youtubeUrl'>): ExplicitDownloadSource {
+  const hasSourceUrl = Boolean(track.sourceUrl?.trim());
+  const hasSourceProvider = Boolean(track.sourceProvider);
+  if (hasSourceUrl !== hasSourceProvider) {
+    throw new Error('Persisted download source URL and provider must be supplied together');
+  }
+
+  if (!hasSourceUrl || !track.sourceProvider) {
+    return { provider: null, url: track.youtubeUrl ?? null };
+  }
+
+  const validation = validateDownloadSourceUrl(track.sourceProvider, track.sourceUrl!);
+  if (!validation.valid || !validation.canonicalUrl) {
+    throw new Error(validation.error ?? 'Persisted provider source URL is invalid');
+  }
+
+  if (track.sourceProvider === 'soundcloud') {
+    throw new Error('SoundCloud downloads are not available yet: the provider-specific worker adapter is not implemented');
+  }
+  if (track.sourceProvider === 'soulseek' || track.sourceProvider === 'deemix') {
+    throw new Error(`${track.sourceProvider} downloads are not available yet: the provider-specific worker adapter is not implemented`);
+  }
+
+  if (track.youtubeUrl) {
+    const legacyValidation = validateAndCanonicalizeYouTubeUrl(track.youtubeUrl, { allowPlaylist: false });
+    if (!legacyValidation.valid || legacyValidation.canonicalUrl !== validation.canonicalUrl) {
+      throw new Error('Conflicting YouTube source URLs were persisted for this download');
+    }
+  }
+
+  return { provider: track.sourceProvider, url: validation.canonicalUrl };
+}
+
 export function getImplementedDownloadSourceOrder(
   settings: DownloadSourcesSettings,
 ): Array<'youtube_music' | 'youtube'> {
@@ -1857,9 +1900,13 @@ export class TrackPipelineProcessor {
         return null;
       };
 
-      const hasExplicitYoutubeUrl = Boolean(track.youtubeUrl);
-      let effectiveYoutubeUrl = track.youtubeUrl ?? null;
-      let matchedSource: 'youtube_music' | 'youtube' | null = null;
+      const explicitSource = resolveExplicitDownloadSource(track);
+      const hasExplicitYoutubeUrl = Boolean(track.youtubeUrl || explicitSource.url);
+      let effectiveYoutubeUrl = explicitSource.url;
+      let matchedSource: 'youtube_music' | 'youtube' | null =
+        explicitSource.provider === 'youtube_music' || explicitSource.provider === 'youtube'
+          ? explicitSource.provider
+          : null;
       if (!effectiveYoutubeUrl) {
         if (enabledSources.length === 0) {
           throw new Error('No enabled, implemented download sources are configured');
