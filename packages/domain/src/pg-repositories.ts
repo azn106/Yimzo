@@ -3335,8 +3335,8 @@ export class PgPipelineRepository implements PipelineRepositoryPort {
       for (const t of params.tracks) {
         await client.query(
           `INSERT INTO download_track_jobs
-            (id, download_job_id, title, artist, album, duration, spotify_url, youtube_url, artwork_url, source_url, output_path, progress, metadata, status, session_id, queue_item_id, position, aggregate_version)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
+            (id, download_job_id, title, artist, album, duration, spotify_url, youtube_url, artwork_url, source_url, source_provider, output_path, progress, metadata, status, session_id, queue_item_id, position, aggregate_version)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
           [
             t.id,
             t.downloadJobId,
@@ -3348,6 +3348,7 @@ export class PgPipelineRepository implements PipelineRepositoryPort {
             t.youtubeUrl,
             t.artworkUrl,
             t.sourceUrl ?? null,
+            t.sourceProvider ?? null,
             t.outputPath ?? null,
             t.progress ?? 0,
             t.metadata ? JSON.stringify(t.metadata) : null,
@@ -4323,6 +4324,7 @@ export class PgPipelineRepository implements PipelineRepositoryPort {
       youtubeUrl: r.youtube_url,
       artworkUrl: r.artwork_url,
       sourceUrl: r.source_url ?? null,
+      sourceProvider: r.source_provider ?? null,
       outputPath: r.output_path ?? null,
       progress: Number(r.progress ?? 0),
       metadata:
