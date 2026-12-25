@@ -10,6 +10,7 @@ import {
   getEnabledDownloadSourceIds,
   MediaTrackReadyPayload,
   OUTBOX_REDIS_CHANNEL,
+  type DownloadSourcesSettings,
   type SongSeparationUpdatedPayload,
 } from '@yimsta/contracts';
 import {
@@ -55,7 +56,7 @@ import { SongArtworkResolver, type ResolvedSongArtwork } from './song-artwork-re
 import { AudioEngineClient, CancellationNotConfirmedError } from './audio-engine-client.js';
 
 export function getImplementedDownloadSourceOrder(
-  settings: import('@yimsta/contracts').DownloadSourcesSettings,
+  settings: DownloadSourcesSettings,
 ): Array<'youtube_music' | 'youtube'> {
   const implementedSources = ['youtube_music', 'youtube'] as const;
   return getEnabledDownloadSourceIds(settings, implementedSources).filter(
