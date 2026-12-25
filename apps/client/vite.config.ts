@@ -32,7 +32,7 @@ function fixSafari12LegacyDetector(): any {
 const DEFAULT_ALLOWED_HOSTS = [
   'localhost',
   '127.0.0.1',
-  'yimly.robinhort.link',
+  'yimly.robinhort.link', // legacy hostname resolves to the Yimzo experience
   'yimsta.robinhort.link',
   'yimzo.robinhort.link',
 ] as const;
