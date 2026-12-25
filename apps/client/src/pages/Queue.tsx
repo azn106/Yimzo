@@ -1,4 +1,19 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { apiJson } from '../lib/api-client.js';
+import {
+  ClearDownloadHistoryResponseSchema,
+  ClearQueueResponseSchema,
+  DownloadQueueItemDtoSchema,
+  DownloadQueueStateDtoSchema,
+  MissingDownloadTracksResponseSchema,
+  PauseDownloadQueueResponseSchema,
+  QueueActionResponseSchema,
+  ResumeDownloadQueueResponseSchema,
+  RetryDownloadJobResponseSchema,
+  type DownloadQueueItemDto,
+  type DownloadQueueStateDto,
+  type MissingDownloadTrackDto,
+} from '@yimsta/contracts';
 import { useNavigate, useOutletContext, useParams } from 'react-router-dom';
 import {
   AlertCircle, CheckCircle2, Clock3, Download, ListMusic, Pause,
@@ -6,41 +21,10 @@ import {
 } from 'lucide-react';
 
 type QueueTab = 'active' | 'queued' | 'done' | 'failed' | 'missing' | 'all';
-type QueueStatus = 'queued' | 'downloading' | 'done' | 'error';
-
-interface QueueItem {
-  song: {
-    song_id: string | number;
-    title?: string;
-    artist?: string;
-    album?: string;
-    duration?: number;
-    artwork?: string;
-    url?: string;
-  };
-  status: QueueStatus;
-  progress?: number;
-  filename?: string;
-  message?: string;
-  provider?: string;
-  track_job_id?: string;
-  download_job_id?: string;
-}
-
-interface MissingItem {
-  jobId: string;
-  trackId: string;
-  title: string;
-  artist: string;
-  status: string;
-  error?: string | null;
-}
-
-interface QueueState {
-  paused: boolean;
-  counts?: Record<string, number>;
-  bullmq?: Record<string, number> | null;
-}
+type QueueStatus = DownloadQueueItemDto['status'];
+type QueueItem = DownloadQueueItemDto;
+type MissingItem = MissingDownloadTrackDto;
+type QueueState = DownloadQueueStateDto;
 
 const tabs: Array<{ id: QueueTab; label: string }> = [
   { id: 'active', label: 'In progress' },
@@ -51,15 +35,12 @@ const tabs: Array<{ id: QueueTab; label: string }> = [
   { id: 'all', label: 'All' },
 ];
 
-async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(url, {
-    credentials: 'include',
-    headers: { Accept: 'application/json', ...(init?.body ? { 'Content-Type': 'application/json' } : {}), ...init?.headers },
-    ...init,
-  });
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(payload?.message || payload?.error || `Request failed (HTTP ${response.status})`);
-  return payload as T;
+async function requestJson<T>(
+  url: string,
+  init?: RequestInit,
+  schema?: { parse(value: unknown): T },
+): Promise<T> {
+  return apiJson<T>(url, init, schema);
 }
 
 function durationLabel(value?: number) {
@@ -89,7 +70,11 @@ export default function QueuePage() {
   const requested = tabs.find(item => item.id === params.tab)?.id || 'active';
   const [tab, setTab] = useState<QueueTab>(requested);
   const [queue, setQueue] = useState<QueueItem[]>([]);
-  const [queueState, setQueueState] = useState<QueueState>({ paused: false });
+  const [queueState, setQueueState] = useState<QueueState>({
+    paused: false,
+    counts: { queued: 0, downloading: 0, processing: 0, failed: 0, cancelled: 0, ready: 0 },
+    bullmq: null,
+  });
   const [missing, setMissing] = useState<MissingItem[]>([]);
   const [missingLoaded, setMissingLoaded] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -102,12 +87,12 @@ export default function QueuePage() {
 
   const load = useCallback(async (signal?: AbortSignal) => {
     const [queueResult, stateResult] = await Promise.allSettled([
-      requestJson<QueueItem[]>('/api/queue', { signal }),
-      requestJson<QueueState>('/api/queue/state', { signal }),
+      requestJson<QueueItem[]>('/api/queue', { signal }, DownloadQueueItemDtoSchema.array()),
+      requestJson<QueueState>('/api/queue/state', { signal }, DownloadQueueStateDtoSchema),
     ]);
     if (signal?.aborted) return;
-    if (queueResult.status === 'fulfilled') setQueue(Array.isArray(queueResult.value) ? queueResult.value : []);
-    if (stateResult.status === 'fulfilled') setQueueState(stateResult.value || { paused: false });
+    if (queueResult.status === 'fulfilled') setQueue(queueResult.value);
+    if (stateResult.status === 'fulfilled') setQueueState(stateResult.value);
     const failures = [queueResult, stateResult].filter(result => result.status === 'rejected');
     if (failures.length === 2) throw (failures[0] as PromiseRejectedResult).reason;
     setError(failures.length ? 'Some download status information could not be loaded.' : '');
@@ -115,8 +100,8 @@ export default function QueuePage() {
 
   const loadMissing = useCallback(async () => {
     try {
-      const payload = await requestJson<{ items?: MissingItem[] }>('/api/downloader/queue/missing');
-      setMissing(Array.isArray(payload.items) ? payload.items : []);
+      const payload = await requestJson('/api/downloader/queue/missing', undefined, MissingDownloadTracksResponseSchema);
+      setMissing(payload.items);
       setMissingLoaded(true);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Missing downloads could not be loaded.');
@@ -190,42 +175,44 @@ export default function QueuePage() {
   };
 
   const toggleQueue = () => perform('queue-toggle', () =>
-    requestJson(queueState.paused ? '/api/queue/resume' : '/api/queue/pause', { method: 'POST', body: '{}' }),
+    queueState.paused
+      ? requestJson('/api/queue/resume', { method: 'POST', body: '{}' }, ResumeDownloadQueueResponseSchema)
+      : requestJson('/api/queue/pause', { method: 'POST', body: '{}' }, PauseDownloadQueueResponseSchema),
   );
 
   const retryFailed = () => {
     const jobIds = [...new Set(queue.filter(item => item.status === 'error' && item.download_job_id).map(item => item.download_job_id as string))];
     return perform('retry-all', async () => {
       for (const jobId of jobIds) {
-        await requestJson(`/api/downloader/jobs/${encodeURIComponent(jobId)}/retry`, { method: 'POST', body: '{}' });
+        await requestJson(`/api/downloader/jobs/${encodeURIComponent(jobId)}/retry`, { method: 'POST', body: '{}' }, RetryDownloadJobResponseSchema);
       }
     });
   };
 
   const clearCompleted = () => {
     if (!window.confirm('Clear finished download history (completed, failed and cancelled)?')) return;
-    void perform('clear-completed', () => requestJson('/api/queue/completed', { method: 'DELETE' }));
+    void perform('clear-completed', () => requestJson('/api/queue/completed', { method: 'DELETE' }, ClearDownloadHistoryResponseSchema));
   };
 
   const cancelActive = () => {
     if (!window.confirm('Cancel all active and queued downloads?')) return;
-    void perform('cancel-all', () => requestJson('/api/queue', { method: 'DELETE' }));
+    void perform('cancel-all', () => requestJson('/api/queue', { method: 'DELETE' }, ClearQueueResponseSchema));
   };
 
   const removeItem = (item: QueueItem) => {
     const id = String(item.song.song_id);
-    void perform(`remove-${id}`, () => requestJson(`/api/queue/item?song_id=${encodeURIComponent(id)}`, { method: 'DELETE' }));
+    void perform(`remove-${id}`, () => requestJson(`/api/queue/item?song_id=${encodeURIComponent(id)}`, { method: 'DELETE' }, QueueActionResponseSchema));
   };
 
   const retryItem = (item: QueueItem) => {
     if (!item.track_job_id) return;
     void perform(`retry-${item.track_job_id}`, () =>
-      requestJson(`/api/downloader/tracks/${encodeURIComponent(item.track_job_id as string)}/retry`, { method: 'POST', body: '{}' }),
+      requestJson(`/api/downloader/tracks/${encodeURIComponent(item.track_job_id as string)}/retry`, { method: 'POST', body: '{}' }, RetryDownloadJobResponseSchema),
     );
   };
 
   const retryMissing = (item: MissingItem) => perform(`retry-${item.trackId}`, () =>
-    requestJson(`/api/downloader/tracks/${encodeURIComponent(item.trackId)}/retry`, { method: 'POST', body: '{}' }),
+    requestJson(`/api/downloader/tracks/${encodeURIComponent(item.trackId)}/retry`, { method: 'POST', body: '{}' }, RetryDownloadJobResponseSchema),
   );
 
   const title = tab === 'active' ? 'In progress' : tabs.find(item => item.id === tab)?.label || 'Downloads';
