@@ -1,10 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
 
-type Experience = 'yimly' | 'yimsta' | 'yimzo';
+type Experience = 'yimsta' | 'yimzo';
 
 async function mockCore(page: Page, experience: Experience) {
   const appUrls = {
-    yimly: experience === 'yimly' ? 'http://127.0.0.1:4173' : 'https://yimly.example.invalid',
     yimsta: experience === 'yimsta' ? 'http://127.0.0.1:4173' : 'https://yimsta.example.invalid',
     yimzo: experience === 'yimzo' ? 'http://127.0.0.1:4173' : 'https://yimzo.example.invalid',
   };
@@ -83,7 +82,6 @@ const experienceCases: Array<{
   landmark: RegExp;
   mobileLandmark: RegExp;
 }> = [
-  { experience: 'yimly', brand: 'Yimly', landmark: /Trending Tracks/, mobileLandmark: /Trending Tracks/ },
   { experience: 'yimsta', brand: 'Yimsta', landmark: /Start Session/, mobileLandmark: /Start Session/ },
   { experience: 'yimzo', brand: 'Yimzo', landmark: /Your music, all in one place./, mobileLandmark: /Home/ },
 ];
@@ -104,6 +102,13 @@ for (const item of experienceCases) {
     await expect(page.getByText(item.mobileLandmark).filter({ visible: true }).first()).toBeVisible();
   });
 }
+
+test('legacy Yimly app selection now opens the Yimzo experience', async ({ page }) => {
+  await mockCore(page, 'yimzo');
+  await page.goto('/?app=yimly');
+  await expect(page.getByText('Yimzo', { exact: true }).first()).toBeVisible();
+  await expect(page.getByText(/Your music, all in one place\./).first()).toBeVisible();
+});
 
 test('Yimsta Start Session sends a create-session request', async ({ page }) => {
   await mockCore(page, 'yimsta');
