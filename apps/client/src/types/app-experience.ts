@@ -1,1 +1,1 @@
-export type AppExperience = 'yimly' | 'yimsta' | 'yimzo';
+export type AppExperience = 'yimsta' | 'yimzo';

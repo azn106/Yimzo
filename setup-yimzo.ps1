@@ -82,15 +82,21 @@ function Get-PublicUrlSetting {
     return (Normalize-And-Validate-PublicUrl -InputUrl $Fallback -Label $Label)
 }
 
-# Reuse valid saved URLs. Only prompt for a URL that is missing or invalid.
-$yimlyRaw = Get-PublicUrlSetting -Key 'YIMLY_URL' -Label 'Yimly Jukebox' -Fallback 'yimly.robinhort.link'
+# Configure the two active app URLs. YIMLY_URL is retained as a legacy origin
+# for existing bookmarks and CORS compatibility; it no longer selects a UI.
+$yimlyRaw = $existingMap['YIMLY_URL']
+if ([string]::IsNullOrWhiteSpace($yimlyRaw)) { $yimlyRaw = 'yimly.robinhort.link' }
+try {
+    $yimly = Normalize-And-Validate-PublicUrl $yimlyRaw 'Legacy Yimly origin'
+} catch {
+    $yimly = Normalize-And-Validate-PublicUrl 'yimly.robinhort.link' 'Legacy Yimly origin'
+}
 $yimstaRaw = Get-PublicUrlSetting -Key 'YIMSTA_URL' -Label 'Yimsta Karaoke' -Fallback 'yimsta.robinhort.link'
-$yimzoRaw = Get-PublicUrlSetting -Key 'YIMZO_URL' -Label 'Yimzo Management' -Fallback 'yimzo.robinhort.link'
+$yimzoRaw = Get-PublicUrlSetting -Key 'YIMZO_URL' -Label 'Yimzo Music Platform' -Fallback 'yimzo.robinhort.link'
 
-$yimly = Normalize-And-Validate-PublicUrl $yimlyRaw 'Yimly'
 $yimsta = Normalize-And-Validate-PublicUrl $yimstaRaw 'Yimsta'
 $yimzo = Normalize-And-Validate-PublicUrl $yimzoRaw 'Yimzo'
-if (@(@($yimly,$yimsta,$yimzo) | Select-Object -Unique).Count -ne 3) { throw 'Yimly, Yimsta and Yimzo must use three distinct public URLs.' }
+if ($yimsta -eq $yimzo) { throw 'Yimsta and Yimzo must use distinct public URLs.' }
 
 $map = Read-EnvMap -Content $content
 $placeholderPattern = '(?i)replace-|changeme|your[-_ ]?(secret|password)|placeholder'
@@ -111,7 +117,7 @@ $content = Set-EnvValue $content 'YIMLY_URL' $yimly
 $content = Set-EnvValue $content 'YIMSTA_URL' $yimsta
 $content = Set-EnvValue $content 'YIMZO_URL' $yimzo
 # APP_ORIGIN remains an optional list of additional allowed origins. The API
-# automatically includes YIMLY_URL, YIMZO_URL and YIMSTA_URL from this .env file.
+# includes the two active app origins and the legacy YIMLY_URL origin from this .env file.
 
 # Ensure the file ends with a newline and write atomically to avoid partial .env files.
 $content = $content.TrimEnd() + "`n"
@@ -122,7 +128,7 @@ Move-Item -LiteralPath $tempPath -Destination $envPath -Force
 
 Write-Host ''
 Write-Host '[OK] .env created/repaired. Existing custom settings and valid secrets were preserved.' -ForegroundColor Green
-Write-Host "  Yimly:  $yimly"
-Write-Host "  Yimsta: $yimsta"
 Write-Host "  Yimzo:  $yimzo"
+Write-Host "  Yimsta: $yimsta"
+Write-Host "  Legacy Yimly origin (compatibility only): $yimly"
 exit 0

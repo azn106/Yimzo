@@ -10,14 +10,30 @@ test('Yimzo Downloads manager renders live queue, filters failed tracks and paus
     else if (pathname === '/api/auth/me') payload = { user: { id: 1, username: 'admin', role: 'admin' } };
     else if (pathname === '/api/health') payload = { ok: true };
     else if (pathname === '/api/queue') payload = [
-      { song: { song_id: 'active-1', title: 'Midnight City', artist: 'M83', album: 'Hurry Up, We’re Dreaming', duration: 244 }, status: 'downloading', progress: 62, track_job_id: 'track-active' },
-      { song: { song_id: 'queued-1', title: 'Wait', artist: 'M83', album: 'Hurry Up, We’re Dreaming', duration: 307 }, status: 'queued', track_job_id: 'track-queued' },
-      { song: { song_id: 'failed-1', title: 'Outro', artist: 'M83', album: 'Hurry Up, We’re Dreaming', duration: 243 }, status: 'error', message: 'No usable source found', track_job_id: 'track-failed', download_job_id: 'job-failed' },
+      { song: { song_id: 'active-1', url: '', artwork: '', title: 'Midnight City', artist: 'M83', album: 'Hurry Up, We’re Dreaming', duration: 244 }, status: 'downloading', progress: 62, message: '', track_job_id: 'track-active', download_job_id: 'job-active' },
+      { song: { song_id: 'queued-1', url: '', artwork: '', title: 'Wait', artist: 'M83', album: 'Hurry Up, We’re Dreaming', duration: 307 }, status: 'queued', progress: 0, message: '', track_job_id: 'track-queued', download_job_id: 'job-queued' },
+      { song: { song_id: 'failed-1', url: '', artwork: '', title: 'Outro', artist: 'M83', album: 'Hurry Up, We’re Dreaming', duration: 243 }, status: 'error', progress: 0, message: 'No usable source found', track_job_id: 'track-failed', download_job_id: 'job-failed' },
     ];
-    else if (pathname === '/api/queue/state') payload = { paused, counts: { queued: 1, downloading: 1, failed: 1 }, bullmq: { waiting: 1, active: 1 } };
+    else if (pathname === '/api/queue/state') payload = { paused, counts: { queued: 1, downloading: 1, processing: 0, failed: 1, cancelled: 0, ready: 0 }, bullmq: { waiting: 1, active: 1 } };
     else if (pathname === '/api/downloader/queue/missing') payload = { items: [] };
     else if (pathname === '/api/queue/pause') { paused = true; payload = { ok: true, paused: true }; }
     else if (pathname === '/api/queue/resume') { paused = false; payload = { ok: true, paused: false }; }
+    else if (pathname.startsWith('/api/downloader/tracks/') && pathname.endsWith('/retry')) payload = {
+      ok: true,
+      job: {
+        id: 'job-failed', userId: 1, libraryId: 1, sourceUrlOrQuery: 'M83',
+        status: 'queued', totalTracks: 1, completedTracks: 0, failedTracks: 0,
+        error: null, createdAt: '2026-12-25T00:00:00.000Z', updatedAt: '2026-12-25T00:00:00.000Z',
+      },
+      retriedCount: 1,
+      retriedTracks: [{
+        id: 'track-failed', downloadJobId: 'job-failed', title: 'Outro', artist: 'M83',
+        album: 'Hurry Up, We’re Dreaming', duration: 243, spotifyUrl: null, youtubeUrl: null,
+        artworkUrl: null, status: 'queued', songId: null, sessionId: null, queueItemId: null,
+        error: null, aggregateVersion: 1,
+        createdAt: '2026-12-25T00:00:00.000Z', updatedAt: '2026-12-25T00:00:00.000Z',
+      }],
+    };
     else if (pathname.startsWith('/api/downloader/')) payload = { ok: true };
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(payload) });
   });

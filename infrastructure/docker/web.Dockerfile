@@ -12,7 +12,7 @@ COPY packages/ packages/
 RUN pnpm install --filter @yimzo/client --frozen-lockfile
 
 COPY apps/client/ apps/client/
-RUN pnpm --filter @yimzo/client build
+RUN pnpm --filter @yimzo/client... build
 
 FROM nginx:stable-alpine AS runner
 COPY infrastructure/nginx/default.conf /etc/nginx/conf.d/default.conf

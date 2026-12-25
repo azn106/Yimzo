@@ -18,9 +18,6 @@ import {
   Smartphone,
 } from 'lucide-react';
 import { clearAuthToken } from '../lib/auth';
-import NowPlayingOverlay from './NowPlayingOverlay';
-import NowPlayingPanel from './NowPlayingPanel';
-import { usePlayback } from '../context/PlaybackContext';
 import { detectDeviceType, type DeviceType } from '../lib/deviceDetection';
 import type { AppExperience } from '../types/app-experience';
 import { APP_IDENTITIES, buildLoginRedirectUrl } from '../lib/app-identity';
@@ -32,8 +29,6 @@ interface BeforeInstallPromptEvent extends Event {
 }
 
 export default function Layout({ experience }: { experience: AppExperience }) {
-  const { currentSong, queue, togglePlay } = usePlayback();
-  const hasActivePlayback = Boolean(currentSong || queue.length > 0);
   const [user, setUser] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -135,6 +130,27 @@ export default function Layout({ experience }: { experience: AppExperience }) {
     };
   }, []);
 
+  useEffect(() => {
+    const mqlDesktopTV = window.matchMedia(
+      '(min-width: 900px) and (min-height: 500px), (orientation: landscape) and (min-width: 800px) and (min-height: 480px)'
+    );
+    const onChangeDesktopTV = (event: MediaQueryListEvent | MediaQueryList) => {
+      if (event.matches) setMobileMenuOpen(false);
+    };
+    if (mqlDesktopTV.addEventListener) {
+      mqlDesktopTV.addEventListener('change', onChangeDesktopTV as (event: MediaQueryListEvent) => void);
+    } else {
+      mqlDesktopTV.addListener(onChangeDesktopTV);
+    }
+    return () => {
+      if (mqlDesktopTV.removeEventListener) {
+        mqlDesktopTV.removeEventListener('change', onChangeDesktopTV as (event: MediaQueryListEvent) => void);
+      } else {
+        mqlDesktopTV.removeListener(onChangeDesktopTV);
+      }
+    };
+  }, []);
+
   const [isWideLandscapeScreen, setIsWideLandscapeScreen] = useState(() => {
     if (typeof window === 'undefined') return false;
     return deviceType === 'tv' &&
@@ -158,83 +174,6 @@ export default function Layout({ experience }: { experience: AppExperience }) {
     };
   }, []);
 
-  const [isDesktop, setIsDesktop] = useState(() => {
-    if (typeof window === 'undefined') return false;
-    return window.matchMedia('(min-width: 1280px)').matches;
-  });
-
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const mqlDesktop = window.matchMedia('(min-width: 1280px)');
-    const onChangeDesktop = (e: MediaQueryListEvent | MediaQueryList) => {
-      setIsDesktop(e.matches);
-    };
-    if (mqlDesktop.addEventListener) {
-      mqlDesktop.addEventListener('change', onChangeDesktop as (e: MediaQueryListEvent) => void);
-    } else {
-      mqlDesktop.addListener(onChangeDesktop);
-    }
-
-    const mqlDesktopTV = window.matchMedia(
-      '(min-width: 900px) and (min-height: 500px), (orientation: landscape) and (min-width: 800px) and (min-height: 480px)'
-    );
-    const onChangeDesktopTV = (e: MediaQueryListEvent | MediaQueryList) => {
-      if (e.matches) {
-        setMobileMenuOpen(false);
-      }
-    };
-    if (mqlDesktopTV.addEventListener) {
-      mqlDesktopTV.addEventListener('change', onChangeDesktopTV as (e: MediaQueryListEvent) => void);
-    } else {
-      mqlDesktopTV.addListener(onChangeDesktopTV);
-    }
-
-    return () => {
-      if (mqlDesktop.removeEventListener) {
-        mqlDesktop.removeEventListener('change', onChangeDesktop as (e: MediaQueryListEvent) => void);
-      } else {
-        mqlDesktop.removeListener(onChangeDesktop);
-      }
-      if (mqlDesktopTV.removeEventListener) {
-        mqlDesktopTV.removeEventListener('change', onChangeDesktopTV as (e: MediaQueryListEvent) => void);
-      } else {
-        mqlDesktopTV.removeListener(onChangeDesktopTV);
-      }
-    };
-  }, []);
-
-  // Desktop keyboard shortcut: Space toggles play/pause when not typing in form controls
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      const activeTag = document.activeElement?.tagName.toLowerCase();
-      if (
-        activeTag === 'input' || 
-        activeTag === 'textarea' || 
-        document.activeElement?.getAttribute('contenteditable') === 'true'
-      ) {
-        return;
-      }
-      if (experience === 'yimly' && e.code === 'Space' && currentSong) {
-        e.preventDefault();
-        togglePlay();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [currentSong, togglePlay, experience]);
-
-  const isRightPanelRoute =
-    experience === 'yimly' &&
-    (location.pathname === '/' ||
-      location.pathname.startsWith('/discover') ||
-      location.pathname.startsWith('/library') ||
-      location.pathname.startsWith('/artist/') ||
-      location.pathname.startsWith('/album/') ||
-      location.pathname.startsWith('/playlist/') ||
-      location.pathname.startsWith('/song/'));
-  const isRightPanelVisible = isDesktop && isRightPanelRoute;
-
-  const isBottomOverlayVisible = experience === 'yimly' && !isRightPanelVisible && hasActivePlayback;
 
   const handleLogout = async () => {
     clearAuthToken();
@@ -274,7 +213,7 @@ export default function Layout({ experience }: { experience: AppExperience }) {
       data-app-identity={identity.id}
       className={`w-full h-screen bg-[#0A0B10] text-zinc-100 overflow-hidden font-sans yk-desktop-layout ${
         isWideLandscapeScreen ? 'yk-tv-landscape' : ''
-      } ${isRightPanelVisible ? 'yk-has-right-panel' : ''}`}
+      }`}
     >
       {/* Desktop & Tablet Sidebar */}
       <aside className="yk-desktop-sidebar col-start-1 row-start-1 h-full w-full min-w-0 flex flex-col bg-[#11121A] border-r border-white/5">
@@ -432,9 +371,9 @@ export default function Layout({ experience }: { experience: AppExperience }) {
           </button>
         </div>
 
-        {/* Centre content occupies the middle column; compact player overlays only this area when right panel is hidden. */}
+        {/* Main content area for the Yimsta experience. */}
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[#0A0B10]">
-          <main className={`min-h-0 min-w-0 flex-1 overflow-y-auto ${isBottomOverlayVisible ? 'pb-24 sm:pb-20' : 'pb-8'}`}>
+          <main className="min-h-0 min-w-0 flex-1 overflow-y-auto pb-8">
             <Suspense
               fallback={
                 <div className="flex min-h-64 items-center justify-center text-sm text-zinc-400" role="status" aria-live="polite">
@@ -445,16 +384,8 @@ export default function Layout({ experience }: { experience: AppExperience }) {
               <Outlet context={{ user }} />
             </Suspense>
           </main>
-          {isBottomOverlayVisible && <NowPlayingOverlay />}
         </div>
       </div>
-
-      {/* Right panel is a separate full-height grid column, visible only on desktop music routes */}
-      {isRightPanelVisible && (
-        <aside className="hidden xl:flex yk-right-panel xl:col-start-3 xl:row-start-1 h-full min-h-0 w-full min-w-0 overflow-hidden border-l border-white/5 bg-[#11121A]">
-          <NowPlayingPanel />
-        </aside>
-      )}
     </div>
   );
 }
@@ -477,11 +408,7 @@ function NavigationSections({
   onNavigate: () => void;
 }) {
   const isMobile = variant === 'mobile';
-  const location = useLocation();
-  const identity = APP_IDENTITIES[experience];
   const iconSize = isMobile ? 'w-5 h-5' : 'w-4 h-4';
-  const isJukeboxActive = location.pathname === '/library' && (!location.search || location.search === '?tab=home');
-  const isSettingsHomeActive = location.pathname === '/settings';
 
   if (experience === 'yimzo') {
     return (
@@ -505,70 +432,7 @@ function NavigationSections({
     );
   }
 
-  return (
-    <nav
-      onClick={(event) => {
-        if (isMobile && (event.target as HTMLElement).closest('a')) onNavigate();
-      }}
-      className={isMobile ? 'flex-1 py-6 space-y-2 overflow-y-auto' : 'flex-1 px-3 py-4 space-y-1.5 overflow-y-auto'}
-    >
-      {!isMobile && (
-        <div className="px-3 pb-2 text-[11px] font-semibold text-zinc-500 uppercase tracking-wider">Discover & Play</div>
-      )}
-      <NavItem to="/" icon={<Compass className={iconSize} />} label="Discover" onNavigate={onNavigate} experience={experience} />
 
-      <div className="space-y-1">
-        <div
-          className={`flex items-center rounded-xl transition-colors ${isJukeboxActive ? 'border' : 'hover:bg-white/5'}`}
-          style={isJukeboxActive ? { backgroundColor: identity.accentSoft, borderColor: identity.accentBorder } : undefined}
-        >
-          <NavLink
-            to="/library"
-            onClick={() => {
-              onNavigate();
-              window.dispatchEvent(new Event('yimly:navigate-library-section'));
-            }}
-            className={`flex min-w-0 flex-1 items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium ${isJukeboxActive ? 'font-semibold text-white' : 'text-zinc-400 hover:text-white'}`}
-            style={isJukeboxActive ? { color: identity.accent } : undefined}
-            aria-current={isJukeboxActive ? 'page' : undefined}
-          >
-            <Music className={iconSize} /><span>Library</span>
-          </NavLink>
-          <button type="button" onClick={() => onToggleSection('jukebox')} className="mr-1 p-2 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 transition-colors" aria-label={expandedSection === 'jukebox' ? 'Collapse Library menu' : 'Expand Library menu'} aria-expanded={expandedSection === 'jukebox'}>
-            {expandedSection === 'jukebox' ? <ChevronUp className={iconSize} /> : <ChevronDown className={iconSize} />}
-          </button>
-        </div>
-        {expandedSection === 'jukebox' && (
-          <div className="pl-4 space-y-1">
-            <NavItem to="/songs" icon={<Music className={iconSize} />} label="Songs" onNavigate={onNavigate} experience={experience} />
-            <NavItem to="/library?tab=albums" icon={<Disc className={iconSize} />} label="Albums" onNavigate={onNavigate} experience={experience} />
-            <NavItem to="/library?tab=artists" icon={<Mic className={iconSize} />} label="Artists" onNavigate={onNavigate} experience={experience} />
-            <NavItem to="/library?tab=playlists" icon={<ListMusic className={iconSize} />} label="Playlists" onNavigate={onNavigate} experience={experience} />
-          </div>
-        )}
-      </div>
-
-      <div className="space-y-1">
-        <div
-          className={`flex items-center rounded-xl transition-colors ${isSettingsHomeActive ? 'border' : 'hover:bg-white/5'}`}
-          style={isSettingsHomeActive ? { backgroundColor: identity.accentSoft, borderColor: identity.accentBorder } : undefined}
-        >
-          <NavLink
-            to="/settings"
-            onClick={onNavigate}
-            className={`flex min-w-0 flex-1 items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium ${isSettingsHomeActive ? 'font-semibold text-white' : 'text-zinc-400 hover:text-white'}`}
-            style={isSettingsHomeActive ? { color: identity.accent } : undefined}
-            aria-current={location.pathname === '/settings' ? 'page' : undefined}
-          >
-            <Settings className={iconSize} /><span>Settings</span>
-          </NavLink>
-          <button type="button" onClick={() => onToggleSection('settings')} className="mr-1 p-2 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 transition-colors" aria-label={expandedSection === 'settings' ? 'Collapse Settings menu' : 'Expand Settings menu'} aria-expanded={expandedSection === 'settings'}>
-            {expandedSection === 'settings' ? <ChevronUp className={iconSize} /> : <ChevronDown className={iconSize} />}
-          </button>
-        </div>
-      </div>
-    </nav>
-  );
 }
 
 function NavItem({
@@ -608,9 +472,6 @@ function NavItem({
       to={to}
       onClick={() => {
         onNavigate?.();
-        if (to.startsWith('/library')) {
-          window.dispatchEvent(new Event('yimly:navigate-library-section'));
-        }
       }}
       className={
         `flex items-center justify-between px-3.5 py-2.5 rounded-xl transition-all text-sm font-medium ${
