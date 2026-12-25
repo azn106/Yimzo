@@ -82,6 +82,20 @@ async function seedRoomSession(
 describe.skipIf(!databaseUrl)('PostgreSQL schema migrations', () => {
   afterEach(() => vi.restoreAllMocks());
 
+  it('adds nullable provider identity to existing download track jobs', async () => {
+    await withIsolatedSchema(async (scoped) => {
+      await runMigrations(scoped.pool);
+      const column = await scoped.query<{ data_type: string; is_nullable: string }>(
+        `SELECT data_type, is_nullable
+           FROM information_schema.columns
+          WHERE table_schema = current_schema()
+            AND table_name = 'download_track_jobs'
+            AND column_name = 'source_provider'`,
+      );
+      expect(column.rows).toEqual([{ data_type: 'text', is_nullable: 'YES' }]);
+    });
+  });
+
   it('backfills legacy album artists and song/album genres without changing media paths', async () => {
     await withIsolatedSchema(async (scoped) => {
       const migrationsDir = resolve(import.meta.dirname, '../../packages/db/migrations');
