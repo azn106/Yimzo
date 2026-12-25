@@ -183,4 +183,52 @@ describe('download track source persistence', () => {
     });
     expect(reloaded?.tracks[0]).not.toHaveProperty('sourceUrl');
   });
+  it('rejects provider URLs that do not belong to the declared provider before persistence', async () => {
+    const store = new InMemoryYimstaStore();
+    const repository = new InMemoryPipelineRepository(store);
+    const service = new PipelineService(repository);
+
+    await expect(service.createDownloadJob({
+      userId: 1,
+      defaultLibraryId: 1,
+      request: {
+        tracks: [{
+          title: 'Spoofed track',
+          artist: 'Unknown',
+          sourceUrl: 'https://example.com/track',
+          sourceProvider: 'soundcloud',
+        }],
+      },
+    })).rejects.toMatchObject({
+      statusCode: 400,
+      code: 'DISALLOWED_PROVIDER_SOURCE_URL',
+    });
+
+    expect(await repository.listDownloadJobs()).toHaveLength(0);
+  });
+
+  it('rejects direct URL references for query/API-backed providers until adapters exist', async () => {
+    const store = new InMemoryYimstaStore();
+    const repository = new InMemoryPipelineRepository(store);
+    const service = new PipelineService(repository);
+
+    await expect(service.createDownloadJob({
+      userId: 1,
+      defaultLibraryId: 1,
+      request: {
+        tracks: [{
+          title: 'Track',
+          artist: 'Artist',
+          sourceUrl: 'https://example.com/track',
+          sourceProvider: 'soulseek',
+        }],
+      },
+    })).rejects.toMatchObject({
+      statusCode: 400,
+      code: 'DISALLOWED_PROVIDER_SOURCE_URL',
+    });
+
+    expect(await repository.listDownloadJobs()).toHaveLength(0);
+  });
+
 });
