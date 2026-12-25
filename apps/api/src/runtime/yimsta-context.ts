@@ -10,7 +10,10 @@ import {
   type YimstaLogger,
 } from '@yimsta/config';
 import {
+  DEFAULT_DOWNLOAD_SOURCES_SETTINGS,
+  DownloadSourcesSettingsSchema,
   DownloaderSettingsSchema,
+  type DownloadSourcesSettings,
   type DownloaderSettings,
   type LyricProviderId,
 } from '@yimsta/contracts';
@@ -65,6 +68,8 @@ export interface YimstaSettingsStore {
   setMany(entries: Record<string, unknown>): Promise<Record<string, unknown>>;
   getDownloaderSettings(): Promise<DownloaderSettings>;
   setDownloaderSettings(input: unknown): Promise<DownloaderSettings>;
+  getDownloadSourcesSettings(): Promise<DownloadSourcesSettings>;
+  setDownloadSourcesSettings(input: unknown): Promise<DownloadSourcesSettings>;
   getLyricProviderSettings(): Promise<{
     providers: LyricProviderId[];
     hasMusixmatchToken: boolean;
@@ -253,6 +258,7 @@ function createSettingsStore(
           if (!isHiddenInternalSettingKey(k)) out[k] = structuredClone(v);
         }
         out.downloader = await this.getDownloaderSettings();
+        out.downloadSources = await this.getDownloadSourcesSettings();
         out.karaokeDefaults = await this.getKaraokeDefaults();
         out.backgroundMusic = await this.getBackgroundMusicSettings();
         return out;
@@ -263,6 +269,7 @@ function createSettingsStore(
         if (!isHiddenInternalSettingKey(String(r.key))) out[r.key] = r.value;
       }
       out.downloader = await this.getDownloaderSettings();
+      out.downloadSources = await this.getDownloadSourcesSettings();
       out.karaokeDefaults = await this.getKaraokeDefaults();
       out.backgroundMusic = await this.getBackgroundMusicSettings();
       return out;
@@ -273,11 +280,25 @@ function createSettingsStore(
         if (isHiddenInternalSettingKey(k)) continue;
         if (k === 'downloader' && typeof v === 'object' && v !== null) {
           await this.setDownloaderSettings(v);
+        } else if (k === 'downloadSources') {
+          await this.setDownloadSourcesSettings(v);
         } else {
           await writeKey(k, v);
         }
       }
       return this.getAll();
+    },
+
+    async getDownloadSourcesSettings() {
+      const raw = await readKey('downloadSources');
+      const parsed = DownloadSourcesSettingsSchema.safeParse(raw ?? {});
+      return parsed.success ? parsed.data : structuredClone(DEFAULT_DOWNLOAD_SOURCES_SETTINGS);
+    },
+
+    async setDownloadSourcesSettings(input) {
+      const parsed = DownloadSourcesSettingsSchema.parse(input);
+      await writeKey('downloadSources', parsed);
+      return parsed;
     },
 
     async getDownloaderSettings() {
