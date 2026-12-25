@@ -82,9 +82,12 @@ export default function LibraryPage() {
   const [creating, setCreating] = useState(false);
   const [actionBusy, setActionBusy] = useState<number | null>(null);
   const [videoRefreshToken, setVideoRefreshToken] = useState(0);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
 
   const load = useCallback(async (signal?: AbortSignal) => {
     setError('');
+    setNextCursor(null);
     if (tab === 'tracks') {
       const [data, playlistData, favorites] = await Promise.all([
         requestJson<Payload<Song>>('/api/songs?limit=500&sort=recent&order=desc', { signal }),
@@ -93,15 +96,22 @@ export default function LibraryPage() {
       ]);
       if (!signal?.aborted) {
         setSongs(data.items || data.songs || []);
+        setNextCursor(data.nextCursor ?? null);
         setPlaylists(playlistData.playlists || []);
         setFavoriteIds(new Set(favorites.songIds || []));
       }
     } else if (tab === 'albums') {
-      const data = await requestJson<Payload<Album>>('/api/albums', { signal });
-      if (!signal?.aborted) setAlbums(data.items || data.albums || []);
+      const data = await requestJson<Payload<Album>>('/api/albums?limit=100', { signal });
+      if (!signal?.aborted) {
+        setAlbums(data.items || data.albums || []);
+        setNextCursor(data.nextCursor ?? null);
+      }
     } else if (tab === 'artists') {
-      const data = await requestJson<Payload<Artist>>('/api/artists', { signal });
-      if (!signal?.aborted) setArtists(data.items || data.artists || []);
+      const data = await requestJson<Payload<Artist>>('/api/artists?limit=100', { signal });
+      if (!signal?.aborted) {
+        setArtists(data.items || data.artists || []);
+        setNextCursor(data.nextCursor ?? null);
+      }
     } else if (tab === 'playlists') {
       const [data, saved] = await Promise.all([
         requestJson<Payload<Playlist>>('/api/playlists', { signal }),
@@ -127,6 +137,32 @@ export default function LibraryPage() {
     try { await load(); }
     catch (cause) { setError(cause instanceof Error ? cause.message : 'Library could not be refreshed.'); }
     finally { setRefreshing(false); }
+  };
+
+  const loadMore = async () => {
+    if (!nextCursor || loadingMore) return;
+    setLoadingMore(true);
+    setError('');
+    const cursor = encodeURIComponent(nextCursor);
+    try {
+      if (tab === 'tracks') {
+        const data = await requestJson<Payload<Song>>(`/api/songs?limit=500&sort=recent&order=desc&cursor=${cursor}`);
+        setSongs(current => [...current, ...(data.items || data.songs || [])]);
+        setNextCursor(data.nextCursor ?? null);
+      } else if (tab === 'albums') {
+        const data = await requestJson<Payload<Album>>(`/api/albums?limit=100&cursor=${cursor}`);
+        setAlbums(current => [...current, ...(data.items || data.albums || [])]);
+        setNextCursor(data.nextCursor ?? null);
+      } else if (tab === 'artists') {
+        const data = await requestJson<Payload<Artist>>(`/api/artists?limit=100&cursor=${cursor}`);
+        setArtists(current => [...current, ...(data.items || data.artists || [])]);
+        setNextCursor(data.nextCursor ?? null);
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'More library items could not be loaded.');
+    } finally {
+      setLoadingMore(false);
+    }
   };
 
   const filteredSongs = useMemo(() => {
@@ -267,6 +303,8 @@ export default function LibraryPage() {
       {!filteredSongs.length && <div className="p-12 text-center text-sm text-zinc-500">{query ? 'No tracks match your filter.' : 'Your library has no tracks yet.'}</div>}
     </section>
     : tab === 'albums' || tab === 'artists' || tab === 'playlists' ? (count === 0 && !hasPlaylistExtras ? <div className="rounded-2xl border border-dashed border-white/[0.1] px-6 py-16 text-center"><Music2 className="mx-auto h-8 w-8 text-zinc-600"/><h2 className="mt-3 text-sm font-semibold text-zinc-200">{query ? 'No matches found' : `No ${tab} in your library yet`}</h2><p className="mt-1 text-xs text-zinc-500">{query ? 'Try a different filter.' : 'Items will appear here when they are added to your server library.'}</p></div> : view === 'grid' ? tab === 'albums' ? <VirtualGrid items={filteredAlbums} itemKey={item => item.id} renderItem={item => <article className="group min-w-0"><div className="relative"><button type="button" onClick={() => navigate(`/album/${item.id}`)} className="block w-full text-left"><Artwork src={item.artworkUrl} title={item.title}/></button><button type="button" onClick={() => void playCollection('albums', item.id)} aria-label={`Play album ${item.title}`} className="absolute bottom-3 right-3 grid size-10 place-items-center rounded-full bg-[var(--yimzo-accent)] text-[#180d14] shadow-lg transition-transform hover:scale-105"><Play size={15}/></button></div><button type="button" onClick={() => navigate(`/album/${item.id}`)} className="mt-2 block w-full text-left"><p className="truncate text-sm font-semibold text-zinc-200 group-hover:text-[var(--yimzo-accent)]">{item.title}</p><p className="mt-0.5 truncate text-xs text-zinc-500">{item.artistName} · {item.songCount} tracks</p></button></article>}/> : tab === 'artists' ? <VirtualGrid items={filteredArtists} itemKey={item => item.id} renderItem={item => <article className="group min-w-0 text-center"><div className="relative"><button type="button" onClick={() => navigate(`/artist/${item.id}`)} className="block w-full text-center"><Artwork src={item.artworkUrl || item.artistArtworkUrl} title={item.name} round/></button><button type="button" onClick={() => void playCollection('artists', item.id)} aria-label={`Shuffle artist ${item.name}`} className="absolute bottom-3 right-3 grid size-10 place-items-center rounded-full bg-[var(--yimzo-accent)] text-[#180d14] shadow-lg transition-transform hover:scale-105"><Shuffle size={15}/></button></div><button type="button" onClick={() => navigate(`/artist/${item.id}`)} className="mt-2 block w-full text-center"><p className="truncate text-sm font-semibold text-zinc-200 group-hover:text-[var(--yimzo-accent)]">{item.name}</p><p className="mt-0.5 truncate text-xs text-zinc-500">{item.songCount} tracks</p></button></article>}/> : <VirtualGrid items={filteredPlaylists} itemKey={item => item.id} renderItem={item => <article className="group min-w-0"><div className="relative"><button type="button" onClick={() => navigate(`/playlist/${item.id}`)} className="block w-full text-left"><Artwork src={item.coverUrl || null} title={item.name}/></button><button type="button" onClick={() => void playCollection('playlists', item.id)} aria-label={`Play playlist ${item.name}`} className="absolute bottom-3 right-3 grid size-10 place-items-center rounded-full bg-[var(--yimzo-accent)] text-[#180d14] shadow-lg transition-transform hover:scale-105"><Play size={15}/></button></div><button type="button" onClick={() => navigate(`/playlist/${item.id}`)} className="mt-2 block w-full text-left"><p className="truncate text-sm font-semibold text-zinc-200 group-hover:text-[var(--yimzo-accent)]">{item.name}</p><p className="mt-0.5 truncate text-xs text-zinc-500">{item.songCount ?? 0} tracks · {item.isPublic ? 'Public' : 'Private'}</p></button>{item.isOwner !== false && <button type="button" onClick={() => void deletePlaylist(item)} className="mt-1 inline-flex items-center gap-1 text-[11px] text-zinc-500 hover:text-rose-300"><Trash2 size={12}/>Delete playlist</button>}</article>}/> : tab === 'albums' ? <div className="-mx-3"><VirtualGrid layout="list" rowHeight={72} items={filteredAlbums} itemKey={item => item.id} renderItem={item => <div className="flex h-full items-center gap-3 border-b border-white/[0.05] px-3"><button type="button" onClick={() => navigate(`/album/${item.id}`)} className="flex min-w-0 flex-1 items-center gap-3 text-left"><div className="size-12 shrink-0 overflow-hidden rounded-lg"><Artwork src={item.artworkUrl} title={item.title}/></div><span className="min-w-0"><b className="block truncate text-sm text-zinc-200">{item.title}</b><small className="text-xs text-zinc-500">{item.artistName} · {item.songCount} tracks</small></span></button><button type="button" onClick={() => void playCollection('albums', item.id)} aria-label={`Play album ${item.title}`} className="grid size-9 shrink-0 place-items-center rounded-full text-zinc-400 hover:bg-[var(--yimzo-accent)]/15 hover:text-[var(--yimzo-accent)]"><Play size={15}/></button></div>}/></div> : tab === 'artists' ? <div className="-mx-3"><VirtualGrid layout="list" rowHeight={72} items={filteredArtists} itemKey={item => item.id} renderItem={item => <div className="flex h-full items-center gap-3 border-b border-white/[0.05] px-3"><button type="button" onClick={() => navigate(`/artist/${item.id}`)} className="flex min-w-0 flex-1 items-center gap-3 text-left"><div className="size-12 shrink-0 overflow-hidden rounded-full"><Artwork src={item.artworkUrl || item.artistArtworkUrl} title={item.name} round/></div><span className="min-w-0"><b className="block truncate text-sm text-zinc-200">{item.name}</b><small className="text-xs text-zinc-500">{item.songCount} tracks</small></span></button><button type="button" onClick={() => void playCollection('artists', item.id)} aria-label={`Shuffle artist ${item.name}`} className="grid size-9 shrink-0 place-items-center rounded-full text-zinc-400 hover:bg-[var(--yimzo-accent)]/15 hover:text-[var(--yimzo-accent)]"><Shuffle size={15}/></button></div>}/></div> : <div className="-mx-3"><VirtualGrid layout="list" rowHeight={72} items={filteredPlaylists} itemKey={item => item.id} renderItem={item => <div className="flex h-full items-center gap-3 border-b border-white/[0.05] px-3"><button type="button" onClick={() => navigate(`/playlist/${item.id}`)} className="flex min-w-0 flex-1 items-center gap-3 text-left"><div className="size-12 shrink-0 overflow-hidden rounded-lg"><Artwork src={item.coverUrl || null} title={item.name}/></div><span className="min-w-0"><b className="block truncate text-sm text-zinc-200">{item.name}</b><small className="text-xs text-zinc-500">{item.songCount ?? 0} tracks · {item.isPublic ? 'Public' : 'Private'}</small></span></button><button type="button" onClick={() => void playCollection('playlists', item.id)} aria-label={`Play playlist ${item.name}`} className="grid size-9 shrink-0 place-items-center rounded-full text-zinc-400 hover:bg-[var(--yimzo-accent)]/15 hover:text-[var(--yimzo-accent)]"><Play size={15}/></button>{item.isOwner !== false && <button type="button" onClick={() => void deletePlaylist(item)} aria-label={`Delete ${item.name}`} className="grid size-9 shrink-0 place-items-center rounded-lg text-zinc-500 hover:text-rose-300"><Trash2 size={15}/></button>}</div>}/></div>) : <VideoLibraryPanel refreshToken={videoRefreshToken} />}
+    
+    {nextCursor && ['tracks', 'albums', 'artists'].includes(tab) && <div className="flex justify-center py-3"><button type="button" onClick={() => void loadMore()} disabled={loadingMore || loading} className="inline-flex h-10 items-center gap-2 rounded-xl border border-white/[0.1] px-5 text-xs font-semibold text-zinc-200 hover:bg-white/[0.05] disabled:opacity-50">{loadingMore ? 'Loading…' : 'Load more'}</button></div>}
 
     {tab === 'playlists' && <div className="flex flex-col gap-7">
       <LocalPlaylistImport onImported={() => void refresh()} />
