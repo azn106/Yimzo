@@ -45,7 +45,7 @@ The former Yimly UI is removed. The old Yimly hostname and `YIMLY_URL` remain co
 - [x] Add `@yimsta/contracts` as a client workspace dependency and implement base `apiRequest` / `apiJson` helpers with structured `ApiError` handling and unit tests.
 - [x] Reconcile the core catalogue SongDto against CatalogService responses and replace duplicate local catalogue interfaces with shared contract type exports.
 - [x] Verify auth user/session responses and karaoke room state use the existing shared response DTO contracts.
-- [ ] Add and validate shared pipeline response DTOs for download jobs, track jobs, queue summaries and replacement jobs.
+- [x] Add shared pipeline response DTO schemas for resolver pages, download jobs/tracks, queue state/items, missing tracks, retries/cancellations, replacement jobs and separation responses; add contract tests against controller response shapes.
 - [x] Verify no stale Yimly UI routes, assets or selectable identities remain; retain only documented compatibility and historical references.
 
 **Phase 1 acceptance:** Yimzo and Yimsta load their correct experiences; the old Yimly entry points open Yimzo; Yimsta's karaoke screens remain unchanged; all shared services and existing data remain intact.
@@ -171,7 +171,7 @@ The former Yimly UI is removed. The old Yimly hostname and `YIMLY_URL` remain co
 ## Current execution status
 
 - Initial Downtify parity audit: complete as a source-level gap register; runtime verification remains part of implementation.
-- Client API boundary: source audit and base typed client are complete; catalogue DTOs are shared; pipeline response DTOs remain open.
+- Client API boundary: source audit, base typed client, catalogue DTO alignment, auth/room DTO review and pipeline response schemas are implemented; CI and final diff review for pipeline contracts are pending.
 - Phase 1 app-boundary foundation: merged to `main` in `edc0a8b9`; no deployment performed.
 - Existing Library work: [PR #68](https://github.com/azn106/Yimzo/pull/68) remains separate and must receive its own final diff review.
 - No changes from this roadmap work have been merged to `main` or deployed.
