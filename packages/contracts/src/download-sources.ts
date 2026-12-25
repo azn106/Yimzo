@@ -17,6 +17,14 @@ export const DownloadSourceConfigSchema = z.object({
 });
 export type DownloadSourceConfig = z.infer<typeof DownloadSourceConfigSchema>;
 
+const DEFAULT_PROVIDER_CONFIGS: DownloadSourceConfig[] = [
+  { id: 'youtube_music', enabled: true, timeoutMs: 30_000, maxAttempts: 2 },
+  { id: 'youtube', enabled: true, timeoutMs: 30_000, maxAttempts: 2 },
+  { id: 'soundcloud', enabled: false, timeoutMs: 30_000, maxAttempts: 2 },
+  { id: 'soulseek', enabled: false, timeoutMs: 30_000, maxAttempts: 2 },
+  { id: 'deemix', enabled: false, timeoutMs: 30_000, maxAttempts: 2 },
+];
+
 /**
  * Ordered source preferences. Array order is the user's priority order;
  * disabled and not-yet-implemented providers are never selected by the worker.
@@ -26,6 +34,7 @@ export const DownloadSourcesSettingsSchema = z.object({
   providers: z.array(DownloadSourceConfigSchema)
     .min(1)
     .max(DownloadSourceIdSchema.options.length)
+    .default(DEFAULT_PROVIDER_CONFIGS)
     .superRefine((providers, context) => {
       const seen = new Set<DownloadSourceId>();
       providers.forEach((provider, index) => {
@@ -44,13 +53,7 @@ export type DownloadSourcesSettings = z.infer<typeof DownloadSourcesSettingsSche
 
 export const DEFAULT_DOWNLOAD_SOURCES_SETTINGS: DownloadSourcesSettings = {
   fallbackEnabled: true,
-  providers: [
-    { id: 'youtube_music', enabled: true, timeoutMs: 30_000, maxAttempts: 2 },
-    { id: 'youtube', enabled: true, timeoutMs: 30_000, maxAttempts: 2 },
-    { id: 'soundcloud', enabled: false, timeoutMs: 30_000, maxAttempts: 2 },
-    { id: 'soulseek', enabled: false, timeoutMs: 30_000, maxAttempts: 2 },
-    { id: 'deemix', enabled: false, timeoutMs: 30_000, maxAttempts: 2 },
-  ],
+  providers: DEFAULT_PROVIDER_CONFIGS,
 };
 
 export function getEnabledDownloadSourceIds(
