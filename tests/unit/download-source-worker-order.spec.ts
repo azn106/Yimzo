@@ -66,12 +66,12 @@ describe('explicit persisted download source identity', () => {
     })).toThrow(/SoundCloud downloads are not available yet/i);
   });
 
-  it.each(['soulseek', 'deemix'] as const)('fails closed for %s until its adapter exists', (provider) => {
+  it.each(['soulseek', 'deemix'] as const)('rejects direct URLs for query-backed provider %s', (provider) => {
     expect(() => resolveExplicitDownloadSource({
-      sourceUrl: null,
+      sourceUrl: 'https://example.com/track',
       sourceProvider: provider,
       youtubeUrl: null,
-    })).toThrow(/must be supplied together/i);
+    })).toThrow(/does not accept direct source URLs/i);
   });
 
   it('rejects conflicting explicit and legacy YouTube URLs', () => {
