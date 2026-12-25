@@ -287,7 +287,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL schema migrations', () => {
     });
   });
 
-  it('applies the complete schema (0000-0024) to an empty isolated schema and is safely repeatable', async () => {
+  it('applies the complete schema (0000-0025) to an empty isolated schema and is safely repeatable', async () => {
     await withIsolatedSchema(async (scoped) => {
       await runMigrations(scoped.pool);
 
@@ -342,7 +342,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL schema migrations', () => {
       const migrationCount = await scoped.query<{ count: string }>(
         'SELECT COUNT(*)::text AS count FROM schema_migrations',
       );
-      expect(migrationCount.rows[0]?.count).toBe('25');
+      expect(migrationCount.rows[0]?.count).toBe('26');
 
       const replacementIndex = await scoped.query<{ indexname: string }>(
         `SELECT indexname FROM pg_indexes
@@ -610,7 +610,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL schema migrations', () => {
       const repeatedCount = await scoped.query<{ count: string }>(
         'SELECT COUNT(*)::text AS count FROM schema_migrations',
       );
-      expect(repeatedCount.rows[0]?.count).toBe('25');
+      expect(repeatedCount.rows[0]?.count).toBe('26');
     });
   });
 
@@ -638,7 +638,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL schema migrations', () => {
       const migrationCount = await scoped.query<{ count: string }>(
         'SELECT COUNT(*)::text AS count FROM schema_migrations',
       );
-      expect(migrationCount.rows[0]?.count).toBe('25');
+      expect(migrationCount.rows[0]?.count).toBe('26');
     });
   });
 
@@ -1007,7 +1007,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL schema migrations', () => {
     });
   });
 
-  it('upgrades a database with original 0000-0005 applied via runMigrations(), skips 0005 without checksum error, reconciles legacy rows, and enforces 0006-0024 idempotently', async () => {
+  it('upgrades a database with original 0000-0005 applied via runMigrations(), skips 0005 without checksum error, reconciles legacy rows, and enforces 0006-0025 idempotently', async () => {
     await withIsolatedSchema(async (scoped) => {
       await scoped.query(`
         CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -1098,7 +1098,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL schema migrations', () => {
         ],
       );
 
-      // Run actual runMigrations(): 0000-0005 must be skipped cleanly; 0006-0024 must be applied
+      // Run actual runMigrations(): 0000-0005 must be skipped cleanly; 0006-0025 must be applied
       await runMigrations(scoped.pool);
 
       const appliedRows = await scoped.query<{ version: string; checksum: string }>(
@@ -1125,6 +1125,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL schema migrations', () => {
         '0022_catalogue_library_entries.sql',
         '0023_blocked_artists_and_listen_events.sql',
         '0024_external_favorites.sql',
+        '0025_download_track_source_provider.sql',
       ]);
 
       const backfilledBlocked = await scoped.query<{ artist_name: string; normalized_name: string }>(
