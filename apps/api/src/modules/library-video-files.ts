@@ -4,6 +4,34 @@ import { isPathWithinRoot } from '@yimsta/domain';
 
 export const SUPPORTED_LIBRARY_VIDEO_EXTENSIONS = ['.mp4', '.mkv', '.webm', '.mov'] as const;
 
+
+export interface LibraryVideoByteRange {
+  start: number;
+  end: number;
+}
+
+/** Parses one RFC 7233 byte range supported by the library video endpoint. */
+export function parseLibraryVideoRange(header: string, fileSize: number): LibraryVideoByteRange | null {
+  if (!Number.isSafeInteger(fileSize) || fileSize <= 0) return null;
+  const match = /^bytes=(\\d*)-(\\d*)$/.exec(header.trim());
+  if (!match || (!match[1] && !match[2])) return null;
+
+  let start: number;
+  let end: number;
+  if (!match[1]) {
+    const suffixLength = Number(match[2]);
+    if (!Number.isSafeInteger(suffixLength) || suffixLength <= 0) return null;
+    start = Math.max(0, fileSize - suffixLength);
+    end = fileSize - 1;
+  } else {
+    start = Number(match[1]);
+    end = match[2] ? Number(match[2]) : fileSize - 1;
+  }
+
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || start >= fileSize || end < start) return null;
+  return { start, end: Math.min(end, fileSize - 1) };
+}
+
 export interface ResolvedLibraryVideo {
   filePath: string;
   fileName: string;
