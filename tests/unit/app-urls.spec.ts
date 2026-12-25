@@ -107,6 +107,7 @@ describe('Yimzo and Yimsta app identity resolution, manifests, and redirect hard
     // Existing Yimly PWA installs keep their manifest URL, but now update to Yimzo branding.
     const legacyManifest = JSON.parse(fsSync.readFileSync(path.join(publicDir, 'manifest-yimly.webmanifest'), 'utf8'));
     expect(legacyManifest.name).toBe('Yimzo');
+    expect(legacyManifest.id).toBe('/?app=yimly');
     expect(legacyManifest.start_url).toBe('/?app=yimzo');
     expect(legacyManifest.icons.every((icon: { src: string }) => icon.src.includes('yimzo'))).toBe(true);
   });
