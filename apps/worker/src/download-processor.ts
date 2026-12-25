@@ -1917,8 +1917,9 @@ export class TrackPipelineProcessor {
       }
 
       if (!reuseExistingOriginal) {
+        const matchedSourceIndex = matchedSource ? enabledSources.indexOf(matchedSource) : -1;
         const fallbackSources = runtimeSettings.downloadSources.fallbackEnabled
-          ? enabledSources.filter((source) => source !== matchedSource)
+          ? enabledSources.slice(matchedSourceIndex + 1)
           : [];
         const attemptSources: Array<'youtube_music' | 'youtube' | null> = [
           matchedSource,
