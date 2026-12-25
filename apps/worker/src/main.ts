@@ -679,7 +679,7 @@ async function bootstrap(): Promise<void> {
         logger.warn({ error }, 'Unable to publish yt-dlp runtime diagnostics');
       }
     };
-    await publishYtDlpDiagnostics();
+    void publishYtDlpDiagnostics();
     ytDlpDiagnosticsInterval = setInterval(() => { void publishYtDlpDiagnostics(); }, 5 * 60 * 1000);
     ytDlpDiagnosticsInterval.unref?.();
 
