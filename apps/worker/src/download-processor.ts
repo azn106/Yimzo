@@ -1934,7 +1934,7 @@ export class TrackPipelineProcessor {
         let downloaded = false;
         let lastDownloadError: unknown = null;
         for (const source of attemptSources) {
-          let sourceUrl = effectiveYoutubeUrl;
+          let sourceUrl: string | null = effectiveYoutubeUrl;
           if (source && source !== matchedSource) {
             try {
               const fallbackMatch = await resolveMatchedYouTube(source);
