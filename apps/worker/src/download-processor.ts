@@ -1835,8 +1835,17 @@ export class TrackPipelineProcessor {
           const executorMatch = await matchSpotifyTrackToYouTube(trackMeta, {
             source,
             fetchFn: this.deps.fetchFn,
-            searchCandidatesFn: (query, candidateSource) =>
-              this.deps.executor.searchCandidates!(query, candidateSource, abortController.signal),
+            searchCandidatesFn: (query, candidateSource) => {
+              const providerConfig = runtimeSettings.downloadSources.providers.find(
+                (provider) => provider.id === candidateSource,
+              );
+              return this.deps.executor.searchCandidates!(
+                query,
+                candidateSource,
+                abortController.signal,
+                providerConfig?.timeoutMs,
+              );
+            },
             signal: abortController.signal,
           });
           if (executorMatch?.candidate?.url && executorMatch.score >= 40) {
@@ -1943,6 +1952,9 @@ export class TrackPipelineProcessor {
               format: 'mp3',
               bitrateKbps: runtimeSettings.downloader.audioBitrateKbps,
               youtubeUrl: sourceUrl ?? undefined,
+              maxAttempts: source
+                ? runtimeSettings.downloadSources.providers.find((provider) => provider.id === source)?.maxAttempts
+                : undefined,
             });
             await this.assertNotCancelled(track.id, abortController.signal);
             await validateOriginalRecordingFile(rawDownloadPath);
