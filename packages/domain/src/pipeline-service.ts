@@ -17,6 +17,7 @@ import {
 import {
   isUrlOrUri,
   validateAndCanonicalizeYouTubeUrl,
+  validateDownloadSourceUrl,
   validateSpotifyUrl,
 } from '@yimsta/shared';
 import {
@@ -409,6 +410,17 @@ export class PipelineService {
       }
       if (t.spotifyUrl && !validateSpotifyUrl(t.spotifyUrl).valid) {
         throw new PipelineValidationError(400, 'DISALLOWED_SPOTIFY_URL', 'Invalid Spotify track URL');
+      }
+      if (t.sourceUrl && t.sourceProvider) {
+        const sourceValidation = validateDownloadSourceUrl(t.sourceProvider, t.sourceUrl);
+        if (!sourceValidation.valid) {
+          throw new PipelineValidationError(
+            400,
+            'DISALLOWED_PROVIDER_SOURCE_URL',
+            sourceValidation.error ?? 'Invalid provider source URL',
+          );
+        }
+        t.sourceUrl = sourceValidation.canonicalUrl ?? t.sourceUrl;
       }
 
       const trackId = `dlt_${crypto.randomUUID()}`;
