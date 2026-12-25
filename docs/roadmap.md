@@ -52,14 +52,15 @@ The former Yimly UI is removed. The old Yimly hostname and `YIMLY_URL` remain co
 
 ## Phase 2 — Download sources and provider engine
 
-**Status: IN PROGRESS — provider configuration contract foundation.**
+**Status: IN PROGRESS — typed contract, validated persistence, authenticated settings API and Sources UI implemented; worker integration and provider adapters remain.**
 
 - [ ] Audit and implement YouTube Music provider parity.
 - [ ] Audit and implement YouTube provider parity.
 - [ ] Implement SoundCloud provider.
 - [ ] Implement Soulseek / slskd provider.
 - [ ] Implement Deemix provider where supported and legally/configurationally available.
-- [ ] Add source enable/disable, ordering, fallback and provider-specific configuration. (Typed contract and validated persistence in the existing settings store are complete; API/UI and worker integration remain.)
+- [x] Add source enable/disable, ordering, fallback and provider-specific configuration UI and authenticated API. (Validated against the shared contract and persisted through the existing settings store.)
+- [ ] Apply saved provider order, enable/disable, fallback, timeout and retry preferences in the download worker.
 - [ ] Add connection tests, health/status feedback, per-provider failure reasons, retries and timeouts.
 - [ ] Match supported formats, bitrates, quality, overwrite and verification preferences.
 - [ ] Add yt-dlp self-update and repair workflows.
