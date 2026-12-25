@@ -8,6 +8,7 @@ import {
   type ReplaceAudioRequest,
   type ReplaceInstrumentalRequest,
   type ReplacementJobType,
+  type ResolvedCollectionPage,
   type ResolvedTrack,
   type SongSeparationUpdatedPayload,
 } from '@yimsta/contracts';
@@ -148,17 +149,7 @@ export interface PipelineRepositoryPort {
   getRuntimePipelineSettings(): Promise<RuntimePipelineSettings>;
 }
 
-export interface ResolvedCollectionPage {
-  type: 'track' | 'album' | 'playlist' | 'search';
-  sourceType?: 'spotify' | 'youtube';
-  id?: string;
-  title?: string;
-  artworkUrl?: string | null;
-  totalTracks?: number;
-  tracks: ResolvedTrack[];
-  hasMore: boolean;
-  nextOffset: number;
-}
+export type { ResolvedCollectionPage } from '@yimsta/contracts';
 
 export interface ExternalResolverPort {
   resolveQuery(query: string, limit: number, offset: number): Promise<ResolvedTrack[]>;
