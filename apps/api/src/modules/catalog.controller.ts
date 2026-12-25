@@ -1882,7 +1882,7 @@ export class CatalogController {
     let end = Math.max(0, fileSize - 1);
     let statusCode = 200;
     if (typeof rangeHeader === 'string') {
-      const match = /^bytes=(\\d*)-(\\d*)$/.exec(rangeHeader.trim());
+      const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim());
       if (!match || (!match[1] && !match[2]) || fileSize <= 0) {
         res.setHeader('Content-Range', `bytes */${fileSize}`);
         res.status(416).end();
