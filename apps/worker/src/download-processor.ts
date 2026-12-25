@@ -1890,9 +1890,9 @@ export class TrackPipelineProcessor {
             if (!runtimeSettings.downloadSources.fallbackEnabled) break;
           }
         }
-        if (!effectiveYoutubeUrl) {
-          throw new Error('No enabled download source returned a sufficiently confident match');
-        }
+        // Keep executor-level metadata resolution as a compatibility path for
+        // integrations that can resolve a track without a prevalidated URL.
+        // The production yt-dlp executor still rejects missing URLs safely.
       } else {
         try {
           const parsedHost = new URL(effectiveYoutubeUrl).hostname.toLowerCase();
@@ -1923,7 +1923,9 @@ export class TrackPipelineProcessor {
         const fallbackSources = runtimeSettings.downloadSources.fallbackEnabled
           ? hasExplicitYoutubeUrl
             ? enabledSources.filter((source) => source !== matchedSource)
-            : enabledSources.slice(matchedSourceIndex + 1)
+            : matchedSource
+              ? enabledSources.slice(matchedSourceIndex + 1)
+              : []
           : [];
         const attemptSources: Array<'youtube_music' | 'youtube' | null> = [
           matchedSource,
