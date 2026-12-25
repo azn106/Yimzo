@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_DOWNLOAD_SOURCES_SETTINGS } from '@yimsta/contracts';
-import { getImplementedDownloadSourceOrder } from '../../apps/worker/src/download-processor.js';
+import { getImplementedDownloadSourceOrder, resolveExplicitDownloadSource } from '../../apps/worker/src/download-processor.js';
 
 describe('implemented download source priority', () => {
   it('preserves the configured order for implemented enabled providers', () => {
@@ -26,5 +26,59 @@ describe('implemented download source priority', () => {
       ],
     };
     expect(getImplementedDownloadSourceOrder(settings)).toEqual(['youtube']);
+  });
+});
+
+
+describe('explicit persisted download source identity', () => {
+  it('uses an explicitly selected YouTube provider URL and preserves its identity', () => {
+    expect(resolveExplicitDownloadSource({
+      sourceUrl: 'https://music.youtube.com/watch?v=abcdefghijk',
+      sourceProvider: 'youtube_music',
+      youtubeUrl: null,
+    })).toEqual({
+      provider: 'youtube_music',
+      url: 'https://www.youtube.com/watch?v=abcdefghijk',
+    });
+  });
+
+  it('rejects a source URL without its provider identity', () => {
+    expect(() => resolveExplicitDownloadSource({
+      sourceUrl: 'https://soundcloud.com/artist/track',
+      sourceProvider: null,
+      youtubeUrl: null,
+    })).toThrow(/must be supplied together/i);
+  });
+
+  it('rejects a provider identity without its source URL', () => {
+    expect(() => resolveExplicitDownloadSource({
+      sourceUrl: null,
+      sourceProvider: 'youtube',
+      youtubeUrl: null,
+    })).toThrow(/must be supplied together/i);
+  });
+
+  it('fails closed for SoundCloud instead of passing its URL to yt-dlp as YouTube', () => {
+    expect(() => resolveExplicitDownloadSource({
+      sourceUrl: 'https://soundcloud.com/artist/track',
+      sourceProvider: 'soundcloud',
+      youtubeUrl: null,
+    })).toThrow(/SoundCloud downloads are not available yet/i);
+  });
+
+  it.each(['soulseek', 'deemix'] as const)('fails closed for %s until its adapter exists', (provider) => {
+    expect(() => resolveExplicitDownloadSource({
+      sourceUrl: null,
+      sourceProvider: provider,
+      youtubeUrl: null,
+    })).toThrow(/must be supplied together/i);
+  });
+
+  it('rejects conflicting explicit and legacy YouTube URLs', () => {
+    expect(() => resolveExplicitDownloadSource({
+      sourceUrl: 'https://www.youtube.com/watch?v=abcdefghijk',
+      sourceProvider: 'youtube',
+      youtubeUrl: 'https://www.youtube.com/watch?v=zyxwvutsrqp',
+    })).toThrow(/Conflicting YouTube source URLs/i);
   });
 });
