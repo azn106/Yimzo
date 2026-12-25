@@ -39,8 +39,8 @@ The former Yimly UI is removed. The old Yimly hostname and `YIMLY_URL` remain co
 - [x] Change first-paint Yimzo branding to the required pink theme.
 - [x] Update setup/deploy configuration so only Yimzo and Yimsta are active app URLs; keep Yimly origin compatibility-only.
 - [x] Update architecture documentation to reflect the two-experience product.
-- [ ] Pass CI for [PR #69](https://github.com/azn106/Yimzo/pull/69).
-- [ ] Complete final diff audit and merge Phase 1 app-boundary changes to `main`.
+- [x] Pass CI for [PR #69](https://github.com/azn106/Yimzo/pull/69).
+- [x] Complete final diff audit and merge Phase 1 app-boundary changes to `main` (squash commit `edc0a8b9`).
 - [x] Complete the source-level API-client, DTO and authentication-boundary audit; record findings in [client API boundary audit](architecture/client-api-boundary.md).
 - [x] Add `@yimsta/contracts` as a client workspace dependency and implement base `apiRequest` / `apiJson` helpers with structured `ApiError` handling and unit tests.
 - [x] Reconcile the core catalogue SongDto against CatalogService responses and replace duplicate local catalogue interfaces with shared contract type exports.
@@ -172,7 +172,7 @@ The former Yimly UI is removed. The old Yimly hostname and `YIMLY_URL` remain co
 
 - Initial Downtify parity audit: complete as a source-level gap register; runtime verification remains part of implementation.
 - Client API boundary: source audit and base typed client are complete; catalogue DTOs are shared; pipeline response DTOs remain open.
-- Phase 1: in progress on [PR #69](https://github.com/azn106/Yimzo/pull/69); CI and final diff audit pending.
+- Phase 1 app-boundary foundation: merged to `main` in `edc0a8b9`; no deployment performed.
 - Existing Library work: [PR #68](https://github.com/azn106/Yimzo/pull/68) remains separate and must receive its own final diff review.
 - No changes from this roadmap work have been merged to `main` or deployed.
 
