@@ -333,10 +333,12 @@ export const PauseDownloadQueueResponseSchema = z.object({
   ok: z.literal(true),
   paused: z.literal(true),
 });
+export type PauseDownloadQueueResponse = z.infer<typeof PauseDownloadQueueResponseSchema>;
 export const ResumeDownloadQueueResponseSchema = z.object({
   ok: z.literal(true),
   paused: z.literal(false),
 });
+export type ResumeDownloadQueueResponse = z.infer<typeof ResumeDownloadQueueResponseSchema>;
 
 export const CancelDownloadJobResponseSchema = z.object({
   ok: z.literal(true),
@@ -344,13 +346,16 @@ export const CancelDownloadJobResponseSchema = z.object({
   cancellationRequested: z.literal(true),
   cancelled: z.boolean(),
 });
+export type CancelDownloadJobResponse = z.infer<typeof CancelDownloadJobResponseSchema>;
 
 export const ReplacementJobResponseSchema = z.object({
   job: ReplacementJobRecordDtoSchema,
 });
+export type ReplacementJobResponse = z.infer<typeof ReplacementJobResponseSchema>;
 export const ReplacementJobsResponseSchema = z.object({
   jobs: z.array(ReplacementJobRecordDtoSchema),
 });
+export type ReplacementJobsResponse = z.infer<typeof ReplacementJobsResponseSchema>;
 
 export const ActiveReplacementJobDtoSchema = z.object({
   jobId: z.string(),
@@ -368,6 +373,7 @@ export type ActiveReplacementJobDto = z.infer<typeof ActiveReplacementJobDtoSche
 export const ActiveReplacementJobsResponseSchema = z.object({
   jobs: z.array(ActiveReplacementJobDtoSchema),
 });
+export type ActiveReplacementJobsResponse = z.infer<typeof ActiveReplacementJobsResponseSchema>;
 
 export const CancelReplacementJobResponseSchema = z.object({
   ok: z.literal(true),
@@ -375,16 +381,19 @@ export const CancelReplacementJobResponseSchema = z.object({
   cancellationRequested: z.literal(true),
   cancelled: z.boolean(),
 });
+export type CancelReplacementJobResponse = z.infer<typeof CancelReplacementJobResponseSchema>;
 
 export const SeparationSongsResponseSchema = z.object({
   songs: z.array(SongDtoSchema),
 });
+export type SeparationSongsResponse = z.infer<typeof SeparationSongsResponseSchema>;
 
 export const SeparationQueuedResponseSchema = z.object({
   song: SongDtoSchema,
   jobId: z.string(),
   queued: z.literal(true),
 });
+export type SeparationQueuedResponse = z.infer<typeof SeparationQueuedResponseSchema>;
 
 // Strictly excludes retired downloader_concurrency setting
 export const DownloaderSettingsSchema = z.object({
