@@ -1,7 +1,10 @@
 import crypto from 'node:crypto';
 import {
+  DEFAULT_DOWNLOAD_SOURCES_SETTINGS,
+  DownloadSourcesSettingsSchema,
   DownloaderSettingsSchema,
   type CreateDownloadJobRequest,
+  type DownloadSourcesSettings,
   type DownloaderSettings,
   type LyricProviderId,
   type OutboxEventEnvelope,
@@ -38,6 +41,7 @@ export class PipelineValidationError extends Error {
 
 export interface RuntimePipelineSettings {
   downloader: DownloaderSettings;
+  downloadSources: DownloadSourcesSettings;
   lyricProviders: {
     providers: LyricProviderId[];
     leadInMs: number;
@@ -201,6 +205,7 @@ export function getAllowedDownloadTrackSourceStatuses(
 }
 
 export const DEFAULT_RUNTIME_PIPELINE_SETTINGS: RuntimePipelineSettings = {
+  downloadSources: DEFAULT_DOWNLOAD_SOURCES_SETTINGS,
   downloader: DownloaderSettingsSchema.parse({}),
   lyricProviders: {
     providers: ['netease', 'qqmusic', 'kugou', 'musixmatch', 'lrclib'],
