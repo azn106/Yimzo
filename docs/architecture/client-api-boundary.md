@@ -1,0 +1,71 @@
+# Yimzo Client API Boundary Audit
+
+**Audit date:** 25 December 2026  
+**Scope:** Yimzo React/TypeScript client, shared contracts, authentication and API request patterns.  
+**Status:** Source-level audit complete; shared client implementation remains a Phase 1 task.
+
+## Findings
+
+### 1. Authentication transport already exists
+
+`apps/client/src/lib/auth.ts` installs a global fetch interceptor for API URLs and defaults API requests to `credentials: 'include'`. User authentication is based on the HttpOnly cookie; `getAuthToken()` returns `null` and `setAuthToken()` deliberately does not persist user JWTs in browser storage.
+
+Guest karaoke requests are different: `getGuestToken(sessionId)` reads the existing `yimly_guest_<sessionId>` session-storage key, and room search can send that value as an explicit Bearer token. The legacy key name is still part of the Yimsta guest flow and must not be renamed as part of removing the Yimly UI.
+
+The global interceptor is an authentication/credentials safeguard, not a complete API client. It does not standardise response parsing, DTO validation, error types, retries or endpoint contracts.
+
+### 2. Shared Zod contracts exist, but the client cannot currently import them
+
+`packages/contracts` contains schemas and inferred TypeScript types for authentication, catalogue, pipelines, rooms, lyrics, outbox and realtime operations.
+
+The client package `apps/client/package.json` does not currently declare `@yimsta/contracts` as a dependency. The frontend therefore maintains local types in `apps/client/src/types/catalogue.ts` and inline response types in individual pages instead of consistently consuming the shared contracts.
+
+Examples of potential drift between local and shared catalogue types include:
+- Local `SongDto.libraryId` permits `null`, while the shared `SongDtoSchema` currently requires a positive integer.
+- Local `SongDto.separationStatus` is an unrestricted string, while the shared schema defines the known status values.
+- Local `SongDto.hasVocal` is optional, while the shared schema requires a boolean.
+- Discovery and library DTOs are represented in both the shared contract package and local client types.
+
+These differences need to be reconciled against actual API responses before replacing local types. Do not blindly make the frontend stricter where the API legitimately returns nullable data; correct the shared contract or the endpoint response first.
+
+### 3. Request helpers are duplicated by page
+
+There is no single shared `apiRequest` / `apiJson` client. Current patterns include:
+- Local `getJson<T>` helpers in Discovery, Artist, Album, Songs and Playlists pages.
+- A separate `requestJson<T>` helper in Queue.
+- Direct `fetch` calls throughout Download, Settings, playback and replacement flows.
+- Specialised fetcher injection in listening-history submission and external karaoke search.
+
+Error handling differs by page. Some helpers parse `message` or `error` from JSON; others construct status-only errors; download import has its own detailed recovery and checkpoint errors.
+
+### 4. Specialised operations must remain specialised
+
+A shared client must not flatten these workflows into generic request behaviour:
+- Download creation/import uses pagination, idempotency safeguards, checkpoints, cancellation and explicit recovery. Do not automatically retry mutations or create a second job after an ambiguous timeout.
+- Karaoke room search and guest actions may require an explicit guest Bearer token and an `AbortSignal`.
+- Listening-history submission is deliberately injectable and retryable after failure.
+- Media/audio playback uses streaming responses, byte ranges, tickets or long-lived connections and should retain raw `Response` access where required.
+- Socket.IO and realtime event contracts remain separate from ordinary JSON requests.
+
+## Phase 1 implementation design
+
+1. Add `@yimsta/contracts` as a workspace dependency of the client only after confirming package build order and lockfile behaviour.
+2. Introduce a small typed request layer:
+   - `apiRequest()` for raw `Response` access.
+   - `apiJson<T>()` for JSON responses.
+   - `ApiError` with HTTP status, API error code, message, details and request/correlation ID where supplied.
+   - Default cookie credentials, while allowing explicit guest Authorization headers.
+   - Support for `AbortSignal`, custom headers, JSON bodies and query parameters.
+3. Use shared contract types and Zod response schemas where they accurately describe the API. Resolve nullability and status mismatches before migrating each endpoint.
+4. Keep download/import, streaming/media, guest-room and realtime operations on specialised paths where their semantics require it.
+5. Migrate one page/subsystem at a time, with contract tests and regression tests; do not perform a risky global search-and-replace.
+
+## Acceptance checks
+
+- User API requests continue to use HttpOnly-cookie authentication.
+- Yimsta guest session tokens and room workflows remain unchanged.
+- Errors expose consistent status and message information without losing API-specific details.
+- Abort signals and caller-provided headers work.
+- Mutating operations are never automatically retried by the shared client.
+- Streaming/media responses remain accessible as raw responses.
+- Local DTOs are reconciled with actual API payloads and shared schemas.
