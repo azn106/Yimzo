@@ -325,3 +325,84 @@ export function validateSpotifyUrl(input: string): SpotifyValidationResult {
   const id = match[2];
   return { valid: true, type, id, canonicalUrl: `https://open.spotify.com/${type}/${id}` };
 }
+
+
+export type DownloadSourceUrlProvider =
+  | 'youtube_music'
+  | 'youtube'
+  | 'soundcloud'
+  | 'soulseek'
+  | 'deemix';
+
+export interface DownloadSourceUrlValidationResult {
+  valid: boolean;
+  canonicalUrl?: string;
+  error?: string;
+}
+
+/**
+ * Validate a resolver-provided source URL against the provider that owns it.
+ * Soulseek and Deemix are query/API-backed integrations, not direct URL
+ * providers; they must not accept arbitrary URLs as source identities.
+ */
+export function validateDownloadSourceUrl(
+  provider: DownloadSourceUrlProvider,
+  rawUrl: string,
+): DownloadSourceUrlValidationResult {
+  if (!rawUrl || typeof rawUrl !== 'string') {
+    return { valid: false, error: 'Source URL must be a non-empty string' };
+  }
+  const trimmed = rawUrl.trim();
+  if (!trimmed || /[\\r\\n\\t\\0\\s]/.test(trimmed)) {
+    return { valid: false, error: 'Source URL contains invalid whitespace or control characters' };
+  }
+
+  if (provider === 'youtube' || provider === 'youtube_music') {
+    const result = validateAndCanonicalizeYouTubeUrl(trimmed, { allowPlaylist: false });
+    return result.valid && result.canonicalUrl
+      ? { valid: true, canonicalUrl: result.canonicalUrl }
+      : { valid: false, error: result.error ?? 'Invalid YouTube source URL' };
+  }
+
+  if (provider === 'soulseek' || provider === 'deemix') {
+    return {
+      valid: false,
+      error: `${provider} does not accept direct source URLs; use its provider adapter`,
+    };
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return { valid: false, error: 'Malformed SoundCloud source URL' };
+  }
+
+  if (parsed.protocol !== 'https:') {
+    return { valid: false, error: 'SoundCloud source URLs must use HTTPS' };
+  }
+  if (parsed.username || parsed.password) {
+    return { valid: false, error: 'Source URLs with embedded credentials are prohibited' };
+  }
+  if (parsed.port && parsed.port !== '443') {
+    return { valid: false, error: 'Non-standard source URL ports are prohibited' };
+  }
+
+  const hostname = parsed.hostname.toLowerCase().replace(/\\.$/, '');
+  if (!['soundcloud.com', 'www.soundcloud.com'].includes(hostname)) {
+    return { valid: false, error: `Disallowed SoundCloud host "${hostname}"` };
+  }
+  if (isPrivateOrBlockedHost(hostname)) {
+    return { valid: false, error: 'Private or blocked source hosts are prohibited' };
+  }
+
+  const segments = parsed.pathname.split('/').filter(Boolean);
+  if (segments.length < 2 || segments.some((segment) => segment === '.' || segment === '..')) {
+    return { valid: false, error: 'SoundCloud URL must identify a track under a user path' };
+  }
+
+  return {
+    valid: true,
+    canonicalUrl: `https://soundcloud.com${parsed.pathname}${parsed.search}`,
+  };
+}
