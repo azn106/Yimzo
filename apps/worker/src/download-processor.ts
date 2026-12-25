@@ -7,6 +7,7 @@ import type { YimstaLogger } from '@yimsta/config';
 import {
   DownloadTrackFailedPayload,
   DownloadTrackProcessingPayload,
+  getEnabledDownloadSourceIds,
   MediaTrackReadyPayload,
   OUTBOX_REDIS_CHANNEL,
   type SongSeparationUpdatedPayload,
@@ -1787,11 +1788,17 @@ export class TrackPipelineProcessor {
 
       await this.assertNotCancelled(track.id, abortController.signal);
 
-      // Resolve YouTube URL via scored InnerTube matcher first (proven Yimly behavior),
-      // falling back to executor.searchCandidates only if InnerTube yields no match.
-      const resolveMatchedYouTube = async (
-        source: 'youtube_music' | 'youtube' | 'both',
-      ) => {
+      // Resolve candidates in the administrator-configured source order.
+      // Only adapters that are actually implemented can be selected by the worker.
+      const implementedSources = ['youtube_music', 'youtube'] as const;
+      const enabledSources = getEnabledDownloadSourceIds(
+        runtimeSettings.downloadSources,
+        implementedSources,
+      ).filter(
+        (source): source is (typeof implementedSources)[number] =>
+          implementedSources.includes(source as (typeof implementedSources)[number]),
+      );
+      const resolveMatchedYouTube = async (source: 'youtube_music' | 'youtube') => {
         const trackMeta = {
           title: track.title,
           artist: track.artist,
@@ -1835,30 +1842,45 @@ export class TrackPipelineProcessor {
       let effectiveYoutubeUrl = track.youtubeUrl ?? null;
       let matchedSource: 'youtube_music' | 'youtube' | null = null;
       if (!effectiveYoutubeUrl) {
-        try {
-          const matched = await resolveMatchedYouTube('both');
-          if (matched?.candidate?.url && matched.score >= 40) {
-            effectiveYoutubeUrl = matched.candidate.url;
-            matchedSource = matched.candidate.source ?? null;
-            if (matched.isLowConfidence) {
-              this.deps.logger.warn(
-                { trackJobId, score: matched.score, source: matched.candidate.source },
-                'Accepted marginal-confidence YouTube match (score >= 40)',
-              );
+        if (enabledSources.length === 0) {
+          throw new Error('No enabled, implemented download sources are configured');
+        }
+        const sourceOrder = runtimeSettings.downloadSources.fallbackEnabled
+          ? enabledSources
+          : enabledSources.slice(0, 1);
+        for (const source of sourceOrder) {
+          try {
+            const matched = await resolveMatchedYouTube(source);
+            if (matched?.candidate?.url && matched.score >= 40) {
+              effectiveYoutubeUrl = matched.candidate.url;
+              matchedSource = source;
+              if (matched.isLowConfidence) {
+                this.deps.logger.warn(
+                  { trackJobId, score: matched.score, source },
+                  'Accepted marginal-confidence source match (score >= 40)',
+                );
+              }
+              break;
             }
+          } catch (matchErr) {
+            if (abortController.signal.aborted) throw new JobCancelledError(track.id);
+            this.deps.logger.warn(
+              { trackJobId, source, err: matchErr },
+              'Download source candidate matching failed',
+            );
+            if (!runtimeSettings.downloadSources.fallbackEnabled) break;
           }
-        } catch (matchErr) {
-          if (abortController.signal.aborted) throw new JobCancelledError(track.id);
-          this.deps.logger.warn(
-            { trackJobId, err: matchErr },
-            'YouTube candidate matching failed; executor requires a validated URL',
-          );
+        }
+        if (!effectiveYoutubeUrl) {
+          throw new Error('No enabled download source returned a sufficiently confident match');
         }
       } else {
         try {
           const parsedHost = new URL(effectiveYoutubeUrl).hostname.toLowerCase();
           if (parsedHost === 'music.youtube.com') {
             matchedSource = 'youtube_music';
+          } else if (parsedHost === 'youtube.com' || parsedHost.endsWith('.youtube.com') || parsedHost === 'youtu.be') {
+            matchedSource = 'youtube';
           }
         } catch {
           // Validation handled by executor.downloadAudio
@@ -1878,64 +1900,61 @@ export class TrackPipelineProcessor {
       }
 
       if (!reuseExistingOriginal) {
-        const trackForExec: DownloadTrackJobRecord = {
-          ...track,
-          youtubeUrl: effectiveYoutubeUrl,
-        };
-        try {
-          await this.deps.executor.downloadAudio({
-            track: trackForExec,
-            targetAudioPath: rawDownloadPath,
-            signal: abortController.signal,
-            format: 'mp3',
-            bitrateKbps: runtimeSettings.downloader.audioBitrateKbps,
-            youtubeUrl: effectiveYoutubeUrl ?? undefined,
-          });
-          await this.assertNotCancelled(track.id, abortController.signal);
-          await validateOriginalRecordingFile(rawDownloadPath);
-        } catch (primaryDownloadErr) {
-          if (abortController.signal.aborted) throw new JobCancelledError(track.id);
-          if (matchedSource !== 'youtube_music') throw primaryDownloadErr;
+        const fallbackSources = runtimeSettings.downloadSources.fallbackEnabled
+          ? enabledSources.filter((source) => source !== matchedSource)
+          : [];
+        const attemptSources: Array<'youtube_music' | 'youtube' | null> = [
+          matchedSource,
+          ...fallbackSources,
+        ];
+        if (attemptSources.length === 0) attemptSources.push(null);
 
-          this.deps.logger.warn(
-            { trackJobId, youtubeUrl: effectiveYoutubeUrl, err: primaryDownloadErr },
-            'YouTube Music download failed; trying validated regular YouTube fallback',
-          );
-          await removeYtDlpArtifacts(rawDownloadPath);
-
-          let fallbackMatch: Awaited<ReturnType<typeof matchSpotifyTrackToYouTube>> = null;
-          try {
-            fallbackMatch = await resolveMatchedYouTube('youtube');
-          } catch (fallbackSearchErr) {
-            if (abortController.signal.aborted) throw new JobCancelledError(track.id);
-            this.deps.logger.warn(
-              { trackJobId, err: fallbackSearchErr },
-              'Regular YouTube fallback search failed',
-            );
-            throw primaryDownloadErr;
+        let downloaded = false;
+        let lastDownloadError: unknown = null;
+        for (const source of attemptSources) {
+          let sourceUrl = effectiveYoutubeUrl;
+          if (source && source !== matchedSource) {
+            try {
+              const fallbackMatch = await resolveMatchedYouTube(source);
+              if (!fallbackMatch?.candidate?.url || fallbackMatch.score < 40) continue;
+              sourceUrl = fallbackMatch.candidate.url;
+            } catch (fallbackSearchErr) {
+              if (abortController.signal.aborted) throw new JobCancelledError(track.id);
+              this.deps.logger.warn(
+                { trackJobId, source, err: fallbackSearchErr },
+                'Fallback source search failed',
+              );
+              continue;
+            }
           }
 
-          if (!fallbackMatch?.candidate?.url || fallbackMatch.score < 40) {
-            throw primaryDownloadErr;
-          }
-
-          effectiveYoutubeUrl = fallbackMatch.candidate.url;
           try {
             await this.deps.executor.downloadAudio({
-              track: { ...track, youtubeUrl: effectiveYoutubeUrl },
+              track: { ...track, youtubeUrl: sourceUrl },
               targetAudioPath: rawDownloadPath,
               signal: abortController.signal,
               format: 'mp3',
               bitrateKbps: runtimeSettings.downloader.audioBitrateKbps,
-              youtubeUrl: effectiveYoutubeUrl,
+              youtubeUrl: sourceUrl ?? undefined,
             });
             await this.assertNotCancelled(track.id, abortController.signal);
             await validateOriginalRecordingFile(rawDownloadPath);
-          } catch (fallbackDownloadErr) {
+            effectiveYoutubeUrl = sourceUrl;
+            matchedSource = source;
+            downloaded = true;
+            break;
+          } catch (downloadErr) {
             await removeYtDlpArtifacts(rawDownloadPath);
             if (abortController.signal.aborted) throw new JobCancelledError(track.id);
-            throw fallbackDownloadErr;
+            lastDownloadError = downloadErr;
+            this.deps.logger.warn(
+              { trackJobId, source, youtubeUrl: sourceUrl, err: downloadErr },
+              'Download source failed; checking the next configured provider',
+            );
           }
+        }
+        if (!downloaded) {
+          throw lastDownloadError ?? new Error('All enabled download sources failed');
         }
       } else {
         await this.assertNotCancelled(track.id, abortController.signal);
