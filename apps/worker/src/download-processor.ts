@@ -2097,6 +2097,7 @@ export class TrackPipelineProcessor {
     }
 
     const { track, libraryId } = initial;
+    let matchedSoulseekSelection: SlskdSearchSelection | null = null;
     const lib = await this.deps.catalogRepo.findLibraryById(libraryId);
     const libraryRoot = lib?.path ?? this.deps.downloadsDir;
     let nextVersion = track.aggregateVersion + 1;
@@ -2251,7 +2252,6 @@ export class TrackPipelineProcessor {
         prefer_bitrate: runtimeSettings.downloadSources.soulseek.preferBitrate,
       };
       let slskdConnectionChecked = false;
-      let matchedSoulseekSelection: SlskdSearchSelection | null = null;
       const resolveMatchedSoulseek = async () => {
         if (!slskdClient) throw new Error('Soulseek is not configured with a reachable local download mount');
         if (!slskdConnectionChecked) {
@@ -3096,6 +3096,8 @@ export class TrackPipelineProcessor {
         }
       }
     } finally {
+      await matchedSoulseekSelection?.dispose();
+      matchedSoulseekSelection = null;
       clearInterval(cancelWatch);
       unlinkAbort();
       await fs.rm(rawDownloadPath, { force: true }).catch(() => {});
