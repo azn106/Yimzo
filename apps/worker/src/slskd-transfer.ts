@@ -152,7 +152,7 @@ export async function findSlskdDownloadedFile(options: FindSlskdFileOptions): Pr
     }
   }
 
-  if(!options.deepScan)return null;
+  if(options.deepScan===false)return null;
   const rename=options.skip?renamedPattern(basename):null;
   if(rename){
     const beside:string[]=[];
