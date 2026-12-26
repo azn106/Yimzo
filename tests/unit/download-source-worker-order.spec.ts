@@ -65,7 +65,7 @@ describe('explicit persisted download source identity', () => {
       youtubeUrl: null,
     })).toEqual({
       provider: 'soundcloud',
-      url: 'https://soundcloud.com/artist/track?in=album',
+      url: 'https://soundcloud.com/artist/track',
     });
   });
 
