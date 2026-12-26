@@ -15,7 +15,7 @@ interface FfprobeJson {
 export function parseSlskdAudioMetadataJson(output: string): SlskdAudioMetadata {
   try {
     const parsed = JSON.parse(output) as FfprobeJson;
-    const tags = { ...(parsed.format?.tags ?? {}), ...(parsed.streams?.[0]?.tags ?? {}) };
+    const tags = { ...(parsed.streams?.[0]?.tags ?? {}), ...(parsed.format?.tags ?? {}) };
     const getTag = (name: string): unknown =>
       Object.entries(tags).find(([key]) => key.toLocaleLowerCase() === name)?.[1];
     const rawArtist = getTag('artist');
