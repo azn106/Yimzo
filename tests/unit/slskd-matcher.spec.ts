@@ -221,6 +221,7 @@ describe('selectSlskdDownloadCandidates', () => {
     expect(selectSlskdDownloadCandidates(ranked, { extensions: ['flac', 'mp3'], strict_format_priority: true }).map((row) => row.filename))
       .toEqual(['b.flac', 'a.mp3']);
     expect(slskdMinimumMatchScore()).toBe(5);
+    expect(slskdMinimumMatchScore({ match_min_score: 0 })).toBe(0);
     expect(slskdMinimumMatchScore({ match_min_score: 8 })).toBe(8);
   });
 });
