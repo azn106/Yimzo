@@ -57,6 +57,7 @@ import { SlskdClient } from './slskd-client.js';
 import { searchSlskdCandidates, type SlskdSearchSelection, type SlskdSearchSettings } from './slskd-search-orchestrator.js';
 import { giveUpOnSlskdCandidate, waitForSlskdFile } from './slskd-transfer.js';
 import { verifySlskdDownloadedAudioMetadata, type SlskdAudioMetadata } from './slskd-tag-verification.js';
+import { parseSlskdAudioMetadataJson } from './slskd-audio-metadata.js';
 import { AudioEngineClient, CancellationNotConfirmedError } from './audio-engine-client.js';
 
 export interface ExplicitDownloadSource {
@@ -1346,23 +1347,7 @@ async function readSlskdAudioMetadata(
       ],
       { timeoutMs: 30_000, signal },
     );
-    const parsed = JSON.parse(stdout) as {
-      format?: { duration?: string | number; tags?: Record<string, unknown> };
-      streams?: Array<{ tags?: Record<string, unknown> }>;
-    };
-    const tags = { ...(parsed.format?.tags ?? {}), ...(parsed.streams?.[0]?.tags ?? {}) };
-    const getTag = (name: string): unknown =>
-      Object.entries(tags).find(([key]) => key.toLocaleLowerCase() === name)?.[1];
-    const rawArtist = getTag('artist');
-    const artists = Array.isArray(rawArtist)
-      ? rawArtist.map((value) => String(value).trim()).filter(Boolean)
-      : String(rawArtist ?? '').split(/\s*;\s*|\s*\|\s*/).map((value) => value.trim()).filter(Boolean);
-    const duration = Number(parsed.format?.duration ?? 0);
-    return {
-      title: String(getTag('title') ?? '').trim() || undefined,
-      artists: artists.length ? artists : undefined,
-      duration: Number.isFinite(duration) && duration > 0 ? Math.floor(duration) : undefined,
-    };
+    return parseSlskdAudioMetadataJson(stdout);
   } catch {
     // Downtify treats unreadable embedded tags as absent; audio validity is checked separately.
     return {};
@@ -2535,6 +2520,7 @@ export class TrackPipelineProcessor {
                   }
 
                   const actualMetadata = await readSlskdAudioMetadata(localFile, abortController.signal);
+                  await this.assertNotCancelled(track.id, abortController.signal);
                   const expectedArtists = track.metadata?.artists?.length ? track.metadata.artists : [track.artist];
                   const verification = verifySlskdDownloadedAudioMetadata({
                     expected: {
