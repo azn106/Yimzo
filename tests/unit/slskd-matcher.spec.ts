@@ -83,11 +83,19 @@ describe('rankSlskdCandidates', () => {
       .toEqual(['Example Artist - Example Song (Remix).mp3']);
   });
 
-  it('does not infer a result count from a files array when slskd reports no fileCount', () => {
-    const responses = [{ username: 'peer', hasFreeUploadSlot: true, files: [
-      { filename: 'The Weeknd - Blinding Lights.mp3', length: 200 },
-    ] }];
-    expect(rankSlskdCandidates(song, responses)).toHaveLength(0);
+  it('does not infer a result count from a files array when slskd reports no positive fileCount', () => {
+    const file = { filename: 'The Weeknd - Blinding Lights.mp3', length: 200 };
+    expect(rankSlskdCandidates(song, [{
+      username: 'peer',
+      hasFreeUploadSlot: true,
+      files: [file],
+    }])).toHaveLength(0);
+    expect(rankSlskdCandidates(song, [{
+      username: 'peer',
+      fileCount: 0,
+      hasFreeUploadSlot: true,
+      files: [file],
+    }])).toHaveLength(0);
   });
 
   it('matches symbol-spelled artist names such as P!nk to their plain-name file paths', () => {
