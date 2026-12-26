@@ -89,6 +89,45 @@ describe('rankSlskdCandidates', () => {
     expect(rankSlskdCandidates(song, responses)).toHaveLength(0);
   });
 
+  it('requires version words present in the requested title and supports censored Spotify titles', () => {
+    const liveSong = { name: 'Blinding Lights Live', artists: ['The Weeknd'], duration: 200 };
+    const liveResults = rankSlskdCandidates(liveSong, [{
+      username: 'peer',
+      fileCount: 2,
+      hasFreeUploadSlot: true,
+      files: [
+        { filename: 'The Weeknd - Blinding Lights.mp3', length: 200, bitRate: 320 },
+        { filename: 'The Weeknd - Blinding Lights Live.mp3', length: 200, bitRate: 320 },
+      ],
+    }]);
+    expect(liveResults.map((row) => row.filename)).toEqual(['The Weeknd - Blinding Lights Live.mp3']);
+
+    const censored = rankSlskdCandidates({
+      name: "F**kin' Problems",
+      artists: ['A$AP Rocky'],
+      duration: 200,
+    }, [{
+      username: 'peer',
+      fileCount: 1,
+      hasFreeUploadSlot: true,
+      files: [{ filename: 'A$AP Rocky - Fuckin Problems.mp3', length: 200, bitRate: 320 }],
+    }]);
+    expect(censored).toHaveLength(1);
+  });
+
+  it('accepts the full Downtify audio extension set while rejecting non-audio files', () => {
+    const ranked = rankSlskdCandidates(song, [{
+      username: 'peer',
+      fileCount: 2,
+      hasFreeUploadSlot: true,
+      files: [
+        { filename: 'The Weeknd - Blinding Lights.wav', length: 200, bitRate: 1411 },
+        { filename: 'The Weeknd - Blinding Lights.pdf', length: 200, bitRate: 320 },
+      ],
+    }]);
+    expect(ranked.map((row) => row.filename)).toEqual(['The Weeknd - Blinding Lights.wav']);
+  });
+
   it('excludes peers without a free slot unless explicitly requested', () => {
     const responses = [{ username: 'busy', fileCount: 1, hasFreeUploadSlot: false, files: [{ filename: 'The Weeknd - Blinding Lights.mp3', length: 200 }] }];
     expect(rankSlskdCandidates(song, responses)).toHaveLength(0);
