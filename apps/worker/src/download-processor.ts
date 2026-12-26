@@ -326,20 +326,56 @@ function normalizeSoundCloudText(value: string): string {
 }
 
 function soundCloudTitleSimilarity(left: string, right: string): number {
+  // Port of difflib.SequenceMatcher's matching-block ratio used by
+  // Downtify: recursively collect longest contiguous matching blocks.
   const a = normalizeSoundCloudText(left);
   const b = normalizeSoundCloudText(right);
   if (!a || !b) return 0;
-  const previous = Array.from({ length: b.length + 1 }, (_, i) => i);
-  for (let i = 1; i <= a.length; i++) {
-    let diagonal = previous[0]!;
-    previous[0] = i;
-    for (let j = 1; j <= b.length; j++) {
-      const above = previous[j]!;
-      previous[j] = Math.min(previous[j]! + 1, previous[j - 1]! + 1, diagonal + (a[i - 1] === b[j - 1] ? 0 : 1));
-      diagonal = above;
+
+  const longestMatch = (
+    aStart: number,
+    aEnd: number,
+    bStart: number,
+    bEnd: number,
+  ): { a: number; b: number; size: number } => {
+    let bestA = aStart;
+    let bestB = bStart;
+    let bestSize = 0;
+    let previous = new Map<number, number>();
+    for (let i = aStart; i < aEnd; i++) {
+      const current = new Map<number, number>();
+      for (let j = bStart; j < bEnd; j++) {
+        if (a[i] !== b[j]) continue;
+        const size = (previous.get(j - 1) ?? 0) + 1;
+        current.set(j, size);
+        if (size > bestSize) {
+          bestA = i - size + 1;
+          bestB = j - size + 1;
+          bestSize = size;
+        }
+      }
+      previous = current;
+    }
+    return { a: bestA, b: bestB, size: bestSize };
+  };
+
+  const pending: Array<[number, number, number, number]> = [[0, a.length, 0, b.length]];
+  let matchingCharacters = 0;
+  while (pending.length > 0) {
+    const [aStart, aEnd, bStart, bEnd] = pending.pop()!;
+    const match = longestMatch(aStart, aEnd, bStart, bEnd);
+    if (match.size === 0) continue;
+    matchingCharacters += match.size;
+    if (aStart < match.a && bStart < match.b) {
+      pending.push([aStart, match.a, bStart, match.b]);
+    }
+    const aAfter = match.a + match.size;
+    const bAfter = match.b + match.size;
+    if (aAfter < aEnd && bAfter < bEnd) {
+      pending.push([aAfter, aEnd, bAfter, bEnd]);
     }
   }
-  return 1 - previous[b.length]! / Math.max(a.length, b.length);
+  return (2 * matchingCharacters) / (a.length + b.length);
 }
 
 export function scoreSoundCloudCandidate(
