@@ -73,7 +73,7 @@ function throwIfAborted(signal?: AbortSignal): void {
 
 function boundedInteger(value: unknown, fallback: number, min: number, max: number): number {
   const parsed = Number(value);
-  return Number.isFinite(parsed) ? Math.min(max, Math.max(min, Math.trunc(parsed))) : fallback;
+  return Number.isFinite(parsed) && parsed !== 0 ? Math.min(max, Math.max(min, Math.trunc(parsed))) : fallback;
 }
 
 function sleep(milliseconds: number, signal?: AbortSignal): Promise<void> {
