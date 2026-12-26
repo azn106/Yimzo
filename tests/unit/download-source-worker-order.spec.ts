@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_DOWNLOAD_SOURCES_SETTINGS } from '@yimsta/contracts';
-import { getImplementedDownloadSourceOrder, resolveExplicitDownloadSource, scoreSoundCloudCandidate } from '../../apps/worker/src/download-processor.js';
+import { getImplementedDownloadSourceOrder, isYouTubeDownloadSource, resolveExplicitDownloadSource, scoreSoundCloudCandidate } from '../../apps/worker/src/download-processor.js';
 
 describe('implemented download source priority', () => {
   it('preserves the configured order for implemented enabled providers', () => {
@@ -29,6 +29,18 @@ describe('implemented download source priority', () => {
   });
 });
 
+
+describe('verified YouTube source persistence', () => {
+  it.each(['youtube_music', 'youtube'] as const)('allows %s sources', (source) => {
+    expect(isYouTubeDownloadSource(source)).toBe(true);
+  });
+
+  it('never treats SoundCloud as a YouTube source', () => {
+    expect(isYouTubeDownloadSource('soundcloud')).toBe(false);
+    expect(isYouTubeDownloadSource(null)).toBe(false);
+    expect(isYouTubeDownloadSource(undefined)).toBe(false);
+  });
+});
 
 describe('explicit persisted download source identity', () => {
   it('uses an explicitly selected YouTube provider URL and preserves its identity', () => {
