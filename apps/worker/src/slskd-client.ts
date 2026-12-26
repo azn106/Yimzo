@@ -104,10 +104,11 @@ export type SlskdTransferOutcome = 'queued' | 'active' | 'succeeded' | 'failed' 
 export function classifySlskdTransferState(state: unknown): SlskdTransferOutcome {
   if (typeof state !== 'string' || !state.trim()) return 'unknown';
   const flags = new Set(state.split(',').map((part) => part.trim().toLowerCase()).filter(Boolean));
-  if (flags.has('succeeded')) return 'succeeded';
+  // Downtify checks terminal failure states before accepting Completed or Succeeded.
   if (['cancelled', 'timedout', 'errored', 'rejected', 'aborted'].some((flag) => flags.has(flag))) {
     return 'failed';
   }
+  if (flags.has('succeeded') || flags.has('completed')) return 'succeeded';
   if (flags.has('inprogress') || flags.has('initializing')) return 'active';
   if (flags.has('queued') || flags.has('requested')) return 'queued';
   return 'unknown';
@@ -388,11 +389,6 @@ export class SlskdClient {
 export interface SlskdSongSearchMetadata {
   name: string;
   artists: string[];
-}
-
-/** Normalize the song title for Downtify-compatible Soulseek query generation. */
-function normalizeSoulseekSearchText(value: string): string {
-  return value.normalize('NFKC').replace(/['’’`]/g, '').replace(/\s+/g, ' ').trim();
 }
 
 function foldSoulseekAccents(value: string): string {
