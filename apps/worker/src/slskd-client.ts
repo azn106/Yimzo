@@ -152,7 +152,7 @@ export class SlskdClient {
     } catch {
       throw new SlskdClientError('slskd base URL must be a valid HTTP(S) URL');
     }
-    if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) {
+    if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password || parsed.search || parsed.hash) {
       throw new SlskdClientError('slskd base URL must use HTTP(S) and must not contain credentials');
     }
     if (!config.apiKey.trim()) {
