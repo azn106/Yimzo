@@ -75,8 +75,14 @@ function throwIfAborted(signal?: AbortSignal): void {
 }
 
 function boundedInteger(value: unknown, fallback: number, min: number, max: number): number {
+  if (value === undefined || value === null || value === '') return fallback;
   const parsed = Number(value);
-  return Number.isFinite(parsed) && parsed !== 0 ? Math.min(max, Math.max(min, Math.trunc(parsed))) : fallback;
+  return Number.isFinite(parsed) ? Math.min(max, Math.max(min, Math.trunc(parsed))) : fallback;
+}
+
+function orInteger(value: unknown, fallback: number, min: number, max: number): number {
+  const parsed = Number(value) || fallback;
+  return Math.min(max, Math.max(min, Math.trunc(parsed)));
 }
 
 function sleep(milliseconds: number, signal?: AbortSignal): Promise<void> {
@@ -202,8 +208,8 @@ export async function searchSlskdCandidates(params: {
     if (!queries.length) return { status: 'miss', reason: 'no_match', detail: 'no title or artist to search for' };
     const timeoutSeconds = boundedInteger(settings.download_timeout_seconds, 600, 30, 3600);
     const deadline = now() + timeoutSeconds * 1000;
-    const retries = boundedInteger(settings.search_retries, 5, 1, 100);
-    const pollMs = Math.max(1000, Number(settings.search_poll_seconds) * 1000 || 15_000);
+    const retries = orInteger(settings.search_retries, 5, 1, 100);
+    const pollMs = orInteger(settings.search_poll_seconds, 15, 1, 120) * 1_000;
     const report = (percent: number, message: string) => { try { onProgress?.(percent, message); } catch { /* progress reporting must not break provider work */ } };
     const minScore = slskdMinimumMatchScore(settings);
     let answered = false;
