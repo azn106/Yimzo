@@ -12,12 +12,12 @@ describe('SlskdClient', () => {
     expect(() => new SlskdClient({ baseUrl: 'http://localhost', apiKey: ' ' })).toThrow(/API key is required/i);
   });
 
-  it('tests API reachability separately from Soulseek login state', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(response({ server: { isLoggedIn: false } }));
+  it('tests API reachability separately from Soulseek connection state', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(response({ server: { isConnected: false } }));
     const client = new SlskdClient({ baseUrl: 'http://slskd:5030/', apiKey: 'test-key' }, fetchMock);
     await expect(client.testConnection()).resolves.toMatchObject({
       reachable: true,
-      loggedIn: false,
+      connected: false,
     });
     expect(fetchMock).toHaveBeenCalledWith(
       'http://slskd:5030/api/v0/application',
@@ -33,26 +33,45 @@ describe('SlskdClient', () => {
     const client = new SlskdClient({ baseUrl: 'http://slskd:5030', apiKey: 'private-key' }, fetchMock);
     await expect(client.testConnection()).resolves.toEqual({
       reachable: false,
-      loggedIn: null,
+      connected: null,
       message: 'Unable to reach slskd or authenticate with its API key',
     });
   });
 
-  it('starts a filtered search and requires a returned search ID', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(response({ searchId: 'search-1' }));
+  it('starts a bounded search with a client-generated ID', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(response({}));
     const client = new SlskdClient({ baseUrl: 'http://slskd:5030', apiKey: 'key' }, fetchMock);
-    await expect(client.startSearch(' Artist - Song ')).resolves.toBe('search-1');
+    const searchId = await client.startSearch(' Artist - Song ', undefined, 90_000);
+    expect(searchId).toMatch(/^[0-9a-f-]{36}$/i);
     expect(JSON.parse(fetchMock.mock.calls[0][1].body as string)).toEqual({
+      id: searchId,
       searchText: 'Artist - Song',
+      searchTimeout: 60_000,
+      fileLimit: 10_000,
+      responseLimit: 500,
       filterResponses: true,
+      maximumPeerQueueLength: 100,
       minimumResponseFileCount: 1,
-      minimumPeerUploadSpeed: 1,
     });
-    const noId = new SlskdClient(
-      { baseUrl: 'http://slskd:5030', apiKey: 'key' },
-      vi.fn().mockResolvedValue(response({})),
-    );
-    await expect(noId.startSearch('Artist - Song')).rejects.toThrow(/search ID/i);
+    await expect(client.startSearch('   ')).rejects.toThrow(/cannot be empty/i);
+  });
+
+  it('reads completion and responses from the includeResponses search detail', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(response({
+      id: 'search-1',
+      isComplete: true,
+      responses: [{ username: 'peer', filename: 'Artist/Track.flac', size: 123 }],
+    }));
+    const client = new SlskdClient({ baseUrl: 'http://slskd:5030', apiKey: 'key' }, fetchMock);
+    await expect(client.getSearchResponses('search-1')).resolves.toHaveLength(1);
+    expect(fetchMock.mock.calls[0][0]).toContain('?includeResponses=true');
+  });
+
+  it('stops a search with PUT, not DELETE', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(response(undefined, 204));
+    const client = new SlskdClient({ baseUrl: 'http://slskd:5030', apiKey: 'key' }, fetchMock);
+    await client.stopSearch('search-1');
+    expect(fetchMock.mock.calls[0][1].method).toBe('PUT');
   });
 
   it('enqueues only a result with a peer and filename, preserving its remote path', async () => {
@@ -81,7 +100,7 @@ describe('SlskdClient', () => {
     await expect(client.listDownloadTransfers()).resolves.toHaveLength(1);
     await client.cancelDownload('peer/name', 'transfer/1');
     expect(fetchMock.mock.calls[1][0]).toBe(
-      'http://slskd:5030/api/v0/transfers/downloads/peer%2Fname/transfer%2F1',
+      'http://slskd:5030/api/v0/transfers/downloads/peer%2Fname/transfer%2F1?remove=true',
     );
   });
 
