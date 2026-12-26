@@ -410,6 +410,10 @@ function soulseekWords(value: string, joinApostrophes = false): string {
 const SOULSEEK_MIX_SUFFIX = /\s*[-–—]\s*(?:radio\s+(?:mix|edit)|extended\s+mix|club\s+mix|original\s+mix|clean\s+version|explicit\s+version|remix)\s*$/i;
 const SOULSEEK_CREDIT_PART = /\s*[\(\[]\s*(?:feat\.?|ft\.?|featuring|with|from)\s[^\)\]]*[\)\]]/gi;
 const SOULSEEK_CREDIT_TAIL = /\s+(?:feat\.?|ft\.?|featuring)\s.*$/i;
+const SOULSEEK_VERSION_WORDS = new Set([
+  'mix','edit','version','dub','rework','bootleg','mashup','vip','flip',
+  'live','demo','session','acoustic','unplugged','cover','remix','instrumental','karaoke',
+]);
 const SOULSEEK_FILLER_WORDS = new Set([
   'a', 'an', 'and', 'at', 'by', 'for', 'from', 'in', 'is', 'it', 'me',
   'my', 'of', 'on', 'or', 'the', 'to', 'with', 'you', 'your',
@@ -435,21 +439,17 @@ function soulseekPlainName(value: string): string {
     .replace(/-/g, ' ')
     .split(/\s+/)
     .map((raw) => raw
-      .replace(/(?<=[\p{L}])!(?=[\p{L}])/gu, 'i')
-      .replace(/(?<=[\p{L}])@(?=[\p{L}])/gu, 'a')
-      .replace(/\$(?=[\p{L}])|(?<=[\p{L}])\$/gu, 's')
-      .replace(/[^\p{L}\p{N}_]+/gu, ''))
-    .filter(Boolean)
-    .join(' ');
+      .replace(/(?<=[\p{L}function soulseekBareTitle(value: string): string {
+  const core = soulseekCoreTitle(value);
+  const bracketed = core.match(/[\\(\\[][ ^\\)\\]]*[\\)\\]]/g) ?? [];
+  if (!bracketed.length || bracketed.some((part) =>
+    [...SOULSEEK_VERSION_WORDS].some((word) => new RegExp(`\\\\b${word}\\\\b`, 'i').test(part))
+      || /version|mix|edit/i.test(part)
+  )) return '';
+  return core.replace(/[\\(\\[][ ^\\)\\]]*[\\)\\]]/g, '').trim();
 }
 
-function soulseekBareTitle(value: string): string {
-  const core = soulseekCoreTitle(value);
-  const bracketed = core.match(/[\(\[][^\)\]]*[\)\]]/g) ?? [];
-  if (!bracketed.length || bracketed.some((part) => /remix|live|acoustic|instrumental|demo|unplugged|karaoke|acapella|a cappella|sped up|slowed|nightcore|reprise|orchestral|version|mix|edit/i.test(part))) {
-    return '';
-  }
-  return core.replace(/[\(\[][^\)\]]*[\)\]]/g, '').trim();
+rn core.replace(/[\(\[][^\)\]]*[\)\]]/g, '').trim();
 }
 
 function soulseekPlainName(value: string): string {
