@@ -56,7 +56,7 @@ function durationOf(file: SlskdSearchFile): number {
   const raw = file.length ?? file.duration;
   if (typeof raw === 'number' && Number.isFinite(raw)) return Math.max(0, Math.round(raw));
   if (typeof raw !== 'string') return 0;
-  if (/^\\d+$/.test(raw.trim())) return Number(raw.trim());
+  if (/^\d+$/.test(raw.trim())) return Number(raw.trim());
   const parts = raw.trim().split(':').map(Number);
   if (!parts.length || parts.some((part) => !Number.isFinite(part))) return 0;
   if (parts.length === 2) return parts[0] * 60 + parts[1];
@@ -83,7 +83,7 @@ function hasVariantTerm(filename: string): boolean {
 
 function candidateScore(title: string, artist: string, filename: string): number | null {
   const wantedTitle = alnum(title);
-  const wantedArtists = [...new Set(artist.split(/[,;&]|\\bfeat\\.?\\b/i).map(alnum).filter(Boolean))];
+  const wantedArtists = [...new Set(artist.split(/[,;&]|\bfeat\.?\b/i).map(alnum).filter(Boolean))];
   if (!wantedTitle || wantedArtists.length === 0) return null;
   const parts = filename.replace(/\\/g, '/').split('/');
   const leaf = alnum(parts.at(-1) ?? '');
