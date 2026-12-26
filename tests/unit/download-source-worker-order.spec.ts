@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_DOWNLOAD_SOURCES_SETTINGS } from '@yimsta/contracts';
-import { getImplementedDownloadSourceOrder, isYouTubeDownloadSource, resolveExplicitDownloadSource, scoreSoundCloudCandidate } from '../../apps/worker/src/download-processor.js';
+import { getImplementedDownloadSourceOrder, isYouTubeDownloadSource, parseSoundCloudTrackMetadata, resolveExplicitDownloadSource, scoreSoundCloudCandidate } from '../../apps/worker/src/download-processor.js';
 
 describe('implemented download source priority', () => {
   it('preserves the configured order for implemented enabled providers', () => {
@@ -98,6 +98,43 @@ describe('explicit persisted download source identity', () => {
   });
 });
 
+
+describe('Downtify-style SoundCloud track metadata', () => {
+  it('resolves credited artist, album fallback, release date and preferred 500px artwork', () => {
+    expect(parseSoundCloudTrackMetadata({
+      id: 'track-123',
+      title: 'Closing Time',
+      artists: ['Semisonic'],
+      uploader: 'Label Uploads',
+      duration: 269.4,
+      release_timestamp: 1704067200,
+      genres: ['Alternative'],
+      thumbnails: [
+        { id: 'small', url: 'https://i1.sndcdn.com/artworks/small.jpg' },
+        { id: 't500x500', url: 'https://i1.sndcdn.com/artworks/large.jpg' },
+      ],
+      webpage_url: 'https://www.soundcloud.com/semisonic/closing-time?in=album',
+    }, 'https://soundcloud.com/semisonic/closing-time')).toEqual({
+      title: 'Closing Time',
+      artist: 'Semisonic',
+      album: 'Closing Time',
+      duration: 269,
+      year: 2024,
+      releaseDate: '2024-01-01',
+      genre: 'Alternative',
+      artworkUrl: 'https://i1.sndcdn.com/artworks/large.jpg',
+      url: 'https://soundcloud.com/semisonic/closing-time',
+    });
+  });
+
+  it('rejects metadata without a title or a valid track URL', () => {
+    expect(parseSoundCloudTrackMetadata({}, 'https://soundcloud.com/artist/track')).toBeNull();
+    expect(parseSoundCloudTrackMetadata({
+      title: 'Track',
+      webpage_url: 'https://soundcloud.com/artist/sets/mix',
+    }, 'https://soundcloud.com/artist/sets/mix')).toBeNull();
+  });
+});
 
 describe('Downtify-style SoundCloud candidate matching', () => {
   const target = { title: 'Closing Time', artist: 'Semisonic', duration: 269 };
