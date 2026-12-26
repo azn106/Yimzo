@@ -52,7 +52,7 @@ function foldAccents(value: string): string {
   return value.normalize('NFKD').replace(/[\u0300-\u036f]/g,'');
 }
 function normalizeSearchText(value: string): string {
-  return value.normalize('NFKC').replace(/['’\`]/g,'').replace(/\s+/g,' ').trim();
+  return value.normalize('NFKC').replace(/['’`]/g,'').replace(/\s+/g,' ').trim();
 }
 function alnum(value: string): string {
   const folded=casefold(foldAccents(normalizeSearchText(value)));
