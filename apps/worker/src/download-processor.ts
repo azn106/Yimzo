@@ -56,7 +56,7 @@ import { SongArtworkResolver, type ResolvedSongArtwork } from './song-artwork-re
 import { SlskdClient } from './slskd-client.js';
 import { searchSlskdCandidates, type SlskdSearchSelection, type SlskdSearchSettings } from './slskd-search-orchestrator.js';
 import { giveUpOnSlskdCandidate, waitForSlskdFile } from './slskd-transfer.js';
-import { verifySlskdDownloadedAudioMetadata } from './slskd-tag-verification.js';
+import { verifySlskdDownloadedAudioMetadata, type SlskdAudioMetadata } from './slskd-tag-verification.js';
 import { AudioEngineClient, CancellationNotConfirmedError } from './audio-engine-client.js';
 
 export interface ExplicitDownloadSource {
@@ -1325,6 +1325,74 @@ async function atomicInstallFile(stagedPath: string, destinationPath: string): P
     await fs.rm(tmpDest, { force: true }).catch(() => {});
     throw err;
   }
+}
+
+async function readSlskdAudioMetadata(
+  filePath: string,
+  signal?: AbortSignal,
+): Promise<SlskdAudioMetadata> {
+  try {
+    const { stdout } = await execProcessGroupCommand(
+      'ffprobe',
+      [
+        '-v', 'error',
+        '-show_entries', 'format=duration:format_tags=title,artist:stream_tags=title,artist',
+        '-of', 'json',
+        filePath,
+      ],
+      { timeoutMs: 30_000, signal },
+    );
+    const parsed = JSON.parse(stdout) as {
+      format?: { duration?: string | number; tags?: Record<string, unknown> };
+      streams?: Array<{ tags?: Record<string, unknown> }>;
+    };
+    const tags = { ...(parsed.format?.tags ?? {}), ...(parsed.streams?.[0]?.tags ?? {}) };
+    const getTag = (name: string): unknown =>
+      Object.entries(tags).find(([key]) => key.toLocaleLowerCase() === name)?.[1];
+    const rawArtist = getTag('artist');
+    const artists = Array.isArray(rawArtist)
+      ? rawArtist.map((value) => String(value).trim()).filter(Boolean)
+      : String(rawArtist ?? '').split(/\s*;\s*|\s*\|\s*/).map((value) => value.trim()).filter(Boolean);
+    const duration = Number(parsed.format?.duration ?? 0);
+    return {
+      title: String(getTag('title') ?? '').trim() || undefined,
+      artists: artists.length ? artists : undefined,
+      duration: Number.isFinite(duration) && duration > 0 ? Math.floor(duration) : undefined,
+    };
+  } catch {
+    // Downtify treats unreadable embedded tags as absent; audio validity is checked separately.
+    return {};
+  }
+}
+
+async function stageSlskdAudioAsMp3(params: {
+  sourcePath: string;
+  targetPath: string;
+  bitrateKbps: number;
+  timeoutMs: number;
+  signal?: AbortSignal;
+}): Promise<void> {
+  if (path.extname(params.sourcePath).toLocaleLowerCase() === '.mp3') {
+    await fs.copyFile(params.sourcePath, params.targetPath);
+    return;
+  }
+  await fs.rm(params.targetPath, { force: true });
+  await execProcessGroupCommand(
+    'ffmpeg',
+    [
+      '-nostdin',
+      '-v', 'error',
+      '-i', params.sourcePath,
+      '-map', '0:a:0',
+      '-vn',
+      '-codec:a', 'libmp3lame',
+      '-b:a', `${Math.max(64, Math.min(320, Math.trunc(params.bitrateKbps || 320)))}k`,
+      '-map_metadata', '0',
+      '-y',
+      params.targetPath,
+    ],
+    { timeoutMs: Math.max(30_000, params.timeoutMs), signal: params.signal },
+  );
 }
 
 /**
