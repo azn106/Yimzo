@@ -13,14 +13,25 @@ describe('provider-specific download source URL validation', () => {
     });
   });
 
+  it('accepts Unicode SoundCloud user and track slugs', () => {
+    expect(validateDownloadSourceUrl('soundcloud', 'https://soundcloud.com/宇多田ヒカル/first-love')).toMatchObject({
+      valid: true,
+      canonicalUrl: 'https://soundcloud.com/宇多田ヒカル/first-love',
+    });
+  });
+
   it('accepts HTTPS SoundCloud track URLs and canonicalizes the host', () => {
     expect(validateDownloadSourceUrl('soundcloud', 'https://www.soundcloud.com/artist/track?in=album')).toMatchObject({
       valid: true,
-      canonicalUrl: 'https://soundcloud.com/artist/track?in=album',
+      canonicalUrl: 'https://soundcloud.com/artist/track',
     });
   });
 
   it.each([
+    ['SoundCloud set', 'https://soundcloud.com/artist/sets/mix'],
+    ['SoundCloud user tab', 'https://soundcloud.com/artist/likes'],
+    ['SoundCloud user page', 'https://soundcloud.com/artist'],
+    ['SoundCloud short link', 'https://on.soundcloud.com/abc123'],
     ['wrong provider host', 'https://example.com/artist/track'],
     ['HTTP SoundCloud URL', 'http://soundcloud.com/artist/track'],
     ['credential-bearing URL', 'https://user:pass@soundcloud.com/artist/track'],

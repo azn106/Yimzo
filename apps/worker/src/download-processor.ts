@@ -63,7 +63,7 @@ export interface ExplicitDownloadSource {
 /**
  * Resolve a persisted provider identity without ever treating one provider's
  * URL as another provider's input. Only the established YouTube executors are
- * currently runnable; other explicit providers fail closed until adapters land.
+ * and SoundCloud executors are runnable; Soulseek and Deemix fail closed until their adapters land.
  */
 export function resolveExplicitDownloadSource(
   track: Pick<DownloadTrackJobRecord, 'sourceUrl' | 'sourceProvider' | 'youtubeUrl'>,
@@ -88,14 +88,11 @@ export function resolveExplicitDownloadSource(
     throw new Error(validation.error ?? 'Persisted provider source URL is invalid');
   }
 
-  if (provider === 'soundcloud') {
-    throw new Error('SoundCloud downloads are not available yet: the provider-specific worker adapter is not implemented');
-  }
   if (provider === 'soulseek' || provider === 'deemix') {
     throw new Error(`${provider} downloads are not available yet: the provider-specific worker adapter is not implemented`);
   }
 
-  if (track.youtubeUrl) {
+  if ((provider === 'youtube' || provider === 'youtube_music') && track.youtubeUrl) {
     const legacyValidation = validateAndCanonicalizeYouTubeUrl(track.youtubeUrl, { allowPlaylist: false });
     if (!legacyValidation.valid || legacyValidation.canonicalUrl !== validation.canonicalUrl) {
       throw new Error('Conflicting YouTube source URLs were persisted for this download');
@@ -105,10 +102,16 @@ export function resolveExplicitDownloadSource(
   return { provider, url: validation.canonicalUrl };
 }
 
+export function isYouTubeDownloadSource(
+  source: 'youtube_music' | 'youtube' | 'soundcloud' | null | undefined,
+): source is 'youtube_music' | 'youtube' {
+  return source === 'youtube_music' || source === 'youtube';
+}
+
 export function getImplementedDownloadSourceOrder(
   settings: DownloadSourcesSettings,
-): Array<'youtube_music' | 'youtube'> {
-  const implementedSources = ['youtube_music', 'youtube'] as const;
+): Array<'youtube_music' | 'youtube' | 'soundcloud'> {
+  const implementedSources = ['youtube_music', 'youtube', 'soundcloud'] as const;
   return getEnabledDownloadSourceIds(settings, implementedSources).filter(
     (source): source is (typeof implementedSources)[number] =>
       implementedSources.includes(source as (typeof implementedSources)[number]),
@@ -295,7 +298,82 @@ export interface SeparationQueuePort {
   enqueueSongSeparation?(params: AsyncSongSeparationParams): Promise<string>;
 }
 
+export interface SoundCloudCandidate {
+  url: string;
+  title: string;
+  artist: string;
+  duration: number;
+}
+
+export interface SoundCloudTrackMetadata {
+  title: string;
+  artist: string;
+  album: string;
+  duration: number;
+  year?: number;
+  releaseDate?: string;
+  genre?: string;
+  artworkUrl?: string;
+  url: string;
+}
+
+export function parseSoundCloudTrackMetadata(
+  info: Record<string, unknown>,
+  fallbackUrl: string,
+): SoundCloudTrackMetadata | null {
+  const title = typeof info.title === 'string' ? info.title.trim() : '';
+  if (!title) return null;
+
+  const artists = Array.isArray(info.artists) ? info.artists : [];
+  const artist = [
+    ...artists,
+    info.artist,
+    info.uploader,
+    info.creator,
+  ].find((value) => typeof value === 'string' && value.trim().length > 0) as string | undefined;
+
+  const thumbnails = Array.isArray(info.thumbnails)
+    ? info.thumbnails.filter((value): value is Record<string, unknown> =>
+        Boolean(value) && typeof value === 'object' && !Array.isArray(value),
+      )
+    : [];
+  const preferredThumbnail = thumbnails.find((thumbnail) => thumbnail.id === 't500x500');
+  const lastThumbnail = thumbnails[thumbnails.length - 1];
+  const artworkUrl = [
+    preferredThumbnail?.url,
+    info.thumbnail,
+    lastThumbnail?.url,
+  ].find((value): value is string => typeof value === 'string' && /^https:\/\//i.test(value));
+
+  const timestamp = [info.release_timestamp, info.timestamp]
+    .map((value) => Number(value))
+    .find((value) => Number.isFinite(value) && value > 0);
+  const releaseDate = timestamp ? new Date(timestamp * 1000).toISOString().slice(0, 10) : undefined;
+  const durationValue = Number(info.duration);
+  const duration = Number.isFinite(durationValue) && durationValue > 0 ? Math.round(durationValue) : 0;
+  const genres = Array.isArray(info.genres) ? info.genres : [];
+  const genre = genres.find((value): value is string => typeof value === 'string' && value.trim().length > 0)?.trim();
+  const pageUrl = typeof info.webpage_url === 'string' ? info.webpage_url : fallbackUrl;
+  const validatedUrl = validateDownloadSourceUrl('soundcloud', pageUrl);
+  const fallbackValidation = validateDownloadSourceUrl('soundcloud', fallbackUrl);
+  const url = validatedUrl.canonicalUrl ?? fallbackValidation.canonicalUrl;
+  if (!url) return null;
+
+  return {
+    title,
+    artist: artist?.trim() ?? '',
+    album: typeof info.album === 'string' && info.album.trim() ? info.album.trim() : title,
+    duration,
+    ...(releaseDate ? { year: Number(releaseDate.slice(0, 4)), releaseDate } : {}),
+    ...(genre ? { genre } : {}),
+    ...(artworkUrl ? { artworkUrl } : {}),
+    url,
+  };
+}
+
 export interface TrackDownloadExecutor {
+  searchSoundCloudCandidates?(query: string, signal?: AbortSignal, timeoutMs?: number): Promise<SoundCloudCandidate[]>;
+  resolveSoundCloudTrackMetadata?(url: string, signal?: AbortSignal, timeoutMs?: number): Promise<SoundCloudTrackMetadata | null>;
   searchCandidates?(
     query: string,
     source: 'youtube_music' | 'youtube',
@@ -309,8 +387,106 @@ export interface TrackDownloadExecutor {
     format?: string;
     bitrateKbps?: number;
     youtubeUrl?: string;
+    sourceUrl?: string;
+    sourceProvider?: 'youtube_music' | 'youtube' | 'soundcloud';
+    timeoutMs?: number;
     maxAttempts?: number;
   }): Promise<void>;
+}
+
+function normalizeSoundCloudText(value: string): string {
+  return value.toLocaleLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+}
+
+function soundCloudTitleSimilarity(left: string, right: string): number {
+  // Port of difflib.SequenceMatcher's matching-block ratio used by
+  // Downtify: recursively collect longest contiguous matching blocks.
+  const a = normalizeSoundCloudText(left);
+  const b = normalizeSoundCloudText(right);
+  if (!a || !b) return 0;
+
+  const longestMatch = (
+    aStart: number,
+    aEnd: number,
+    bStart: number,
+    bEnd: number,
+  ): { a: number; b: number; size: number } => {
+    let bestA = aStart;
+    let bestB = bStart;
+    let bestSize = 0;
+    let previous = new Map<number, number>();
+    for (let i = aStart; i < aEnd; i++) {
+      const current = new Map<number, number>();
+      for (let j = bStart; j < bEnd; j++) {
+        if (a[i] !== b[j]) continue;
+        const size = (previous.get(j - 1) ?? 0) + 1;
+        current.set(j, size);
+        if (size > bestSize) {
+          bestA = i - size + 1;
+          bestB = j - size + 1;
+          bestSize = size;
+        }
+      }
+      previous = current;
+    }
+    return { a: bestA, b: bestB, size: bestSize };
+  };
+
+  const pending: Array<[number, number, number, number]> = [[0, a.length, 0, b.length]];
+  let matchingCharacters = 0;
+  while (pending.length > 0) {
+    const [aStart, aEnd, bStart, bEnd] = pending.pop()!;
+    const match = longestMatch(aStart, aEnd, bStart, bEnd);
+    if (match.size === 0) continue;
+    matchingCharacters += match.size;
+    if (aStart < match.a && bStart < match.b) {
+      pending.push([aStart, match.a, bStart, match.b]);
+    }
+    const aAfter = match.a + match.size;
+    const bAfter = match.b + match.size;
+    if (aAfter < aEnd && bAfter < bEnd) {
+      pending.push([aAfter, aEnd, bAfter, bEnd]);
+    }
+  }
+  return (2 * matchingCharacters) / (a.length + b.length);
+}
+
+export function scoreSoundCloudCandidate(
+  title: string,
+  artist: string,
+  duration: number,
+  candidate: SoundCloudCandidate,
+): number | null {
+  const wantedTitle = normalizeSoundCloudText(title);
+  const foundTitle = normalizeSoundCloudText(candidate.title);
+  const wantedArtist = normalizeSoundCloudText(artist);
+  if (!wantedTitle || !foundTitle || !wantedArtist) return null;
+  const wantedLower = title.toLocaleLowerCase();
+  const foundLower = candidate.title.toLocaleLowerCase();
+  // Match Downtify's two exclusion groups: common SoundCloud upload
+  // variants use word boundaries; the shared negative-keyword list uses
+  // the same substring rules as its YouTube candidate matcher.
+  const negativeKeywords = [
+    'karaoke', 'instrumental', 'cover ', 'cover)', 'tribute',
+    'guitar lesson', 'sped up', 'slowed', 'reverb', 'nightcore',
+    '8d audio', '1 hour', 'bass boosted',
+  ];
+  if (negativeKeywords.some((keyword) => foundLower.includes(keyword) && !wantedLower.includes(keyword))) {
+    return null;
+  }
+  const soundCloudVariantWords = ['bootleg', 'cover', 'live', 'mashup', 'preview', 'remix', 'snippet'];
+  const foundWords = new Set(foundLower.split(/[^\p{L}\p{N}]+/u).filter(Boolean));
+  const wantedWords = new Set(wantedLower.split(/[^\p{L}\p{N}]+/u).filter(Boolean));
+  if (soundCloudVariantWords.some((word) => foundWords.has(word) && !wantedWords.has(word))) {
+    return null;
+  }
+  const artistMatch = normalizeSoundCloudText(candidate.artist + ' ' + candidate.title).includes(wantedArtist);
+  if (!artistMatch) return null;
+  let titleScore = soundCloudTitleSimilarity(title, candidate.title);
+  if (foundTitle.includes(wantedTitle)) titleScore = Math.max(titleScore, 0.9);
+  if (titleScore < 0.72) return null;
+  if (duration > 0 && candidate.duration > 0 && Math.abs(duration - candidate.duration) > Math.max(30, duration * 0.2)) return null;
+  return titleScore;
 }
 
 function findMp3Recursive(dir: string, depth = 0): string[] {
@@ -606,12 +782,18 @@ export function buildYtDlpAudioDownloadArgs(params: {
   prefixArgs?: string[];
   useTvSamsungClient?: boolean;
   includeRemoteEjs?: boolean;
+  formatSelector?: string;
+  skipYouTubeExtractorArgs?: boolean;
 }): string[] {
   const format = normalizeYtDlpAudioFormat(params.format);
   const quality = bitrateToYtDlpQuality(params.bitrateKbps);
   const useTvSamsung = params.useTvSamsungClient !== false;
   const includeRemoteEjs = params.includeRemoteEjs ?? true;
-  const extractorArgs = useTvSamsung ? getYtDlpYouTubeExtractorArgs() : getYtDlpPoTokenArgs();
+  const extractorArgs = params.skipYouTubeExtractorArgs
+    ? []
+    : useTvSamsung
+      ? getYtDlpYouTubeExtractorArgs()
+      : getYtDlpPoTokenArgs();
 
   return [
     ...(params.prefixArgs ?? []),
@@ -628,6 +810,7 @@ export function buildYtDlpAudioDownloadArgs(params: {
     format,
     '--audio-quality',
     quality,
+    ...(params.formatSelector ? ['-f', params.formatSelector] : []),
     '-o',
     params.outputTemplate,
     params.url,
@@ -753,6 +936,80 @@ export class YtDlpTrackExecutor implements TrackDownloadExecutor {
     }
   }
 
+  async searchSoundCloudCandidates(
+    query: string,
+    signal?: AbortSignal,
+    timeoutMs = 45_000,
+  ): Promise<SoundCloudCandidate[]> {
+    const bin = resolveYtDlpBinPath(this.ytdlpBinPath);
+    const { stdout } = await execProcessGroupCommand(
+      bin,
+      [
+        ...this.executablePrefixArgs,
+        '--dump-single-json',
+        '--flat-playlist',
+        '--skip-download',
+        '--no-warnings',
+        '--no-progress',
+        '--playlist-end',
+        '10',
+        `scsearch10:${query}`,
+      ],
+      { timeoutMs, signal, sigtermGraceMs: this.sigtermGraceMs },
+    );
+    const raw = stdout.trim();
+    if (!raw) return [];
+    const info = JSON.parse(raw) as { entries?: Array<Record<string, unknown> | null> };
+    const entries = Array.isArray(info.entries) ? info.entries : [];
+    const candidates: SoundCloudCandidate[] = [];
+    for (const entry of entries) {
+      if (!entry || typeof entry !== 'object') continue;
+      const title = typeof entry.title === 'string' ? entry.title.trim() : '';
+      const rawUrl = typeof entry.webpage_url === 'string'
+        ? entry.webpage_url
+        : typeof entry.url === 'string' && /^https?:\/\//i.test(entry.url)
+          ? entry.url
+          : '';
+      const validation = rawUrl ? validateDownloadSourceUrl('soundcloud', rawUrl) : null;
+      if (!title || !validation?.valid || !validation.canonicalUrl) continue;
+      const artist = [
+        ...(Array.isArray(entry.artists) ? entry.artists : []),
+        entry.artist,
+        entry.uploader,
+        entry.creator,
+      ].find((value) => typeof value === 'string' && value.trim().length > 0) as string | undefined;
+      const duration = typeof entry.duration === 'number' ? entry.duration : 0;
+      candidates.push({ url: validation.canonicalUrl, title, artist: artist?.trim() ?? '', duration });
+    }
+    return candidates;
+  }
+
+  async resolveSoundCloudTrackMetadata(
+    url: string,
+    signal?: AbortSignal,
+    timeoutMs = 30_000,
+  ): Promise<SoundCloudTrackMetadata | null> {
+    const validation = validateDownloadSourceUrl('soundcloud', url);
+    if (!validation.valid || !validation.canonicalUrl) return null;
+    const bin = resolveYtDlpBinPath(this.ytdlpBinPath);
+    const { stdout } = await execProcessGroupCommand(
+      bin,
+      [
+        ...this.executablePrefixArgs,
+        '--dump-single-json',
+        '--skip-download',
+        '--no-warnings',
+        '--no-progress',
+        '--no-playlist',
+        validation.canonicalUrl,
+      ],
+      { timeoutMs, signal, sigtermGraceMs: this.sigtermGraceMs },
+    );
+    const raw = stdout.trim();
+    if (!raw) return null;
+    return parseSoundCloudTrackMetadata(JSON.parse(raw) as Record<string, unknown>, validation.canonicalUrl);
+  }
+
   async downloadAudio(params: {
     track: DownloadTrackJobRecord;
     targetAudioPath: string;
@@ -760,6 +1017,9 @@ export class YtDlpTrackExecutor implements TrackDownloadExecutor {
     format?: string;
     bitrateKbps?: number;
     youtubeUrl?: string;
+    sourceUrl?: string;
+    sourceProvider?: 'youtube_music' | 'youtube' | 'soundcloud';
+    timeoutMs?: number;
     maxAttempts?: number;
   }): Promise<void> {
     await fs.mkdir(path.dirname(params.targetAudioPath), { recursive: true });
@@ -773,19 +1033,27 @@ export class YtDlpTrackExecutor implements TrackDownloadExecutor {
       return;
     }
 
-    const effectiveUrl = params.youtubeUrl || params.track.youtubeUrl;
+    const selectedProvider = params.sourceProvider ?? 'youtube';
+    const effectiveUrl = params.sourceUrl || params.youtubeUrl || params.track.youtubeUrl;
     if (!effectiveUrl) {
-      throw new Error('No validated YouTube Music or YouTube match is available for this track');
+      throw new Error('No validated download source URL is available for this track');
     }
-    const check = validateAndCanonicalizeYouTubeUrl(effectiveUrl, { allowPlaylist: false });
-    if (!check.valid || !check.canonicalUrl) {
-      throw new Error(check.error ?? 'Blocked YouTube URL');
+    const soundcloud = selectedProvider === 'soundcloud';
+    const sourceValidation = soundcloud
+      ? validateDownloadSourceUrl('soundcloud', effectiveUrl)
+      : validateAndCanonicalizeYouTubeUrl(effectiveUrl, { allowPlaylist: false });
+    if (!sourceValidation.valid || !sourceValidation.canonicalUrl) {
+      throw new Error(sourceValidation.error ?? 'Blocked download source URL');
     }
+    const check = soundcloud ? null : validateAndCanonicalizeYouTubeUrl(effectiveUrl, { allowPlaylist: false });
     const sourceHost = new URL(effectiveUrl).hostname.toLowerCase();
-    const initialSourceArg =
-      sourceHost === 'music.youtube.com' && check.videoId
+    const canonicalSourceUrl = sourceValidation.canonicalUrl;
+    if (!canonicalSourceUrl) throw new Error(sourceValidation.error ?? 'Blocked download source URL');
+    const initialSourceArg = soundcloud
+      ? canonicalSourceUrl
+      : sourceHost === 'music.youtube.com' && check?.videoId
         ? `https://music.youtube.com/watch?v=${check.videoId}`
-        : check.canonicalUrl;
+        : canonicalSourceUrl;
 
     const bin = resolveYtDlpBinPath(this.ytdlpBinPath);
     const format = normalizeYtDlpAudioFormat(params.format);
@@ -799,18 +1067,18 @@ export class YtDlpTrackExecutor implements TrackDownloadExecutor {
       useTvSamsungClient: boolean;
       includeRemoteEjs: boolean;
     }> = [
-      { url: initialSourceArg, useTvSamsungClient: true, includeRemoteEjs: true },
+      { url: initialSourceArg, useTvSamsungClient: !soundcloud, includeRemoteEjs: !soundcloud },
     ];
     if (maxAttempts > 1) {
-      if (initialSourceArg !== check.canonicalUrl) {
+      if (!soundcloud && check && initialSourceArg !== check.canonicalUrl) {
         attemptConfigs.push({
-          url: check.canonicalUrl,
+          url: canonicalSourceUrl,
           useTvSamsungClient: true,
           includeRemoteEjs: true,
         });
       }
-      attemptConfigs.push({
-        url: check.canonicalUrl,
+      if (!soundcloud && check) attemptConfigs.push({
+        url: canonicalSourceUrl,
         useTvSamsungClient: false,
         includeRemoteEjs: true,
       });
@@ -825,7 +1093,7 @@ export class YtDlpTrackExecutor implements TrackDownloadExecutor {
       const strategy = attemptConfigs[Math.min(strategyIndex, attemptConfigs.length - 1)]!;
       let privateCookiePath: string | null = null;
       try {
-        privateCookiePath = (await this.cookieStore?.createPrivateCopy().catch(() => null)) ?? null;
+        privateCookiePath = soundcloud ? null : (await this.cookieStore?.createPrivateCopy().catch(() => null)) ?? null;
         const dlArgs = buildYtDlpAudioDownloadArgs({
           url: strategy.url,
           outputTemplate,
@@ -835,9 +1103,11 @@ export class YtDlpTrackExecutor implements TrackDownloadExecutor {
           prefixArgs: this.executablePrefixArgs,
           useTvSamsungClient: strategy.useTvSamsungClient,
           includeRemoteEjs: strategy.includeRemoteEjs,
+          formatSelector: soundcloud ? 'bestaudio[format_id!*=preview]/best[format_id!*=preview]' : undefined,
+          skipYouTubeExtractorArgs: soundcloud,
         });
         await execProcessGroupCommand(bin, dlArgs, {
-          timeoutMs: 180_000,
+          timeoutMs: params.timeoutMs ?? 180_000,
           signal: params.signal,
           sigtermGraceMs: this.sigtermGraceMs,
         });
@@ -864,7 +1134,7 @@ export class YtDlpTrackExecutor implements TrackDownloadExecutor {
       } catch (err) {
         lastError = err;
         await removeYtDlpArtifacts(params.targetAudioPath).catch(() => undefined);
-        if (privateCookiePath && this.cookieStore) {
+        if (!soundcloud && privateCookiePath && this.cookieStore) {
           await noteYouTubeYtDlpMessage(
             this.cookieStore,
             err instanceof Error ? err.message : String(err),
@@ -890,6 +1160,11 @@ export class YtDlpTrackExecutor implements TrackDownloadExecutor {
       }
     }
 
+    if (soundcloud && /requested format is not available|no video formats|no formats found/i.test(
+      lastError instanceof Error ? lastError.message : String(lastError ?? ''),
+    )) {
+      throw new Error(`\"${params.track.title}\" only streams a 30-second preview on SoundCloud (a SoundCloud Go+ track).`);
+    }
     throw new Error(sanitizeYtDlpError(lastError, effectiveUrl ?? undefined));
   }
 }
@@ -1907,8 +2182,25 @@ export class TrackPipelineProcessor {
         return null;
       };
 
+      const resolveMatchedSoundCloud = async () => {
+        if (!this.deps.executor.searchSoundCloudCandidates) return null;
+        const providerConfig = runtimeSettings.downloadSources.providers.find((provider) => provider.id === 'soundcloud');
+        const query = `${track.artist} ${track.title}`.trim();
+        const candidates = await this.deps.executor.searchSoundCloudCandidates(
+          query,
+          abortController.signal,
+          providerConfig?.timeoutMs,
+        );
+        const ranked = candidates
+          .map((candidate) => ({ candidate, score: scoreSoundCloudCandidate(track.title, track.artist, track.duration || 0, candidate) }))
+          .filter((item): item is { candidate: SoundCloudCandidate; score: number } => item.score !== null)
+          .sort((a, b) => b.score - a.score);
+        const best = ranked[0];
+        return best ? { candidate: best.candidate, score: Math.round(best.score * 100), isLowConfidence: false } : null;
+      };
+
       const explicitSource = resolveExplicitDownloadSource(track);
-      if (explicitSource.provider === 'youtube_music' || explicitSource.provider === 'youtube') {
+      if (explicitSource.provider) {
         const configuredProvider = runtimeSettings.downloadSources.providers.find(
           (provider) => provider.id === explicitSource.provider,
         );
@@ -1917,21 +2209,28 @@ export class TrackPipelineProcessor {
         }
       }
       const hasExplicitYoutubeUrl = Boolean(track.youtubeUrl || explicitSource.url);
-      let effectiveYoutubeUrl = explicitSource.url;
-      let matchedSource: 'youtube_music' | 'youtube' | null =
-        explicitSource.provider === 'youtube_music' || explicitSource.provider === 'youtube'
-          ? explicitSource.provider
-          : null;
+      const explicitSoundCloudUrl = explicitSource.provider === 'soundcloud' ? explicitSource.url : null;
+      const searchBeforeExplicitSoundCloud = Boolean(explicitSoundCloudUrl && runtimeSettings.downloadSources.fallbackEnabled);
+      let effectiveYoutubeUrl = searchBeforeExplicitSoundCloud ? null : explicitSource.url;
+      let matchedSource: 'youtube_music' | 'youtube' | 'soundcloud' | null =
+        searchBeforeExplicitSoundCloud
+          ? null
+          : explicitSource.provider === 'youtube_music' || explicitSource.provider === 'youtube' || explicitSource.provider === 'soundcloud'
+            ? explicitSource.provider
+            : null;
       if (!effectiveYoutubeUrl) {
         if (enabledSources.length === 0) {
           throw new Error('No enabled, implemented download sources are configured');
         }
-        const sourceOrder = runtimeSettings.downloadSources.fallbackEnabled
-          ? enabledSources
-          : enabledSources.slice(0, 1);
+        const soundCloudIndex = enabledSources.indexOf('soundcloud');
+        const sourceOrder = searchBeforeExplicitSoundCloud
+          ? enabledSources.slice(0, soundCloudIndex)
+          : runtimeSettings.downloadSources.fallbackEnabled
+            ? enabledSources
+            : enabledSources.slice(0, 1);
         for (const source of sourceOrder) {
           try {
-            const matched = await resolveMatchedYouTube(source);
+            const matched = source === 'soundcloud' ? await resolveMatchedSoundCloud() : await resolveMatchedYouTube(source);
             if (matched?.candidate?.url && matched.score >= 40) {
               effectiveYoutubeUrl = matched.candidate.url;
               matchedSource = source;
@@ -1951,6 +2250,10 @@ export class TrackPipelineProcessor {
             );
             if (!runtimeSettings.downloadSources.fallbackEnabled) break;
           }
+        }
+        if (!effectiveYoutubeUrl && explicitSoundCloudUrl) {
+          effectiveYoutubeUrl = explicitSoundCloudUrl;
+          matchedSource = 'soundcloud';
         }
         // Keep executor-level metadata resolution as a compatibility path for
         // integrations that can resolve a track without a prevalidated URL.
@@ -1983,13 +2286,15 @@ export class TrackPipelineProcessor {
       if (!reuseExistingOriginal) {
         const matchedSourceIndex = matchedSource ? enabledSources.indexOf(matchedSource) : -1;
         const fallbackSources = runtimeSettings.downloadSources.fallbackEnabled
-          ? hasExplicitYoutubeUrl
-            ? enabledSources.filter((source) => source !== matchedSource)
-            : matchedSource
-              ? enabledSources.slice(matchedSourceIndex + 1)
-              : []
+          ? explicitSoundCloudUrl
+            ? enabledSources.slice(matchedSourceIndex + 1)
+            : hasExplicitYoutubeUrl
+              ? enabledSources.filter((source) => source !== matchedSource)
+              : matchedSource
+                ? enabledSources.slice(matchedSourceIndex + 1)
+                : []
           : [];
-        const attemptSources: Array<'youtube_music' | 'youtube' | null> = [
+        const attemptSources: Array<'youtube_music' | 'youtube' | 'soundcloud' | null> = [
           matchedSource,
           ...fallbackSources,
         ];
@@ -2000,17 +2305,21 @@ export class TrackPipelineProcessor {
         for (const source of attemptSources) {
           let sourceUrl: string | null = effectiveYoutubeUrl;
           if (source && source !== matchedSource) {
-            try {
-              const fallbackMatch = await resolveMatchedYouTube(source);
-              if (!fallbackMatch?.candidate?.url || fallbackMatch.score < 40) continue;
-              sourceUrl = fallbackMatch.candidate.url;
-            } catch (fallbackSearchErr) {
-              if (abortController.signal.aborted) throw new JobCancelledError(track.id);
-              this.deps.logger.warn(
-                { trackJobId, source, err: fallbackSearchErr },
-                'Fallback source search failed',
-              );
-              continue;
+            if (source === 'soundcloud' && explicitSoundCloudUrl) {
+              sourceUrl = explicitSoundCloudUrl;
+            } else {
+              try {
+                const fallbackMatch = source === 'soundcloud' ? await resolveMatchedSoundCloud() : await resolveMatchedYouTube(source);
+                if (!fallbackMatch?.candidate?.url || fallbackMatch.score < 40) continue;
+                sourceUrl = fallbackMatch.candidate.url;
+              } catch (fallbackSearchErr) {
+                if (abortController.signal.aborted) throw new JobCancelledError(track.id);
+                this.deps.logger.warn(
+                  { trackJobId, source, err: fallbackSearchErr },
+                  'Fallback source search failed',
+                );
+                continue;
+              }
             }
           }
 
@@ -2021,7 +2330,12 @@ export class TrackPipelineProcessor {
               signal: abortController.signal,
               format: 'mp3',
               bitrateKbps: runtimeSettings.downloader.audioBitrateKbps,
-              youtubeUrl: sourceUrl ?? undefined,
+              youtubeUrl: source === 'soundcloud' ? undefined : sourceUrl ?? undefined,
+              sourceUrl: sourceUrl ?? undefined,
+              sourceProvider: source ?? undefined,
+              timeoutMs: source
+                ? runtimeSettings.downloadSources.providers.find((provider) => provider.id === source)?.timeoutMs
+                : undefined,
               maxAttempts: source
                 ? runtimeSettings.downloadSources.providers.find((provider) => provider.id === source)?.maxAttempts
                 : undefined,
@@ -2087,16 +2401,45 @@ export class TrackPipelineProcessor {
       const existingAlbum = existingSong?.albumId
         ? await this.deps.catalogRepo.getAlbumById(existingSong.albumId)
         : null;
+      let soundCloudMetadata: SoundCloudTrackMetadata | null = null;
+      if (matchedSource === 'soundcloud' && effectiveYoutubeUrl && this.deps.executor.resolveSoundCloudTrackMetadata) {
+        try {
+          const soundCloudConfig = runtimeSettings.downloadSources.providers.find((provider) => provider.id === 'soundcloud');
+          soundCloudMetadata = await this.deps.executor.resolveSoundCloudTrackMetadata(
+            effectiveYoutubeUrl,
+            abortController.signal,
+            soundCloudConfig?.timeoutMs,
+          );
+        } catch (metadataError) {
+          if (abortController.signal.aborted) throw new JobCancelledError(track.id);
+          this.deps.logger.warn(
+            { trackJobId, err: metadataError },
+            'SoundCloud metadata lookup failed; continuing with supplied track metadata',
+          );
+        }
+      }
+      const resolvedTrackTitle = track.title?.trim() || soundCloudMetadata?.title || track.title;
+      const resolvedTrackArtist = track.artist?.trim() || soundCloudMetadata?.artist || track.artist;
+      const resolvedTrackAlbum = track.album?.trim() || soundCloudMetadata?.album || track.album;
+      const resolvedTrackDuration = track.duration || soundCloudMetadata?.duration || 0;
+      const resolvedArtists = track.metadata?.artists?.length
+        ? track.metadata.artists
+        : soundCloudMetadata?.artist
+          ? [soundCloudMetadata.artist]
+          : track.metadata?.artists;
+      const resolvedReleaseYear = track.metadata?.releaseYear ?? soundCloudMetadata?.year;
+      const resolvedReleaseDate = track.metadata?.releaseDate ?? soundCloudMetadata?.releaseDate;
+      const resolvedGenre = track.metadata?.genre ?? soundCloudMetadata?.genre;
       const artworkData = await this.resolveTrackArtwork({
         audioPath: downloadedAudioPath,
-        artworkUrl: track.artworkUrl,
+        artworkUrl: soundCloudMetadata?.artworkUrl ?? track.artworkUrl,
         spotifyUrl: track.spotifyUrl,
         spotifyId: track.metadata?.spotifyId,
-        youtubeUrl: effectiveYoutubeUrl,
-        title: track.title,
-        artist: track.artist,
-        artists: track.metadata?.artists,
-        album: track.album,
+        youtubeUrl: isYouTubeDownloadSource(matchedSource) ? effectiveYoutubeUrl : null,
+        title: resolvedTrackTitle,
+        artist: resolvedTrackArtist,
+        artists: resolvedArtists,
+        album: resolvedTrackAlbum,
         existingArtworkPaths: [existingSong?.artworkPath, existingAlbum?.artworkPath],
         signal: abortController.signal,
       });
@@ -2109,26 +2452,26 @@ export class TrackPipelineProcessor {
         );
       }
 
-      const artistsList = normalizeArtistList(track.artist, track.metadata?.artists);
-      const displayArtists = formatArtistsForTag(track.artist, artistsList);
+      const artistsList = normalizeArtistList(resolvedTrackArtist, resolvedArtists);
+      const displayArtists = formatArtistsForTag(resolvedTrackArtist, artistsList);
       const trackYear =
-        track.metadata?.releaseYear ??
-        (track.metadata?.releaseDate
-          ? Number.parseInt(track.metadata.releaseDate.slice(0, 4), 10) || undefined
+        resolvedReleaseYear ??
+        (resolvedReleaseDate
+          ? Number.parseInt(resolvedReleaseDate.slice(0, 4), 10) || undefined
           : undefined);
 
       const baseTagPayload: Omit<Mp3TagPayload, 'variant' | 'lyricsText'> = {
-        title: track.title,
+        title: resolvedTrackTitle,
         artist: displayArtists,
         artists: artistsList,
-        album: track.album ?? undefined,
+        album: resolvedTrackAlbum ?? undefined,
         albumArtist: track.metadata?.albumArtist ?? artistsList[0],
         trackNumber: track.metadata?.trackNumber ?? undefined,
         totalTracks: track.metadata?.totalTracks ?? undefined,
         discNumber: track.metadata?.discNumber ?? undefined,
         year: trackYear,
-        releaseDate: track.metadata?.releaseDate ?? undefined,
-        genre: track.metadata?.genre ?? undefined,
+        releaseDate: resolvedReleaseDate ?? undefined,
+        genre: resolvedGenre ?? undefined,
         isrc: track.metadata?.isrc ?? undefined,
         spotifyId: track.metadata?.spotifyId ?? undefined,
         provenance: track.metadata?.provenance ?? undefined,
@@ -2161,12 +2504,12 @@ export class TrackPipelineProcessor {
       }
 
       const song = await this.deps.catalogService.importAudioFile(libraryId, finalOriginalPath, {
-        title: track.title,
+        title: resolvedTrackTitle,
         artist: displayArtists,
         artists: artistsList,
-        album: track.album ?? undefined,
+        album: resolvedTrackAlbum ?? undefined,
         albumArtist: baseTagPayload.albumArtist,
-        duration: track.duration,
+        duration: resolvedTrackDuration,
         trackNumber: baseTagPayload.trackNumber,
         discNumber: baseTagPayload.discNumber,
         genre: baseTagPayload.genre,
@@ -2184,7 +2527,7 @@ export class TrackPipelineProcessor {
         sourceFilePath: finalOriginalPath,
       });
 
-      if (effectiveYoutubeUrl) {
+      if (effectiveYoutubeUrl && isYouTubeDownloadSource(matchedSource)) {
         const ytCheck = validateAndCanonicalizeYouTubeUrl(effectiveYoutubeUrl, {
           allowPlaylist: false,
         });

@@ -389,20 +389,40 @@ export function validateDownloadSourceUrl(
   }
 
   const hostname = parsed.hostname.toLowerCase().replace(/\.$/, '');
-  if (!['soundcloud.com', 'www.soundcloud.com'].includes(hostname)) {
+  if (!['soundcloud.com', 'www.soundcloud.com', 'm.soundcloud.com'].includes(hostname)) {
     return { valid: false, error: `Disallowed SoundCloud host "${hostname}"` };
   }
   if (isPrivateOrBlockedHost(hostname)) {
     return { valid: false, error: 'Private or blocked source hosts are prohibited' };
   }
 
-  const segments = parsed.pathname.split('/').filter(Boolean);
-  if (segments.length < 2 || segments.some((segment) => segment === '.' || segment === '..')) {
-    return { valid: false, error: 'SoundCloud URL must identify a track under a user path' };
+  let segments: string[];
+  try {
+    segments = parsed.pathname.split('/').filter(Boolean).map((segment) => decodeURIComponent(segment));
+  } catch {
+    return { valid: false, error: 'Malformed SoundCloud track path' };
+  }
+  const pages = new Set([
+    'charts', 'discover', 'feed', 'messages', 'mobile', 'notifications', 'pages',
+    'people', 'search', 'settings', 'stations', 'stream', 'tags', 'terms-of-use',
+    'upload', 'you',
+  ]);
+  const userTabs = new Set([
+    'albums', 'comments', 'followers', 'following', 'likes', 'popular-tracks',
+    'reposts', 'sets', 'spotlight', 'tracks',
+  ]);
+  const isPrivateTrack = segments.length === 3 && segments[2]!.startsWith('s-');
+  if (
+    (segments.length !== 2 && !isPrivateTrack) ||
+    pages.has((segments[0] ?? '').toLowerCase()) ||
+    userTabs.has((segments[1] ?? '').toLowerCase()) ||
+    !segments.every((segment) => /^[\p{L}\p{N}_-]+$/u.test(segment))
+  ) {
+    return { valid: false, error: 'SoundCloud URL must identify a public or private track, not a set, playlist or user page' };
   }
 
   return {
     valid: true,
-    canonicalUrl: `https://soundcloud.com${parsed.pathname}${parsed.search}`,
+    canonicalUrl: `https://soundcloud.com/${segments.join('/')}`,
   };
 }
