@@ -3,7 +3,7 @@ import path from 'node:path';
 import type { SlskdTransferFile } from './slskd-client.js';
 import { rememberSlskdFailure, type SlskdFailureKind } from './slskd-failure-memory.js';
 
-const AUDIO_EXTENSIONS = new Set(['mp3','flac','wav','aiff','aif','ape','wv','m4a','ogg','opus']);
+const AUDIO_EXTENSIONS = new Set(['mp3','flac','m4a','ogg','opus']);
 const DISK_SCAN_MAX_SIZE_SHARE = 1.05;
 
 export interface SlskdTransferLookupPort {
