@@ -67,9 +67,8 @@ export interface ExplicitDownloadSource {
 
 /**
  * Resolve a persisted provider identity without ever treating one provider's
- * URL as another provider's input. Only the established YouTube executors are
- * and SoundCloud accept direct URLs. Soulseek is query-based and is selected through provider order;
- * Deemix remains fail-closed until its adapter lands.
+ * URL as another provider's input. YouTube and SoundCloud accept direct source URLs.
+ * Soulseek is query-based and selected through provider order; Deemix remains fail-closed.
  */
 export function resolveExplicitDownloadSource(
   track: Pick<DownloadTrackJobRecord, 'sourceUrl' | 'sourceProvider' | 'youtubeUrl'>,
@@ -2499,7 +2498,7 @@ export class TrackPipelineProcessor {
                     soulseekFilename: candidate.filename,
                     username: candidate.username,
                     expectedSize: Number(candidate.size ?? 0),
-                    extensions: soulseekSettings.extensions,
+                    extensions: soulseekSettings.extensionsWhitelist ? soulseekSettings.extensions : undefined,
                     settings: {
                       poll_interval_seconds: soulseekSettings.pollIntervalSeconds,
                       poll_max_attempts: soulseekSettings.pollMaxAttempts,
