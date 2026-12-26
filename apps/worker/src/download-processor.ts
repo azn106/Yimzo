@@ -2564,7 +2564,7 @@ export class TrackPipelineProcessor {
                     sourcePath: localFile,
                     targetPath: rawDownloadPath,
                     bitrateKbps: runtimeSettings.downloader.audioBitrateKbps,
-                    timeoutMs: soulseekSettings.download_timeout_seconds * 1_000,
+                    timeoutMs: (soulseekSettings.download_timeout_seconds ?? 600) * 1_000,
                     signal: abortController.signal,
                   });
                   await this.assertNotCancelled(track.id, abortController.signal);
