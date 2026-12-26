@@ -761,6 +761,8 @@ export class YtDlpTrackExecutor implements TrackDownloadExecutor {
     format?: string;
     bitrateKbps?: number;
     youtubeUrl?: string;
+    sourceUrl?: string;
+    sourceProvider?: 'youtube_music' | 'youtube' | 'soundcloud';
     maxAttempts?: number;
   }): Promise<void> {
     await fs.mkdir(path.dirname(params.targetAudioPath), { recursive: true });
