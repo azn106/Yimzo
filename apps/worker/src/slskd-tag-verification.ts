@@ -149,6 +149,8 @@ export function slskdMediaDurationMatchesSong(
   toleranceSeconds=10,
   tolerancePercent=15,
 ):boolean{
+  toleranceSeconds=Math.min(120,Math.max(1,Math.trunc(Number(toleranceSeconds)||1)));
+  tolerancePercent=Math.min(100,Math.max(1,Math.trunc(Number(tolerancePercent)||1)));
   if(mediaSeconds<=0)return true;
   const target=songDurationSeconds(song);
   if(!target)return mediaSeconds<=600;
@@ -166,6 +168,9 @@ export function slskdMediaDurationMatchesMixVariant(
   normalToleranceSeconds=10,
   normalTolerancePercent=15,
 ):boolean{
+  mixTolerancePercent=Math.min(200,Math.max(1,Math.trunc(Number(mixTolerancePercent)||1)));
+  normalToleranceSeconds=Math.min(120,Math.max(1,Math.trunc(Number(normalToleranceSeconds)||1)));
+  normalTolerancePercent=Math.min(100,Math.max(1,Math.trunc(Number(normalTolerancePercent)||1)));
   if(slskdMediaDurationMatchesSong(song,mediaSeconds,normalToleranceSeconds,normalTolerancePercent))return true;
   if(mediaSeconds<=0)return true;
   const target=songDurationSeconds(song);
