@@ -386,6 +386,5 @@ export function selectSlskdDownloadCandidates(
 }
 
 export function slskdMinimumMatchScore(settings: SlskdMatchSettings = {}): number {
-  const value = Number(settings.match_min_score) || DEFAULT_MIN_SCORE;
-  return Math.max(0, Math.floor(value));
+  return clampSettingInt(settings.match_min_score, DEFAULT_MIN_SCORE, 0, 100);
 }
