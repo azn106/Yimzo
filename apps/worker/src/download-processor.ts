@@ -607,12 +607,17 @@ export function buildYtDlpAudioDownloadArgs(params: {
   useTvSamsungClient?: boolean;
   includeRemoteEjs?: boolean;
   formatSelector?: string;
+  skipYouTubeExtractorArgs?: boolean;
 }): string[] {
   const format = normalizeYtDlpAudioFormat(params.format);
   const quality = bitrateToYtDlpQuality(params.bitrateKbps);
   const useTvSamsung = params.useTvSamsungClient !== false;
   const includeRemoteEjs = params.includeRemoteEjs ?? true;
-  const extractorArgs = useTvSamsung ? getYtDlpYouTubeExtractorArgs() : getYtDlpPoTokenArgs();
+  const extractorArgs = params.skipYouTubeExtractorArgs
+    ? []
+    : useTvSamsung
+      ? getYtDlpYouTubeExtractorArgs()
+      : getYtDlpPoTokenArgs();
 
   return [
     ...(params.prefixArgs ?? []),
@@ -847,6 +852,7 @@ export class YtDlpTrackExecutor implements TrackDownloadExecutor {
           useTvSamsungClient: strategy.useTvSamsungClient,
           includeRemoteEjs: strategy.includeRemoteEjs,
           formatSelector: soundcloud ? 'bestaudio[format_id!*=preview]/best[format_id!*=preview]' : undefined,
+          skipYouTubeExtractorArgs: soundcloud,
         });
         await execProcessGroupCommand(bin, dlArgs, {
           timeoutMs: params.timeoutMs ?? 180_000,
