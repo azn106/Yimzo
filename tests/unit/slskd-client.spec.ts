@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { classifySlskdTransferState, SlskdClient, SlskdClientError } from '../../apps/worker/src/slskd-client.js';
+import { classifySlskdTransferState, clearSlskdTransferSnapshotCache, SlskdClient, SlskdClientError } from '../../apps/worker/src/slskd-client.js';
 
 function response(body: unknown, status = 200): Response {
   return new Response(body === undefined ? null : JSON.stringify(body), { status });
@@ -19,6 +19,53 @@ describe('classifySlskdTransferState', () => {
 });
 
 describe('SlskdClient', () => {
+  it('caches transfer snapshots for three seconds and invalidates after enqueue/cancel', async () => {
+    clearSlskdTransferSnapshotCache();
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000);
+    const calls: string[] = [];
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push(`${init?.method ?? 'GET'} ${String(input)}`);
+      return init?.method === 'GET' ? response([]) : response(undefined, 204);
+    }) as unknown as typeof fetch;
+    const client = new SlskdClient({
+      baseUrl: 'http://slskd.local',
+      apiKey: 'cache-test-key',
+    }, fetchImpl);
+    try {
+      await client.listDownloadTransfers();
+      await client.listDownloadTransfers();
+      expect(calls).toHaveLength(1);
+
+      now.mockReturnValue(3_999);
+      await client.listDownloadTransfers();
+      expect(calls).toHaveLength(1);
+
+      now.mockReturnValue(4_001);
+      await client.listDownloadTransfers();
+      expect(calls).toHaveLength(2);
+
+      await client.enqueueDownload('peer', { filename: 'Song.mp3', size: 100 });
+      await client.listDownloadTransfers();
+      expect(calls).toHaveLength(4);
+
+      await client.cancelDownload('peer', 'transfer-1');
+      await client.listDownloadTransfers();
+      expect(calls).toHaveLength(6);
+    } finally {
+      now.mockRestore();
+      clearSlskdTransferSnapshotCache();
+    }
+  });
+
+  it('does not dispatch a request when its signal is already aborted', async () => {
+    const fetchImpl = vi.fn(async () => response({ id: 'search-1' })) as unknown as typeof fetch;
+    const client = new SlskdClient({ baseUrl: 'http://slskd.local', apiKey: 'secret' }, fetchImpl);
+    const controller = new AbortController();
+    controller.abort();
+    await expect(client.getSearchStatus('search-1', controller.signal)).rejects.toThrow(/cancelled/i);
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
   it('requires an HTTP(S) URL without embedded credentials and an API key', () => {
     expect(() => new SlskdClient({ baseUrl: 'ftp://localhost', apiKey: 'secret' })).toThrow(SlskdClientError);
     expect(() => new SlskdClient({ baseUrl: 'https://user:pass@localhost', apiKey: 'secret' })).toThrow(SlskdClientError);
