@@ -308,7 +308,7 @@ function scoreCandidate(
     else if(delta<=toleranceSeconds){score+=1;reasons.push('duration_10s');}
   }
   if(album&&sanitized.includes(album)){score+=1;reasons.push('album');}
-  if(title&&!base.includes(title)&&PATH_PENALTIES.some((word)=>filename.toLocaleLowerCase().includes(word))){score-=1;reasons.push('path_penalty');}
+  if(title&&!base.includes(title)&&PATH_PENALTIES.some((word)=>casefold(filename).includes(word))){score-=1;reasons.push('path_penalty');}
   const bitrate=Number(file.bitRate??file.bitrate??0);
   if(bitrate>=320){score+=1;reasons.push('bitrate_320');}
   else if(bitrate>=192){score+=1;reasons.push('bitrate_192');}
