@@ -51,6 +51,7 @@ export interface SlskdTransferPeer {
 
 export interface SlskdConnectionStatus {
   reachable: boolean;
+  loggedIn: boolean | null;
   connected: boolean | null;
   message: string;
 }
