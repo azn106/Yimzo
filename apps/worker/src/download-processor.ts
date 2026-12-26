@@ -2247,6 +2247,7 @@ export class TrackPipelineProcessor {
         if (!slskdClient) throw new Error('Soulseek is not configured with a reachable local download mount');
         if (!slskdConnectionChecked) {
           const status = await slskdClient.testConnection(abortController.signal);
+          await this.assertNotCancelled(track.id, abortController.signal);
           if (!status.reachable || status.connected !== true || status.loggedIn !== true) {
             throw new Error(status.message || 'slskd is not logged in and connected to Soulseek');
           }
