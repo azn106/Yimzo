@@ -30,6 +30,19 @@ describe('Soulseek candidate ranking', () => {
     expect(ranked.every((item) => item.username === 'peer-a')).toBe(true);
   });
 
+  it('excludes alternate-version folders and matches any credited artist', () => {
+    const ranked = rankSlskdCandidates('Song', 'Artist One & Artist Two', 200, [{
+      username: 'peer',
+      hasFreeUploadSlot: true,
+      files: [
+        { filename: 'Artist One/Live Album/Song.mp3', bitRate: 320, length: 200 },
+        { filename: 'Artist Two/Studio Album/Song.mp3', bitRate: 320, length: 200 },
+      ],
+    }]);
+    expect(ranked).toHaveLength(1);
+    expect(ranked[0].filename).toContain('Studio Album');
+  });
+
   it('excludes locked files and busy peers by default', () => {
     const ranked = rankSlskdCandidates('Airbag', 'Radiohead', 284, [{
       username: 'peer',
