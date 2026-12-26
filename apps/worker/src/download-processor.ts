@@ -1340,7 +1340,7 @@ async function readSlskdAudioMetadata(
       'ffprobe',
       [
         '-v', 'error',
-        '-show_entries', 'format=duration:format_tags=title,artist:stream=codec_type,duration:stream_tags=title,artist',
+        '-show_entries', 'format=duration:format_tags=title,artist,album_artist,albumartist:stream=codec_type,duration:stream_tags=title,artist,album_artist,albumartist',
         '-of', 'json',
         filePath,
       ],
