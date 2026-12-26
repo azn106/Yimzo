@@ -176,7 +176,7 @@ export async function searchSlskdCandidates(params: {
   now?: () => number;
 }): Promise<SlskdSearchResult> {
   const { client, song, settings, signal, onProgress } = params;
-  const now = params.now ?? Date.now;
+  const now = params.now ?? (() => performance.now());
   const gate = params.gate ?? sharedSlskdConcurrencyGate;
   const release = await gate.acquire(settings.max_parallel_downloads ?? 3, signal);
   let keepSlot = false;
