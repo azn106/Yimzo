@@ -112,45 +112,39 @@ function bareTitle(value: string): string {
   return core.replace(/\s*[([][^)\]]*[)\]]/g,'').trim();
 }
 function artistKey(value: string): string {
-  const name=value.replace(/^\s*the\s+/i,'');
-  return alnum(name)||alnum(value);
+  return alnum(value.replace(/^\s*the\s+/i, '')) || alnum(value);
 }
-function duoSurnamesIn(artist: string,path: string): string {
-  const members=artist.split(/\s*(?:,|&|\+|\band\b)\s*/i).filter(Boolean);
-  if(members.length<2)return '';
-  const surnames=members.map((member)=>alnum(member.split(/\s+/).pop()??''));
-  return surnames.every((name)=>name.length>=3&&path.includes(name))?surnames[0]:'';
+
+function plainName(value: string): string {
+  return foldAccents(value)
+    .replace(/-/g, ' ')
+    .split(/\s+/)
+    .map((raw) => raw
+      .replace(/(?<=[\p{L}])!(?=[\p{L}])/gu, 'i')
+      .replace(/(?<=[\p{L}])@(?=[\p{L}])/gu, 'a')
+      .replace(/\$(?=[\p{L}])|(?<=[\p{L}])\$/gu, 's')
+      .replace(/[^\p{L}\p{N}_]+/gu, ''))
+    .filter(Boolean)
+    .join(' ');
 }
-function plainWords(value: string): string[] {
-  return casefold(foldAccents(String(value??''))).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-}
-function removePhrases(words: string[],phrases: string[]): string[] {
-  let value=` ${words.join(' ')} `;
-  for(const phrase of phrases)while(value.includes(` ${phrase} `))value=value.replace(` ${phrase} `,' ');
-  return value.trim().split(/\s+/).filter(Boolean);
-}
-function otherVersionWord(song: SlskdSongMetadata,filename: string,allowMix: boolean): boolean {
-  const parts=filename.replace(/\\/g,'/').split('/');
-  const leaf=(parts.at(-1)??'').replace(/\.[^.]+$/,''),folder=parts.length>1?parts.at(-2)??'':'';
-  const own=new Set([...plainWords(song.name),...plainWords(song.album_name??''),...song.artists.flatMap((artist)=>plainWords(artist))]);
-  const same=[...SAME_VERSION_PHRASES,...(allowMix?MIX_MARKERS:[])];
-  const words=[...removePhrases(plainWords(folder),same).filter((word)=>word!=='version'),...removePhrases(plainWords(leaf),same)];
-  return words.some((word)=>OTHER_VERSION_WORDS.has(word)&&!own.has(word));
-}
-function remoteTextUnacceptable(song: SlskdSongMetadata,text: string,allowMix: boolean): boolean {
-  const lower=casefold(text),songTitle=casefold(`${song.name} ${song.album_name??''}`);
-  if(SPAM_WORDS.some((word)=>lower.includes(word)&&!songTitle.includes(word)))return true;
-  const blob=casefold(`${song.name} ${song.album_name??''} ${song.artists.join(' ')}`);
-  const skipExtended=allowMix;
-  const spaced=(value:string)=>` ${value.split(/[^\p{L}\p{N}]+/u).filter(Boolean).join(' ')} `;
-  return UNWANTED_VARIANTS.some((word)=>!(skipExtended&&word==='extended')&&lower.includes(word)&&!blob.includes(word)&&!spaced(blob).includes(spaced(word)));
-}
-function hasMissingVersionWord(song: SlskdSongMetadata,filename: string): boolean {
-  const words=(value:string)=>VERSION_WORDS.filter((word)=>new RegExp(`\\b${word}\\b`,'i').test(casefold(foldAccents(value))));
-  const title=words(song.name),album=words(song.album_name??'');
-  const wanted=[...title.filter((word)=>!album.includes(word)),...album.filter((word)=>title.includes(word))];
-  const path=` ${casefold(foldAccents(filename)).split(/[^\p{L}\p{N}]+/u).join(' ')} `;
-  return wanted.some((word)=>!path.includes(` ${word} `));
+
+function artistInPath(artists: string[], path: string): string {
+  const flat = alnum(path);
+  const keys = artists.slice(0, 3)
+    .flatMap((artist) => [artistKey(artist), artistKey(plainName(artist))])
+    .filter((key, index, all) => Boolean(key) && all.indexOf(key) === index);
+  const found = keys.find((key) => flat.includes(key));
+  if (found) return found;
+  for (const artist of artists.slice(0, 3)) {
+    const members = artist.split(/\s*(?:,|&|\+|\band\b)\s*/i).filter(Boolean);
+    if (members.length < 2) continue;
+    const surnames = members.map((member) => {
+      const words = plainName(member).split(/\s+/).filter(Boolean);
+      return alnum(words[words.length - 1] ?? '');
+    });
+    if (surnames.every((name) => name.length >= 3 && flat.includes(name))) return surnames[0];
+  }
+  return keys[0] ?? '';
 }
 
 function hasUnwantedVariant(song: SlskdSongMetadata,filename: string,allowMix: boolean): boolean {
