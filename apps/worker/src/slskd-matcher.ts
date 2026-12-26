@@ -294,8 +294,8 @@ const FORMAT_OF_EXTENSION: Record<string,string> = Object.fromEntries(
   Object.entries(FORMAT_EXTENSIONS).flatMap(([format,extensions])=>extensions.map((ext)=>[ext,format] as const)),
 );
 function bitrateValue(value: unknown): number {
-  const parsed=Number.parseInt(String(value??''),10);
-  return Number.isFinite(parsed)?Math.min(10000,Math.max(0,parsed)):0;
+  const parsed=Number(value);
+  return Number.isInteger(parsed)?Math.min(10000,Math.max(0,parsed)):0;
 }
 export function selectSlskdDownloadCandidates(
   ranked: SlskdCandidate[],
