@@ -165,12 +165,12 @@ function remoteTextUnacceptable(song: SlskdSongMetadata, remoteText: string, all
   if (SPAM_WORDS.some((keyword) => remoteLower.includes(keyword) && !titleLower.includes(keyword))) return true;
 
   const artists = song.artists.map((artist) => artist.trim()).filter(Boolean).join(' ');
-  const spotifyBlob = casefold(\`\${song.name} \${artists}\`);
-  const spotifyWords = \` \${plainWords(spotifyBlob).join(' ')} \`;
+  const spotifyBlob = casefold(song.name + ' ' + artists);
+  const spotifyWords = ' ' + plainWords(spotifyBlob).join(' ') + ' ';
   const skip = allowMix ? new Set(['extended']) : new Set<string>();
   for (const keyword of UNWANTED_VARIANTS) {
     if (skip.has(keyword) || !remoteLower.includes(keyword) || spotifyBlob.includes(keyword)) continue;
-    const keywordWords = \` \${plainWords(keyword).join(' ')} \`;
+    const keywordWords = ' ' + plainWords(keyword).join(' ') + ' ';
     if (!spotifyWords.includes(keywordWords)) return true;
   }
   return false;
