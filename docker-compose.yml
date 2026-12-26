@@ -179,7 +179,6 @@ services:
       SLSKD_BASE_URL: ${SLSKD_BASE_URL:-}
       SLSKD_API_KEY: ${SLSKD_API_KEY:-}
       SLSKD_DOWNLOAD_ROOTS: ${SLSKD_DOWNLOAD_ROOTS:-}
-      SLSKD_REQUEST_TIMEOUT_MS: ${SLSKD_REQUEST_TIMEOUT_MS:-20000}
       DATA_DIR: /data
       YTDLP_BIN_PATH: ${YTDLP_BIN_PATH:-/usr/local/bin/yt-dlp}
       YTDLP_POT_PROVIDER_URL: http://bgutil-pot-provider:4416
