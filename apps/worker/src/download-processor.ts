@@ -88,14 +88,11 @@ export function resolveExplicitDownloadSource(
     throw new Error(validation.error ?? 'Persisted provider source URL is invalid');
   }
 
-  if (provider === 'soundcloud') {
-    throw new Error('SoundCloud downloads are not available yet: the provider-specific worker adapter is not implemented');
-  }
   if (provider === 'soulseek' || provider === 'deemix') {
     throw new Error(`${provider} downloads are not available yet: the provider-specific worker adapter is not implemented`);
   }
 
-  if (track.youtubeUrl) {
+  if ((provider === 'youtube' || provider === 'youtube_music') && track.youtubeUrl) {
     const legacyValidation = validateAndCanonicalizeYouTubeUrl(track.youtubeUrl, { allowPlaylist: false });
     if (!legacyValidation.valid || legacyValidation.canonicalUrl !== validation.canonicalUrl) {
       throw new Error('Conflicting YouTube source URLs were persisted for this download');
@@ -107,8 +104,8 @@ export function resolveExplicitDownloadSource(
 
 export function getImplementedDownloadSourceOrder(
   settings: DownloadSourcesSettings,
-): Array<'youtube_music' | 'youtube'> {
-  const implementedSources = ['youtube_music', 'youtube'] as const;
+): Array<'youtube_music' | 'youtube' | 'soundcloud'> {
+  const implementedSources = ['youtube_music', 'youtube', 'soundcloud'] as const;
   return getEnabledDownloadSourceIds(settings, implementedSources).filter(
     (source): source is (typeof implementedSources)[number] =>
       implementedSources.includes(source as (typeof implementedSources)[number]),
@@ -298,7 +295,7 @@ export interface SeparationQueuePort {
 export interface TrackDownloadExecutor {
   searchCandidates?(
     query: string,
-    source: 'youtube_music' | 'youtube',
+    source: 'youtube_music' | 'youtube' | 'soundcloud',
     signal?: AbortSignal,
     timeoutMs?: number,
   ): Promise<YouTubeCandidate[]>;
@@ -309,6 +306,8 @@ export interface TrackDownloadExecutor {
     format?: string;
     bitrateKbps?: number;
     youtubeUrl?: string;
+    sourceUrl?: string;
+    sourceProvider?: 'youtube_music' | 'youtube' | 'soundcloud';
     maxAttempts?: number;
   }): Promise<void>;
 }
@@ -606,6 +605,7 @@ export function buildYtDlpAudioDownloadArgs(params: {
   prefixArgs?: string[];
   useTvSamsungClient?: boolean;
   includeRemoteEjs?: boolean;
+  formatSelector?: string;
 }): string[] {
   const format = normalizeYtDlpAudioFormat(params.format);
   const quality = bitrateToYtDlpQuality(params.bitrateKbps);
@@ -628,6 +628,7 @@ export function buildYtDlpAudioDownloadArgs(params: {
     format,
     '--audio-quality',
     quality,
+    ...(params.formatSelector ? ['-f', params.formatSelector] : []),
     '-o',
     params.outputTemplate,
     params.url,
@@ -773,19 +774,25 @@ export class YtDlpTrackExecutor implements TrackDownloadExecutor {
       return;
     }
 
-    const effectiveUrl = params.youtubeUrl || params.track.youtubeUrl;
+    const selectedProvider = params.sourceProvider ?? 'youtube';
+    const effectiveUrl = params.sourceUrl || params.youtubeUrl || params.track.youtubeUrl;
     if (!effectiveUrl) {
-      throw new Error('No validated YouTube Music or YouTube match is available for this track');
+      throw new Error('No validated download source URL is available for this track');
     }
-    const check = validateAndCanonicalizeYouTubeUrl(effectiveUrl, { allowPlaylist: false });
-    if (!check.valid || !check.canonicalUrl) {
-      throw new Error(check.error ?? 'Blocked YouTube URL');
+    const soundcloud = selectedProvider === 'soundcloud';
+    const sourceValidation = soundcloud
+      ? validateDownloadSourceUrl('soundcloud', effectiveUrl)
+      : validateAndCanonicalizeYouTubeUrl(effectiveUrl, { allowPlaylist: false });
+    if (!sourceValidation.valid || !sourceValidation.canonicalUrl) {
+      throw new Error(sourceValidation.error ?? 'Blocked download source URL');
     }
+    const check = soundcloud ? null : sourceValidation;
     const sourceHost = new URL(effectiveUrl).hostname.toLowerCase();
-    const initialSourceArg =
-      sourceHost === 'music.youtube.com' && check.videoId
+    const initialSourceArg = soundcloud
+      ? sourceValidation.canonicalUrl
+      : sourceHost === 'music.youtube.com' && check?.videoId
         ? `https://music.youtube.com/watch?v=${check.videoId}`
-        : check.canonicalUrl;
+        : sourceValidation.canonicalUrl;
 
     const bin = resolveYtDlpBinPath(this.ytdlpBinPath);
     const format = normalizeYtDlpAudioFormat(params.format);
@@ -799,17 +806,17 @@ export class YtDlpTrackExecutor implements TrackDownloadExecutor {
       useTvSamsungClient: boolean;
       includeRemoteEjs: boolean;
     }> = [
-      { url: initialSourceArg, useTvSamsungClient: true, includeRemoteEjs: true },
+      { url: initialSourceArg, useTvSamsungClient: !soundcloud, includeRemoteEjs: !soundcloud },
     ];
     if (maxAttempts > 1) {
-      if (initialSourceArg !== check.canonicalUrl) {
+      if (!soundcloud && check && initialSourceArg !== check.canonicalUrl) {
         attemptConfigs.push({
           url: check.canonicalUrl,
           useTvSamsungClient: true,
           includeRemoteEjs: true,
         });
       }
-      attemptConfigs.push({
+      if (!soundcloud && check) attemptConfigs.push({
         url: check.canonicalUrl,
         useTvSamsungClient: false,
         includeRemoteEjs: true,
@@ -835,6 +842,7 @@ export class YtDlpTrackExecutor implements TrackDownloadExecutor {
           prefixArgs: this.executablePrefixArgs,
           useTvSamsungClient: strategy.useTvSamsungClient,
           includeRemoteEjs: strategy.includeRemoteEjs,
+          formatSelector: soundcloud ? 'bestaudio[format_id!*=preview]/best[format_id!*=preview]' : undefined,
         });
         await execProcessGroupCommand(bin, dlArgs, {
           timeoutMs: 180_000,
@@ -1908,7 +1916,7 @@ export class TrackPipelineProcessor {
       };
 
       const explicitSource = resolveExplicitDownloadSource(track);
-      if (explicitSource.provider === 'youtube_music' || explicitSource.provider === 'youtube') {
+      if (explicitSource.provider) {
         const configuredProvider = runtimeSettings.downloadSources.providers.find(
           (provider) => provider.id === explicitSource.provider,
         );
@@ -1918,8 +1926,8 @@ export class TrackPipelineProcessor {
       }
       const hasExplicitYoutubeUrl = Boolean(track.youtubeUrl || explicitSource.url);
       let effectiveYoutubeUrl = explicitSource.url;
-      let matchedSource: 'youtube_music' | 'youtube' | null =
-        explicitSource.provider === 'youtube_music' || explicitSource.provider === 'youtube'
+      let matchedSource: 'youtube_music' | 'youtube' | 'soundcloud' | null =
+        explicitSource.provider === 'youtube_music' || explicitSource.provider === 'youtube' || explicitSource.provider === 'soundcloud'
           ? explicitSource.provider
           : null;
       if (!effectiveYoutubeUrl) {
@@ -1989,7 +1997,7 @@ export class TrackPipelineProcessor {
               ? enabledSources.slice(matchedSourceIndex + 1)
               : []
           : [];
-        const attemptSources: Array<'youtube_music' | 'youtube' | null> = [
+        const attemptSources: Array<'youtube_music' | 'youtube' | 'soundcloud' | null> = [
           matchedSource,
           ...fallbackSources,
         ];
@@ -2001,7 +2009,7 @@ export class TrackPipelineProcessor {
           let sourceUrl: string | null = effectiveYoutubeUrl;
           if (source && source !== matchedSource) {
             try {
-              const fallbackMatch = await resolveMatchedYouTube(source);
+              const fallbackMatch = source === 'soundcloud' ? null : await resolveMatchedYouTube(source);
               if (!fallbackMatch?.candidate?.url || fallbackMatch.score < 40) continue;
               sourceUrl = fallbackMatch.candidate.url;
             } catch (fallbackSearchErr) {
@@ -2021,7 +2029,9 @@ export class TrackPipelineProcessor {
               signal: abortController.signal,
               format: 'mp3',
               bitrateKbps: runtimeSettings.downloader.audioBitrateKbps,
-              youtubeUrl: sourceUrl ?? undefined,
+              youtubeUrl: source === 'soundcloud' ? undefined : sourceUrl ?? undefined,
+              sourceUrl: sourceUrl ?? undefined,
+              sourceProvider: source ?? undefined,
               maxAttempts: source
                 ? runtimeSettings.downloadSources.providers.find((provider) => provider.id === source)?.maxAttempts
                 : undefined,
