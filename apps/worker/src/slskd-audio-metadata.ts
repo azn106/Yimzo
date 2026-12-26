@@ -14,8 +14,7 @@ interface FfprobeJson {
 
 /** Parse the stable ffprobe JSON fields used for Downtify-style tag verification. */
 export function parseSlskdAudioMetadataJson(output: string): SlskdAudioMetadata {
-  try {
-    const parsed = JSON.parse(output) as FfprobeJson;
+  const parsed = JSON.parse(output) as FfprobeJson;
     const audioStream = parsed.streams?.find((stream) => stream.codec_type === 'audio') ?? parsed.streams?.[0];
     const tags = { ...(audioStream?.tags ?? {}), ...(parsed.format?.tags ?? {}) };
     const getTag = (name: string): unknown =>
@@ -31,5 +30,4 @@ export function parseSlskdAudioMetadataJson(output: string): SlskdAudioMetadata 
       artists: artists.length ? artists : undefined,
       duration: Number.isFinite(duration) && duration > 0 ? Math.floor(duration) : undefined,
     };
-  }
 }
