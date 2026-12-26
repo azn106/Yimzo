@@ -25,12 +25,40 @@ const DEFAULT_PROVIDER_CONFIGS: DownloadSourceConfig[] = [
   { id: 'deemix', enabled: false, timeoutMs: 30_000, maxAttempts: 2 },
 ];
 
+export const SoulseekDownloadSettingsSchema = z.object({
+  searchRetries: z.number().int().min(1).max(100).default(5),
+  searchPollSeconds: z.number().int().min(1).max(300).default(15),
+  downloadTimeoutSeconds: z.number().int().min(30).max(3600).default(600),
+  queuedTimeoutSeconds: z.number().int().min(15).max(3600).default(180),
+  maxParallelDownloads: z.number().int().min(1).max(8).default(3),
+  pollIntervalSeconds: z.number().int().min(1).max(30).default(5),
+  pollMaxAttempts: z.number().int().min(1).max(300).default(60),
+  matchMinScore: z.number().int().min(0).max(100).default(5),
+  durationToleranceSeconds: z.number().int().min(1).max(120).default(10),
+  durationTolerancePercent: z.number().int().min(1).max(100).default(15),
+  mixDurationTolerancePercent: z.number().int().min(1).max(200).default(50),
+  extensions: z.array(z.string().min(1)).max(20).default(['mp3', 'flac']),
+  avoidFormats: z.array(z.string().min(1)).max(20).default([]),
+  extensionsWhitelist: z.boolean().default(false),
+  minBitrate: z.number().int().min(0).max(10_000).default(0),
+  maxBitrate: z.number().int().min(0).max(10_000).default(0),
+  strictFormatPriority: z.boolean().default(false),
+  downloadAttempts: z.number().int().min(1).max(50).default(5),
+  advanced: z.boolean().default(false),
+  unknownBitrate: z.enum(['auto', 'allow', 'reject']).default('auto'),
+  formatMinBitrate: z.record(z.number().int().min(0).max(10_000)).default({}),
+  preferBitrate: z.boolean().default(false),
+});
+export type SoulseekDownloadSettings = z.infer<typeof SoulseekDownloadSettingsSchema>;
+export const DEFAULT_SOULSEEK_DOWNLOAD_SETTINGS: SoulseekDownloadSettings = SoulseekDownloadSettingsSchema.parse({});
+
 /**
  * Ordered source preferences. Array order is the user's priority order;
  * disabled and not-yet-implemented providers are never selected by the worker.
  */
 export const DownloadSourcesSettingsSchema = z.object({
   fallbackEnabled: z.boolean().default(true),
+  soulseek: SoulseekDownloadSettingsSchema.default({}),
   providers: z.array(DownloadSourceConfigSchema)
     .min(1)
     .max(DownloadSourceIdSchema.options.length)
@@ -53,6 +81,7 @@ export type DownloadSourcesSettings = z.infer<typeof DownloadSourcesSettingsSche
 
 export const DEFAULT_DOWNLOAD_SOURCES_SETTINGS: DownloadSourcesSettings = {
   fallbackEnabled: true,
+  soulseek: DEFAULT_SOULSEEK_DOWNLOAD_SETTINGS,
   providers: DEFAULT_PROVIDER_CONFIGS,
 };
 
