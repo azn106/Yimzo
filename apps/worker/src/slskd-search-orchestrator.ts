@@ -4,6 +4,7 @@ import {
   buildSlskdRelaxedSearchQueries,
   type SlskdSongSearchMetadata,
 } from './slskd-client.js';
+import { orderSlskdCandidatesByPastFailures } from './slskd-failure-memory.js';
 import {
   rankSlskdCandidates,
   selectSlskdDownloadCandidates,
