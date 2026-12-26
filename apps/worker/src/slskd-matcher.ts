@@ -60,14 +60,6 @@ function alnum(value: string): string {
   const numbered=joined.replace(/\b(?:pt|part|vol|volume|chapter)\b\.?\s*([ivx]+|\d+)\b/gi,(_m,n:string)=>` pt ${ROMAN[n.toLocaleLowerCase()]??n} `);
   return numbered.replace(/[^\p{L}\p{N}]+/gu,'');
 }
-function plainName(value: string): string {
-  return foldAccents(String(value??'')).replace(/-/g,' ').split(/\s+/).map((raw)=>
-    raw.replace(/(?<=[^\W\d_])!(?=[^\W\d_])/gu,'i')
-      .replace(/(?<=[^\W\d_])@(?=[^\W\d_])/gu,'a')
-      .replace(/\$(?=[^\W\d_])|(?<=[^\W\d_])\$/gu,'s')
-      .replace(/[^\p{L}\p{N}_]+/gu,'')
-  ).filter(Boolean).join(' ');
-}
 function basename(value: string): string {
   return value.replace(/\\/g,'/').split('/').pop()??'';
 }
@@ -128,29 +120,63 @@ function plainName(value: string): string {
     .join(' ');
 }
 
-function artistInPath(artists: string[], path: string): string {
-  const flat = alnum(path);
-  const keys = artists.slice(0, 3)
-    .flatMap((artist) => [artistKey(artist), artistKey(plainName(artist))])
-    .filter((key, index, all) => Boolean(key) && all.indexOf(key) === index);
-  const found = keys.find((key) => flat.includes(key));
-  if (found) return found;
-  for (const artist of artists.slice(0, 3)) {
-    const members = artist.split(/\s*(?:,|&|\+|\band\b)\s*/i).filter(Boolean);
-    if (members.length < 2) continue;
-    const surnames = members.map((member) => {
-      const words = plainName(member).split(/\s+/).filter(Boolean);
-      return alnum(words[words.length - 1] ?? '');
-    });
-    if (surnames.every((name) => name.length >= 3 && flat.includes(name))) return surnames[0];
+function plainWords(value: string): string[] {
+  return foldAccents(value).toLocaleLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+}
+
+function withoutPhrases(words: string[], phrases: string[]): string[] {
+  let text = \` \${words.join(' ')} \`;
+  for (const phrase of phrases) {
+    while (text.includes(\` \${phrase} \`)) text = text.replace(\` \${phrase} \`, ' ');
   }
-  return keys[0] ?? '';
+  return text.trim().split(/\s+/).filter(Boolean);
+}
+
+function duoSurnamesIn(artist: string, pathAlnum: string): string {
+  const parts = artist.split(/\s*(?:,|&|\+|\band\b)\s*/i).filter((part) => part.trim());
+  if (parts.length < 2) return '';
+  const surnames = parts.map((part) => alnum(part.trim().split(/\s+/).at(-1) ?? ''));
+  return surnames.every((name) => name.length >= 3 && pathAlnum.includes(name)) ? surnames[0] : '';
+}
+
+function otherVersionWord(song: SlskdSongMetadata, filename: string, allowMix: boolean): string {
+  const parts = filename.replace(/\\/g, '/').split('/');
+  const leaf = parts.at(-1) ?? '';
+  const name = leaf.includes('.') ? leaf.slice(0, leaf.lastIndexOf('.')) : leaf;
+  const folder = parts.length > 1 ? parts.at(-2) ?? '' : '';
+  const own = new Set([
+    ...plainWords(song.name),
+    ...plainWords(song.album_name ?? ''),
+    ...plainWords(song.artists.join(' ')),
+  ]);
+  const same = [...SAME_VERSION_PHRASES, ...(allowMix ? MIX_MARKERS : [])];
+  const folderWords = withoutPhrases(plainWords(folder), same).filter((word) => word !== 'version');
+  for (const word of [...folderWords, ...withoutPhrases(plainWords(name), same)]) {
+    if (OTHER_VERSION_WORDS.has(word) && !own.has(word)) return word;
+  }
+  return '';
+}
+
+function remoteTextUnacceptable(song: SlskdSongMetadata, remoteText: string, allowMix: boolean): boolean {
+  const remoteLower = casefold(remoteText);
+  if (!remoteLower) return false;
+  const titleLower = casefold(song.name);
+  if (SPAM_WORDS.some((keyword) => remoteLower.includes(keyword) && !titleLower.includes(keyword))) return true;
+
+  const artists = song.artists.map((artist) => artist.trim()).filter(Boolean).join(' ');
+  const spotifyBlob = casefold(\`\${song.name} \${artists}\`);
+  const spotifyWords = \` \${plainWords(spotifyBlob).join(' ')} \`;
+  const skip = allowMix ? new Set(['extended']) : new Set<string>();
+  for (const keyword of UNWANTED_VARIANTS) {
+    if (skip.has(keyword) || !remoteLower.includes(keyword) || spotifyBlob.includes(keyword)) continue;
+    const keywordWords = \` \${plainWords(keyword).join(' ')} \`;
+    if (!spotifyWords.includes(keywordWords)) return true;
+  }
+  return false;
 }
 
 function versionWords(value: string): string[] {
-  return casefold(foldAccents(value))
-    .split(/[^\\p{L}\\p{N}]+/u)
-    .filter((word) => VERSION_WORDS.has(word));
+  return [...new Set(casefold(foldAccents(value)).split(/[^\p{L}\p{N}]+/u).filter((word) => VERSION_WORDS.includes(word)))];
 }
 
 function hasMissingVersionWord(song: SlskdSongMetadata, filename: string): boolean {
@@ -161,9 +187,7 @@ function hasMissingVersionWord(song: SlskdSongMetadata, filename: string): boole
     ...albumWords.filter((word) => titleWords.includes(word)),
   ];
   if (!wanted.length) return false;
-  const path = casefold(foldAccents(filename))
-    .split(/[^\\p{L}\\p{N}]+/u)
-    .join(' ');
+  const path = casefold(foldAccents(filename)).split(/[^\p{L}\p{N}]+/u).join(' ');
   return wanted.some((word) => !path.includes(word));
 }
 
