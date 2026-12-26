@@ -1,3 +1,13 @@
+import { createHash } from 'node:crypto';
+
+const TRANSFER_SNAPSHOT_CACHE_TTL_MS = 3_000;
+const TRANSFER_SNAPSHOT_CACHE_LIMIT = 32;
+const transferSnapshotCache = new Map<string,{expiresAt:number;value:SlskdTransferPeer[]}>();
+
+export function clearSlskdTransferSnapshotCache(): void {
+  transferSnapshotCache.clear();
+}
+
 export interface SlskdClientConfig {
   baseUrl: string;
   apiKey: string;
@@ -129,6 +139,7 @@ type FetchLike = typeof fetch;
  * download directory before importing it.
  */
 export class SlskdClient {
+  private readonly transferCacheKey: string;
   private readonly baseUrl: string;
   private readonly apiKey: string;
   private readonly timeoutMs: number;
@@ -149,6 +160,7 @@ export class SlskdClient {
     }
     this.baseUrl = rawBaseUrl;
     this.apiKey = config.apiKey.trim();
+    this.transferCacheKey = createHash('sha256').update(`${this.baseUrl}\\0${this.apiKey}`).digest('hex');
     this.timeoutMs = Math.min(120_000, Math.max(1_000, config.timeoutMs ?? 20_000));
   }
 
@@ -291,6 +303,7 @@ export class SlskdClient {
         body: [{ filename, size }],
       },
     );
+    this.invalidateTransferSnapshot();
   }
 
   /**
@@ -368,10 +381,28 @@ export class SlskdClient {
   }
 
   async listDownloadTransfers(signal?: AbortSignal): Promise<SlskdTransferPeer[]> {
+    if (signal?.aborted) throw new SlskdClientError('slskd request cancelled');
+    const cached = transferSnapshotCache.get(this.transferCacheKey);
+    if (cached && cached.expiresAt > Date.now()) return cached.value;
     const result = await this.request<unknown>('GET', '/api/v0/transfers/downloads', { signal });
-    return Array.isArray(result)
+    const transfers = Array.isArray(result)
       ? result.filter((row): row is SlskdTransferPeer => Boolean(row && typeof row === 'object'))
       : [];
+    transferSnapshotCache.delete(this.transferCacheKey);
+    transferSnapshotCache.set(this.transferCacheKey, {
+      expiresAt: Date.now() + TRANSFER_SNAPSHOT_CACHE_TTL_MS,
+      value: transfers,
+    });
+    while (transferSnapshotCache.size > TRANSFER_SNAPSHOT_CACHE_LIMIT) {
+      const oldest = transferSnapshotCache.keys().next().value;
+      if (oldest === undefined) break;
+      transferSnapshotCache.delete(oldest);
+    }
+    return transfers;
+  }
+
+  private invalidateTransferSnapshot(): void {
+    transferSnapshotCache.delete(this.transferCacheKey);
   }
 
   async cancelDownload(username: string, transferId: string, signal?: AbortSignal): Promise<void> {
@@ -383,6 +414,7 @@ export class SlskdClient {
       `/api/v0/transfers/downloads/${encodeURIComponent(username)}/${encodeURIComponent(transferId)}`,
       { signal },
     );
+    this.invalidateTransferSnapshot();
   }
 }
 
