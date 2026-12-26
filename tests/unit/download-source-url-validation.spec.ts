@@ -13,6 +13,13 @@ describe('provider-specific download source URL validation', () => {
     });
   });
 
+  it('accepts Unicode SoundCloud user and track slugs', () => {
+    expect(validateDownloadSourceUrl('soundcloud', 'https://soundcloud.com/宇多田ヒカル/first-love')).toMatchObject({
+      valid: true,
+      canonicalUrl: 'https://soundcloud.com/宇多田ヒカル/first-love',
+    });
+  });
+
   it('accepts HTTPS SoundCloud track URLs and canonicalizes the host', () => {
     expect(validateDownloadSourceUrl('soundcloud', 'https://www.soundcloud.com/artist/track?in=album')).toMatchObject({
       valid: true,
