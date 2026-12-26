@@ -1,0 +1,226 @@
+export interface SlskdClientConfig {
+  baseUrl: string;
+  apiKey: string;
+  timeoutMs?: number;
+}
+
+export interface SlskdSearchResponse {
+  id?: string | number;
+  searchId?: string | number;
+}
+
+export interface SlskdSearchStatus {
+  id?: string | number;
+  isComplete?: boolean;
+  fileCount?: number;
+  lockedFileCount?: number;
+}
+
+export interface SlskdSearchFile {
+  username?: string;
+  userName?: string;
+  filename?: string;
+  fileName?: string;
+  path?: string;
+  fullPath?: string;
+  size?: number;
+  bitRate?: number;
+  bitrate?: number;
+  isVariableBitRate?: boolean;
+  length?: number;
+  [key: string]: unknown;
+}
+
+export interface SlskdTransferFile {
+  filename?: string;
+  fileName?: string;
+  state?: string;
+  size?: number;
+  bytesTransferred?: number;
+  [key: string]: unknown;
+}
+
+export interface SlskdTransferPeer {
+  username?: string;
+  directories?: Array<{ directory?: string; files?: SlskdTransferFile[] }>;
+}
+
+export interface SlskdConnectionStatus {
+  reachable: boolean;
+  loggedIn: boolean | null;
+  message: string;
+}
+
+export class SlskdClientError extends Error {
+  constructor(message: string, public readonly statusCode?: number) {
+    super(message);
+    this.name = 'SlskdClientError';
+  }
+}
+
+type FetchLike = typeof fetch;
+
+/**
+ * Small, credential-safe slskd v0 API client. It deliberately does not
+ * download or trust files itself: the worker must verify a completed transfer
+ * from its explicitly mounted download directory before importing it.
+ */
+export class SlskdClient {
+  private readonly baseUrl: string;
+  private readonly apiKey: string;
+  private readonly timeoutMs: number;
+
+  constructor(config: SlskdClientConfig, private readonly fetchImpl: FetchLike = fetch) {
+    const rawBaseUrl = config.baseUrl.trim().replace(/\/+$/, '');
+    let parsed: URL;
+    try {
+      parsed = new URL(rawBaseUrl);
+    } catch {
+      throw new SlskdClientError('slskd base URL must be a valid HTTP(S) URL');
+    }
+    if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) {
+      throw new SlskdClientError('slskd base URL must use HTTP(S) and must not contain credentials');
+    }
+    if (!config.apiKey.trim()) {
+      throw new SlskdClientError('slskd API key is required');
+    }
+    this.baseUrl = rawBaseUrl;
+    this.apiKey = config.apiKey.trim();
+    this.timeoutMs = Math.min(120_000, Math.max(1_000, config.timeoutMs ?? 20_000));
+  }
+
+  private async request<T>(
+    method: string,
+    endpoint: string,
+    options: { body?: unknown; signal?: AbortSignal } = {},
+  ): Promise<T> {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(new Error('slskd request timed out')), this.timeoutMs);
+    const abort = () => controller.abort(options.signal?.reason);
+    options.signal?.addEventListener('abort', abort, { once: true });
+    try {
+      const response = await this.fetchImpl(`${this.baseUrl}${endpoint}`, {
+        method,
+        headers: {
+          'X-API-Key': this.apiKey,
+          ...(options.body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        },
+        ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
+        signal: controller.signal,
+      });
+      if (!response.ok) {
+        throw new SlskdClientError(
+          `slskd request failed with HTTP ${response.status}`,
+          response.status,
+        );
+      }
+      if (response.status === 204) return {} as T;
+      const text = await response.text();
+      if (!text.trim()) return {} as T;
+      try {
+        return JSON.parse(text) as T;
+      } catch {
+        throw new SlskdClientError('slskd returned an invalid JSON response');
+      }
+    } catch (error) {
+      if (error instanceof SlskdClientError) throw error;
+      if (options.signal?.aborted) throw new SlskdClientError('slskd request was cancelled');
+      throw new SlskdClientError(
+        controller.signal.aborted ? 'slskd request timed out' : 'slskd is unreachable',
+      );
+    } finally {
+      clearTimeout(timeout);
+      options.signal?.removeEventListener('abort', abort);
+    }
+  }
+
+  async testConnection(signal?: AbortSignal): Promise<SlskdConnectionStatus> {
+    try {
+      const application = await this.request<{ server?: { isLoggedIn?: boolean } }>(
+        'GET',
+        '/api/v0/application',
+        { signal },
+      );
+      const loggedIn = typeof application.server?.isLoggedIn === 'boolean'
+        ? application.server.isLoggedIn
+        : null;
+      return {
+        reachable: true,
+        loggedIn,
+        message: loggedIn === true
+          ? 'slskd is reachable and logged in to Soulseek'
+          : loggedIn === false
+            ? 'slskd is reachable but not logged in to Soulseek'
+            : 'slskd is reachable; login state is not reported by this version',
+      };
+    } catch {
+      return { reachable: false, loggedIn: null, message: 'Unable to reach slskd or authenticate with its API key' };
+    }
+  }
+
+  async startSearch(query: string, signal?: AbortSignal): Promise<string> {
+    const searchText = query.trim();
+    if (!searchText) throw new SlskdClientError('Soulseek search query cannot be empty');
+    const result = await this.request<SlskdSearchResponse>('POST', '/api/v0/searches', {
+      signal,
+      body: {
+        searchText,
+        filterResponses: true,
+        minimumResponseFileCount: 1,
+        minimumPeerUploadSpeed: 1,
+      },
+    });
+    const id = result.id ?? result.searchId;
+    if (id === undefined || id === null || !String(id).trim()) {
+      throw new SlskdClientError('slskd did not return a search ID');
+    }
+    return String(id);
+  }
+
+  getSearchStatus(searchId: string, signal?: AbortSignal): Promise<SlskdSearchStatus> {
+    return this.request('GET', `/api/v0/searches/${encodeURIComponent(searchId)}`, { signal });
+  }
+
+  async getSearchResponses(searchId: string, signal?: AbortSignal): Promise<SlskdSearchFile[]> {
+    const result = await this.request<unknown>(
+      'GET',
+      `/api/v0/searches/${encodeURIComponent(searchId)}/responses`,
+      { signal },
+    );
+    return Array.isArray(result) ? result.filter((row): row is SlskdSearchFile => Boolean(row && typeof row === 'object')) : [];
+  }
+
+  async deleteSearch(searchId: string, signal?: AbortSignal): Promise<void> {
+    await this.request('DELETE', `/api/v0/searches/${encodeURIComponent(searchId)}`, { signal });
+  }
+
+  async enqueueDownload(file: SlskdSearchFile, signal?: AbortSignal): Promise<void> {
+    const username = String(file.username ?? file.userName ?? '').trim();
+    const filename = String(file.filename ?? file.fileName ?? file.path ?? file.fullPath ?? '').trim();
+    if (!username || !filename) throw new SlskdClientError('Soulseek result is missing its peer or filename');
+    const size = Number.isFinite(file.size) ? Math.max(0, Number(file.size)) : 0;
+    await this.request(
+      'POST',
+      `/api/v0/transfers/downloads/${encodeURIComponent(username)}`,
+      { signal, body: [{ filename, size }] },
+    );
+  }
+
+  async listDownloadTransfers(signal?: AbortSignal): Promise<SlskdTransferPeer[]> {
+    const result = await this.request<unknown>('GET', '/api/v0/transfers/downloads', { signal });
+    return Array.isArray(result)
+      ? result.filter((row): row is SlskdTransferPeer => Boolean(row && typeof row === 'object'))
+      : [];
+  }
+
+  async cancelDownload(username: string, transferId: string, signal?: AbortSignal): Promise<void> {
+    if (!username.trim() || !transferId.trim()) {
+      throw new SlskdClientError('Soulseek transfer peer and ID are required to cancel a transfer');
+    }
+    await this.request(
+      'DELETE',
+      `/api/v0/transfers/downloads/${encodeURIComponent(username)}/${encodeURIComponent(transferId)}`,
+      { signal },
+    );
+  }
+}
