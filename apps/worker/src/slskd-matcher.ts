@@ -70,32 +70,36 @@ function bitrateOf(file: SlskdSearchFile): number {
 }
 
 function hasVariantTerm(filename: string): boolean {
-  const leaf = filename.replace(/\\/g, '/').split('/').at(-1) ?? filename;
-  const text = normalized(leaf);
-  return VARIANT_TERMS.some((term) => {
-    const needle = normalized(term);
-    return ` ${text} `.includes(` ${needle} `);
+  const parts = filename.replace(/\\/g, '/').split('/');
+  const haystacks = [parts.at(-1) ?? filename, parts.at(-2) ?? ''];
+  return haystacks.some((part) => {
+    const text = normalized(part);
+    return VARIANT_TERMS.some((term) => {
+      const needle = normalized(term);
+      return ` ${text} `.includes(` ${needle} `);
+    });
   });
 }
 
 function candidateScore(title: string, artist: string, filename: string): number | null {
   const wantedTitle = alnum(title);
-  const wantedArtist = alnum(artist);
-  if (!wantedTitle || !wantedArtist) return null;
+  const wantedArtists = [...new Set(artist.split(/[,;&]|\\bfeat\\.?\\b/i).map(alnum).filter(Boolean))];
+  if (!wantedTitle || wantedArtists.length === 0) return null;
   const parts = filename.replace(/\\/g, '/').split('/');
   const leaf = alnum(parts.at(-1) ?? '');
   const folders = parts.slice(0, -1).map(alnum);
   if (!leaf.includes(wantedTitle)) return null;
-  const artistInLeaf = leaf.includes(wantedArtist);
-  const artistInFolder = folders.some((part) => part.includes(wantedArtist));
-  if (!artistInLeaf && !artistInFolder) return null;
+  const artistInLeaf = wantedArtists.find((wanted) => leaf.includes(wanted));
+  const artistInFolder = wantedArtists.find((wanted) => folders.some((part) => part.includes(wanted)));
+  const artist = artistInLeaf ?? artistInFolder;
+  if (!artist) return null;
   let score = 0;
-  if (leaf.startsWith(wantedArtist)) score += 3;
+  if (leaf.startsWith(artist)) score += 3;
   else if (artistInLeaf) score += 2;
   else score += 1;
   score += 4;
-  if (artistInLeaf && leaf.indexOf(wantedArtist) < leaf.indexOf(wantedTitle)) score += 2;
-  if (folders.some((part) => part.includes(wantedArtist) && part.includes(wantedTitle))) score += 2;
+  if (artistInLeaf && leaf.indexOf(artist) < leaf.indexOf(wantedTitle)) score += 2;
+  if (folders.some((part) => part.includes(artist) && part.includes(wantedTitle))) score += 2;
   return score;
 }
 
@@ -129,7 +133,7 @@ export function rankSlskdCandidates(
     const lockedNames = new Set((peer.lockedFiles ?? []).map((file) =>
       String(file.filename ?? file.fileName ?? file.path ?? '').toLocaleLowerCase()));
     for (const file of peer.files) {
-      if (file.isLocked === true) continue;
+      if (file.isLocked === true || file.IsLocked === true) continue;
       const filename = String(file.filename ?? file.fileName ?? file.path ?? file.fullPath ?? '').trim();
       if (!filename || lockedNames.has(filename.toLocaleLowerCase())) continue;
       const extension = extensionOf(filename);
