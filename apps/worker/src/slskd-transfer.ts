@@ -48,14 +48,14 @@ function numberValue(value: unknown): number {
 }
 
 function normalizeRemotePath(value: string): string {
-  return value.replace(/\\/g, '/').replace(/\\+/g, '/').replace(/^\\/+|\\/+$/g, '');
+  return value.replace(/\\/g, '/').replace(/\/+/g, '/').replace(/^\/+|\/+$/g, '');
 }
 
 function relativeRemoteFilename(filename: string, remoteRoots: string[] = []): string {
   const normalized = normalizeRemotePath(filename);
   const roots = remoteRoots.map(normalizeRemotePath).filter(Boolean).sort((a, b) => b.length - a.length);
   const matchingRoot = roots.find((root) => normalized === root || normalized.startsWith(root + '/'));
-  return matchingRoot ? normalized.slice(matchingRoot.length).replace(/^\\/+/, '') : normalized;
+  return matchingRoot ? normalized.slice(matchingRoot.length).replace(/^\/+/, '') : normalized;
 }
 
 function parsePath(filename: string): { basename: string; parent: string } {
