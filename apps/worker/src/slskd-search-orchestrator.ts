@@ -181,7 +181,7 @@ export async function searchSlskdCandidates(params: {
   let keepSlot = false;
   let activeSearchId = '';
   const missOrder: SlskdSearchMissReason[] = [
-    'search_failed','search_timeout','no_results','no_match','low_confidence','quality_filtered',
+    'search_failed','search_timeout','no_results','no_match','low_confidence','quality_filtered','transfer_failed',
   ];
   let miss: SlskdSearchMiss | null = null;
   const recordMiss = (reason: SlskdSearchMissReason, detail = '') => {
