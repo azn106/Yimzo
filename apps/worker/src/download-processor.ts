@@ -65,7 +65,9 @@ export interface ExplicitDownloadSource {
  * URL as another provider's input. Only the established YouTube executors are
  * currently runnable; other explicit providers fail closed until adapters land.
  */
-export function resolveExplicitDownloadSource(track: Pick<DownloadTrackJobRecord, 'sourceUrl' | 'sourceProvider' | 'youtubeUrl'>): ExplicitDownloadSource {
+export function resolveExplicitDownloadSource(
+  track: Pick<DownloadTrackJobRecord, 'sourceUrl' | 'sourceProvider' | 'youtubeUrl'>,
+): ExplicitDownloadSource {
   const hasSourceUrl = Boolean(track.sourceUrl?.trim());
   const hasSourceProvider = Boolean(track.sourceProvider);
   if (hasSourceUrl !== hasSourceProvider) {
@@ -90,7 +92,7 @@ export function resolveExplicitDownloadSource(track: Pick<DownloadTrackJobRecord
     throw new Error('SoundCloud downloads are not available yet: the provider-specific worker adapter is not implemented');
   }
   if (provider === 'soulseek' || provider === 'deemix') {
-    throw new Error(` ${provider} downloads are not available yet: the provider-specific worker adapter is not implemented`.trim());
+    throw new Error(`${provider} downloads are not available yet: the provider-specific worker adapter is not implemented`);
   }
 
   if (track.youtubeUrl) {
