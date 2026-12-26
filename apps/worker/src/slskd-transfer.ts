@@ -25,6 +25,7 @@ export interface FindSlskdFileOptions {
   roots: string[];
   songTitle: string;
   soulseekFilename: string;
+  remoteRoots?: string[];
   username?: string;
   expectedSize?: number;
   extensions?: string[];
@@ -44,6 +45,17 @@ export interface WaitForSlskdFileOptions extends FindSlskdFileOptions {
 function numberValue(value: unknown): number {
   const parsed=Number(value??0);
   return Number.isFinite(parsed)?Math.max(0,Math.floor(parsed)):0;
+}
+
+function normalizeRemotePath(value: string): string {
+  return value.replace(/\\/g, '/').replace(/\\+/g, '/').replace(/^\\/+|\\/+$/g, '');
+}
+
+function relativeRemoteFilename(filename: string, remoteRoots: string[] = []): string {
+  const normalized = normalizeRemotePath(filename);
+  const roots = remoteRoots.map(normalizeRemotePath).filter(Boolean).sort((a, b) => b.length - a.length);
+  const matchingRoot = roots.find((root) => normalized === root || normalized.startsWith(root + '/'));
+  return matchingRoot ? normalized.slice(matchingRoot.length).replace(/^\\/+/, '') : normalized;
 }
 
 function parsePath(filename: string): { basename: string; parent: string } {
@@ -141,7 +153,8 @@ async function walkFiles(root: string): Promise<string[]> {
  * worker's actual shared-volume mount and pass that local mount path.
  */
 export async function findSlskdDownloadedFile(options: FindSlskdFileOptions): Promise<string|null> {
-  const { basename, parent }=parsePath(options.soulseekFilename);
+  const relativeFilename=relativeRemoteFilename(options.soulseekFilename,options.remoteRoots);
+  const { basename, parent }=parsePath(relativeFilename);
   if(!basename)return null;
   const username=String(options.username??'').trim();
   const minSize=options.expectedSize?Math.max(1,Math.floor(options.expectedSize*0.95)):1;
