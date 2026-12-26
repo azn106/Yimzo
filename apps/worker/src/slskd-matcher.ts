@@ -320,6 +320,9 @@ const FORMAT_EXTENSIONS: Record<string,string[]> = {
   flac:['flac'],wav:['wav'],aiff:['aiff','aif'],ape:['ape'],wv:['wv'],
   m4a:['m4a','mp4','aac'],ogg:['ogg','oga'],opus:['opus'],
 };
+const FORMAT_OF_EXTENSION: Record<string,string> = Object.fromEntries(
+  Object.entries(FORMAT_EXTENSIONS).flatMap(([format,extensions])=>extensions.map((ext)=>[ext,format])),
+);
 function bitrateValue(value: unknown): number {
   const parsed=Number.parseInt(String(value??''),10);
   return Number.isFinite(parsed)?Math.min(10000,Math.max(0,parsed)):0;
@@ -330,8 +333,8 @@ export function selectSlskdDownloadCandidates(
 ): SlskdCandidate[] {
   const rawExtensions=settings.extensions?.length?settings.extensions:['mp3','flac'];
   const extensions=[...new Set(rawExtensions.map((value)=>value.trim().toLowerCase().replace(/^\./,'')).filter(Boolean))];
-  const avoidedFormats=new Set((settings.avoid_formats??[]).map((value)=>value.trim().toLowerCase().replace(/^\./,'')));
-  const avoid=new Set([...avoidedFormats].flatMap((format)=>FORMAT_EXTENSIONS[format]??[format]));
+  const avoidedFormats=new Set((settings.avoid_formats??[]).map((value)=>value.trim().toLowerCase().replace(/^\./,'')).map((value)=>FORMAT_OF_EXTENSION[value]??value));
+  const avoid=new Set([...avoidedFormats].flatMap((format)=>FORMAT_EXTENSIONS[format]??[]));
   const whitelist=Boolean(settings.extensions_whitelist);
   const candidates=ranked.filter((row)=>{
     const ext=extension(row.filename);
