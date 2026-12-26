@@ -389,6 +389,8 @@ export async function waitForSlskdFile(options: WaitForSlskdFileOptions): Promis
     if(options.deadline!==undefined&&now()>=options.deadline)return null;
     if(attempt&&poll.remainingSleepMs<=0)break;
     const transfer=await options.client.findTransfer(options.username??'',options.soulseekFilename,options.signal);
+    // Downtify checks terminal failures before accepting an on-disk candidate.
+    if(transfer&&isSlskdTransferFailed(transfer))return null;
     const found=await findSlskdDownloadedFile({
       ...options,
       expectedSize,
@@ -405,7 +407,6 @@ export async function waitForSlskdFile(options: WaitForSlskdFileOptions): Promis
 
     if(transfer){
       expectedSize=Math.max(expectedSize,numberValue(transfer.size));
-      if(isSlskdTransferFailed(transfer))return null;
       const transferred=numberValue(transfer.bytesTransferred);
       if(transferred>lastBytes){lastBytes=transferred;lastProgress=now();}
       else if(now()-lastProgress>queuedTimeoutMs)return null;
