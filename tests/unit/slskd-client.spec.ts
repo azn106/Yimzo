@@ -115,3 +115,39 @@ describe('SlskdClient', () => {
     await expect(client.getSearchStatus('search-1')).rejects.toMatchObject({ name: 'SlskdClientError', statusCode: 401 });
   });
 });
+
+ 
+describe('Downtify-compatible slskd search queries', () => {
+  it('builds ordered artist/title variants and removes featured-artist credits', async () => {
+    const { buildSlskdSearchQueries } = await import('../../apps/worker/src/slskd-client.js');
+    expect(buildSlskdSearchQueries({
+      name: "That's It (feat. Future & Metro Boomin)",
+      artists: ['Drake'],
+    })).toEqual([
+      'Drake That s It',
+      'Drake Thats It',
+      'Drake Thats It Future Metro Boomin',
+      'That s It',
+      'Drake Thats It',
+    ].filter((value, index, values) => values.indexOf(value) === index));
+  });
+
+  it('drops filler words first when the precise phrase returns no responses', async () => {
+    const { buildSlskdRelaxedSearchQueries } = await import('../../apps/worker/src/slskd-client.js');
+    expect(buildSlskdRelaxedSearchQueries({
+      name: 'Starting From Zero',
+      artists: ['Frank Ocean'],
+    }, ['Frank Ocean Starting From Zero'])).toEqual([
+      'Frank Ocean Starting Zero',
+      'Frank Ocean From Zero',
+      'Frank Ocean Starting From',
+      'Frank Ocean Zero',
+      'Frank Ocean From',
+    ]);
+  });
+
+  it('does not relax a query with fewer than three search words', async () => {
+    const { buildSlskdRelaxedSearchQueries } = await import('../../apps/worker/src/slskd-client.js');
+    expect(buildSlskdRelaxedSearchQueries({ name: 'Home', artists: ['Daughtry'] }, [])).toEqual([]);
+  });
+});
