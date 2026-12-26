@@ -69,6 +69,8 @@ describe('SlskdClient', () => {
   it('requires an HTTP(S) URL without embedded credentials and an API key', () => {
     expect(() => new SlskdClient({ baseUrl: 'ftp://localhost', apiKey: 'secret' })).toThrow(SlskdClientError);
     expect(() => new SlskdClient({ baseUrl: 'https://user:pass@localhost', apiKey: 'secret' })).toThrow(SlskdClientError);
+    expect(() => new SlskdClient({ baseUrl: 'http://localhost/?token=bad', apiKey: 'secret' })).toThrow(SlskdClientError);
+    expect(() => new SlskdClient({ baseUrl: 'http://localhost/#fragment', apiKey: 'secret' })).toThrow(SlskdClientError);
     expect(() => new SlskdClient({ baseUrl: 'http://localhost', apiKey: ' ' })).toThrow(/API key is required/i);
   });
 
