@@ -25,7 +25,7 @@ describe('rankSlskdCandidates', () => {
     }]);
     expect(ranked).toHaveLength(1);
     expect(ranked[0]).toMatchObject({ username: 'peer', match_score: 13 });
-    expect(ranked[0].match_reasons).toContain('artist');
+    expect(ranked[0].match_reasons).toContain('artist_prefix');
     expect(ranked[0].match_reasons).toContain('title');
   });
 
@@ -155,7 +155,7 @@ describe('rankSlskdCandidates', () => {
       }],
     );
     expect(ranked).toHaveLength(1);
-    expect(ranked[0].match_reasons).toContain('artist_prefix');
+    expect(ranked[0].match_reasons).toContain('artist');
   });
 
   it('excludes peers without a free slot unless explicitly requested', () => {
