@@ -58,12 +58,15 @@ describe('explicit persisted download source identity', () => {
     })).toThrow(/must be supplied together/i);
   });
 
-  it('fails closed for SoundCloud instead of passing its URL to yt-dlp as YouTube', () => {
-    expect(() => resolveExplicitDownloadSource({
-      sourceUrl: 'https://soundcloud.com/artist/track',
+  it('preserves explicit SoundCloud identity for the provider-aware executor', () => {
+    expect(resolveExplicitDownloadSource({
+      sourceUrl: 'https://www.soundcloud.com/artist/track?in=album',
       sourceProvider: 'soundcloud',
       youtubeUrl: null,
-    })).toThrow(/SoundCloud downloads are not available yet/i);
+    })).toEqual({
+      provider: 'soundcloud',
+      url: 'https://soundcloud.com/artist/track?in=album',
+    });
   });
 
   it.each(['soulseek', 'deemix'] as const)('rejects direct URLs for query-backed provider %s', (provider) => {
