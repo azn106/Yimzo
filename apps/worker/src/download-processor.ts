@@ -76,16 +76,21 @@ export function resolveExplicitDownloadSource(track: Pick<DownloadTrackJobRecord
     return { provider: null, url: track.youtubeUrl ?? null };
   }
 
-  const validation = validateDownloadSourceUrl(track.sourceProvider, track.sourceUrl!);
+  const supportedProviders = ['youtube_music', 'youtube', 'soundcloud', 'soulseek', 'deemix'] as const;
+  if (!supportedProviders.includes(track.sourceProvider as (typeof supportedProviders)[number])) {
+    throw new Error('Persisted download provider is not supported');
+  }
+  const provider = track.sourceProvider as (typeof supportedProviders)[number];
+  const validation = validateDownloadSourceUrl(provider, track.sourceUrl!);
   if (!validation.valid || !validation.canonicalUrl) {
     throw new Error(validation.error ?? 'Persisted provider source URL is invalid');
   }
 
-  if (track.sourceProvider === 'soundcloud') {
+  if (provider === 'soundcloud') {
     throw new Error('SoundCloud downloads are not available yet: the provider-specific worker adapter is not implemented');
   }
-  if (track.sourceProvider === 'soulseek' || track.sourceProvider === 'deemix') {
-    throw new Error(`${track.sourceProvider} downloads are not available yet: the provider-specific worker adapter is not implemented`);
+  if (provider === 'soulseek' || provider === 'deemix') {
+    throw new Error(` ${provider} downloads are not available yet: the provider-specific worker adapter is not implemented`.trim());
   }
 
   if (track.youtubeUrl) {
@@ -95,7 +100,7 @@ export function resolveExplicitDownloadSource(track: Pick<DownloadTrackJobRecord
     }
   }
 
-  return { provider: track.sourceProvider, url: validation.canonicalUrl };
+  return { provider, url: validation.canonicalUrl };
 }
 
 export function getImplementedDownloadSourceOrder(
