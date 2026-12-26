@@ -291,7 +291,7 @@ const FORMAT_EXTENSIONS: Record<string,string[]> = {
   m4a:['m4a','mp4','aac'],ogg:['ogg','oga'],opus:['opus'],
 };
 const FORMAT_OF_EXTENSION: Record<string,string> = Object.fromEntries(
-  Object.entries(FORMAT_EXTENSIONS).flatMap(([format,extensions])=>extensions.map((ext)=>[ext,format])),
+  Object.entries(FORMAT_EXTENSIONS).flatMap(([format,extensions])=>extensions.map((ext)=>[ext,format] as const)),
 );
 function bitrateValue(value: unknown): number {
   const parsed=Number.parseInt(String(value??''),10);
