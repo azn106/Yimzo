@@ -288,7 +288,7 @@ export function rankSlskdCandidates(
       const filename = fileName(file);
       if (!filename || locked(file) || lockedNames.has(casefold(filename))) continue;
       const ext = extension(filename);
-      if (ext && !AUDIO_EXTENSIONS.has(ext)) continue;
+      if (!ext || !AUDIO_EXTENSIONS.has(ext)) continue;
       if (hasUnwantedVariant(song, filename, Boolean(options.allowMixVariants))) continue;
       const scored = scoreCandidate(song, filename, file, settings, Boolean(options.allowMixVariants));
       if (!scored) continue;
