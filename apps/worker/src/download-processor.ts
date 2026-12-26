@@ -2419,7 +2419,7 @@ export class TrackPipelineProcessor {
         ) {
           throw lastSourceMatchError;
         }
-        if (!effectiveYoutubeUrl && explicitSoundCloudUrl) {
+        if (!effectiveYoutubeUrl && !matchedSource && explicitSoundCloudUrl) {
           effectiveYoutubeUrl = explicitSoundCloudUrl;
           matchedSource = 'soundcloud';
         }
