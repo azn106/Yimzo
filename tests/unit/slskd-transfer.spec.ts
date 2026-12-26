@@ -41,6 +41,30 @@ describe('Soulseek local file discovery',()=>{
     })).resolves.toBeNull();
   });
 
+  it('strips slskd remote directory prefixes while resolving only inside configured local mounts',async()=>{
+    const root=await tempRoot();
+    const file=path.join(root,'peer','Album','Song.mp3');
+    await mkdir(path.dirname(file),{recursive:true});
+    await writeFile(file,Buffer.alloc(1000));
+    await expect(findSlskdDownloadedFile({
+      roots:[root],
+      remoteRoots:['/downloads','/downloads/incomplete'],
+      songTitle:'Song',
+      soulseekFilename:'/downloads/peer/Album/Song.mp3',
+      username:'peer',
+      expectedSize:1000,
+      deepScan:false,
+    })).resolves.toBe(file);
+    await expect(findSlskdDownloadedFile({
+      roots:[root],
+      songTitle:'Song',
+      soulseekFilename:'/downloads/peer/Album/Song.mp3',
+      username:'peer',
+      expectedSize:1000,
+      deepScan:false,
+    })).resolves.toBeNull();
+  });
+
   it('returns the first exact root/relative-path match rather than a newer lower-priority copy',async()=>{
     const firstRoot=await tempRoot(),secondRoot=await tempRoot();
     const first=path.join(firstRoot,'Album','Song.mp3');
