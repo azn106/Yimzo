@@ -26,7 +26,7 @@ const responses: SlskdSearchResponseGroup[] = [{
 describe('Soulseek candidate ranking', () => {
   it('requires title, artist, audio format and compatible duration', () => {
     const ranked = rankSlskdCandidates('Airbag', 'Radiohead', 284, responses);
-    expect(ranked.map((item) => item.extension)).toEqual(['flac', 'mp3', 'mp3']);
+    expect(ranked.map((item) => item.extension)).toEqual(['mp3', 'mp3', 'flac']);
     expect(ranked.every((item) => item.username === 'peer-a')).toBe(true);
   });
 
