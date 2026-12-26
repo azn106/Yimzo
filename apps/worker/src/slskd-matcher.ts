@@ -159,7 +159,7 @@ function durationSeconds(song: SlskdSongMetadata): number {
   return duration>21_600?Math.floor(duration/1000):Math.max(0,Math.floor(duration));
 }
 function parseLength(value: unknown): number {
-  if (typeof value === 'number' && Number.isFinite(value)) return Math.floor(value);
+  if (typeof value === 'number' && Number.isInteger(value)) return value;
   const text = String(value ?? '').trim();
   if (/^\d+$/.test(text)) return Number(text);
   const parts = text.split(':').map(Number);
