@@ -13,13 +13,11 @@ describe('slskd worker environment configuration',()=>{
       SLSKD_BASE_URL:'http://slskd:5030',
       SLSKD_API_KEY:'secret-key',
       SLSKD_DOWNLOAD_ROOTS:'/mnt/slskd/downloads, /mnt/slskd/incomplete',
-      SLSKD_REQUEST_TIMEOUT_MS:'30000',
     });
     expect(config.slskd).toEqual({
       baseUrl:'http://slskd:5030',
       apiKey:'secret-key',
       downloadRoots:['/mnt/slskd/downloads','/mnt/slskd/incomplete'],
-      timeoutMs:30000,
     });
   });
 
