@@ -169,6 +169,7 @@ export class SlskdClient {
     endpoint: string,
     options: { body?: unknown; signal?: AbortSignal } = {},
   ): Promise<T> {
+    if (options.signal?.aborted) throw new SlskdClientError('slskd request cancelled');
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(new Error('slskd request timed out')), this.timeoutMs);
     const abort = () => controller.abort(options.signal?.reason);
