@@ -32,7 +32,7 @@ export interface SlskdMatchSettings {
   prefer_bitrate?: boolean;
 }
 
-const AUDIO_EXTENSIONS = new Set(['mp3', 'flac', 'wav', 'aiff', 'aif', 'ape', 'wv', 'm4a', 'ogg', 'opus']);
+const AUDIO_EXTENSIONS = new Set(['mp3', 'flac', 'm4a', 'ogg', 'opus']);
 const OTHER_VERSION_WORDS = new Set(['mix','edit','version','dub','rework','bootleg','mashup','vip','flip','live','demo','session','acoustic','unplugged','cover','remix','instrumental','karaoke']);
 const SPAM_WORDS = ['audiobook','audio book','audiolibro','unabridged','abridged','narrated by','read by','full book','ebook','e-book','chapter 1','chapter 2','chapitre','podcast','spoken word','complete book',' hour ',' hours ',' hrs ',' part 1 of',' part 2 of','1 hour','2 hour'];
 const UNWANTED_VARIANTS = ['karaoke','instrumental','acapella','a cappella','cover ','cover)','tribute','guitar lesson','sped up','slowed','reverb','nightcore','8d audio','bass boosted',' remix','(remix','remix)','extended',' clean','clean version',' live','- live','(live','live)','live version','live at','live from'];
