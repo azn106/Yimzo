@@ -58,7 +58,7 @@ function extension(filename: string): string {
 
 function normalizeToken(value: string,replaceUnderscores=false): string {
   const source=replaceUnderscores?value.replace(/_/g,' '):value;
-  return source.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' ').toLocaleLowerCase().trim();
+  return source.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' ').toLocaleLowerCase().replace(/ß/g,'ss').replace(/ς/g,'σ').trim();
 }
 
 function diskComplete(size: number,expectedSize: number): boolean {
@@ -240,7 +240,14 @@ export function isSlskdTransferSucceeded(transfer: SlskdTransferFile): boolean {
 export function isSlskdTransferUnfinished(transfer: SlskdTransferFile): boolean {
   const state=String(transfer.state??'');
   if(isSlskdTransferFailed(transfer)||state.includes('Succeeded')||state.includes('Completed'))return false;
-  const size=numberValue(transfer.size),transferred=numberValue(transfer.bytesTransferred);
+  const parseInteger=(value:unknown):number|null=>{
+    if(value===undefined||value===null||value==='')return 0;
+    if(typeof value==='number')return Number.isInteger(value)?value:null;
+    if(typeof value==='string'&&/^-?\\d+$/.test(value.trim()))return Number(value);
+    return null;
+  };
+  const size=parseInteger(transfer.size),transferred=parseInteger(transfer.bytesTransferred);
+  if(size===null||transferred===null)return false;
   return size>0&&transferred<size*0.95;
 }
 
