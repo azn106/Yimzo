@@ -45,6 +45,9 @@ const STRICT_DURATION_SECONDS = 3;
 const VBR_FLOOR_SHARE = 0.85;
 const ROMAN: Record<string,string> = {i:'1',ii:'2',iii:'3',iv:'4',v:'5',vi:'6',vii:'7',viii:'8',ix:'9',x:'10'};
 
+function casefold(value: string): string {
+  return value.toLocaleLowerCase().replace(/ß/g,'ss').replace(/ς/g,'σ');
+}
 function foldAccents(value: string): string {
   return value.normalize('NFKD').replace(/[\u0300-\u036f]/g,'');
 }
@@ -52,7 +55,7 @@ function normalizeSearchText(value: string): string {
   return value.normalize('NFKC').replace(/['’\`]/g,'').replace(/\s+/g,' ').trim();
 }
 function alnum(value: string): string {
-  const folded=foldAccents(normalizeSearchText(value)).toLocaleLowerCase();
+  const folded=casefold(foldAccents(normalizeSearchText(value)));
   const joined=folded.replace(/(?:^|[^\p{L}\p{N}_])(?:and|&|\+)(?=$|[^\p{L}\p{N}_])/gu,' ');
   const numbered=joined.replace(/\b(?:pt|part|vol|volume|chapter)\b\.?\s*([ivx]+|\d+)\b/gi,(_m,n:string)=>` pt ${ROMAN[n.toLocaleLowerCase()]??n} `);
   return numbered.replace(/[^\p{L}\p{N}]+/gu,'');
@@ -85,7 +88,7 @@ function titleInBasename(filename: string,title: string): boolean {
   if(!title)return true;
   const base=basename(filename),baseAlnum=alnum(base);
   if(title===baseAlnum)return true;
-  const folded=foldAccents(normalizeSearchText(base)).toLocaleLowerCase();
+  const folded=casefold(foldAccents(normalizeSearchText(base)));
   const tokens=folded.split(/[^\p{L}\p{N}]+/u).map(alnum).filter(Boolean);
   if(tokens.includes(title))return true;
   if(title.length>=6&&baseAlnum.includes(title))return true;
@@ -119,7 +122,7 @@ function duoSurnamesIn(artist: string,path: string): string {
   return surnames.every((name)=>name.length>=3&&path.includes(name))?surnames[0]:'';
 }
 function plainWords(value: string): string[] {
-  return foldAccents(String(value??'')).toLocaleLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  return casefold(foldAccents(String(value??''))).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 }
 function removePhrases(words: string[],phrases: string[]): string[] {
   let value=` ${words.join(' ')} `;
@@ -135,15 +138,15 @@ function otherVersionWord(song: SlskdSongMetadata,filename: string,allowMix: boo
   return words.some((word)=>OTHER_VERSION_WORDS.has(word)&&!own.has(word));
 }
 function remoteTextUnacceptable(song: SlskdSongMetadata,text: string,allowMix: boolean): boolean {
-  const lower=text.toLocaleLowerCase(),songTitle=`${song.name} ${song.album_name??''}`.toLocaleLowerCase();
+  const lower=casefold(text),songTitle=casefold(`${song.name} ${song.album_name??''}`);
   if(SPAM_WORDS.some((word)=>lower.includes(word)&&!songTitle.includes(word)))return true;
-  const blob=`${song.name} ${song.album_name??''} ${song.artists.join(' ')}`.toLocaleLowerCase();
+  const blob=casefold(`${song.name} ${song.album_name??''} ${song.artists.join(' ')}`);
   const skipExtended=allowMix;
   const spaced=(value:string)=>` ${value.split(/[^\p{L}\p{N}]+/u).filter(Boolean).join(' ')} `;
   return UNWANTED_VARIANTS.some((word)=>!(skipExtended&&word==='extended')&&lower.includes(word)&&!blob.includes(word)&&!spaced(blob).includes(spaced(word)));
 }
 function hasMissingVersionWord(song: SlskdSongMetadata,filename: string): boolean {
-  const words=(value:string)=>VERSION_WORDS.filter((word)=>new RegExp(`\\b${word}\\b`,'i').test(foldAccents(value).toLocaleLowerCase()));
+  const words=(value:string)=>VERSION_WORDS.filter((word)=>new RegExp(`\\b${word}\\b`,'i').test(casefold(foldAccents(value))));
   const title=words(song.name),album=words(song.album_name??'');
   const wanted=[...title.filter((word)=>!album.includes(word)),...album.filter((word)=>title.includes(word))];
   const path=` ${foldAccents(filename).toLocaleLowerCase().split(/[^\p{L}\p{N}]+/u).join(' ')} `;
