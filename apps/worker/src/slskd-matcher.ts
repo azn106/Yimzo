@@ -133,7 +133,7 @@ function otherVersionWord(song: SlskdSongMetadata,filename: string,allowMix: boo
   return words.some((word)=>OTHER_VERSION_WORDS.has(word)&&!own.has(word));
 }
 function remoteTextUnacceptable(song: SlskdSongMetadata,text: string,allowMix: boolean): boolean {
-  const lower=text.toLocaleLowerCase(),songTitle=song.name.toLocaleLowerCase();
+  const lower=text.toLocaleLowerCase(),songTitle=`${song.name} ${song.album_name??''}`.toLocaleLowerCase();
   if(SPAM_WORDS.some((word)=>lower.includes(word)&&!songTitle.includes(word)))return true;
   const blob=`${song.name} ${song.album_name??''} ${song.artists.join(' ')}`.toLocaleLowerCase();
   const skipExtended=allowMix&&MIX_MARKERS.some((marker)=>lower.includes(marker)&&!songTitle.includes(marker));
@@ -335,14 +335,14 @@ export function selectSlskdDownloadCandidates(
   const minBitrate = Math.max(0, Number(settings.min_bitrate) || 0);
   const preferBitrate = advanced && Boolean(settings.prefer_bitrate);
   const strict = Boolean(settings.strict_format_priority);
-  const maxFiles = Math.max(1, Math.min(50, Number(settings.download_attempts) || 5));
+  const maxFiles = Math.max(1, Number(settings.download_attempts) || 5);
   const bitrateOf = (row: SlskdCandidate) => Math.max(0, Number(row.bitRate ?? row.bitrate ?? 0));
   const passes = (row: SlskdCandidate) => {
     const bitrate = bitrateOf(row);
     const ext = extension(row.filename);
     if (maxBitrate && bitrate > maxBitrate) return false;
     if (strict && ext === 'flac') return true;
-    const floor = Math.max(0, Number(floors[ext]) || minBitrate);
+    const floor = Math.max(0, Number(Object.prototype.hasOwnProperty.call(floors, ext) ? floors[ext] : minBitrate) || 0);
     if (!bitrate) {
       if (unknown === 'allow') return true;
       if (unknown === 'reject') return false;
