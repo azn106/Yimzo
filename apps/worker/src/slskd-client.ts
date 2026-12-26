@@ -145,7 +145,7 @@ export class SlskdClient {
   private readonly timeoutMs: number;
 
   constructor(config: SlskdClientConfig, private readonly fetchImpl: FetchLike = fetch) {
-    const rawBaseUrl = config.baseUrl.trim().replace(/\\/+$/, '');
+    const rawBaseUrl = config.baseUrl.trim().replace(/\/+$/, '');
     let parsed: URL;
     try {
       parsed = new URL(rawBaseUrl);
