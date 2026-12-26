@@ -108,14 +108,17 @@ describe('Downtify-style SoundCloud candidate matching', () => {
     })).toBeNull();
   });
 
-  it('rejects unwanted alternate versions', () => {
-    expect(scoreSoundCloudCandidate(target.title, target.artist, target.duration, {
-      url: 'https://soundcloud.com/semisonic/closing-time-remix',
-      title: 'Closing Time Remix',
-      artist: 'Semisonic',
-      duration: 269,
-    })).toBeNull();
-  });
+  it.each(['Remix', 'Live', 'Cover', 'Karaoke', 'Instrumental', 'Sped Up', 'Nightcore'])(
+    'rejects an unwanted %s alternate version',
+    (version) => {
+      expect(scoreSoundCloudCandidate(target.title, target.artist, target.duration, {
+        url: 'https://soundcloud.com/semisonic/closing-time',
+        title: `Closing Time ${version}`,
+        artist: 'Semisonic',
+        duration: 269,
+      })).toBeNull();
+    },
+  );
 
   it('rejects duration mismatches outside 30 seconds or 20 percent', () => {
     expect(scoreSoundCloudCandidate(target.title, target.artist, target.duration, {
