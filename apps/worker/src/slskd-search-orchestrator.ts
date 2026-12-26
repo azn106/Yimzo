@@ -19,7 +19,8 @@ export type SlskdSearchMissReason =
   | 'no_results'
   | 'no_match'
   | 'low_confidence'
-  | 'quality_filtered';
+  | 'quality_filtered'
+  | 'transfer_failed';
 
 export interface SlskdSearchSettings extends SlskdMatchSettings {
   search_retries?: number;
@@ -289,11 +290,11 @@ export async function searchSlskdCandidates(params: {
         await cleanupActiveSearch();
         continue;
       }
-      const selected = selectSlskdDownloadCandidates(qualified, settings);
+      const selected = orderSlskdCandidatesByPastFailures(selectSlskdDownloadCandidates(qualified, settings));
       if (selected.length === 0) {
-        recordMiss('quality_filtered', `${qualified.length} matching files failed format/bitrate rules`);
+        recordMiss('transfer_failed', 'all selected copies failed recently');
         await cleanupActiveSearch();
-        continue;
+        return miss ?? { status: 'miss', reason: 'transfer_failed', detail: 'all selected copies failed recently' };
       }
 
       const searchId = activeSearchId;
