@@ -135,7 +135,7 @@ function otherVersionWord(song: SlskdSongMetadata,filename: string,allowMix: boo
 function remoteTextUnacceptable(song: SlskdSongMetadata,text: string,allowMix: boolean): boolean {
   const lower=text.toLocaleLowerCase(),songTitle=song.name.toLocaleLowerCase();
   if(SPAM_WORDS.some((word)=>lower.includes(word)&&!songTitle.includes(word)))return true;
-  const blob=`${song.name} ${song.artists.join(' ')}`.toLocaleLowerCase();
+  const blob=`${song.name} ${song.album_name??''} ${song.artists.join(' ')}`.toLocaleLowerCase();
   const skipExtended=allowMix&&MIX_MARKERS.some((marker)=>lower.includes(marker)&&!songTitle.includes(marker));
   const spaced=(value:string)=>` ${value.split(/[^\p{L}\p{N}]+/u).filter(Boolean).join(' ')} `;
   return UNWANTED_VARIANTS.some((word)=>!(skipExtended&&word==='extended')&&lower.includes(word)&&!blob.includes(word)&&!spaced(blob).includes(spaced(word)));
