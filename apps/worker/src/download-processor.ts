@@ -904,11 +904,13 @@ export class YtDlpTrackExecutor implements TrackDownloadExecutor {
     }
     const check = soundcloud ? null : validateAndCanonicalizeYouTubeUrl(effectiveUrl, { allowPlaylist: false });
     const sourceHost = new URL(effectiveUrl).hostname.toLowerCase();
+    const canonicalSourceUrl = sourceValidation.canonicalUrl;
+    if (!canonicalSourceUrl) throw new Error(sourceValidation.error ?? 'Blocked download source URL');
     const initialSourceArg = soundcloud
-      ? sourceValidation.canonicalUrl
+      ? canonicalSourceUrl
       : sourceHost === 'music.youtube.com' && check?.videoId
         ? `https://music.youtube.com/watch?v=${check.videoId}`
-        : sourceValidation.canonicalUrl;
+        : canonicalSourceUrl;
 
     const bin = resolveYtDlpBinPath(this.ytdlpBinPath);
     const format = normalizeYtDlpAudioFormat(params.format);
