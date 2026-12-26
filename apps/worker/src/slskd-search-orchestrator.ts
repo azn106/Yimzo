@@ -290,7 +290,13 @@ export async function searchSlskdCandidates(params: {
         await cleanupActiveSearch();
         continue;
       }
-      const selected = orderSlskdCandidatesByPastFailures(selectSlskdDownloadCandidates(qualified, settings));
+      const qualitySelected = selectSlskdDownloadCandidates(qualified, settings);
+      if (qualitySelected.length === 0) {
+        recordMiss('quality_filtered', `${qualified.length} matching files failed format/bitrate rules`);
+        await cleanupActiveSearch();
+        continue;
+      }
+      const selected = orderSlskdCandidatesByPastFailures(qualitySelected);
       if (selected.length === 0) {
         recordMiss('transfer_failed', 'all selected copies failed recently');
         await cleanupActiveSearch();
