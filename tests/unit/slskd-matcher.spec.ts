@@ -112,6 +112,17 @@ describe('selectSlskdDownloadCandidates', () => {
     }).map((row) => row.filename)).toEqual(['a.mp3']);
   });
 
+  it('expands avoided audio format aliases the same way as Downtify', () => {
+    const ranked = [
+      candidate('a.m4a', 9, 256),
+      candidate('b.mp4', 9, 256),
+      candidate('c.aac', 9, 256),
+      candidate('d.mp3', 8, 320),
+    ];
+    expect(selectSlskdDownloadCandidates(ranked, { avoid_formats: ['m4a'] }).map((row) => row.filename))
+      .toEqual(['d.mp3']);
+  });
+
   it('enforces strict format priority and minimum score defaults', () => {
     const ranked = [candidate('a.mp3', 10, 320), candidate('b.flac', 1, 900)];
     expect(selectSlskdDownloadCandidates(ranked, { extensions: ['flac', 'mp3'], strict_format_priority: true }).map((row) => row.filename))
