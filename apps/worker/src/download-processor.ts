@@ -53,6 +53,10 @@ import {
 import { validateAndCanonicalizeYouTubeUrl, validateDownloadSourceUrl } from '@yimsta/shared';
 import { validateArtworkImageBuffer } from './safe-artwork-fetch.js';
 import { SongArtworkResolver, type ResolvedSongArtwork } from './song-artwork-resolver.js';
+import { SlskdClient } from './slskd-client.js';
+import { searchSlskdCandidates, type SlskdSearchSelection, type SlskdSearchSettings } from './slskd-search-orchestrator.js';
+import { giveUpOnSlskdCandidate, waitForSlskdFile } from './slskd-transfer.js';
+import { verifySlskdDownloadedAudioMetadata } from './slskd-tag-verification.js';
 import { AudioEngineClient, CancellationNotConfirmedError } from './audio-engine-client.js';
 
 export interface ExplicitDownloadSource {
@@ -2135,7 +2139,17 @@ export class TrackPipelineProcessor {
 
       // Resolve candidates in the administrator-configured source order.
       // Only adapters that are actually implemented can be selected by the worker.
-      const enabledSources = getImplementedDownloadSourceOrder(runtimeSettings.downloadSources);
+      const soulseekRoots = (this.deps.slskd?.downloadRoots ?? []).filter((root) => {
+        try { return fsSync.statSync(root).isDirectory(); } catch { return false; }
+      });
+      const soulseekConfigured = Boolean(this.deps.slskd?.baseUrl && this.deps.slskd.apiKey && soulseekRoots.length > 0);
+      const enabledSources = getImplementedDownloadSourceOrder(runtimeSettings.downloadSources, { soulseekConfigured });
+      if (runtimeSettings.downloadSources.providers.some((provider) => provider.id === 'soulseek' && provider.enabled) && !soulseekConfigured) {
+        this.deps.logger.warn(
+          { trackJobId, configured: Boolean(this.deps.slskd), mountedRoots: soulseekRoots.length },
+          'Soulseek is enabled in provider settings but its API credentials or local shared download mount are unavailable; keeping it fail-closed',
+        );
+      }
       const resolveMatchedYouTube = async (source: 'youtube_music' | 'youtube') => {
         const trackMeta = {
           title: track.title,
