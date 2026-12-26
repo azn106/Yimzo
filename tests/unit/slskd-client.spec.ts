@@ -13,7 +13,7 @@ describe('SlskdClient', () => {
   });
 
   it('tests API reachability separately from Soulseek connection state', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(response({ server: { isConnected: false } }));
+    const fetchMock = vi.fn().mockResolvedValue(response({ server: { isLoggedIn: false } }));
     const client = new SlskdClient({ baseUrl: 'http://slskd:5030/', apiKey: 'test-key' }, fetchMock);
     await expect(client.testConnection()).resolves.toMatchObject({
       reachable: true,
@@ -33,18 +33,20 @@ describe('SlskdClient', () => {
     const client = new SlskdClient({ baseUrl: 'http://slskd:5030', apiKey: 'private-key' }, fetchMock);
     await expect(client.testConnection()).resolves.toEqual({
       reachable: false,
+      loggedIn: null,
       connected: null,
       message: 'Unable to reach slskd or authenticate with its API key',
     });
   });
 
   it('starts a bounded search with a client-generated ID', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(response({}));
+    const fetchMock = vi.fn().mockResolvedValue(response({ id: 'server-search-id' }));
     const client = new SlskdClient({ baseUrl: 'http://slskd:5030', apiKey: 'key' }, fetchMock);
     const searchId = await client.startSearch(' Artist - Song ', undefined, 90_000);
-    expect(searchId).toMatch(/^[0-9a-f-]{36}$/i);
+    expect(searchId).toBe('server-search-id');
+    const submitted = JSON.parse(fetchMock.mock.calls[0][1].body as string);
     expect(JSON.parse(fetchMock.mock.calls[0][1].body as string)).toEqual({
-      id: searchId,
+      id: expect.stringMatching(/^[0-9a-f-]{36}$/i),
       searchText: 'Artist - Song',
       searchTimeout: 60_000,
       fileLimit: 10_000,
