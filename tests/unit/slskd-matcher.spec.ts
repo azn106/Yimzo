@@ -28,6 +28,43 @@ describe('rankSlskdCandidates', () => {
     expect(ranked[0].match_reasons).toContain('title');
   });
 
+  it('requires the requested recording version and supports censored-title matches', () => {
+    const liveSong = { name: 'Song Name - Live', artists: ['Example Artist'], album_name: 'Live Album', duration: 180 };
+    const liveResponse = [{ username: 'peer', fileCount: 2, hasFreeUploadSlot: true, files: [
+      { filename: 'Example Artist - Song Name Live.mp3', length: 180, bitRate: 320 },
+      { filename: 'Example Artist - Song Name.mp3', length: 180, bitRate: 320 },
+    ] }];
+    expect(rankSlskdCandidates(liveSong, liveResponse).map((row) => row.filename))
+      .toEqual(['Example Artist - Song Name Live.mp3']);
+
+    const censoredSong = { name: "F**kin' Problems", artists: ['Frank Ocean'], album_name: 'Channel Orange', duration: 234 };
+    const censored = [{ username: 'peer', fileCount: 1, hasFreeUploadSlot: true, files: [
+      { filename: 'Frank Ocean - Fuckin Problems.mp3', length: 234, bitRate: 320 },
+    ] }];
+    expect(rankSlskdCandidates(censoredSong, censored)).toHaveLength(1);
+  });
+
+  it('normalizes stylized artist names and rejects a title found only inside another word', () => {
+    const pinkSong = { name: 'Get the Party Started', artists: ['P!nk'], album_name: 'Missundaztood', duration: 200 };
+    const pink = [{ username: 'peer', fileCount: 1, hasFreeUploadSlot: true, files: [
+      { filename: 'Pink - Get the Party Started.mp3', length: 200, bitRate: 320 },
+    ] }];
+    expect(rankSlskdCandidates(pinkSong, pink)).toHaveLength(1);
+
+    const shortSong = { name: 'Hey Ya', artists: ['OutKast'], duration: 240 };
+    const falsePositive = [{ username: 'peer', fileCount: 1, hasFreeUploadSlot: true, files: [
+      { filename: 'OutKast - Theyyard.mp3', length: 240, bitRate: 320 },
+    ] }];
+    expect(rankSlskdCandidates(shortSong, falsePositive)).toHaveLength(0);
+  });
+
+  it('does not infer a result count from a files array when slskd reports no fileCount', () => {
+    const responses = [{ username: 'peer', hasFreeUploadSlot: true, files: [
+      { filename: 'The Weeknd - Blinding Lights.mp3', length: 200 },
+    ] }];
+    expect(rankSlskdCandidates(song, responses)).toHaveLength(0);
+  });
+
   it('excludes peers without a free slot unless explicitly requested', () => {
     const responses = [{ username: 'busy', fileCount: 1, hasFreeUploadSlot: false, files: [{ filename: 'The Weeknd - Blinding Lights.mp3', length: 200 }] }];
     expect(rankSlskdCandidates(song, responses)).toHaveLength(0);
