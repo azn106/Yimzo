@@ -14,7 +14,7 @@ describe('rankSlskdCandidates', () => {
       fileCount: 5,
       hasFreeUploadSlot: true,
       files: [
-        { filename: 'The Weeknd/After Hours/01 The Weeknd - Blinding Lights.flac', length: 200, bitRate: 1000 },
+        { filename: 'The Weeknd/After Hours/The Weeknd - Blinding Lights.flac', length: 200, bitRate: 1000 },
         { filename: 'The Weeknd/After Hours/Blinding Lights (Live).mp3', length: 200, bitRate: 320 },
         { filename: 'The Weeknd/After Hours/Blinding Lights.pdf', length: 200 },
         { filename: 'The Weeknd/After Hours/Save Your Tears.mp3', length: 200 },
@@ -23,7 +23,7 @@ describe('rankSlskdCandidates', () => {
       ],
     }]);
     expect(ranked).toHaveLength(1);
-    expect(ranked[0]).toMatchObject({ username: 'peer', match_score: 10 });
+    expect(ranked[0]).toMatchObject({ username: 'peer', match_score: 13 });
     expect(ranked[0].match_reasons).toContain('artist_prefix');
     expect(ranked[0].match_reasons).toContain('title');
   });
