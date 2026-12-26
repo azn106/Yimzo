@@ -416,7 +416,7 @@ export function validateDownloadSourceUrl(
     (segments.length !== 2 && !isPrivateTrack) ||
     pages.has((segments[0] ?? '').toLowerCase()) ||
     userTabs.has((segments[1] ?? '').toLowerCase()) ||
-    !segments.every((segment) => /^[\w-]+$/u.test(segment))
+    !segments.every((segment) => /^[\p{L}\p{N}_-]+$/u.test(segment))
   ) {
     return { valid: false, error: 'SoundCloud URL must identify a public or private track, not a set, playlist or user page' };
   }
