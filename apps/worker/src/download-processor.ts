@@ -63,7 +63,7 @@ export interface ExplicitDownloadSource {
 /**
  * Resolve a persisted provider identity without ever treating one provider's
  * URL as another provider's input. Only the established YouTube executors are
- * currently runnable; other explicit providers fail closed until adapters land.
+ * and SoundCloud executors are runnable; Soulseek and Deemix fail closed until their adapters land.
  */
 export function resolveExplicitDownloadSource(
   track: Pick<DownloadTrackJobRecord, 'sourceUrl' | 'sourceProvider' | 'youtubeUrl'>,
