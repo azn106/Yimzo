@@ -115,17 +115,17 @@ describe('rankSlskdCandidates', () => {
     expect(censored).toHaveLength(1);
   });
 
-  it('accepts the full Downtify audio extension set while rejecting non-audio files', () => {
+  it('accepts Downtify audio extensions while rejecting unsupported files', () => {
     const ranked = rankSlskdCandidates(song, [{
       username: 'peer',
       fileCount: 2,
       hasFreeUploadSlot: true,
       files: [
-        { filename: 'The Weeknd - Blinding Lights.wav', length: 200, bitRate: 1411 },
+        { filename: 'The Weeknd - Blinding Lights.m4a', length: 200, bitRate: 256 },
         { filename: 'The Weeknd - Blinding Lights.pdf', length: 200, bitRate: 320 },
       ],
     }]);
-    expect(ranked.map((row) => row.filename)).toEqual(['The Weeknd - Blinding Lights.wav']);
+    expect(ranked.map((row) => row.filename)).toEqual(['The Weeknd - Blinding Lights.m4a']);
   });
 
   it('excludes peers without a free slot unless explicitly requested', () => {
