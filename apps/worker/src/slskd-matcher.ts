@@ -324,7 +324,7 @@ export function rankSlskdCandidates(
 ): SlskdCandidate[] {
   const ranked: SlskdCandidate[] = [];
   for (const response of responses) {
-    if (Number(response.fileCount || response.files?.length || 0) <= 0) continue;
+    if (Number(response.fileCount ?? 0) <= 0) continue;
     if (!options.includeBusy && response.hasFreeUploadSlot !== true) continue;
     const username = String(response.username ?? response.userName ?? '').trim();
     if (!username) continue;
