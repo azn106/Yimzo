@@ -110,8 +110,11 @@ export function isYouTubeDownloadSource(
 
 export function getImplementedDownloadSourceOrder(
   settings: DownloadSourcesSettings,
-): Array<'youtube_music' | 'youtube' | 'soundcloud'> {
-  const implementedSources = ['youtube_music', 'youtube', 'soundcloud'] as const;
+  options: { soulseekConfigured?: boolean } = {},
+): Array<'youtube_music' | 'youtube' | 'soundcloud' | 'soulseek'> {
+  const implementedSources = options.soulseekConfigured
+    ? ['youtube_music', 'youtube', 'soundcloud', 'soulseek'] as const
+    : ['youtube_music', 'youtube', 'soundcloud'] as const;
   return getEnabledDownloadSourceIds(settings, implementedSources).filter(
     (source): source is (typeof implementedSources)[number] =>
       implementedSources.includes(source as (typeof implementedSources)[number]),
