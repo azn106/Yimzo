@@ -2421,6 +2421,7 @@ export class TrackPipelineProcessor {
       const resolvedTrackTitle = track.title?.trim() || soundCloudMetadata?.title || track.title;
       const resolvedTrackArtist = track.artist?.trim() || soundCloudMetadata?.artist || track.artist;
       const resolvedTrackAlbum = track.album?.trim() || soundCloudMetadata?.album || track.album;
+      const resolvedTrackDuration = track.duration || soundCloudMetadata?.duration || 0;
       const resolvedArtists = track.metadata?.artists?.length
         ? track.metadata.artists
         : soundCloudMetadata?.artist
@@ -2508,7 +2509,7 @@ export class TrackPipelineProcessor {
         artists: artistsList,
         album: resolvedTrackAlbum ?? undefined,
         albumArtist: baseTagPayload.albumArtist,
-        duration: track.duration,
+        duration: resolvedTrackDuration,
         trackNumber: baseTagPayload.trackNumber,
         discNumber: baseTagPayload.discNumber,
         genre: baseTagPayload.genre,
