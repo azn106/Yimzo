@@ -25,7 +25,7 @@ describe('rankSlskdCandidates', () => {
     }]);
     expect(ranked).toHaveLength(1);
     expect(ranked[0]).toMatchObject({ username: 'peer', match_score: 13 });
-    expect(ranked[0].match_reasons).toContain('artist_prefix');
+    expect(ranked[0].match_reasons).toContain('artist');
     expect(ranked[0].match_reasons).toContain('title');
   });
 
@@ -151,7 +151,7 @@ describe('rankSlskdCandidates', () => {
         username: 'peer',
         fileCount: 1,
         hasFreeUploadSlot: true,
-        files: [{ filename: 'Simon Garfunkel - The Sound of Silence.mp3', length: 185, bitRate: 256 }],
+        files: [{ filename: 'The Sound of Silence - Simon Paul Garfunkel.mp3', length: 185, bitRate: 256 }],
       }],
     );
     expect(ranked).toHaveLength(1);
