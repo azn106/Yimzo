@@ -26,6 +26,7 @@ const DEFAULT_PROVIDER_CONFIGS: DownloadSourceConfig[] = [
 ];
 
 export const SoulseekDownloadSettingsSchema = z.object({
+  timeoutSeconds: z.number().int().min(1).max(120).default(20),
   searchRetries: z.number().int().min(1).max(100).default(5),
   searchPollSeconds: z.number().int().min(1).max(300).default(15),
   downloadTimeoutSeconds: z.number().int().min(30).max(3600).default(600),
