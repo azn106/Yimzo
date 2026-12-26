@@ -367,7 +367,7 @@ export async function waitForSlskdFile(options: WaitForSlskdFileOptions): Promis
     if(found){
       try{onDiskBytes=(await stat(found)).size;}catch{/* file may have been moved */}
       if(diskComplete(onDiskBytes,expectedSize)){
-        try{options.onProgress?.(92,'slskd · downloading');}catch{/* progress is best-effort */}
+        try{options.onProgress?.(92,'slskd · downloading','slskd');}catch{/* progress is best-effort */}
         return found;
       }
     }
@@ -385,7 +385,7 @@ export async function waitForSlskdFile(options: WaitForSlskdFileOptions): Promis
     const progress=slskdTransferProgressPercent({transfer,onDiskBytes,expectedSize,pollAttempt:attempt});
     if(progress.percent>lastReported||attempt===0){
       lastReported=progress.percent;
-      try{options.onProgress?.(progress.percent,progress.message);}catch{/* progress is best-effort */}
+      try{options.onProgress?.(progress.percent,progress.message,'slskd');}catch{/* progress is best-effort */}
     }
     await poll.sleep(transfer,lastProgress,queuedTimeoutMs,options.deadline,now,options.signal);
   }
