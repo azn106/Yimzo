@@ -87,21 +87,35 @@ describe('SlskdClient', () => {
     );
   });
 
-  it('enqueues only a result with a peer and filename, preserving its remote path', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(response(undefined, 204));
+  it('enqueues a file through the current batch endpoint and preserves partial-failure details', async () => {
+    const batchResponse = {
+      batch: { id: 'batch-1', username: 'peer/name', transfers: [{ id: 'transfer-1', filename: 'Artist/Album/01 - Song.flac', state: 'Queued' }] },
+      failures: [],
+    };
+    const fetchMock = vi.fn().mockResolvedValue(response(batchResponse, 201));
     const client = new SlskdClient({ baseUrl: 'http://slskd:5030', apiKey: 'key' }, fetchMock);
-    await client.enqueueDownload('peer/name', {
+    await expect(client.enqueueDownload('peer/name', {
       filename: 'Artist/Album/01 - Song.flac',
       size: 1234,
+    }, undefined, 'search-1')).resolves.toEqual(batchResponse);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('http://slskd:5030/api/v0/transfers/downloads/batches');
+    expect(init.method).toBe('POST');
+    const body = JSON.parse(init.body as string);
+    expect(body).toMatchObject({
+      id: expect.stringMatching(/^[0-9a-f-]{36}$/i),
+      searchId: 'search-1',
+      username: 'peer/name',
+      files: [{ filename: 'Artist/Album/01 - Song.flac', size: 1234 }],
     });
-    expect(fetchMock).toHaveBeenCalledWith(
-      'http://slskd:5030/api/v0/transfers/downloads/peer%2Fname',
-      expect.objectContaining({
-        method: 'POST',
-        body: JSON.stringify([{ filename: 'Artist/Album/01 - Song.flac', size: 1234 }]),
-      }),
-    );
     await expect(client.enqueueDownload('', { filename: 'missing-peer.mp3' })).rejects.toThrow(/peer or filename/i);
+  });
+
+  it('returns HTTP 200 batch responses so callers can inspect total enqueue failure', async () => {
+    const failureResponse = { failures: [{ filename: 'Artist/Song.mp3', message: 'Peer rejected the request' }] };
+    const fetchMock = vi.fn().mockResolvedValue(response(failureResponse, 200));
+    const client = new SlskdClient({ baseUrl: 'http://slskd:5030', apiKey: 'key' }, fetchMock);
+    await expect(client.enqueueDownload('peer', { filename: 'Artist/Song.mp3', size: 100 })).resolves.toEqual(failureResponse);
   });
 
   it('returns transfer lists and cancels a specific transfer', async () => {
