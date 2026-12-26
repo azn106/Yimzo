@@ -103,7 +103,7 @@ describe('SlskdClient', () => {
     await expect(noIdClient.startSearch('Artist Song')).rejects.toThrow(/did not return a search ID/i);
   });
 
-  it('reads search status and response files through Downtify's separate endpoints', async () => {
+  it("reads search status and response files through Downtify's separate endpoints", async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(response({ id: 'search-1', isComplete: true, fileCount: 1, lockedFileCount: 0 }))
       .mockResolvedValueOnce(response([{ username: 'peer', fileCount: 1, hasFreeUploadSlot: true, files: [{ filename: 'Artist/Track.flac', size: 123 }] }]));
