@@ -28,6 +28,9 @@ export interface SlskdSearchSettings extends SlskdMatchSettings {
   search_poll_seconds?: number;
   download_timeout_seconds?: number;
   max_parallel_downloads?: number;
+  queued_timeout_seconds?: number;
+  poll_interval_seconds?: number;
+  poll_max_attempts?: number;
 }
 
 export interface SlskdSearchClientPort {
