@@ -89,6 +89,21 @@ describe('rankSlskdCandidates', () => {
     expect(rankSlskdCandidates(song, responses)).toHaveLength(0);
   });
 
+  it('matches symbol-spelled artist names such as P!nk to their plain-name file paths', () => {
+    const ranked = rankSlskdCandidates({
+      name: 'Get the Party Started',
+      artists: ['P!nk'],
+      duration: 200,
+    }, [{
+      username: 'peer',
+      fileCount: 1,
+      hasFreeUploadSlot: true,
+      files: [{ filename: 'Pink - Get the Party Started.mp3', length: 200, bitRate: 320 }],
+    }]);
+    expect(ranked).toHaveLength(1);
+    expect(ranked[0].match_reasons).toContain('artist_prefix');
+  });
+
   it('requires version words present in the requested title and supports censored Spotify titles', () => {
     const liveSong = { name: 'Blinding Lights Live', artists: ['The Weeknd'], duration: 200 };
     const liveResults = rankSlskdCandidates(liveSong, [{
