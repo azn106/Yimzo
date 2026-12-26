@@ -107,7 +107,7 @@ export function resolveExplicitDownloadSource(
 }
 
 export function isYouTubeDownloadSource(
-  source: 'youtube_music' | 'youtube' | 'soundcloud' | null | undefined,
+  source: 'youtube_music' | 'youtube' | 'soundcloud' | 'soulseek' | null | undefined,
 ): source is 'youtube_music' | 'youtube' {
   return source === 'youtube_music' || source === 'youtube';
 }
@@ -2218,6 +2218,62 @@ export class TrackPipelineProcessor {
           'Soulseek is enabled in provider settings but its API credentials or local shared download mount are unavailable; keeping it fail-closed',
         );
       }
+      const soulseekProviderConfig = runtimeSettings.downloadSources.providers.find((provider) => provider.id === 'soulseek');
+      const slskdClient = soulseekConfigured && this.deps.slskd
+        ? new SlskdClient({
+            baseUrl: this.deps.slskd.baseUrl,
+            apiKey: this.deps.slskd.apiKey,
+            timeoutMs: soulseekProviderConfig?.timeoutMs ?? this.deps.slskd.timeoutMs,
+          })
+        : null;
+      const soulseekSettings: SlskdSearchSettings = {
+        search_retries: runtimeSettings.downloadSources.soulseek.searchRetries,
+        search_poll_seconds: runtimeSettings.downloadSources.soulseek.searchPollSeconds,
+        download_timeout_seconds: runtimeSettings.downloadSources.soulseek.downloadTimeoutSeconds,
+        queued_timeout_seconds: runtimeSettings.downloadSources.soulseek.queuedTimeoutSeconds,
+        max_parallel_downloads: runtimeSettings.downloadSources.soulseek.maxParallelDownloads,
+        poll_interval_seconds: runtimeSettings.downloadSources.soulseek.pollIntervalSeconds,
+        poll_max_attempts: runtimeSettings.downloadSources.soulseek.pollMaxAttempts,
+        match_min_score: runtimeSettings.downloadSources.soulseek.matchMinScore,
+        duration_tolerance_seconds: runtimeSettings.downloadSources.soulseek.durationToleranceSeconds,
+        duration_tolerance_percent: runtimeSettings.downloadSources.soulseek.durationTolerancePercent,
+        mix_duration_tolerance_percent: runtimeSettings.downloadSources.soulseek.mixDurationTolerancePercent,
+        extensions: runtimeSettings.downloadSources.soulseek.extensions,
+        avoid_formats: runtimeSettings.downloadSources.soulseek.avoidFormats,
+        extensions_whitelist: runtimeSettings.downloadSources.soulseek.extensionsWhitelist,
+        min_bitrate: runtimeSettings.downloadSources.soulseek.minBitrate,
+        max_bitrate: runtimeSettings.downloadSources.soulseek.maxBitrate,
+        strict_format_priority: runtimeSettings.downloadSources.soulseek.strictFormatPriority,
+        download_attempts: runtimeSettings.downloadSources.soulseek.downloadAttempts,
+        advanced: runtimeSettings.downloadSources.soulseek.advanced,
+        unknown_bitrate: runtimeSettings.downloadSources.soulseek.unknownBitrate,
+        format_min_bitrate: runtimeSettings.downloadSources.soulseek.formatMinBitrate,
+        prefer_bitrate: runtimeSettings.downloadSources.soulseek.preferBitrate,
+      };
+      let slskdConnectionChecked = false;
+      let matchedSoulseekSelection: SlskdSearchSelection | null = null;
+      const resolveMatchedSoulseek = async () => {
+        if (!slskdClient) throw new Error('Soulseek is not configured with a reachable local download mount');
+        if (!slskdConnectionChecked) {
+          const status = await slskdClient.testConnection(abortController.signal);
+          if (!status.reachable || status.connected !== true || status.loggedIn !== true) {
+            throw new Error(status.message || 'slskd is not logged in and connected to Soulseek');
+          }
+          slskdConnectionChecked = true;
+        }
+        return searchSlskdCandidates({
+          client: slskdClient,
+          song: {
+            name: track.title,
+            artists: track.metadata?.artists?.length ? track.metadata.artists : [track.artist],
+            album_name: track.album ?? undefined,
+            duration: track.duration || undefined,
+          },
+          settings: soulseekSettings,
+          signal: abortController.signal,
+        });
+      };
+
       const resolveMatchedYouTube = async (source: 'youtube_music' | 'youtube') => {
         const trackMeta = {
           title: track.title,
@@ -2298,7 +2354,7 @@ export class TrackPipelineProcessor {
       const explicitSoundCloudUrl = explicitSource.provider === 'soundcloud' ? explicitSource.url : null;
       const searchBeforeExplicitSoundCloud = Boolean(explicitSoundCloudUrl && runtimeSettings.downloadSources.fallbackEnabled);
       let effectiveYoutubeUrl = searchBeforeExplicitSoundCloud ? null : explicitSource.url;
-      let matchedSource: 'youtube_music' | 'youtube' | 'soundcloud' | null =
+      let matchedSource: 'youtube_music' | 'youtube' | 'soundcloud' | 'soulseek' | null =
         searchBeforeExplicitSoundCloud
           ? null
           : explicitSource.provider === 'youtube_music' || explicitSource.provider === 'youtube' || explicitSource.provider === 'soundcloud'
@@ -2380,7 +2436,7 @@ export class TrackPipelineProcessor {
                 ? enabledSources.slice(matchedSourceIndex + 1)
                 : []
           : [];
-        const attemptSources: Array<'youtube_music' | 'youtube' | 'soundcloud' | null> = [
+        const attemptSources: Array<'youtube_music' | 'youtube' | 'soundcloud' | 'soulseek' | null> = [
           matchedSource,
           ...fallbackSources,
         ];
