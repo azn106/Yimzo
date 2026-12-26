@@ -2434,7 +2434,7 @@ export class TrackPipelineProcessor {
         artworkUrl: soundCloudMetadata?.artworkUrl ?? track.artworkUrl,
         spotifyUrl: track.spotifyUrl,
         spotifyId: track.metadata?.spotifyId,
-        youtubeUrl: effectiveYoutubeUrl,
+        youtubeUrl: isYouTubeDownloadSource(matchedSource) ? effectiveYoutubeUrl : null,
         title: resolvedTrackTitle,
         artist: resolvedTrackArtist,
         artists: resolvedArtists,
