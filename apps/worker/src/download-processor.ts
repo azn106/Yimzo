@@ -102,6 +102,12 @@ export function resolveExplicitDownloadSource(
   return { provider, url: validation.canonicalUrl };
 }
 
+export function isYouTubeDownloadSource(
+  source: 'youtube_music' | 'youtube' | 'soundcloud' | null | undefined,
+): source is 'youtube_music' | 'youtube' {
+  return source === 'youtube_music' || source === 'youtube';
+}
+
 export function getImplementedDownloadSourceOrder(
   settings: DownloadSourcesSettings,
 ): Array<'youtube_music' | 'youtube' | 'soundcloud'> {
@@ -2399,7 +2405,7 @@ export class TrackPipelineProcessor {
         sourceFilePath: finalOriginalPath,
       });
 
-      if (effectiveYoutubeUrl && (matchedSource === 'youtube_music' || matchedSource === 'youtube')) {
+      if (effectiveYoutubeUrl && isYouTubeDownloadSource(matchedSource)) {
         const ytCheck = validateAndCanonicalizeYouTubeUrl(effectiveYoutubeUrl, {
           allowPlaylist: false,
         });
