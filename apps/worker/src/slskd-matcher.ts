@@ -121,7 +121,7 @@ function plainName(value: string): string {
 }
 
 function plainWords(value: string): string[] {
-  return foldAccents(value).toLocaleLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  return casefold(foldAccents(value)).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 }
 
 function withoutPhrases(words: string[], phrases: string[]): string[] {
@@ -323,7 +323,7 @@ export function rankSlskdCandidates(
 ): SlskdCandidate[] {
   const ranked: SlskdCandidate[] = [];
   for (const response of responses) {
-    if (Number(response.fileCount ?? 0) <= 0) continue;
+    if (Number(response.fileCount || response.files?.length || 0) <= 0) continue;
     if (!options.includeBusy && response.hasFreeUploadSlot !== true) continue;
     const username = String(response.username ?? response.userName ?? '').trim();
     if (!username) continue;
@@ -380,7 +380,7 @@ export function selectSlskdDownloadCandidates(
   const minBitrate=Math.max(0,Math.trunc(Number(settings.min_bitrate)||0));
   const preferBitrate=advanced&&Boolean(settings.prefer_bitrate);
   const strict=Boolean(settings.strict_format_priority);
-  const maxFiles=Math.max(1,Math.trunc(Number(settings.download_attempts)||5));
+  const maxFiles=clampSettingInt(settings.download_attempts,5,1,50);
   const bitrateOf=(row:SlskdCandidate)=>Math.max(0,Math.trunc(Number(row.bitRate??row.bitrate??0)||0));
   const passes=(row:SlskdCandidate)=>{
     const bitrate=bitrateOf(row),ext=extension(row.filename);
