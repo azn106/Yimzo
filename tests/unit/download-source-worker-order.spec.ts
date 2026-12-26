@@ -148,6 +148,15 @@ describe('Downtify-style SoundCloud candidate matching', () => {
     })).toBeGreaterThanOrEqual(0.72);
   });
 
+  it('matches artists written in non-Latin scripts', () => {
+    expect(scoreSoundCloudCandidate('First Love', '宇多田ヒカル', 300, {
+      url: 'https://soundcloud.com/utada/first-love',
+      title: 'First Love',
+      artist: '宇多田ヒカル',
+      duration: 300,
+    })).toBeGreaterThanOrEqual(0.72);
+  });
+
   it('rejects artist mismatches', () => {
     expect(scoreSoundCloudCandidate(target.title, target.artist, target.duration, {
       url: 'https://soundcloud.com/other/closing-time',
