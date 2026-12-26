@@ -1,5 +1,3 @@
-import { randomUUID } from 'node:crypto';
-
 export interface SlskdClientConfig {
   baseUrl: string;
   apiKey: string;
@@ -225,33 +223,30 @@ export class SlskdClient {
     }
   }
 
-  async startSearch(query: string, signal?: AbortSignal, searchTimeoutMs = 15_000): Promise<string> {
+  async startSearch(query: string, signal?: AbortSignal): Promise<string> {
     const searchText = query.trim();
     if (!searchText) throw new SlskdClientError('Soulseek search query cannot be empty');
-    const id = randomUUID();
     const result = await this.request<SlskdSearchResponse>('POST', '/api/v0/searches', {
       signal,
       body: {
-        id,
         searchText,
-        searchTimeout: Math.min(60_000, Math.max(1_000, searchTimeoutMs)),
-        fileLimit: 10_000,
-        responseLimit: 500,
         filterResponses: true,
-        maximumPeerQueueLength: 100,
         minimumResponseFileCount: 1,
+        minimumPeerUploadSpeed: 1,
       },
     });
-    return String(result.id ?? result.searchId ?? id);
+    const id = result.id ?? result.searchId;
+    if (id === undefined || id === null || !String(id).trim()) {
+      throw new SlskdClientError('slskd did not return a search ID');
+    }
+    return String(id).trim();
   }
 
   getSearchStatus(searchId: string, signal?: AbortSignal): Promise<SlskdSearchStatus> {
-    return this.request('GET', `/api/v0/searches/${encodeURIComponent(searchId)}?includeResponses=true`, { signal });
+    return this.request('GET', `/api/v0/searches/${encodeURIComponent(searchId)}`, { signal });
   }
 
   async getSearchResponses(searchId: string, signal?: AbortSignal): Promise<SlskdSearchResponseGroup[]> {
-    const status = await this.getSearchStatus(searchId, signal);
-    if (Array.isArray(status.responses)) return status.responses;
     const result = await this.request<unknown>(
       'GET',
       `/api/v0/searches/${encodeURIComponent(searchId)}/responses`,
