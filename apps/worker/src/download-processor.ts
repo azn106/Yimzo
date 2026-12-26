@@ -1367,6 +1367,7 @@ export class TrackPipelineProcessor {
       requireEmbeddedArtwork?: boolean;
       sampleAudioPath?: string;
       isQueuePaused?: () => Promise<boolean>;
+      slskd?: { baseUrl: string; apiKey: string; downloadRoots: string[]; timeoutMs: number };
     },
   ) {
     this.artworkResolver = new SongArtworkResolver({
