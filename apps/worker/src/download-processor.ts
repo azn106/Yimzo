@@ -295,7 +295,7 @@ export interface SeparationQueuePort {
 export interface TrackDownloadExecutor {
   searchCandidates?(
     query: string,
-    source: 'youtube_music' | 'youtube' | 'soundcloud',
+    source: 'youtube_music' | 'youtube',
     signal?: AbortSignal,
     timeoutMs?: number,
   ): Promise<YouTubeCandidate[]>;
@@ -308,6 +308,7 @@ export interface TrackDownloadExecutor {
     youtubeUrl?: string;
     sourceUrl?: string;
     sourceProvider?: 'youtube_music' | 'youtube' | 'soundcloud';
+    timeoutMs?: number;
     maxAttempts?: number;
   }): Promise<void>;
 }
@@ -763,6 +764,7 @@ export class YtDlpTrackExecutor implements TrackDownloadExecutor {
     youtubeUrl?: string;
     sourceUrl?: string;
     sourceProvider?: 'youtube_music' | 'youtube' | 'soundcloud';
+    timeoutMs?: number;
     maxAttempts?: number;
   }): Promise<void> {
     await fs.mkdir(path.dirname(params.targetAudioPath), { recursive: true });
@@ -834,7 +836,7 @@ export class YtDlpTrackExecutor implements TrackDownloadExecutor {
       const strategy = attemptConfigs[Math.min(strategyIndex, attemptConfigs.length - 1)]!;
       let privateCookiePath: string | null = null;
       try {
-        privateCookiePath = (await this.cookieStore?.createPrivateCopy().catch(() => null)) ?? null;
+        privateCookiePath = soundcloud ? null : (await this.cookieStore?.createPrivateCopy().catch(() => null)) ?? null;
         const dlArgs = buildYtDlpAudioDownloadArgs({
           url: strategy.url,
           outputTemplate,
@@ -847,7 +849,7 @@ export class YtDlpTrackExecutor implements TrackDownloadExecutor {
           formatSelector: soundcloud ? 'bestaudio[format_id!*=preview]/best[format_id!*=preview]' : undefined,
         });
         await execProcessGroupCommand(bin, dlArgs, {
-          timeoutMs: 180_000,
+          timeoutMs: params.timeoutMs ?? 180_000,
           signal: params.signal,
           sigtermGraceMs: this.sigtermGraceMs,
         });
@@ -874,7 +876,7 @@ export class YtDlpTrackExecutor implements TrackDownloadExecutor {
       } catch (err) {
         lastError = err;
         await removeYtDlpArtifacts(params.targetAudioPath).catch(() => undefined);
-        if (privateCookiePath && this.cookieStore) {
+        if (!soundcloud && privateCookiePath && this.cookieStore) {
           await noteYouTubeYtDlpMessage(
             this.cookieStore,
             err instanceof Error ? err.message : String(err),
@@ -900,6 +902,11 @@ export class YtDlpTrackExecutor implements TrackDownloadExecutor {
       }
     }
 
+    if (soundcloud && /requested format is not available|no video formats|no formats found/i.test(
+      lastError instanceof Error ? lastError.message : String(lastError ?? ''),
+    )) {
+      throw new Error(`\"${params.track.title}\" only streams a 30-second preview on SoundCloud (a SoundCloud Go+ track).`);
+    }
     throw new Error(sanitizeYtDlpError(lastError, effectiveUrl ?? undefined));
   }
 }
@@ -2034,6 +2041,9 @@ export class TrackPipelineProcessor {
               youtubeUrl: source === 'soundcloud' ? undefined : sourceUrl ?? undefined,
               sourceUrl: sourceUrl ?? undefined,
               sourceProvider: source ?? undefined,
+              timeoutMs: source
+                ? runtimeSettings.downloadSources.providers.find((provider) => provider.id === source)?.timeoutMs
+                : undefined,
               maxAttempts: source
                 ? runtimeSettings.downloadSources.providers.find((provider) => provider.id === source)?.maxAttempts
                 : undefined,
