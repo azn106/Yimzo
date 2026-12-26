@@ -118,6 +118,32 @@ describe('SlskdClient', () => {
     await expect(client.enqueueDownload('peer', { filename: 'Artist/Song.mp3', size: 100 })).resolves.toEqual(failureResponse);
   });
 
+  it('fetches a batch with its associated transfer progress records', async () => {
+    const batch = {
+      id: 'batch-1',
+      searchId: 'search-1',
+      username: 'peer',
+      transfers: [{
+        id: 'transfer-1',
+        filename: 'Artist/Album/Song.flac',
+        state: 'InProgress',
+        size: 1000,
+        bytesTransferred: 450,
+        averageSpeed: 128000,
+        stateDescription: 'Downloading',
+        startedAt: '2026-12-26T00:00:00Z',
+      }],
+    };
+    const fetchMock = vi.fn().mockResolvedValue(response(batch));
+    const client = new SlskdClient({ baseUrl: 'http://slskd:5030', apiKey: 'key' }, fetchMock);
+    await expect(client.getDownloadBatch('batch-1')).resolves.toEqual(batch);
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://slskd:5030/api/v0/transfers/downloads/batches/batch-1',
+      expect.objectContaining({ method: 'GET' }),
+    );
+    await expect(client.getDownloadBatch('  ')).rejects.toThrow(/batch ID is required/i);
+  });
+
   it('returns transfer lists and cancels a specific transfer', async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(response([{ username: 'peer', directories: [] }]))
