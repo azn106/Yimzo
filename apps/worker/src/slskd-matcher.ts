@@ -77,9 +77,10 @@ function extension(value: string): string {
 function coreTitle(value: string): string {
   const primary=value.trim().replace(/\s*[-–—]\s*(?:radio\s+(?:mix|edit)|extended\s+mix|club\s+mix|original\s+mix|clean\s+version|explicit\s+version|remix)\s*$/i,'').trim();
   const head=primary.includes(' - ')?primary.split(' - ',1)[0].trim():primary;
-  const credit=/\s*[([]\s*(?:feat\.?|ft\.?|featuring|with|from)\s[^)\]]*[)\]]|\s+(?:feat\.?|ft\.?|featuring)\s.*$/i;
+  const credit=/\s*[([]\s*(?:feat\.?|ft\.?|featuring|with|from)\s[^)\]]*[)\]]|\s+(?:feat\.?|ft\.?|featuring)\s.*$/gi;
   return head.replace(credit,'').trim()||head;
 }
+
 function titleInBasename(filename: string,title: string): boolean {
   if(!title)return true;
   const base=basename(filename),baseAlnum=alnum(base);
