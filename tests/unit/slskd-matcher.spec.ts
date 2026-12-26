@@ -144,6 +144,20 @@ describe('rankSlskdCandidates', () => {
     expect(ranked.map((row) => row.filename)).toEqual(['The Weeknd - Blinding Lights.m4a']);
   });
 
+  it('matches multi-artist duos by both surnames when the full artist string is absent', () => {
+    const ranked = rankSlskdCandidates(
+      { name: 'The Sound of Silence', artists: ['Simon & Garfunkel'], duration: 185 },
+      [{
+        username: 'peer',
+        fileCount: 1,
+        hasFreeUploadSlot: true,
+        files: [{ filename: 'Simon Garfunkel - The Sound of Silence.mp3', length: 185, bitRate: 256 }],
+      }],
+    );
+    expect(ranked).toHaveLength(1);
+    expect(ranked[0].match_reasons).toContain('artist_prefix');
+  });
+
   it('excludes peers without a free slot unless explicitly requested', () => {
     const responses = [{ username: 'busy', fileCount: 1, hasFreeUploadSlot: false, files: [{ filename: 'The Weeknd - Blinding Lights.mp3', length: 200 }] }];
     expect(rankSlskdCandidates(song, responses)).toHaveLength(0);
