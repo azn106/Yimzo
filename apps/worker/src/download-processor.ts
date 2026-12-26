@@ -1430,7 +1430,7 @@ export class TrackPipelineProcessor {
       requireEmbeddedArtwork?: boolean;
       sampleAudioPath?: string;
       isQueuePaused?: () => Promise<boolean>;
-      slskd?: { baseUrl: string; apiKey: string; downloadRoots: string[]; timeoutMs: number };
+      slskd?: { baseUrl: string; apiKey: string; downloadRoots: string[] };
     },
   ) {
     this.artworkResolver = new SongArtworkResolver({
@@ -2212,7 +2212,10 @@ export class TrackPipelineProcessor {
         ? new SlskdClient({
             baseUrl: this.deps.slskd.baseUrl,
             apiKey: this.deps.slskd.apiKey,
-            timeoutMs: soulseekProviderConfig?.timeoutMs ?? this.deps.slskd.timeoutMs,
+            timeoutMs: Math.min(
+              runtimeSettings.downloadSources.soulseek.timeoutSeconds * 1_000,
+              soulseekProviderConfig?.timeoutMs ?? runtimeSettings.downloadSources.soulseek.timeoutSeconds * 1_000,
+            ),
           })
         : null;
       const soulseekSettings: SlskdSearchSettings = {
@@ -2555,7 +2558,7 @@ export class TrackPipelineProcessor {
                     sourcePath: localFile,
                     targetPath: rawDownloadPath,
                     bitrateKbps: runtimeSettings.downloader.audioBitrateKbps,
-                    timeoutMs: soulseekProviderConfig?.timeoutMs ?? this.deps.slskd?.timeoutMs ?? 30_000,
+                    timeoutMs: soulseekSettings.downloadTimeoutSeconds * 1_000,
                     signal: abortController.signal,
                   });
                   await this.assertNotCancelled(track.id, abortController.signal);
