@@ -68,35 +68,11 @@ function extension(value: string): string {
 }
 
 function coreTitle(value: string): string {
-  let title = value.trim();
-  const mixSuffix = /\s*[-–—]\s*(?:radio\s+(?:mix|edit)|extended\s+mix|club\s+mix|original\s+mix|clean\s+version|explicit\s+version|remix)\s*$/i;
-  title = title.replace(mixSuffix, '').trim();
-  if (title.includes(' - ')) title = title.split(' - ', 1)[0].trim();
-  return title.replace(/\s*[([]\s*(?:feat\.?|ft\.?|featuring|with|from)\s[^)\]]*[)\]]/i, '')
-    .replace(/\s+(?:feat\.?|ft\.?|featuring)\s.*$/i, '').trim() || title;
+  const primary=value.trim().replace(/\s*[-–—]\s*(?:radio\s+(?:mix|edit)|extended\s+mix|club\s+mix|original\s+mix|clean\s+version|explicit\s+version|remix)\s*$/i,'').trim();
+  const head=primary.includes(' - ')?primary.split(' - ',1)[0].trim():primary;
+  const credit=/\s*[([]\s*(?:feat\.?|ft\.?|featuring|with|from)\s[^)\]]*[)\]]|\s+(?:feat\.?|ft\.?|featuring)\s.*$/i;
+  return head.replace(credit,'').trim()||head;
 }
-
-function titleInBasename(filename: string, title: string): boolean {
-  if (!title) return true;
-  const base = basename(filename);
-  const baseAlnum = alnum(base);
-  if (title === baseAlnum) return true;
-  const tokens = foldAccents(base.normalize('NFKC')).toLocaleLowerCase()
-    .split(/[^\p{L}\p{N}_]+/u).map(alnum).filter(Boolean);
-  if (tokens.includes(title)) return true;
-  if (title.length >= 6 && baseAlnum.includes(title)) return true;
-  const joined = tokens.join('');
-  let at = joined.indexOf(title);
-  while (at >= 0) {
-    let offset = 0;
-    const boundaries = new Set<number>([0]);
-    for (const token of tokens) { offset += token.length; boundaries.add(offset); }
-    if (boundaries.has(at) && boundaries.has(at + title.length)) return true;
-    at = joined.indexOf(title, at + 1);
-  }
-  return false;
-}
-
 function artistKey(value: string): string {
   return alnum(value.replace(/^\s*the\s+/i, '')) || alnum(value);
 }
@@ -116,33 +92,40 @@ function artistInPath(artists: string[], path: string): string {
 }
 
 function hasUnwantedVariant(song: SlskdSongMetadata, filename: string, allowMix: boolean): boolean {
-  const parts = filename.replace(/\\/g, '/').split('/');
-  const leaf = basename(filename).replace(/\.[^.]+$/, '');
-  const parent = parts.length > 1 ? parts[parts.length - 2] : '';
-  const ownWords = new Set([song.name, song.album_name ?? '', ...song.artists].join(' ').toLocaleLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean));
-  const remoteAllowsMix = allowMix && MIX_MARKERS.some((marker) => leaf.toLocaleLowerCase().includes(marker) && !song.name.toLocaleLowerCase().includes(marker));
-  const versionPhrases = [...SAME_VERSION_PHRASES, ...(remoteAllowsMix ? MIX_MARKERS : [])];
-  const stripped = (value: string) => {
-    let text = foldAccents(value).toLocaleLowerCase();
-    for (const phrase of versionPhrases) text = text.replaceAll(phrase, ' ');
-    return text.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-  };
-  for (const word of [...stripped(parent).filter((w) => w !== 'version'), ...stripped(leaf)]) {
-    if (OTHER_VERSION_WORDS.has(word) && !ownWords.has(word)) return true;
-  }
-  const titleAndArtists = `${song.name} ${song.album_name ?? ''} ${song.artists.join(' ')}`.toLocaleLowerCase();
-  const haystacks = [leaf, parent];
-  for (const haystack of haystacks) {
-    const lower = haystack.toLocaleLowerCase();
-    if (SPAM_WORDS.some((word) => lower.includes(word) && !song.name.toLocaleLowerCase().includes(word))) return true;
-    for (const keyword of UNWANTED_VARIANTS) {
-      if (remoteAllowsMix && keyword === 'extended') continue;
-      if (!lower.includes(keyword) || titleAndArtists.includes(keyword)) continue;
-      const normalized = (value: string) => ` ${value.split(/[^\p{L}\p{N}]+/u).filter(Boolean).join(' ')} `;
-      if (!normalized(titleAndArtists).includes(normalized(keyword))) return true;
-    }
-  }
-  return false;
+  if (downtifyOtherVersionWord(song,filename,allowMix)) return true;
+  const parts=filename.replace(/\\/g,'/').split('/');
+  const haystacks=[basename(filename),...(parts.length>1?[parts.at(-2) ?? '']:[])];
+  return haystacks.some((text)=>downtifyRemoteTextUnacceptable(song,text,allowMix));
+}
+
+function durationSeconds(song: SlskdSongMetadata): number {')).join('\\w{0,4}');
+  return new RegExp(escaped,'u').test(base);
+}
+function downtifyOtherVersionWord(song: SlskdSongMetadata, filename: string, allowMix: boolean): boolean {
+  const parts=filename.replace(/\\/g,'/').split('/');
+  const leaf=(parts.at(-1) ?? '').replace(/\.[^.]+$/,'');
+  const folder=parts.length>1 ? parts.at(-2) ?? '' : '';
+  const own=new Set([...downtifyPlainWords(song.name),...downtifyPlainWords(song.album_name ?? ''),...song.artists.flatMap(downtifyPlainWords)]);
+  const same=[...DOWNTIFY_SAME_PHRASES,...(allowMix?DOWNTIFY_MIX_MARKERS:[])];
+  const words=[...downtifyRemovePhrases(downtifyPlainWords(folder),same).filter((w)=>w!=='version'),...downtifyRemovePhrases(downtifyPlainWords(leaf),same)];
+  return words.some((word)=>OTHER_VERSION_WORDS.has(word)&&!own.has(word));
+}
+function downtifyRemoteTextUnacceptable(song: SlskdSongMetadata, text: string, allowMix: boolean): boolean {
+  const spam= ['audiobook','audio book','audiolibro','unabridged','abridged','narrated by','read by','full book','ebook','e-book','chapter 1','chapter 2','chapitre','podcast','spoken word','complete book',' hour ',' hours ',' hrs ',' part 1 of',' part 2 of','1 hour','2 hour'];
+  const variants=['karaoke','instrumental','acapella','a cappella','cover ','cover)','tribute','guitar lesson','sped up','slowed','reverb','nightcore','8d audio','bass boosted',' remix','(remix','remix)','extended',' clean','clean version',' live','- live','(live','live)','live version','live at','live from'];
+  const lower=text.toLocaleLowerCase(), songText=song.name.toLocaleLowerCase();
+  if (spam.some((word)=>lower.includes(word)&&!songText.includes(word))) return true;
+  const songBlob=`${song.name} ${song.artists.join(' ')}`.toLocaleLowerCase();
+  const skipExtended=allowMix&&DOWNTIFY_MIX_MARKERS.some((marker)=>lower.includes(marker)&&!songText.includes(marker));
+  const spaced=(value:string)=>` ${value.split(/[^\p{L}\p{N}]+/u).filter(Boolean).join(' ')} `;
+  return variants.some((word)=>!(skipExtended&&word==='extended')&&lower.includes(word)&&!songBlob.includes(word)&&!spaced(songBlob).includes(spaced(word)));
+}
+function downtifyHasMissingVersionWord(song: SlskdSongMetadata, filename: string): boolean {
+  const get=(value:string)=>DOWNTIFY_VERSION_WORDS.filter((word)=>new RegExp(`\\b${word}\\b`,'i').test(foldAccents(value).toLocaleLowerCase()));
+  const title=get(song.name), album=get(song.album_name ?? '');
+  const wanted=[...title.filter((word)=>!album.includes(word)),...album.filter((word)=>title.includes(word))];
+  const path=` ${foldAccents(filename).toLocaleLowerCase().split(/[\W_]+/u).join(' ')} `;
+  return wanted.some((word)=>!path.includes(` ${word} `));
 }
 
 function durationSeconds(song: SlskdSongMetadata): number {
@@ -197,60 +180,57 @@ function scoreCandidate(
   settings: SlskdMatchSettings,
   mix: boolean,
 ): { score: number; reasons: string[] } | null {
-  const album = alnum(song.album_name ?? '');
-  const rawTitle = song.name;
-  const title = alnum(coreTitle(rawTitle));
-  const fullTitle = alnum(rawTitle);
-  const sanitized = alnum(filename);
-  const base = alnum(basename(filename));
-  const segments = pathSegments(filename);
-  const artist = artistInPath(song.artists, sanitized);
-  if (!artist && !title && !fullTitle) return null;
-  const bareTitle = alnum(coreTitle(rawTitle).replace(/\s*[([][^)\]]*[)\]]\s*/g, ''));
-  let titleOk = Boolean(title && titleInBasename(filename, title));
-  if (!titleOk && fullTitle && fullTitle !== title) titleOk = titleInBasename(filename, fullTitle);
-  if (!titleOk && bareTitle) titleOk = titleInBasename(filename, bareTitle);
-  if ((title || fullTitle) && !titleOk) return null;
-  if (artist && !base.includes(artist) && !segments.some((part) => alnum(part).includes(artist))) return null;
+  const album=downtifyAlnum(song.album_name ?? ''), rawTitle=song.name;
+  let title=downtifyAlnum(coreTitle(rawTitle));
+  const fullTitle=downtifyAlnum(rawTitle), sanitized=downtifyAlnum(filename);
+  const baseName=basename(filename), base=downtifyAlnum(baseName), segments=pathSegments(filename);
+  const keys=song.artists.slice(0,3).flatMap((artist)=>[...new Set([downtifyArtistKey(artist),downtifyArtistKey(downtifyPlainName(artist))])]).filter(Boolean);
+  const artist=keys.find((key)=>sanitized.includes(key))
+    ?? song.artists.slice(0,3).map((value)=>downtifyDuoSurname(value,sanitized)).find(Boolean)
+    ?? keys[0] ?? '';
+  if(!artist&&!title&&!fullTitle) return null;
+  const bare=downtifyAlnum(downtifyBareTitle(rawTitle));
+  let titleOk=Boolean(title&&downtifyTitleInBasename(filename,title));
+  if(!titleOk&&fullTitle&&fullTitle!==title) titleOk=downtifyTitleInBasename(filename,fullTitle);
+  if(!titleOk&&bare&&downtifyTitleInBasename(filename,bare)){titleOk=true;title=bare;}
+  else if(!titleOk&&downtifyCensoredTitleIn(coreTitle(rawTitle),base)){titleOk=true;title='';}
+  if((title||fullTitle)&&!titleOk) return null;
+  if(downtifyHasMissingVersionWord(song,filename)) return null;
+  const artistInLeaf=Boolean(artist&&base.includes(artist));
+  const artistInPath=Boolean(artist&&segments.some((part)=>downtifyAlnum(part).includes(artist)));
+  if(artist&&!artistInLeaf&&!artistInPath) return null;
 
-  const length = parseLength(file.length ?? file.duration);
-  const ambiguous = title.length < 5;
-  const target = durationSeconds(song);
-  if (ambiguous && !(target && length && Math.abs(target - length) <= STRICT_DURATION_SECONDS)) return null;
-  if (!ambiguous && target && length && !durationMatches(song, length, settings, mix)) return null;
+  const length=parseLength(file.length??file.duration), target=durationSeconds(song);
+  if(title.length<5){
+    if(!(target&&length&&Math.abs(target-length)<=STRICT_DURATION_SECONDS)) return null;
+  } else if(target&&length&&!durationMatches(song,length,settings,mix)) return null;
 
-  let score = 0;
-  const reasons: string[] = [];
-  if (artist && (base.startsWith(artist) || base.startsWith(`the${artist}`))) { score += 3; reasons.push('artist_prefix'); }
-  else if (artist && base.includes(artist)) { score += 1; reasons.push('artist'); }
-  else if (artist && sanitized.includes(artist)) { score += 2; reasons.push('artist_in_path'); }
-
-  if (title && titleInBasename(filename, title)) {
-    score += 2; reasons.push('title');
-    const artistPos = artist ? base.indexOf(artist) : -1;
-    const titlePos = base.indexOf(title);
-    if (artistPos >= 0 && artistPos < titlePos) { score += 2; reasons.push('artist_before_title'); }
-  } else if (fullTitle && fullTitle !== title && titleInBasename(filename, fullTitle)) {
-    score += 2; reasons.push('title_full');
-  } else if (title && sanitized.includes(title)) { score += 2; reasons.push('title_in_path'); }
-
-  for (const segment of segments) {
-    const value = alnum(segment);
-    if (artist && title && value.includes(artist) && value.includes(title)) { score += 2; reasons.push('folder_segment'); break; }
-    if (album && value.includes(album)) { score += 1; reasons.push('album_folder'); break; }
+  let score=0; const reasons:string[]=[];
+  if(artist&&(base.startsWith(artist)||base.startsWith(`the${artist}`))){score+=3;reasons.push('artist_prefix');}
+  else if(artist&&base.includes(artist)){score+=1;reasons.push('artist');}
+  else if(artist&&sanitized.includes(artist)){score+=2;reasons.push('artist_in_path');}
+  if(title&&downtifyTitleInBasename(filename,title)){
+    score+=2;reasons.push('title');
+    const artistPos=artist?base.indexOf(artist):-1,titlePos=base.indexOf(title);
+    if(artistPos>=0&&artistPos<titlePos){score+=2;reasons.push('artist_before_title');}
+  } else if(fullTitle&&fullTitle!==title&&downtifyTitleInBasename(filename,fullTitle)){score+=2;reasons.push('title_full');}
+  else if(title&&sanitized.includes(title)){score+=2;reasons.push('title_in_path');}
+  for(const segment of segments){
+    const value=downtifyAlnum(segment);
+    if(artist&&title&&value.includes(artist)&&value.includes(title)){score+=2;reasons.push('folder_segment');break;}
+    if(album&&value.includes(album)){score+=1;reasons.push('album_folder');break;}
   }
-  if (target && length) {
-    const delta = Math.abs(target - length);
-    const strict = Math.min(STRICT_DURATION_SECONDS, Number(settings.duration_tolerance_seconds) || 10);
-    if (delta <= strict) { score += 3; reasons.push('duration_3s'); }
-    else if (delta <= (Number(settings.duration_tolerance_seconds) || 10)) { score += 1; reasons.push('duration_10s'); }
+  if(target&&length){
+    const delta=Math.abs(target-length), strict=Math.min(STRICT_DURATION_SECONDS,Number(settings.duration_tolerance_seconds)||10);
+    if(delta<=strict){score+=3;reasons.push('duration_3s');}
+    else if(delta<=(Number(settings.duration_tolerance_seconds)||10)){score+=1;reasons.push('duration_10s');}
   }
-  if (album && sanitized.includes(album)) { score += 1; reasons.push('album'); }
-  const foldedPath = filename.toLocaleLowerCase();
-  if (title && !base.includes(title) && PATH_PENALTIES.some((word) => foldedPath.includes(word))) { score -= 1; reasons.push('path_penalty'); }
-  const bitrate = Number(file.bitRate ?? file.bitrate ?? 0);
-  if (bitrate >= 192) { score += 1; reasons.push(bitrate >= 320 ? 'bitrate_320' : 'bitrate_192'); }
-  return { score, reasons };
+  if(album&&sanitized.includes(album)){score+=1;reasons.push('album');}
+  if(title&&!base.includes(title)&&PATH_PENALTIES.some((word)=>filename.toLocaleLowerCase().includes(word))){score-=1;reasons.push('path_penalty');}
+  const bitrate=Number(file.bitRate??file.bitrate??0);
+  if(bitrate>=320){score+=1;reasons.push('bitrate_320');}
+  else if(bitrate>=192){score+=1;reasons.push('bitrate_192');}
+  return {score,reasons};
 }
 
 export function rankSlskdCandidates(
@@ -261,7 +241,7 @@ export function rankSlskdCandidates(
 ): SlskdCandidate[] {
   const ranked: SlskdCandidate[] = [];
   for (const response of responses) {
-    if (Number(response.fileCount ?? response.files?.length ?? 0) <= 0) continue;
+    if (Number(response.fileCount ?? 0) <= 0) continue;
     if (!options.includeBusy && response.hasFreeUploadSlot !== true) continue;
     const username = String(response.username ?? response.userName ?? '').trim();
     if (!username) continue;
