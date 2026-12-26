@@ -316,72 +316,85 @@ export function rankSlskdCandidates(
   return ranked.sort((a, b) => b.match_score - a.match_score || Number(b.bitRate ?? b.bitrate ?? 0) - Number(a.bitRate ?? a.bitrate ?? 0));
 }
 
+const FORMAT_EXTENSIONS: Record<string,string[]> = {
+  flac:['flac'],wav:['wav'],aiff:['aiff','aif'],ape:['ape'],wv:['wv'],
+  m4a:['m4a','mp4','aac'],ogg:['ogg','oga'],opus:['opus'],
+};
+function bitrateValue(value: unknown): number {
+  const parsed=Number.parseInt(String(value??''),10);
+  return Number.isFinite(parsed)?Math.min(10000,Math.max(0,parsed)):0;
+}
 export function selectSlskdDownloadCandidates(
   ranked: SlskdCandidate[],
   settings: SlskdMatchSettings = {},
 ): SlskdCandidate[] {
-  const rawExtensions = settings.extensions?.length ? settings.extensions : ['mp3', 'flac'];
-  const extensions = [...new Set(rawExtensions.map((value) => value.trim().toLowerCase().replace(/^\./, '')).filter(Boolean))];
-  const avoid = new Set((settings.avoid_formats ?? []).map((value) => value.trim().toLowerCase().replace(/^\./, '')).filter(Boolean));
-  const whitelist = Boolean(settings.extensions_whitelist);
-  const candidates = ranked.filter((row) => {
-    const ext = extension(row.filename);
-    return !avoid.has(ext) && (!whitelist || extensions.includes(ext));
+  const rawExtensions=settings.extensions?.length?settings.extensions:['mp3','flac'];
+  const extensions=[...new Set(rawExtensions.map((value)=>value.trim().toLowerCase().replace(/^\./,'')).filter(Boolean))];
+  const avoidedFormats=new Set((settings.avoid_formats??[]).map((value)=>value.trim().toLowerCase().replace(/^\./,'')));
+  const avoid=new Set([...avoidedFormats].flatMap((format)=>FORMAT_EXTENSIONS[format]??[format]));
+  const whitelist=Boolean(settings.extensions_whitelist);
+  const candidates=ranked.filter((row)=>{
+    const ext=extension(row.filename);
+    return !avoid.has(ext)&&(!whitelist||extensions.includes(ext));
   });
-  const advanced = Boolean(settings.advanced);
-  const unknown = advanced ? (settings.unknown_bitrate ?? 'auto') : 'auto';
-  const floors = advanced ? settings.format_min_bitrate ?? {} : {};
-  const maxBitrate = advanced ? Math.max(0, Number(settings.max_bitrate) || 0) : 0;
-  const minBitrate = Math.max(0, Number(settings.min_bitrate) || 0);
-  const preferBitrate = advanced && Boolean(settings.prefer_bitrate);
-  const strict = Boolean(settings.strict_format_priority);
-  const maxFiles = Math.max(1, Number(settings.download_attempts) || 5);
-  const bitrateOf = (row: SlskdCandidate) => Math.max(0, Number(row.bitRate ?? row.bitrate ?? 0));
-  const passes = (row: SlskdCandidate) => {
-    const bitrate = bitrateOf(row);
-    const ext = extension(row.filename);
-    if (maxBitrate && bitrate > maxBitrate) return false;
-    if (strict && ext === 'flac') return true;
-    const floor = Math.max(0, Number(Object.prototype.hasOwnProperty.call(floors, ext) ? floors[ext] : minBitrate) || 0);
-    if (!bitrate) {
-      if (unknown === 'allow') return true;
-      if (unknown === 'reject') return false;
-      return !(strict && floor);
+  const advanced=Boolean(settings.advanced);
+  const rawUnknown=settings.unknown_bitrate??'auto';
+  const unknown=advanced&&['auto','allow','reject'].includes(rawUnknown)?rawUnknown:'auto';
+  const floors:Record<string,number>={};
+  if(advanced&&settings.format_min_bitrate){
+    for(const [rawExt,value] of Object.entries(settings.format_min_bitrate)){
+      const ext=rawExt.trim().toLowerCase().replace(/^\./,'');
+      if(ext)floors[ext]=bitrateValue(value);
     }
-    return row.isVariableBitRate && floor ? bitrate >= floor * VBR_FLOOR_SHARE : bitrate >= floor;
+  }
+  const maxBitrate=advanced?bitrateValue(settings.max_bitrate):0;
+  const minBitrate=Math.max(0,Math.trunc(Number(settings.min_bitrate)||0));
+  const preferBitrate=advanced&&Boolean(settings.prefer_bitrate);
+  const strict=Boolean(settings.strict_format_priority);
+  const maxFiles=Math.max(1,Math.trunc(Number(settings.download_attempts)||5));
+  const bitrateOf=(row:SlskdCandidate)=>Math.max(0,Math.trunc(Number(row.bitRate??row.bitrate??0)||0));
+  const passes=(row:SlskdCandidate)=>{
+    const bitrate=bitrateOf(row),ext=extension(row.filename);
+    if(maxBitrate&&bitrate>maxBitrate)return false;
+    if(strict&&ext==='flac')return true;
+    const floor=Object.prototype.hasOwnProperty.call(floors,ext)?floors[ext]:minBitrate;
+    if(!bitrate){
+      if(unknown==='allow')return true;
+      if(unknown==='reject')return false;
+      return !(strict&&floor);
+    }
+    return row.isVariableBitRate&&floor?bitrate>=floor*VBR_FLOOR_SHARE:bitrate>=floor;
   };
-  const rankKey = (a: SlskdCandidate, b: SlskdCandidate) => preferBitrate
-    ? bitrateOf(b) - bitrateOf(a) || b.match_score - a.match_score
-    : b.match_score - a.match_score || bitrateOf(b) - bitrateOf(a);
-  if (strict) {
-    const selected: SlskdCandidate[] = [];
-    const tiers = extensions.map((ext) => candidates.filter((row) => extension(row.filename) === ext));
-    if (!whitelist) tiers.push(candidates.filter((row) => !extensions.includes(extension(row.filename))));
-    for (const tier of tiers) selected.push(...tier.filter(passes).sort(rankKey).slice(0, maxFiles));
+  const rankKey=(a:SlskdCandidate,b:SlskdCandidate)=>preferBitrate
+    ?bitrateOf(b)-bitrateOf(a)||b.match_score-a.match_score
+    :b.match_score-a.match_score||bitrateOf(b)-bitrateOf(a);
+  if(strict){
+    const selected:SlskdCandidate[]=[];
+    const tiers=extensions.map((ext)=>candidates.filter((row)=>extension(row.filename)===ext));
+    if(!whitelist)tiers.push(candidates.filter((row)=>!extensions.includes(extension(row.filename))));
+    for(const tier of tiers)selected.push(...tier.filter(passes).sort(rankKey).slice(0,maxFiles));
     return selected;
   }
-  const sorted = [...candidates].sort(rankKey);
-  const groups = new Map<number, SlskdCandidate[]>();
-  for (const row of sorted) {
-    const key = preferBitrate ? bitrateOf(row) : row.match_score;
-    groups.set(key, [...(groups.get(key) ?? []), row]);
+  const sorted=[...candidates].sort(rankKey);
+  const groups=new Map<number,SlskdCandidate[]>();
+  for(const row of sorted){
+    const key=preferBitrate?bitrateOf(row):row.match_score;
+    groups.set(key,[...(groups.get(key)??[]),row]);
   }
-  const selected: SlskdCandidate[] = [];
-  for (const key of [...groups.keys()].sort((a, b) => b - a)) {
-    const bucket = groups.get(key) ?? [];
-    for (const ext of extensions) {
-      for (const row of bucket) {
-        if (extension(row.filename) === ext && passes(row)) {
-          selected.push(row);
-          if (selected.length >= maxFiles) return selected;
-        }
+  const selected:SlskdCandidate[]=[];
+  for(const key of [...groups.keys()].sort((a,b)=>b-a)){
+    const bucket=groups.get(key)??[];
+    for(const ext of extensions){
+      for(const row of bucket){
+        if(extension(row.filename)!==ext||!passes(row))continue;
+        selected.push(row);
+        if(selected.length>=maxFiles)return selected;
       }
     }
-    for (const row of bucket) {
-      if (!selected.includes(row) && passes(row)) {
-        selected.push(row);
-        if (selected.length >= maxFiles) return selected;
-      }
+    for(const row of bucket){
+      if(selected.includes(row)||!passes(row))continue;
+      selected.push(row);
+      if(selected.length>=maxFiles)return selected;
     }
   }
   return selected;
