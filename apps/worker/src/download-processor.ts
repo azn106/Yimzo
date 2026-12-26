@@ -330,7 +330,7 @@ export function parseSoundCloudTrackMetadata(
     info.artist,
     info.uploader,
     info.creator,
-  ].find((value) => typeof value === 'string' && value.trim()) as string | undefined;
+  ].find((value) => typeof value === 'string' && value.trim().length > 0) as string | undefined;
 
   const thumbnails = Array.isArray(info.thumbnails)
     ? info.thumbnails.filter((value): value is Record<string, unknown> =>
@@ -352,7 +352,7 @@ export function parseSoundCloudTrackMetadata(
   const durationValue = Number(info.duration);
   const duration = Number.isFinite(durationValue) && durationValue > 0 ? Math.round(durationValue) : 0;
   const genres = Array.isArray(info.genres) ? info.genres : [];
-  const genre = genres.find((value): value is string => typeof value === 'string' && value.trim())?.trim();
+  const genre = genres.find((value): value is string => typeof value === 'string' && value.trim().length > 0)?.trim();
   const pageUrl = typeof info.webpage_url === 'string' ? info.webpage_url : fallbackUrl;
   const validatedUrl = validateDownloadSourceUrl('soundcloud', pageUrl);
   const fallbackValidation = validateDownloadSourceUrl('soundcloud', fallbackUrl);
@@ -977,7 +977,7 @@ export class YtDlpTrackExecutor implements TrackDownloadExecutor {
         entry.artist,
         entry.uploader,
         entry.creator,
-      ].find((value) => typeof value === 'string' && value.trim()) as string | undefined;
+      ].find((value) => typeof value === 'string' && value.trim().length > 0) as string | undefined;
       const duration = typeof entry.duration === 'number' ? entry.duration : 0;
       candidates.push({ url: validation.canonicalUrl, title, artist: artist?.trim() ?? '', duration });
     }
