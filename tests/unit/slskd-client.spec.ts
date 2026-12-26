@@ -141,9 +141,23 @@ describe('Downtify-compatible slskd search queries', () => {
       'Frank Ocean Starting Zero',
       'Frank Ocean Starting From',
       'Ocean Starting From Zero',
-      'Frank Starting From Zero',
       'Frank Ocean Starting',
+      'Ocean Starting Zero',
     ]);
+  });
+
+  it('strips mix suffixes for core searches and preserves Unicode artist/title words', async () => {
+    const { buildSlskdSearchQueries } = await import('../../apps/worker/src/slskd-client.js');
+    const mixQueries = buildSlskdSearchQueries({
+      name: 'Loud Enough - Radio Mix',
+      artists: ['P!nk'],
+    });
+    expect(mixQueries[0]).toBe('P nk Loud Enough');
+    expect(mixQueries).toContain('Pink Loud Enough');
+    expect(buildSlskdSearchQueries({
+      name: '夜に駆ける',
+      artists: ['YOASOBI'],
+    })[0]).toBe('YOASOBI 夜に駆ける');
   });
 
   it('does not relax a query with fewer than three search words', async () => {
