@@ -100,7 +100,7 @@ describe('SlskdClient', () => {
     await expect(client.listDownloadTransfers()).resolves.toHaveLength(1);
     await client.cancelDownload('peer/name', 'transfer/1');
     expect(fetchMock.mock.calls[1][0]).toBe(
-      'http://slskd:5030/api/v0/transfers/downloads/peer%2Fname/transfer%2F1?remove=true',
+      'http://slskd:5030/api/v0/transfers/downloads/peer%2Fname/transfer%2F1',
     );
   });
 
