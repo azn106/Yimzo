@@ -327,16 +327,6 @@ export async function waitForSlskdFile(options: WaitForSlskdFileOptions): Promis
     if(options.deadline!==undefined&&now()>=options.deadline)return null;
     if(attempt&&poll.remainingSleepMs<=0)break;
     const transfer=await options.client.findTransfer(options.username??'',options.soulseekFilename,options.signal);
-    if(transfer){
-      expectedSize=Math.max(expectedSize,numberValue(transfer.size));
-      if(isSlskdTransferFailed(transfer))return null;
-      const transferred=numberValue(transfer.bytesTransferred);
-      if(transferred>lastBytes){lastBytes=transferred;lastProgress=now();}
-      else if(now()-lastProgress>queuedTimeoutMs)return null;
-    }else if(now()-poll.started>queuedTimeoutMs){
-      return null;
-    }
-
     const found=await findSlskdDownloadedFile({
       ...options,
       expectedSize,
@@ -349,6 +339,16 @@ export async function waitForSlskdFile(options: WaitForSlskdFileOptions): Promis
         try{options.onProgress?.(92,'slskd · downloading');}catch{/* progress is best-effort */}
         return found;
       }
+    }
+
+    if(transfer){
+      expectedSize=Math.max(expectedSize,numberValue(transfer.size));
+      if(isSlskdTransferFailed(transfer))return null;
+      const transferred=numberValue(transfer.bytesTransferred);
+      if(transferred>lastBytes){lastBytes=transferred;lastProgress=now();}
+      else if(now()-lastProgress>queuedTimeoutMs)return null;
+    }else if(now()-poll.started>queuedTimeoutMs){
+      return null;
     }
 
     const progress=slskdTransferProgressPercent({transfer,onDiskBytes,expectedSize,pollAttempt:attempt});
