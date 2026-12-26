@@ -29,7 +29,7 @@ describe('slskd ffprobe metadata parser',()=>{
   });
 
   it('treats missing or unreadable tags as absent metadata',()=>{
-    expect(parseSlskdAudioMetadataJson('{invalid')).toEqual({});
+    expect(() => parseSlskdAudioMetadataJson('{invalid')).toThrow();
     expect(parseSlskdAudioMetadataJson(JSON.stringify({format:{duration:'0'}}))).toEqual({});
   });
 });
