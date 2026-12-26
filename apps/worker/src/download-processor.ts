@@ -390,15 +390,23 @@ export function scoreSoundCloudCandidate(
   if (!wantedTitle || !foundTitle || !wantedArtist) return null;
   const wantedLower = title.toLocaleLowerCase();
   const foundLower = candidate.title.toLocaleLowerCase();
-  const variantWords = ['bootleg', 'live', 'mashup', 'preview', 'remix', 'snippet', 'cover', 'tribute', 'karaoke', 'instrumental', 'guitar lesson', 'sped up', 'slowed', 'reverb', 'nightcore', '8d audio', '1 hour', 'bass boosted'];
+  // Match Downtify's two exclusion groups: common SoundCloud upload
+  // variants use word boundaries; the shared negative-keyword list uses
+  // the same substring rules as its YouTube candidate matcher.
+  const negativeKeywords = [
+    'karaoke', 'instrumental', 'cover ', 'cover)', 'tribute',
+    'guitar lesson', 'sped up', 'slowed', 'reverb', 'nightcore',
+    '8d audio', '1 hour', 'bass boosted',
+  ];
+  if (negativeKeywords.some((keyword) => foundLower.includes(keyword) && !wantedLower.includes(keyword))) {
+    return null;
+  }
+  const soundCloudVariantWords = ['bootleg', 'live', 'mashup', 'preview', 'remix', 'snippet'];
   const foundWords = new Set(foundLower.split(/[^a-z0-9]+/).filter(Boolean));
   const wantedWords = new Set(wantedLower.split(/[^a-z0-9]+/).filter(Boolean));
-  const isUnrequestedVariant = variantWords.some((word) =>
-    word.includes(' ')
-      ? foundLower.includes(word) && !wantedLower.includes(word)
-      : foundWords.has(word) && !wantedWords.has(word),
-  );
-  if (isUnrequestedVariant) return null;
+  if (soundCloudVariantWords.some((word) => foundWords.has(word) && !wantedWords.has(word))) {
+    return null;
+  }
   const artistMatch = normalizeSoundCloudText(candidate.artist + ' ' + candidate.title).includes(wantedArtist);
   if (!artistMatch) return null;
   let titleScore = soundCloudTitleSimilarity(title, candidate.title);
