@@ -137,7 +137,7 @@ export class SlskdClient {
 
   async testConnection(signal?: AbortSignal): Promise<SlskdConnectionStatus> {
     try {
-      const application = await this.request<{ server?: { isConnected?: boolean } }>(
+      const application = await this.request<{ server?: { isLoggedIn?: boolean; isConnected?: boolean } }>(
         'GET',
         '/api/v0/application',
         { signal },
@@ -155,7 +155,7 @@ export class SlskdClient {
             : 'slskd is reachable; Soulseek connection state is not reported by this version',
       };
     } catch {
-      return { reachable: false, connected: null, message: 'Unable to reach slskd or authenticate with its API key' };
+      return { reachable: false, loggedIn: null, connected: null, message: 'Unable to reach slskd or authenticate with its API key' };
     }
   }
 
@@ -163,7 +163,7 @@ export class SlskdClient {
     const searchText = query.trim();
     if (!searchText) throw new SlskdClientError('Soulseek search query cannot be empty');
     const id = randomUUID();
-    await this.request<SlskdSearchResponse>('POST', '/api/v0/searches', {
+    const result = await this.request<SlskdSearchResponse>('POST', '/api/v0/searches', {
       signal,
       body: {
         id,
@@ -232,7 +232,7 @@ export class SlskdClient {
     }
     await this.request(
       'DELETE',
-      `/api/v0/transfers/downloads/${encodeURIComponent(username)}/${encodeURIComponent(transferId)}?remove=true`,
+      `/api/v0/transfers/downloads/${encodeURIComponent(username)}/${encodeURIComponent(transferId)}`,
       { signal },
     );
   }
