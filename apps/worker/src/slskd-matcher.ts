@@ -175,6 +175,13 @@ function boundedSetting(value: unknown,fallback: number,min: number,max: number)
   if(!Number.isFinite(parsed))return fallback;
   return Math.min(max,Math.max(min,Math.trunc(parsed)));
 }
+function clampSettingInt(value: unknown, fallback: number, minimum: number, maximum: number): number {
+  if (value === undefined || value === null || value === '') return fallback;
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.min(maximum, Math.max(minimum, Math.trunc(parsed)));
+}
+
 function durationMatches(song: SlskdSongMetadata, length: number, settings: SlskdMatchSettings, mix: boolean): boolean {
   if (length <= 0) return true;
   const target = durationSeconds(song);
