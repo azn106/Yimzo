@@ -354,7 +354,7 @@ export function scoreSoundCloudCandidate(
   if (!wantedTitle || !foundTitle || !wantedArtist) return null;
   const wantedLower = title.toLocaleLowerCase();
   const foundLower = candidate.title.toLocaleLowerCase();
-  const variantWords = ['bootleg', 'live', 'mashup', 'preview', 'remix', 'snippet', 'cover', 'karaoke', 'sped up', 'slowed'];
+  const variantWords = ['bootleg', 'live', 'mashup', 'preview', 'remix', 'snippet', 'cover', 'tribute', 'karaoke', 'instrumental', 'guitar lesson', 'sped up', 'slowed', 'reverb', 'nightcore', '8d audio', '1 hour', 'bass boosted'];
   if (variantWords.some((word) => foundLower.includes(word) && !wantedLower.includes(word))) return null;
   const artistMatch = normalizeSoundCloudText(candidate.artist + ' ' + candidate.title).includes(wantedArtist);
   if (!artistMatch) return null;
@@ -848,8 +848,12 @@ export class YtDlpTrackExecutor implements TrackDownloadExecutor {
           : '';
       const validation = rawUrl ? validateDownloadSourceUrl('soundcloud', rawUrl) : null;
       if (!title || !validation?.valid || !validation.canonicalUrl) continue;
-      const artist = [entry.artist, entry.uploader, entry.creator]
-        .find((value) => typeof value === 'string' && value.trim()) as string | undefined;
+      const artist = [
+        ...(Array.isArray(entry.artists) ? entry.artists : []),
+        entry.artist,
+        entry.uploader,
+        entry.creator,
+      ].find((value) => typeof value === 'string' && value.trim()) as string | undefined;
       const duration = typeof entry.duration === 'number' ? entry.duration : 0;
       candidates.push({ url: validation.canonicalUrl, title, artist: artist?.trim() ?? '', duration });
     }
