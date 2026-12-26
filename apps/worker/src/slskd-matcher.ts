@@ -56,6 +56,7 @@ function durationOf(file: SlskdSearchFile): number {
   const raw = file.length ?? file.duration;
   if (typeof raw === 'number' && Number.isFinite(raw)) return Math.max(0, Math.round(raw));
   if (typeof raw !== 'string') return 0;
+  if (/^\\d+$/.test(raw.trim())) return Number(raw.trim());
   const parts = raw.trim().split(':').map(Number);
   if (!parts.length || parts.some((part) => !Number.isFinite(part))) return 0;
   if (parts.length === 2) return parts[0] * 60 + parts[1];
