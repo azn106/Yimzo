@@ -43,6 +43,10 @@ const EnvInputSchema = z.object({
   FANART_TV_API_KEY: z.string().optional(),
   FANART_TV_CLIENT_KEY: z.string().optional(),
   AUDIODB_API_KEY: z.string().optional(),
+  SLSKD_BASE_URL: z.preprocess((value) => typeof value === 'string' && !value.trim() ? undefined : value, z.string().url().optional()),
+  SLSKD_API_KEY: z.preprocess((value) => typeof value === 'string' && !value.trim() ? undefined : value, z.string().optional()),
+  SLSKD_DOWNLOAD_ROOTS: z.preprocess((value) => typeof value === 'string' && !value.trim() ? undefined : value, z.string().optional()),
+  SLSKD_REQUEST_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(120_000).default(20_000),
 
   AUDIO_ENGINE_URL: z.string().default('http://localhost:8090'),
   AUDIO_ENGINE_TIMEOUT_MS: z.coerce.number().int().min(1000).default(600_000),
@@ -305,6 +309,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): YimstaConfig {
     storage,
     fanartTvApiKey: parsed.FANART_TV_API_KEY?.trim() || undefined,
     fanartTvClientKey: parsed.FANART_TV_CLIENT_KEY?.trim() || undefined,
-    audioDbApiKey: parsed.AUDIODB_API_KEY?.trim() || undefined,
+    audioDbApiKey: parsed.AUDIODB_API_KEY?.trim() || undefined,\n    slskd: parsed.SLSKD_BASE_URL && parsed.SLSKD_API_KEY\n      ? {\n          baseUrl: parsed.SLSKD_BASE_URL,\n          apiKey: parsed.SLSKD_API_KEY.trim(),\n          downloadRoots: (parsed.SLSKD_DOWNLOAD_ROOTS ?? '').split(',').map((root) => root.trim()).filter(Boolean).map((root) => path.resolve(root)),\n          timeoutMs: parsed.SLSKD_REQUEST_TIMEOUT_MS,\n        }\n      : undefined,
   };
 }
