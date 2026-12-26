@@ -236,48 +236,48 @@ function scoreCandidate(
   settings: SlskdMatchSettings,
   mix: boolean,
 ): { score: number; reasons: string[] } | null {
-  const album=downtifyAlnum(song.album_name ?? ''), rawTitle=song.name;
-  let title=downtifyAlnum(coreTitle(rawTitle));
-  const fullTitle=downtifyAlnum(rawTitle), sanitized=downtifyAlnum(filename);
-  const baseName=basename(filename), base=downtifyAlnum(baseName), segments=pathSegments(filename);
-  const keys=song.artists.slice(0,3).flatMap((artist)=>[...new Set([downtifyArtistKey(artist),downtifyArtistKey(downtifyPlainName(artist))])]).filter(Boolean);
+  const album=alnum(song.album_name??''),rawTitle=song.name;
+  let title=alnum(coreTitle(rawTitle));
+  const fullTitle=alnum(rawTitle),sanitized=alnum(filename);
+  const base=alnum(basename(filename)),segments=pathSegments(filename);
+  const keys=song.artists.slice(0,3).flatMap((artist)=>[...new Set([artistKey(artist),artistKey(plainName(artist))])]).filter(Boolean);
   const artist=keys.find((key)=>sanitized.includes(key))
-    ?? song.artists.slice(0,3).map((value)=>downtifyDuoSurname(value,sanitized)).find(Boolean)
+    ?? song.artists.slice(0,3).map((value)=>duoSurnamesIn(value,sanitized)).find(Boolean)
     ?? keys[0] ?? '';
-  if(!artist&&!title&&!fullTitle) return null;
-  const bare=downtifyAlnum(downtifyBareTitle(rawTitle));
-  let titleOk=Boolean(title&&downtifyTitleInBasename(filename,title));
-  if(!titleOk&&fullTitle&&fullTitle!==title) titleOk=downtifyTitleInBasename(filename,fullTitle);
-  if(!titleOk&&bare&&downtifyTitleInBasename(filename,bare)){titleOk=true;title=bare;}
-  else if(!titleOk&&downtifyCensoredTitleIn(coreTitle(rawTitle),base)){titleOk=true;title='';}
-  if((title||fullTitle)&&!titleOk) return null;
-  if(downtifyHasMissingVersionWord(song,filename)) return null;
+  if(!artist&&!title&&!fullTitle)return null;
+  const bare=alnum(bareTitle(rawTitle));
+  let titleOk=Boolean(title&&titleInBasename(filename,title));
+  if(!titleOk&&fullTitle&&fullTitle!==title)titleOk=titleInBasename(filename,fullTitle);
+  if(!titleOk&&bare&&titleInBasename(filename,bare)){titleOk=true;title=bare;}
+  else if(!titleOk&&censoredTitleIn(coreTitle(rawTitle),base)){titleOk=true;title='';}
+  if((title||fullTitle)&&!titleOk)return null;
+  if(hasMissingVersionWord(song,filename))return null;
   const artistInLeaf=Boolean(artist&&base.includes(artist));
-  const artistInPath=Boolean(artist&&segments.some((part)=>downtifyAlnum(part).includes(artist)));
-  if(artist&&!artistInLeaf&&!artistInPath) return null;
+  const artistInPath=Boolean(artist&&segments.some((part)=>alnum(part).includes(artist)));
+  if(artist&&!artistInLeaf&&!artistInPath)return null;
 
-  const length=parseLength(file.length??file.duration), target=durationSeconds(song);
+  const length=parseLength(file.length??file.duration),target=durationSeconds(song);
   if(title.length<5){
-    if(!(target&&length&&Math.abs(target-length)<=STRICT_DURATION_SECONDS)) return null;
-  } else if(target&&length&&!durationMatches(song,length,settings,mix)) return null;
+    if(!(target&&length&&Math.abs(target-length)<=STRICT_DURATION_SECONDS))return null;
+  } else if(target&&length&&!durationMatches(song,length,settings,mix))return null;
 
-  let score=0; const reasons:string[]=[];
+  let score=0;const reasons:string[]=[];
   if(artist&&(base.startsWith(artist)||base.startsWith(`the${artist}`))){score+=3;reasons.push('artist_prefix');}
   else if(artist&&base.includes(artist)){score+=1;reasons.push('artist');}
   else if(artist&&sanitized.includes(artist)){score+=2;reasons.push('artist_in_path');}
-  if(title&&downtifyTitleInBasename(filename,title)){
+  if(title&&titleInBasename(filename,title)){
     score+=2;reasons.push('title');
     const artistPos=artist?base.indexOf(artist):-1,titlePos=base.indexOf(title);
     if(artistPos>=0&&artistPos<titlePos){score+=2;reasons.push('artist_before_title');}
-  } else if(fullTitle&&fullTitle!==title&&downtifyTitleInBasename(filename,fullTitle)){score+=2;reasons.push('title_full');}
+  } else if(fullTitle&&fullTitle!==title&&titleInBasename(filename,fullTitle)){score+=2;reasons.push('title_full');}
   else if(title&&sanitized.includes(title)){score+=2;reasons.push('title_in_path');}
   for(const segment of segments){
-    const value=downtifyAlnum(segment);
+    const value=alnum(segment);
     if(artist&&title&&value.includes(artist)&&value.includes(title)){score+=2;reasons.push('folder_segment');break;}
     if(album&&value.includes(album)){score+=1;reasons.push('album_folder');break;}
   }
   if(target&&length){
-    const delta=Math.abs(target-length), strict=Math.min(STRICT_DURATION_SECONDS,Number(settings.duration_tolerance_seconds)||10);
+    const delta=Math.abs(target-length),strict=Math.min(STRICT_DURATION_SECONDS,Number(settings.duration_tolerance_seconds)||10);
     if(delta<=strict){score+=3;reasons.push('duration_3s');}
     else if(delta<=(Number(settings.duration_tolerance_seconds)||10)){score+=1;reasons.push('duration_10s');}
   }
