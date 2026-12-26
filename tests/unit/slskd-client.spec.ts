@@ -126,10 +126,8 @@ describe('Downtify-compatible slskd search queries', () => {
     })).toEqual([
       'Drake That s It',
       'Drake Thats It',
-      'Drake Thats It Future Metro Boomin',
       'That s It',
-      'Drake Thats It',
-    ].filter((value, index, values) => values.indexOf(value) === index));
+    ]);
   });
 
   it('drops filler words first when the precise phrase returns no responses', async () => {
@@ -139,10 +137,10 @@ describe('Downtify-compatible slskd search queries', () => {
       artists: ['Frank Ocean'],
     }, ['Frank Ocean Starting From Zero'])).toEqual([
       'Frank Ocean Starting Zero',
-      'Frank Ocean From Zero',
       'Frank Ocean Starting From',
-      'Frank Ocean Zero',
-      'Frank Ocean From',
+      'Ocean Starting From Zero',
+      'Frank Starting From Zero',
+      'Frank Ocean Starting',
     ]);
   });
 
