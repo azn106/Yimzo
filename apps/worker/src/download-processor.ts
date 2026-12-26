@@ -843,7 +843,7 @@ export class YtDlpTrackExecutor implements TrackDownloadExecutor {
       const title = typeof entry.title === 'string' ? entry.title.trim() : '';
       const rawUrl = typeof entry.webpage_url === 'string'
         ? entry.webpage_url
-        : typeof entry.url === 'string' && /^https?:\\/\\//i.test(entry.url)
+        : typeof entry.url === 'string' && /^https?:\/\//i.test(entry.url)
           ? entry.url
           : '';
       const validation = rawUrl ? validateDownloadSourceUrl('soundcloud', rawUrl) : null;
