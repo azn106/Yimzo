@@ -100,7 +100,7 @@ function titleInBasename(filename: string,title: string): boolean {
   return false;
 }
 function censoredTitleIn(title: string,base: string): boolean {
-  if(!/[^\W\d_]\*/u.test(title))return false;
+  if(!/[\p{L}]\*/u.test(title))return false;
   const pieces=title.split(/\*+/).map(alnum);
   if(!pieces.some(Boolean))return false;
   const escaped=pieces.map((part)=>part.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('[\\p{L}\\p{N}_]{0,4}');
