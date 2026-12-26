@@ -41,6 +41,11 @@ describe('Downtify Soulseek tag comparison',()=>{
       expected:song,
       actual:{},
     })).toEqual({matches:true});
+    expect(verifySlskdDownloadedAudioMetadata({
+      expected:song,
+      actual:{artists:['Weeknd'],duration:200},
+      filePath:'/downloads/The Weeknd - Blinding Lights.mp3',
+    })).toEqual({matches:true});
     const mismatch=verifySlskdDownloadedAudioMetadata({
       expected:song,
       actual:{title:'Save Your Tears',artists:['The Weeknd'],duration:200},
