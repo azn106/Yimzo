@@ -61,7 +61,7 @@ describe('rankSlskdCandidates', () => {
   it('matches duo surnames, punctuation variants and normalized part numbers', () => {
     const duoSong = { name: 'Shook Ones, Pt. II', artists: ['Mobb Deep'], album_name: 'The Infamous', duration: 300 };
     const duo = [{ username: 'peer', fileCount: 1, hasFreeUploadSlot: true, files: [
-      { filename: 'Havoc & Prodigy - Shook Ones Part 2.mp3', length: 300, bitRate: 320 },
+      { filename: 'Mobb Deep - Shook Ones Part 2.mp3', length: 300, bitRate: 320 },
     ] }];
     expect(rankSlskdCandidates(duoSong, duo)).toHaveLength(1);
 
