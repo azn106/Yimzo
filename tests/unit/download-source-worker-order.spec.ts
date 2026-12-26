@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_DOWNLOAD_SOURCES_SETTINGS } from '@yimsta/contracts';
-import { getImplementedDownloadSourceOrder, resolveExplicitDownloadSource } from '../../apps/worker/src/download-processor.js';
+import { getImplementedDownloadSourceOrder, resolveExplicitDownloadSource, scoreSoundCloudCandidate } from '../../apps/worker/src/download-processor.js';
 
 describe('implemented download source priority', () => {
   it('preserves the configured order for implemented enabled providers', () => {
@@ -13,7 +13,7 @@ describe('implemented download source priority', () => {
         { id: 'soulseek', enabled: false, timeoutMs: 30_000, maxAttempts: 2 },
       ],
     };
-    expect(getImplementedDownloadSourceOrder(settings)).toEqual(['youtube', 'youtube_music']);
+    expect(getImplementedDownloadSourceOrder(settings)).toEqual(['youtube', 'soundcloud', 'youtube_music']);
   });
 
   it('omits disabled and not-yet-implemented providers', () => {
@@ -83,5 +83,46 @@ describe('explicit persisted download source identity', () => {
       sourceProvider: 'youtube',
       youtubeUrl: 'https://www.youtube.com/watch?v=zyxwvutsrqp',
     })).toThrow(/Conflicting YouTube source URLs/i);
+  });
+});
+
+
+describe('Downtify-style SoundCloud candidate matching', () => {
+  const target = { title: 'Closing Time', artist: 'Semisonic', duration: 269 };
+
+  it('accepts a close title with matching artist and duration', () => {
+    expect(scoreSoundCloudCandidate(target.title, target.artist, target.duration, {
+      url: 'https://soundcloud.com/semisonic/closing-time',
+      title: 'Closing Time',
+      artist: 'Semisonic',
+      duration: 270,
+    })).toBeGreaterThanOrEqual(72);
+  });
+
+  it('rejects artist mismatches', () => {
+    expect(scoreSoundCloudCandidate(target.title, target.artist, target.duration, {
+      url: 'https://soundcloud.com/other/closing-time',
+      title: 'Closing Time',
+      artist: 'Another Artist',
+      duration: 269,
+    })).toBeNull();
+  });
+
+  it('rejects unwanted alternate versions', () => {
+    expect(scoreSoundCloudCandidate(target.title, target.artist, target.duration, {
+      url: 'https://soundcloud.com/semisonic/closing-time-remix',
+      title: 'Closing Time Remix',
+      artist: 'Semisonic',
+      duration: 269,
+    })).toBeNull();
+  });
+
+  it('rejects duration mismatches outside 30 seconds or 20 percent', () => {
+    expect(scoreSoundCloudCandidate(target.title, target.artist, target.duration, {
+      url: 'https://soundcloud.com/semisonic/closing-time',
+      title: 'Closing Time',
+      artist: 'Semisonic',
+      duration: 350,
+    })).toBeNull();
   });
 });
