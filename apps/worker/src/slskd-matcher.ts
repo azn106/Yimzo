@@ -120,7 +120,8 @@ function hasUnwantedVariant(song: SlskdSongMetadata, filename: string, allowMix:
   const leaf = basename(filename).replace(/\.[^.]+$/, '');
   const parent = parts.length > 1 ? parts[parts.length - 2] : '';
   const ownWords = new Set([song.name, song.album_name ?? '', ...song.artists].join(' ').toLocaleLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean));
-  const versionPhrases = [...SAME_VERSION_PHRASES, ...(allowMix ? MIX_MARKERS : [])];
+  const remoteAllowsMix = allowMix && MIX_MARKERS.some((marker) => leaf.toLocaleLowerCase().includes(marker) && !song.name.toLocaleLowerCase().includes(marker));
+  const versionPhrases = [...SAME_VERSION_PHRASES, ...(remoteAllowsMix ? MIX_MARKERS : [])];
   const stripped = (value: string) => {
     let text = foldAccents(value).toLocaleLowerCase();
     for (const phrase of versionPhrases) text = text.replaceAll(phrase, ' ');
@@ -135,7 +136,7 @@ function hasUnwantedVariant(song: SlskdSongMetadata, filename: string, allowMix:
     const lower = haystack.toLocaleLowerCase();
     if (SPAM_WORDS.some((word) => lower.includes(word) && !song.name.toLocaleLowerCase().includes(word))) return true;
     for (const keyword of UNWANTED_VARIANTS) {
-      if (allowMix && keyword === 'extended') continue;
+      if (remoteAllowsMix && keyword === 'extended') continue;
       if (!lower.includes(keyword) || titleAndArtists.includes(keyword)) continue;
       const normalized = (value: string) => ` ${value.split(/[^\p{L}\p{N}]+/u).filter(Boolean).join(' ')} `;
       if (!normalized(titleAndArtists).includes(normalized(keyword))) return true;
