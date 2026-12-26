@@ -2261,6 +2261,12 @@ export class TrackPipelineProcessor {
           },
           settings: soulseekSettings,
           signal: abortController.signal,
+          onProgress: (percent, message) => {
+            this.deps.logger.debug(
+              { trackJobId, percent, message, progressSource: 'slskd-search' },
+              'Soulseek search progress',
+            );
+          },
         });
       };
 
