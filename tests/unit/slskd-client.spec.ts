@@ -62,7 +62,7 @@ describe('SlskdClient', () => {
     const fetchMock = vi.fn().mockResolvedValue(response({
       id: 'search-1',
       isComplete: true,
-      responses: [{ username: 'peer', filename: 'Artist/Track.flac', size: 123 }],
+      responses: [{ username: 'peer', fileCount: 1, hasFreeUploadSlot: true, files: [{ filename: 'Artist/Track.flac', size: 123 }] }],
     }));
     const client = new SlskdClient({ baseUrl: 'http://slskd:5030', apiKey: 'key' }, fetchMock);
     await expect(client.getSearchResponses('search-1')).resolves.toHaveLength(1);
@@ -79,8 +79,7 @@ describe('SlskdClient', () => {
   it('enqueues only a result with a peer and filename, preserving its remote path', async () => {
     const fetchMock = vi.fn().mockResolvedValue(response(undefined, 204));
     const client = new SlskdClient({ baseUrl: 'http://slskd:5030', apiKey: 'key' }, fetchMock);
-    await client.enqueueDownload({
-      username: 'peer/name',
+    await client.enqueueDownload('peer/name', {
       filename: 'Artist/Album/01 - Song.flac',
       size: 1234,
     });
@@ -91,7 +90,7 @@ describe('SlskdClient', () => {
         body: JSON.stringify([{ filename: 'Artist/Album/01 - Song.flac', size: 1234 }]),
       }),
     );
-    await expect(client.enqueueDownload({ filename: 'missing-peer.mp3' })).rejects.toThrow(/peer or filename/i);
+    await expect(client.enqueueDownload('', { filename: 'missing-peer.mp3' })).rejects.toThrow(/peer or filename/i);
   });
 
   it('returns transfer lists and cancels a specific transfer', async () => {
