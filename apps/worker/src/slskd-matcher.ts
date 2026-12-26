@@ -149,7 +149,7 @@ function hasMissingVersionWord(song: SlskdSongMetadata,filename: string): boolea
   const words=(value:string)=>VERSION_WORDS.filter((word)=>new RegExp(`\\b${word}\\b`,'i').test(casefold(foldAccents(value))));
   const title=words(song.name),album=words(song.album_name??'');
   const wanted=[...title.filter((word)=>!album.includes(word)),...album.filter((word)=>title.includes(word))];
-  const path=` ${foldAccents(filename).toLocaleLowerCase().split(/[^\p{L}\p{N}]+/u).join(' ')} `;
+  const path=` ${casefold(foldAccents(filename)).split(/[^\p{L}\p{N}]+/u).join(' ')} `;
   return wanted.some((word)=>!path.includes(` ${word} `));
 }
 
