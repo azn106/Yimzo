@@ -33,69 +33,125 @@ export interface SlskdMatchSettings {
 }
 
 const AUDIO_EXTENSIONS = new Set(['mp3', 'flac', 'm4a', 'ogg', 'opus']);
-const VERSION_WORDS = ['remix', 'live', 'acoustic', 'instrumental', 'demo', 'unplugged', 'karaoke', 'acapella', 'sped up', 'slowed', 'nightcore', 'reprise', 'orchestral'];
-const SPAM_WORDS = ['audiobook', 'audio book', 'audiolibro', 'unabridged', 'abridged', 'narrated by', 'read by', 'full book', 'ebook', 'e-book', 'chapter 1', 'chapter 2', 'chapitre', 'podcast', 'spoken word', 'complete book', ' hour ', ' hours ', ' hrs ', ' part 1 of', ' part 2 of', '1 hour', '2 hour'];
-const UNWANTED_VARIANTS = ['karaoke', 'instrumental', 'acapella', 'a cappella', 'cover ', 'cover)', 'tribute', 'guitar lesson', 'sped up', 'slowed', 'reverb', 'nightcore', '8d audio', 'bass boosted', ' remix', '(remix', 'remix)', 'extended', ' clean', 'clean version', ' live', '- live', '(live', 'live)', 'live version', 'live at', 'live from'];
-const OTHER_VERSION_WORDS = new Set(['mix', 'edit', 'version', 'dub', 'rework', 'bootleg', 'mashup', 'vip', 'flip', 'live', 'demo', 'session', 'acoustic', 'unplugged', 'cover', 'remix', 'instrumental', 'karaoke']);
-const SAME_VERSION_PHRASES = ['original mix', 'album version', 'original version', 'deluxe version', 'expanded version', 'special version', 'explicit version', 'track version', 'remastered', 'remaster'];
-const MIX_MARKERS = ['extended mix', 'radio mix', 'radio edit', 'club mix', 'original mix'];
-const PATH_PENALTIES = ['unreleased', 'bootleg', 'mixtape', 'discography'];
+const OTHER_VERSION_WORDS = new Set(['mix','edit','version','dub','rework','bootleg','mashup','vip','flip','live','demo','session','acoustic','unplugged','cover','remix','instrumental','karaoke']);
+const SPAM_WORDS = ['audiobook','audio book','audiolibro','unabridged','abridged','narrated by','read by','full book','ebook','e-book','chapter 1','chapter 2','chapitre','podcast','spoken word','complete book',' hour ',' hours ',' hrs ',' part 1 of',' part 2 of','1 hour','2 hour'];
+const UNWANTED_VARIANTS = ['karaoke','instrumental','acapella','a cappella','cover ','cover)','tribute','guitar lesson','sped up','slowed','reverb','nightcore','8d audio','bass boosted',' remix','(remix','remix)','extended',' clean','clean version',' live','- live','(live','live)','live version','live at','live from'];
+const SAME_VERSION_PHRASES = ['original mix','album version','original version','deluxe version','expanded version','special version','explicit version','track version','remastered','remaster'];
+const MIX_MARKERS = ['extended mix','radio mix','radio edit','club mix','original mix'];
+const PATH_PENALTIES = ['unreleased','bootleg','mixtape','discography'];
+const VERSION_WORDS = ['remix','live','acoustic','instrumental','demo','unplugged','karaoke','acapella','a cappella','sped up','slowed','nightcore','reprise','orchestral'];
 const DEFAULT_MIN_SCORE = 5;
 const STRICT_DURATION_SECONDS = 3;
 const VBR_FLOOR_SHARE = 0.85;
+const ROMAN: Record<string,string> = {i:'1',ii:'2',iii:'3',iv:'4',v:'5',vi:'6',vii:'7',viii:'8',ix:'9',x:'10'};
 
 function foldAccents(value: string): string {
-  return value.normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
+  return value.normalize('NFKD').replace(/[\u0300-\u036f]/g,'');
 }
-
+function normalizeSearchText(value: string): string {
+  return value.normalize('NFKC').replace(/['’\`]/g,'').replace(/\s+/g,' ').trim();
+}
 function alnum(value: string): string {
-  const folded = foldAccents(value.normalize('NFKC')).toLocaleLowerCase();
-  const joined = folded.replace(/(?<!\w)(?:and|&|\+)(?!\w)/g, ' ');
-  const normalized = joined.replace(/\b(?:pt|part|vol|volume|chapter)\b\.?\s*(iv|iii|ii|i|viii|vii|vi|v|ix|x|\d+)\b/g, (_m, n: string) => ` pt ${({ i: '1', ii: '2', iii: '3', iv: '4', v: '5', vi: '6', vii: '7', viii: '8', ix: '9', x: '10' } as Record<string, string>)[n] ?? n} `);
-  return normalized.replace(/[\W_]+/gu, '');
+  const folded=foldAccents(normalizeSearchText(value)).toLocaleLowerCase();
+  const joined=folded.replace(/(?<!\w)(?:and|&|\+)(?!\w)/g,' ');
+  const numbered=joined.replace(/\b(?:pt|part|vol|volume|chapter)\b\.?\s*([ivx]+|\d+)\b/gi,(_m,n:string)=>` pt ${ROMAN[n.toLocaleLowerCase()]??n} `);
+  return numbered.replace(/[\W_]+/gu,'');
 }
-
+function plainName(value: string): string {
+  return foldAccents(String(value??'')).replace(/-/g,' ').split(/\s+/).map((raw)=>
+    raw.replace(/(?<=[^\W\d_])!(?=[^\W\d_])/gu,'i')
+      .replace(/(?<=[^\W\d_])@(?=[^\W\d_])/gu,'a')
+      .replace(/\$(?=[^\W\d_])|(?<=[^\W\d_])\$/gu,'s')
+      .replace(/[^\p{L}\p{N}_]+/gu,'')
+  ).filter(Boolean).join(' ');
+}
 function basename(value: string): string {
-  return value.replace(/\\/g, '/').split('/').pop() ?? '';
+  return value.replace(/\\/g,'/').split('/').pop()??'';
 }
-
 function pathSegments(value: string): string[] {
-  return value.replace(/\\/g, '/').split('/').slice(0, -1).filter(Boolean);
+  return value.replace(/\\/g,'/').split('/').slice(0,-1).filter(Boolean);
 }
-
 function extension(value: string): string {
-  return (basename(value).match(/\.([^.]+)$/)?.[1] ?? '').toLocaleLowerCase().replace(/[^a-z0-9]+/g, '');
+  return (basename(value).match(/\.([^.]+)$/)?.[1]??'').toLocaleLowerCase().replace(/[^a-z0-9]+/g,'');
 }
-
 function coreTitle(value: string): string {
   const primary=value.trim().replace(/\s*[-–—]\s*(?:radio\s+(?:mix|edit)|extended\s+mix|club\s+mix|original\s+mix|clean\s+version|explicit\s+version|remix)\s*$/i,'').trim();
   const head=primary.includes(' - ')?primary.split(' - ',1)[0].trim():primary;
   const credit=/\s*[([]\s*(?:feat\.?|ft\.?|featuring|with|from)\s[^)\]]*[)\]]|\s+(?:feat\.?|ft\.?|featuring)\s.*$/i;
   return head.replace(credit,'').trim()||head;
 }
+function titleInBasename(filename: string,title: string): boolean {
+  if(!title)return true;
+  const base=basename(filename),baseAlnum=alnum(base);
+  if(title===baseAlnum)return true;
+  const folded=foldAccents(normalizeSearchText(base)).toLocaleLowerCase();
+  const tokens=folded.split(/[\W_]+/u).map(alnum).filter(Boolean);
+  if(tokens.includes(title))return true;
+  if(title.length>=6&&baseAlnum.includes(title))return true;
+  const joined=tokens.join(''),starts=new Set<number>(),ends=new Set<number>();
+  let pos=0;for(const token of tokens){starts.add(pos);pos+=token.length;ends.add(pos);}
+  let at=joined.indexOf(title);
+  while(at>=0){if(starts.has(at)&&ends.has(at+title.length))return true;at=joined.indexOf(title,at+1);}
+  return false;
+}
+function censoredTitleIn(title: string,base: string): boolean {
+  if(!/[^\W\d_]\*/u.test(title))return false;
+  const pieces=title.split(/\*+/).map(alnum);
+  if(!pieces.some(Boolean))return false;
+  const escaped=pieces.map((part)=>part.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('\\w{0,4}');
+  return new RegExp(escaped,'u').test(base);
+}
+function bareTitle(value: string): string {
+  const core=coreTitle(value),parts=core.match(/\s*[([][^)\]]*[)\]]/g)??[];
+  if(!parts.length||parts.some((part)=>VERSION_WORDS.some((word)=>new RegExp(`\\b${word}\\b`,'i').test(part))||/version|mix|edit/i.test(part)))return '';
+  return core.replace(/\s*[([][^)\]]*[)\]]/g,'').trim();
+}
 function artistKey(value: string): string {
-  return alnum(value.replace(/^\s*the\s+/i, '')) || alnum(value);
+  const name=value.replace(/^\s*the\s+/i,'');
+  return alnum(name)||alnum(value);
 }
-
-function artistInPath(artists: string[], path: string): string {
-  const flat = alnum(path);
-  const keys = artists.slice(0, 3).map(artistKey).filter(Boolean);
-  const found = keys.find((key) => flat.includes(key));
-  if (found) return found;
-  for (const artist of artists.slice(0, 3)) {
-    const members = artist.split(/\s*(?:,|&|\+|\band\b)\s*/i).filter(Boolean);
-    if (members.length < 2) continue;
-    const surnames = members.map((member) => alnum(member.split(/\s+/).pop() ?? ''));
-    if (surnames.every((name) => name.length >= 3 && flat.includes(name))) return surnames[0];
-  }
-  return keys[0] ?? '';
+function duoSurnamesIn(artist: string,path: string): string {
+  const members=artist.split(/\s*(?:,|&|\+|\band\b)\s*/i).filter(Boolean);
+  if(members.length<2)return '';
+  const surnames=members.map((member)=>alnum(member.split(/\s+/).pop()??''));
+  return surnames.every((name)=>name.length>=3&&path.includes(name))?surnames[0]:'';
 }
-
-function hasUnwantedVariant(song: SlskdSongMetadata, filename: string, allowMix: boolean): boolean {
-  if (downtifyOtherVersionWord(song,filename,allowMix)) return true;
+function plainWords(value: string): string[] {
+  return foldAccents(String(value??'')).toLocaleLowerCase().split(/[^\p{L}\p{N}_]+/u).filter(Boolean);
+}
+function removePhrases(words: string[],phrases: string[]): string[] {
+  let value=` ${words.join(' ')} `;
+  for(const phrase of phrases)while(value.includes(` ${phrase} `))value=value.replace(` ${phrase} `,' ');
+  return value.trim().split(/\s+/).filter(Boolean);
+}
+function otherVersionWord(song: SlskdSongMetadata,filename: string,allowMix: boolean): boolean {
   const parts=filename.replace(/\\/g,'/').split('/');
-  const haystacks=[basename(filename),...(parts.length>1?[parts.at(-2) ?? '']:[])];
-  return haystacks.some((text)=>downtifyRemoteTextUnacceptable(song,text,allowMix));
+  const leaf=(parts.at(-1)??'').replace(/\.[^.]+$/,''),folder=parts.length>1?parts.at(-2)??'':'';
+  const own=new Set([...plainWords(song.name),...plainWords(song.album_name??''),...song.artists.flatMap((artist)=>plainWords(artist))]);
+  const same=[...SAME_VERSION_PHRASES,...(allowMix?MIX_MARKERS:[])];
+  const words=[...removePhrases(plainWords(folder),same).filter((word)=>word!=='version'),...removePhrases(plainWords(leaf),same)];
+  return words.some((word)=>OTHER_VERSION_WORDS.has(word)&&!own.has(word));
+}
+function remoteTextUnacceptable(song: SlskdSongMetadata,text: string,allowMix: boolean): boolean {
+  const lower=text.toLocaleLowerCase(),songTitle=song.name.toLocaleLowerCase();
+  if(SPAM_WORDS.some((word)=>lower.includes(word)&&!songTitle.includes(word)))return true;
+  const blob=`${song.name} ${song.artists.join(' ')}`.toLocaleLowerCase();
+  const skipExtended=allowMix&&MIX_MARKERS.some((marker)=>lower.includes(marker)&&!songTitle.includes(marker));
+  const spaced=(value:string)=>` ${value.split(/[^\p{L}\p{N}]+/u).filter(Boolean).join(' ')} `;
+  return UNWANTED_VARIANTS.some((word)=>!(skipExtended&&word==='extended')&&lower.includes(word)&&!blob.includes(word)&&!spaced(blob).includes(spaced(word)));
+}
+function hasMissingVersionWord(song: SlskdSongMetadata,filename: string): boolean {
+  const words=(value:string)=>VERSION_WORDS.filter((word)=>new RegExp(`\\b${word}\\b`,'i').test(foldAccents(value).toLocaleLowerCase()));
+  const title=words(song.name),album=words(song.album_name??'');
+  const wanted=[...title.filter((word)=>!album.includes(word)),...album.filter((word)=>title.includes(word))];
+  const path=` ${foldAccents(filename).toLocaleLowerCase().split(/[\W_]+/u).join(' ')} `;
+  return wanted.some((word)=>!path.includes(` ${word} `));
+}
+function hasUnwantedVariant(song: SlskdSongMetadata,filename: string,allowMix: boolean): boolean {
+  if(otherVersionWord(song,filename,allowMix))return true;
+  const parts=filename.replace(/\\/g,'/').split('/');
+  const haystacks=[basename(filename),...(parts.length>1?[parts.at(-2)??'']:[])];
+  return haystacks.some((text)=>remoteTextUnacceptable(song,text,allowMix));
 }
 
 function durationSeconds(song: SlskdSongMetadata): number {')).join('\\w{0,4}');
