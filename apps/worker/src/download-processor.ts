@@ -2370,8 +2370,24 @@ export class TrackPipelineProcessor {
           : runtimeSettings.downloadSources.fallbackEnabled
             ? enabledSources
             : enabledSources.slice(0, 1);
+        let lastSourceMatchError: unknown = null;
         for (const source of sourceOrder) {
           try {
+            if (source === 'soulseek') {
+              const soulseekMatch = await resolveMatchedSoulseek();
+              if (soulseekMatch.status === 'selected') {
+                matchedSoulseekSelection = soulseekMatch;
+                matchedSource = 'soulseek';
+                break;
+              }
+              lastSourceMatchError = new Error(`Soulseek ${soulseekMatch.reason}: ${soulseekMatch.detail}`);
+              this.deps.logger.warn(
+                { trackJobId, reason: soulseekMatch.reason, detail: soulseekMatch.detail },
+                'Soulseek search did not find a downloadable match',
+              );
+              if (!runtimeSettings.downloadSources.fallbackEnabled) break;
+              continue;
+            }
             const matched = source === 'soundcloud' ? await resolveMatchedSoundCloud() : await resolveMatchedYouTube(source);
             if (matched?.candidate?.url && matched.score >= 40) {
               effectiveYoutubeUrl = matched.candidate.url;
@@ -2386,12 +2402,22 @@ export class TrackPipelineProcessor {
             }
           } catch (matchErr) {
             if (abortController.signal.aborted) throw new JobCancelledError(track.id);
+            lastSourceMatchError = matchErr;
             this.deps.logger.warn(
               { trackJobId, source, err: matchErr },
               'Download source candidate matching failed',
             );
             if (!runtimeSettings.downloadSources.fallbackEnabled) break;
           }
+        }
+        if (
+          !effectiveYoutubeUrl &&
+          !matchedSource &&
+          sourceOrder.length === 1 &&
+          sourceOrder[0] === 'soulseek' &&
+          lastSourceMatchError
+        ) {
+          throw lastSourceMatchError;
         }
         if (!effectiveYoutubeUrl && explicitSoundCloudUrl) {
           effectiveYoutubeUrl = explicitSoundCloudUrl;
