@@ -67,7 +67,8 @@ export interface ExplicitDownloadSource {
 /**
  * Resolve a persisted provider identity without ever treating one provider's
  * URL as another provider's input. Only the established YouTube executors are
- * and SoundCloud executors are runnable; Soulseek and Deemix fail closed until their adapters land.
+ * and SoundCloud accept direct URLs. Soulseek is query-based and is selected through provider order;
+ * Deemix remains fail-closed until its adapter lands.
  */
 export function resolveExplicitDownloadSource(
   track: Pick<DownloadTrackJobRecord, 'sourceUrl' | 'sourceProvider' | 'youtubeUrl'>,
@@ -92,8 +93,11 @@ export function resolveExplicitDownloadSource(
     throw new Error(validation.error ?? 'Persisted provider source URL is invalid');
   }
 
-  if (provider === 'soulseek' || provider === 'deemix') {
-    throw new Error(`${provider} downloads are not available yet: the provider-specific worker adapter is not implemented`);
+  if (provider === 'soulseek') {
+    throw new Error('Soulseek is a query-based provider and does not accept direct source URLs; enable it in provider order');
+  }
+  if (provider === 'deemix') {
+    throw new Error('Deemix downloads are not available yet: the provider-specific worker adapter is not implemented');
   }
 
   if ((provider === 'youtube' || provider === 'youtube_music') && track.youtubeUrl) {
