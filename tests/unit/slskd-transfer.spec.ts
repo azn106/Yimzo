@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm, utimes, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {
@@ -39,6 +39,25 @@ describe('Soulseek local file discovery',()=>{
       roots:[root],songTitle:'Song',soulseekFilename:'Album/Song.mp3',
       username:'peer',expectedSize:1100,
     })).resolves.toBeNull();
+  });
+
+  it('returns the first exact root/relative-path match rather than a newer lower-priority copy',async()=>{
+    const firstRoot=await tempRoot(),secondRoot=await tempRoot();
+    const first=path.join(firstRoot,'Album','Song.mp3');
+    const newer=path.join(secondRoot,'Song.mp3');
+    await mkdir(path.dirname(first),{recursive:true});
+    await writeFile(first,Buffer.alloc(1000));
+    await writeFile(newer,Buffer.alloc(1000));
+    const later=new Date(Date.now()+10_000);
+    await utimes(newer,later,later);
+    await expect(findSlskdDownloadedFile({
+      roots:[firstRoot,secondRoot],
+      songTitle:'Song',
+      soulseekFilename:'Album/Song.mp3',
+      username:'peer',
+      expectedSize:1000,
+      deepScan:false,
+    })).resolves.toBe(first);
   });
 
   it('rejects path traversal outside the explicitly configured root',async()=>{
