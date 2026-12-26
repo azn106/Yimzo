@@ -56,6 +56,14 @@ describe('searchSlskdCandidates', () => {
     expect(client.deleted).toEqual(['search-1']);
   });
 
+  it('reports a completed search with no files as no_results, not search_timeout', async () => {
+    const client = new FakeSlskdClient(() => []);
+    const result = await searchSlskdCandidates({
+      client, song, settings: { search_retries: 1 }, gate: new SlskdConcurrencyGate(),
+    });
+    expect(result).toMatchObject({ status: 'miss', reason: 'no_results' });
+  });
+
   it('uses a busy peer only after no free-slot peer has a viable candidate', async () => {
     const client = new FakeSlskdClient(() => [{
       username: 'busy-peer',
