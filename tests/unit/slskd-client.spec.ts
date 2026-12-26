@@ -10,6 +10,8 @@ describe('classifySlskdTransferState', () => {
     expect(classifySlskdTransferState('Queued, Remotely')).toBe('queued');
     expect(classifySlskdTransferState('InProgress, Remotely')).toBe('active');
     expect(classifySlskdTransferState('Completed, Succeeded')).toBe('succeeded');
+    expect(classifySlskdTransferState('Completed')).toBe('succeeded');
+    expect(classifySlskdTransferState('Completed, Errored')).toBe('failed');
     expect(classifySlskdTransferState('Completed, TimedOut')).toBe('failed');
     expect(classifySlskdTransferState('Completed, Rejected')).toBe('failed');
     expect(classifySlskdTransferState('')).toBe('unknown');
