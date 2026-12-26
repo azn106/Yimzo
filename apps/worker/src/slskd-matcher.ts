@@ -125,9 +125,10 @@ function plainWords(value: string): string[] {
 }
 
 function withoutPhrases(words: string[], phrases: string[]): string[] {
-  let text = \` \${words.join(' ')} \`;
+  let text = ' ' + words.join(' ') + ' ';
   for (const phrase of phrases) {
-    while (text.includes(\` \${phrase} \`)) text = text.replace(\` \${phrase} \`, ' ');
+    const needle = ' ' + phrase + ' ';
+    while (text.includes(needle)) text = text.replace(needle, ' ');
   }
   return text.trim().split(/\s+/).filter(Boolean);
 }
