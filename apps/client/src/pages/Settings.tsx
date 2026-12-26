@@ -488,6 +488,7 @@ export default function Settings() {
   const [settingsSearch, setSettingsSearch] = useState('');
   const [settingsSearchOpen, setSettingsSearchOpen] = useState(false);
   const [activeSuggestionIndex, setActiveSuggestionIndex] = useState(0);
+  const [pendingSearchTarget, setPendingSearchTarget] = useState<{ id: string; label: string } | null>(null);
   const settingsSections = [
     { id: 'general', label: 'General', description: 'YouTube session cookies upload renew playback preferences account theme language.' },
     { id: 'sources', label: 'Sources', description: 'Download processing bitrate audio separation instrumental vocal lyrics automatic fetch.' },
@@ -536,6 +537,56 @@ export default function Settings() {
   const filteredSettingsSections = normalizedSettingsQuery
     ? settingsSearchEntries.filter((item) => `${item.label} ${item.description} ${item.where}`.toLowerCase().includes(normalizedSettingsQuery))
     : settingsSections.map((item) => ({ ...item, kind: 'section', where: 'Settings section' }));
+
+  const selectSettingsSearchResult = (item: { id: string; label: string; kind: string }) => {
+    setSettingsSearchOpen(false);
+    document.getElementById('settings-search')?.blur();
+    setPendingSearchTarget(item.kind === 'section' ? null : { id: item.id, label: item.label });
+    setActiveSection(item.id);
+    if (item.kind === 'section') window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  useEffect(() => {
+    if (!pendingSearchTarget || pendingSearchTarget.id !== activeSection) return;
+    let cancelled = false;
+    let highlighted: HTMLElement | null = null;
+    const normalize = (value: string) => value.normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase().replace(/\\s+/g, ' ').trim();
+    const startedAt = Date.now();
+
+    const findAndHighlight = () => {
+      if (cancelled) return;
+      const root = document.querySelector<HTMLElement>(`main[data-settings-section="${pendingSearchTarget.id}"]`);
+      if (root) {
+        const wanted = normalize(pendingSearchTarget.label);
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        let node = walker.nextNode();
+        while (node) {
+          const element = node.parentElement;
+          if (element && normalize(node.textContent || '') === wanted && element.getClientRects().length) {
+            highlighted = (element.closest('[data-setting-row], section, article') as HTMLElement | null) || element;
+            break;
+          }
+          node = walker.nextNode();
+        }
+      }
+      if (highlighted) {
+        highlighted.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        highlighted.classList.add('outline', 'outline-2', 'outline-[#EC4899]', 'outline-offset-4');
+        window.setTimeout(() => highlighted?.classList.remove('outline', 'outline-2', 'outline-[#EC4899]', 'outline-offset-4'), 1800);
+        setPendingSearchTarget(null);
+      } else if (Date.now() - startedAt < 3000) {
+        window.setTimeout(findAndHighlight, 80);
+      } else {
+        setPendingSearchTarget(null);
+      }
+    };
+
+    const timer = window.setTimeout(findAndHighlight, 0);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [pendingSearchTarget, activeSection]);
 
   // Media Libraries State
   const [libraries, setLibraries] = useState<any[]>([]);
@@ -830,8 +881,7 @@ export default function Settings() {
                   setActiveSuggestionIndex((index) => (index - 1 + filteredSettingsSections.length) % filteredSettingsSections.length);
                 } else if (event.key === 'Enter' && filteredSettingsSections.length) {
                   event.preventDefault();
-                  setActiveSection(filteredSettingsSections[activeSuggestionIndex]?.id || filteredSettingsSections[0].id);
-                  setSettingsSearchOpen(false);
+                  selectSettingsSearchResult(filteredSettingsSections[activeSuggestionIndex] || filteredSettingsSections[0]);
                 }
               }}
               placeholder="Search settings…"
@@ -859,7 +909,7 @@ export default function Settings() {
                   role="option"
                   aria-selected={activeSuggestionIndex === index}
                   onMouseEnter={() => setActiveSuggestionIndex(index)}
-                  onClick={() => { setActiveSection(item.id); setSettingsSearchOpen(false); }}
+                  onClick={() => selectSettingsSearchResult(item)}
                   className={`flex w-full flex-col rounded-lg px-3 py-2 text-left transition ${activeSuggestionIndex === index ? 'bg-white/10' : 'hover:bg-white/5'}`}
                 >
                   <span className="flex min-w-0 items-center gap-2 text-sm font-semibold text-white">
@@ -910,7 +960,7 @@ export default function Settings() {
             );
           })}
         </nav>
-        <main className="flex min-w-0 flex-col gap-8">
+        <main data-settings-section={activeSection} className="flex min-w-0 flex-col gap-8">
           <div className="flex flex-col gap-1"><h2 className="text-xl font-bold text-white">{settingsSections.find((item) => item.id === activeSection)?.label}</h2><p className="text-sm text-zinc-400">{settingsSections.find((item) => item.id === activeSection)?.description}</p></div>
           {activeSection === 'general' && <><YouTubeCookiesCard /><YtDlpDiagnosticsCard /></>}
 
