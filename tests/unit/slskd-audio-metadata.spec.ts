@@ -17,10 +17,10 @@ describe('slskd ffprobe metadata parser',()=>{
 
   it('falls back to first-stream tags and supports multi-value artist tags',()=>{
     expect(parseSlskdAudioMetadataJson(JSON.stringify({
-      streams:[{
-        duration:'199.8',
-        tags:{title:'Song',artist:'Artist One; Artist Two'},
-      }],
+      streams:[
+        {codec_type:'video',duration:'0',tags:{title:'Cover Artwork'}},
+        {codec_type:'audio',duration:'199.8',tags:{title:'Song',artist:'Artist One; Artist Two'}},
+      ],
     }))).toEqual({
       title:'Song',
       artists:['Artist One','Artist Two'],
