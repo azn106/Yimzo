@@ -965,13 +965,13 @@ export class YtDlpTrackExecutor implements TrackDownloadExecutor {
     if (maxAttempts > 1) {
       if (!soundcloud && check && initialSourceArg !== check.canonicalUrl) {
         attemptConfigs.push({
-          url: check.canonicalUrl,
+          url: canonicalSourceUrl,
           useTvSamsungClient: true,
           includeRemoteEjs: true,
         });
       }
       if (!soundcloud && check) attemptConfigs.push({
-        url: check.canonicalUrl,
+        url: canonicalSourceUrl,
         useTvSamsungClient: false,
         includeRemoteEjs: true,
       });
