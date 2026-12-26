@@ -1,4 +1,4 @@
-import { access, readdir, realpath, stat } from 'node:fs/promises';
+import { readdir, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { SlskdTransferFile } from './slskd-client.js';
 
@@ -54,8 +54,9 @@ function extension(filename: string): string {
   return path.posix.extname(filename.replace(/\\/g,'/')).toLowerCase().replace(/^\./,'');
 }
 
-function normalizeToken(value: string): string {
-  return value.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' ').toLocaleLowerCase().trim();
+function normalizeToken(value: string,replaceUnderscores=false): string {
+  const source=replaceUnderscores?value.replace(/_/g,' '):value;
+  return source.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' ').toLocaleLowerCase().trim();
 }
 
 function diskComplete(size: number,expectedSize: number): boolean {
@@ -81,6 +82,17 @@ async function safeCandidate(root: string,segments: string[]): Promise<string|nu
   } catch {
     return null;
   }
+}
+
+async function safeDirectory(root: string,segments: string[]): Promise<string|null> {
+  const rootAbsolute=path.resolve(root);
+  const candidate=path.resolve(rootAbsolute,...segments);
+  if(candidate!==rootAbsolute&&!candidate.startsWith(rootAbsolute+path.sep))return null;
+  try{
+    const [realRoot,realCandidate]=await Promise.all([realpath(rootAbsolute),realpath(candidate)]);
+    if(realCandidate!==realRoot&&!realCandidate.startsWith(realRoot+path.sep))return null;
+    return (await stat(realCandidate)).isDirectory()?realCandidate:null;
+  }catch{return null;}
 }
 
 async function newestFile(paths: string[],minSize: number,skip?: (filePath:string)=>boolean): Promise<string|null> {
@@ -144,8 +156,8 @@ export async function findSlskdDownloadedFile(options: FindSlskdFileOptions): Pr
     const beside:string[]=[];
     for(const root of roots){
       for(const segments of relativeCandidates){
-        const exact=await safeCandidate(root,segments);
-        const folder=exact?path.dirname(exact):path.resolve(root,...segments.slice(0,-1));
+        const folder=await safeDirectory(root,segments.slice(0,-1));
+        if(!folder)continue;
         let entries;
         try{entries=await readdir(folder,{withFileTypes:true});}catch{continue;}
         for(const entry of entries)if(entry.isFile()&&rename.test(entry.name))beside.push(path.join(folder,entry.name));
@@ -181,7 +193,7 @@ export async function findSlskdDownloadedFile(options: FindSlskdFileOptions): Pr
   for(const root of roots){
     for(const candidate of await walkFiles(root)){
       if(!allowed.has(extension(candidate)))continue;
-      if(!normalizeToken(path.basename(candidate)).includes(title))continue;
+      if(!normalizeToken(path.basename(candidate),Boolean(options.skip)).includes(normalizeToken(options.songTitle,Boolean(options.skip))))continue;
       try{
         const info=await stat(candidate);
         if(info.size<minSize||(maxSize&&info.size>maxSize)||(options.skip&&options.skip(candidate)))continue;
@@ -241,13 +253,18 @@ function abortError(): Error {
   return Object.assign(new Error('Soulseek transfer wait was cancelled'),{name:'AbortError'});
 }
 
-function sleepCancellable(milliseconds: number,signal?: AbortSignal): Promise<void> {
-  if(signal?.aborted)return Promise.reject(abortError());
-  return new Promise((resolve,reject)=>{
-    const timer=setTimeout(()=>{signal?.removeEventListener('abort',abort);resolve();},milliseconds);
-    const abort=()=>{clearTimeout(timer);signal?.removeEventListener('abort',abort);reject(abortError());};
-    signal?.addEventListener('abort',abort,{once:true});
-  });
+async function sleepCancellable(milliseconds: number,signal?: AbortSignal): Promise<void> {
+  let remaining=Math.max(0,milliseconds);
+  while(remaining>0){
+    if(signal?.aborted)throw abortError();
+    const step=Math.min(1000,remaining);
+    await new Promise<void>((resolve,reject)=>{
+      const timer=setTimeout(()=>{signal?.removeEventListener('abort',abort);resolve();},step);
+      const abort=()=>{clearTimeout(timer);signal?.removeEventListener('abort',abort);reject(abortError());};
+      signal?.addEventListener('abort',abort,{once:true});
+    });
+    remaining-=step;
+  }
 }
 
 class PollSchedule {
