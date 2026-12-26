@@ -540,10 +540,10 @@ export default function Settings() {
 
   const selectSettingsSearchResult = (item: { id: string; label: string; kind: string }) => {
     setSettingsSearchOpen(false);
-    setSettingsSearch('');
-    setActiveSuggestionIndex(0);
+    document.getElementById('settings-search')?.blur();
     setPendingSearchTarget(item.kind === 'section' ? null : { id: item.id, label: item.label });
     setActiveSection(item.id);
+    if (item.kind === 'section') window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   useEffect(() => {
@@ -585,7 +585,6 @@ export default function Settings() {
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
-      highlighted?.classList.remove('outline', 'outline-2', 'outline-[#EC4899]', 'outline-offset-4');
     };
   }, [pendingSearchTarget, activeSection]);
 
