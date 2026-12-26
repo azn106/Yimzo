@@ -87,7 +87,7 @@ describe('SlskdClient', () => {
     await expect(client.testConnection()).resolves.toEqual({ reachable: false, loggedIn: null, connected: null, message: 'Unable to reach slskd or authenticate with its API key' });
   });
 
-  it('starts searches with Downtify's exact query filters and requires a server search ID', async () => {
+  it("starts searches with Downtify's exact query filters and requires a server search ID", async () => {
     const fetchMock = vi.fn().mockResolvedValue(response({ id: 'server-search-id' }));
     const client = new SlskdClient({ baseUrl: 'http://slskd:5030', apiKey: 'key' }, fetchMock);
     const searchId = await client.startSearch(' Artist - Song ');
