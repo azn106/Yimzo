@@ -20,8 +20,6 @@ export interface SlskdSearchStatus {
 }
 
 export interface SlskdSearchFile {
-  username?: string;
-  userName?: string;
   filename?: string;
   fileName?: string;
   path?: string;
@@ -31,7 +29,17 @@ export interface SlskdSearchFile {
   bitrate?: number;
   isVariableBitRate?: boolean;
   length?: number;
+  isLocked?: boolean;
   [key: string]: unknown;
+}
+
+export interface SlskdSearchResponseGroup {
+  username?: string;
+  userName?: string;
+  fileCount?: number;
+  hasFreeUploadSlot?: boolean;
+  files?: SlskdSearchFile[];
+  lockedFiles?: SlskdSearchFile[];
 }
 
 export interface SlskdTransferFile {
@@ -184,7 +192,7 @@ export class SlskdClient {
     return this.request('GET', `/api/v0/searches/${encodeURIComponent(searchId)}?includeResponses=true`, { signal });
   }
 
-  async getSearchResponses(searchId: string, signal?: AbortSignal): Promise<SlskdSearchFile[]> {
+  async getSearchResponses(searchId: string, signal?: AbortSignal): Promise<SlskdSearchResponseGroup[]> {
     const status = await this.getSearchStatus(searchId, signal);
     if (Array.isArray(status.responses)) return status.responses;
     const result = await this.request<unknown>(
@@ -193,7 +201,7 @@ export class SlskdClient {
       { signal },
     );
     return Array.isArray(result)
-      ? result.filter((row): row is SlskdSearchFile => Boolean(row && typeof row === 'object'))
+      ? result.filter((row): row is SlskdSearchResponseGroup => Boolean(row && typeof row === 'object'))
       : [];
   }
 
@@ -206,8 +214,8 @@ export class SlskdClient {
    * should migrate to POST /transfers/downloads/batches when its response
    * contract is implemented and covered by compatibility tests.
    */
-  async enqueueDownload(file: SlskdSearchFile, signal?: AbortSignal): Promise<void> {
-    const username = String(file.username ?? file.userName ?? '').trim();
+  async enqueueDownload(usernameValue: string, file: SlskdSearchFile, signal?: AbortSignal): Promise<void> {
+    const username = usernameValue.trim();
     const filename = String(file.filename ?? file.fileName ?? file.path ?? file.fullPath ?? '').trim();
     if (!username || !filename) {
       throw new SlskdClientError('Soulseek result is missing its peer or filename');
