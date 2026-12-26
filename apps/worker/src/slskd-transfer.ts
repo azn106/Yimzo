@@ -243,7 +243,11 @@ export function isSlskdTransferUnfinished(transfer: SlskdTransferFile): boolean 
   const parseInteger=(value:unknown):number|null=>{
     if(value===undefined||value===null||value==='')return 0;
     if(typeof value==='number')return Number.isInteger(value)?value:null;
-    if(typeof value==='string'&&/^-?\\d+$/.test(value.trim()))return Number(value);
+    if(typeof value==='string'){
+      const text=value.trim(),digits=text.startsWith('-')?text.slice(1):text;
+      if(digits.length&&[...digits].every((char)=>char>='0'&&char<='9'))return Number(text);
+      return null;
+    }
     return null;
   };
   const size=parseInteger(transfer.size),transferred=parseInteger(transfer.bytesTransferred);
