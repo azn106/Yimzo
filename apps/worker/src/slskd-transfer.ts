@@ -109,6 +109,16 @@ async function newestFile(paths: string[],minSize: number,skip?: (filePath:strin
   return best;
 }
 
+async function firstFile(paths: string[],minSize: number,skip?: (filePath:string)=>boolean): Promise<string|null> {
+  for(const candidate of paths){
+    try{
+      const info=await stat(candidate);
+      if(info.isFile()&&info.size>=minSize&&!(skip&&skip(candidate)))return candidate;
+    }catch{/* a disappearing or unreadable peer file is not a candidate */}
+  }
+  return null;
+}
+
 async function walkFiles(root: string): Promise<string[]> {
   const found:string[]=[];
   const pending=[root];
