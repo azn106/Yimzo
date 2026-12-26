@@ -152,7 +152,7 @@ describe('Soulseek transfer state and polling',()=>{
       findTransfer:async()=>({id:'t1',state:'Errored',size:1000,bytesTransferred:200} as SlskdTransferFile),
     };
     await expect(waitForSlskdFile({
-      client:failedClient,roots:[root],songTitle:'Song',soulseekFilename:'Song.mp3',
+      client:failedClient,roots:[root],songTitle:'Missing Song',soulseekFilename:'Missing.mp3',
       expectedSize:1000,settings:{poll_max_attempts:1},
     })).resolves.toBeNull();
   });
