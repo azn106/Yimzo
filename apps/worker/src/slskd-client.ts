@@ -395,23 +395,28 @@ function foldSoulseekAccents(value: string): string {
   return value.normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
 }
 
+function soulseekCasefold(value: string): string {
+  return value.toLocaleLowerCase().replace(/ß/g, 'ss').replace(/ς/g, 'σ');
+}
+
 function soulseekWords(value: string, joinApostrophes = false): string {
   let folded = value.normalize('NFKC');
   // Censored words do not match shared paths reliably; omit the token.
-  folded = folded.replace(/\S*[^\W\d_]\*+\S*/gu, ' ');
-  folded = folded.replace(/['’’`]/g, joinApostrophes ? '' : ' ');
-  return folded.replace(/[\W_]+/gu, ' ').trim();
+  folded = folded.replace(/\\S*[\\p{L}]\\*+\\S*/gu, ' ');
+  folded = folded.replace(/['’`]/g, joinApostrophes ? '' : ' ');
+  return folded.replace(/[^\\p{L}\\p{N}]+/gu, ' ').trim();
 }
 
-const SOULSEEK_CREDIT_PART = /\s*[\(\[]\s*(?:feat\.?|ft\.?|featuring|with|from)\s[^\)\]]*[\)\]]/i;
-const SOULSEEK_CREDIT_TAIL = /\s+(?:feat\.?|ft\.?|featuring)\s.*$/i;
+const SOULSEEK_MIX_SUFFIX = /\\s*[-–—]\\s*(?:radio\\s+(?:mix|edit)|extended\\s+mix|club\\s+mix|original\\s+mix|clean\\s+version|explicit\\s+version|remix)\\s*$/i;
+const SOULSEEK_CREDIT_PART = /\\s*[\\(\\[]\\s*(?:feat\\.?|ft\\.?|featuring|with|from)\\s[^\\)\\]]*[\\)\\]]/gi;
+const SOULSEEK_CREDIT_TAIL = /\\s+(?:feat\\.?|ft\\.?|featuring)\\s.*$/i;
 const SOULSEEK_FILLER_WORDS = new Set([
   'a', 'an', 'and', 'at', 'by', 'for', 'from', 'in', 'is', 'it', 'me',
   'my', 'of', 'on', 'or', 'the', 'to', 'with', 'you', 'your',
 ]);
 
 function soulseekPrimaryTitle(value: string): string {
-  const text = value.trim();
+  const text = value.trim().replace(SOULSEEK_MIX_SUFFIX, '').trim();
   if (text.includes(' - ')) {
     const head = text.split(' - ', 1)[0].trim();
     if (head) return head;
@@ -421,9 +426,21 @@ function soulseekPrimaryTitle(value: string): string {
 
 function soulseekCoreTitle(value: string): string {
   const primary = soulseekPrimaryTitle(value);
-  return SOULSEEK_CREDIT_TAIL.test(primary) || SOULSEEK_CREDIT_PART.test(primary)
-    ? (primary.replace(SOULSEEK_CREDIT_PART, '').replace(SOULSEEK_CREDIT_TAIL, '').trim() || primary)
-    : primary;
+  const core = primary.replace(SOULSEEK_CREDIT_PART, '').replace(SOULSEEK_CREDIT_TAIL, '').trim();
+  return core || primary;
+}
+
+function soulseekPlainName(value: string): string {
+  return foldSoulseekAccents(value)
+    .replace(/-/g, ' ')
+    .split(/\\s+/)
+    .map((raw) => raw
+      .replace(/(?<=[\\p{L}])!(?=[\\p{L}])/gu, 'i')
+      .replace(/(?<=[\\p{L}])@(?=[\\p{L}])/gu, 'a')
+      .replace(/\\$(?=[\\p{L}])|(?<=[\\p{L}])\\$/gu, 's')
+      .replace(/[^\\p{L}\\p{N}_]+/gu, ''))
+    .filter(Boolean)
+    .join(' ');
 }
 
 function soulseekBareTitle(value: string): string {
@@ -454,7 +471,7 @@ export function buildSlskdSearchQueries(song: SlskdSongSearchMetadata): string[]
   const seen = new Set<string>();
   const add = (value: string, joinApostrophes = false) => {
     const query = soulseekWords(value, joinApostrophes);
-    const key = query.toLocaleLowerCase();
+    const key = soulseekCasefold(query);
     if (query && !seen.has(key)) {
       seen.add(key);
       queries.push(query);
@@ -490,16 +507,16 @@ export function buildSlskdRelaxedSearchQueries(
   const words = first.split(/\s+/).filter(Boolean);
   if (words.length < 3) return [];
   const order = words.map((word, index) => ({ word, index })).sort((a, b) => {
-    const aFiller = SOULSEEK_FILLER_WORDS.has(a.word.toLocaleLowerCase());
-    const bFiller = SOULSEEK_FILLER_WORDS.has(b.word.toLocaleLowerCase());
+    const aFiller = SOULSEEK_FILLER_WORDS.has(soulseekCasefold(a.word));
+    const bFiller = SOULSEEK_FILLER_WORDS.has(soulseekCasefold(b.word));
     return Number(bFiller) - Number(aFiller) || a.word.length - b.word.length;
   });
-  const seen = new Set(triedQueries.map((query) => query.toLocaleLowerCase()));
+  const seen = new Set(triedQueries.map(soulseekCasefold));
   const output: string[] = [];
   const add = (dropped: Set<number>, limit: number) => {
     const query = words.filter((_word, index) => !dropped.has(index)).join(' ');
-    if (output.length < limit && words.length - dropped.size >= 2 && !seen.has(query.toLocaleLowerCase())) {
-      seen.add(query.toLocaleLowerCase());
+    if (output.length < limit && words.length - dropped.size >= 2 && !seen.has(soulseekCasefold(query))) {
+      seen.add(soulseekCasefold(query));
       output.push(query);
     }
   };
