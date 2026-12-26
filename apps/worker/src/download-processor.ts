@@ -305,8 +305,75 @@ export interface SoundCloudCandidate {
   duration: number;
 }
 
+export interface SoundCloudTrackMetadata {
+  title: string;
+  artist: string;
+  album: string;
+  duration: number;
+  year?: number;
+  releaseDate?: string;
+  genre?: string;
+  artworkUrl?: string;
+  url: string;
+}
+
+export function parseSoundCloudTrackMetadata(
+  info: Record<string, unknown>,
+  fallbackUrl: string,
+): SoundCloudTrackMetadata | null {
+  const title = typeof info.title === 'string' ? info.title.trim() : '';
+  if (!title) return null;
+
+  const artists = Array.isArray(info.artists) ? info.artists : [];
+  const artist = [
+    ...artists,
+    info.artist,
+    info.uploader,
+    info.creator,
+  ].find((value) => typeof value === 'string' && value.trim()) as string | undefined;
+
+  const thumbnails = Array.isArray(info.thumbnails)
+    ? info.thumbnails.filter((value): value is Record<string, unknown> =>
+        Boolean(value) && typeof value === 'object' && !Array.isArray(value),
+      )
+    : [];
+  const preferredThumbnail = thumbnails.find((thumbnail) => thumbnail.id === 't500x500');
+  const lastThumbnail = thumbnails[thumbnails.length - 1];
+  const artworkUrl = [
+    preferredThumbnail?.url,
+    info.thumbnail,
+    lastThumbnail?.url,
+  ].find((value): value is string => typeof value === 'string' && /^https:\/\//i.test(value));
+
+  const timestamp = [info.release_timestamp, info.timestamp]
+    .map((value) => Number(value))
+    .find((value) => Number.isFinite(value) && value > 0);
+  const releaseDate = timestamp ? new Date(timestamp * 1000).toISOString().slice(0, 10) : undefined;
+  const durationValue = Number(info.duration);
+  const duration = Number.isFinite(durationValue) && durationValue > 0 ? Math.round(durationValue) : 0;
+  const genres = Array.isArray(info.genres) ? info.genres : [];
+  const genre = genres.find((value): value is string => typeof value === 'string' && value.trim())?.trim();
+  const pageUrl = typeof info.webpage_url === 'string' ? info.webpage_url : fallbackUrl;
+  const validatedUrl = validateDownloadSourceUrl('soundcloud', pageUrl);
+  const fallbackValidation = validateDownloadSourceUrl('soundcloud', fallbackUrl);
+  const url = validatedUrl.canonicalUrl ?? fallbackValidation.canonicalUrl;
+  if (!url) return null;
+
+  return {
+    title,
+    artist: artist?.trim() ?? '',
+    album: typeof info.album === 'string' && info.album.trim() ? info.album.trim() : title,
+    duration,
+    ...(releaseDate ? { year: Number(releaseDate.slice(0, 4)), releaseDate } : {}),
+    ...(genre ? { genre } : {}),
+    ...(artworkUrl ? { artworkUrl } : {}),
+    url,
+  };
+}
+
 export interface TrackDownloadExecutor {
   searchSoundCloudCandidates?(query: string, signal?: AbortSignal, timeoutMs?: number): Promise<SoundCloudCandidate[]>;
+  resolveSoundCloudTrackMetadata?(url: string, signal?: AbortSignal, timeoutMs?: number): Promise<SoundCloudTrackMetadata | null>;
   searchCandidates?(
     query: string,
     source: 'youtube_music' | 'youtube',
@@ -915,6 +982,32 @@ export class YtDlpTrackExecutor implements TrackDownloadExecutor {
       candidates.push({ url: validation.canonicalUrl, title, artist: artist?.trim() ?? '', duration });
     }
     return candidates;
+  }
+
+  async resolveSoundCloudTrackMetadata(
+    url: string,
+    signal?: AbortSignal,
+    timeoutMs = 30_000,
+  ): Promise<SoundCloudTrackMetadata | null> {
+    const validation = validateDownloadSourceUrl('soundcloud', url);
+    if (!validation.valid || !validation.canonicalUrl) return null;
+    const bin = resolveYtDlpBinPath(this.ytdlpBinPath);
+    const { stdout } = await execProcessGroupCommand(
+      bin,
+      [
+        ...this.executablePrefixArgs,
+        '--dump-single-json',
+        '--skip-download',
+        '--no-warnings',
+        '--no-progress',
+        '--no-playlist',
+        validation.canonicalUrl,
+      ],
+      { timeoutMs, signal, sigtermGraceMs: this.sigtermGraceMs },
+    );
+    const raw = stdout.trim();
+    if (!raw) return null;
+    return parseSoundCloudTrackMetadata(JSON.parse(raw) as Record<string, unknown>, validation.canonicalUrl);
   }
 
   async downloadAudio(params: {
@@ -2308,16 +2401,44 @@ export class TrackPipelineProcessor {
       const existingAlbum = existingSong?.albumId
         ? await this.deps.catalogRepo.getAlbumById(existingSong.albumId)
         : null;
+      let soundCloudMetadata: SoundCloudTrackMetadata | null = null;
+      if (matchedSource === 'soundcloud' && effectiveYoutubeUrl && this.deps.executor.resolveSoundCloudTrackMetadata) {
+        try {
+          const soundCloudConfig = runtimeSettings.downloadSources.providers.find((provider) => provider.id === 'soundcloud');
+          soundCloudMetadata = await this.deps.executor.resolveSoundCloudTrackMetadata(
+            effectiveYoutubeUrl,
+            abortController.signal,
+            soundCloudConfig?.timeoutMs,
+          );
+        } catch (metadataError) {
+          if (abortController.signal.aborted) throw new JobCancelledError(track.id);
+          this.deps.logger.warn(
+            { trackJobId, err: metadataError },
+            'SoundCloud metadata lookup failed; continuing with supplied track metadata',
+          );
+        }
+      }
+      const resolvedTrackTitle = track.title?.trim() || soundCloudMetadata?.title || track.title;
+      const resolvedTrackArtist = track.artist?.trim() || soundCloudMetadata?.artist || track.artist;
+      const resolvedTrackAlbum = track.album?.trim() || soundCloudMetadata?.album || track.album;
+      const resolvedArtists = track.metadata?.artists?.length
+        ? track.metadata.artists
+        : soundCloudMetadata?.artist
+          ? [soundCloudMetadata.artist]
+          : track.metadata?.artists;
+      const resolvedReleaseYear = track.metadata?.releaseYear ?? soundCloudMetadata?.year;
+      const resolvedReleaseDate = track.metadata?.releaseDate ?? soundCloudMetadata?.releaseDate;
+      const resolvedGenre = track.metadata?.genre ?? soundCloudMetadata?.genre;
       const artworkData = await this.resolveTrackArtwork({
         audioPath: downloadedAudioPath,
-        artworkUrl: track.artworkUrl,
+        artworkUrl: soundCloudMetadata?.artworkUrl ?? track.artworkUrl,
         spotifyUrl: track.spotifyUrl,
         spotifyId: track.metadata?.spotifyId,
         youtubeUrl: effectiveYoutubeUrl,
-        title: track.title,
-        artist: track.artist,
-        artists: track.metadata?.artists,
-        album: track.album,
+        title: resolvedTrackTitle,
+        artist: resolvedTrackArtist,
+        artists: resolvedArtists,
+        album: resolvedTrackAlbum,
         existingArtworkPaths: [existingSong?.artworkPath, existingAlbum?.artworkPath],
         signal: abortController.signal,
       });
@@ -2330,26 +2451,26 @@ export class TrackPipelineProcessor {
         );
       }
 
-      const artistsList = normalizeArtistList(track.artist, track.metadata?.artists);
-      const displayArtists = formatArtistsForTag(track.artist, artistsList);
+      const artistsList = normalizeArtistList(resolvedTrackArtist, resolvedArtists);
+      const displayArtists = formatArtistsForTag(resolvedTrackArtist, artistsList);
       const trackYear =
-        track.metadata?.releaseYear ??
-        (track.metadata?.releaseDate
-          ? Number.parseInt(track.metadata.releaseDate.slice(0, 4), 10) || undefined
+        resolvedReleaseYear ??
+        (resolvedReleaseDate
+          ? Number.parseInt(resolvedReleaseDate.slice(0, 4), 10) || undefined
           : undefined);
 
       const baseTagPayload: Omit<Mp3TagPayload, 'variant' | 'lyricsText'> = {
-        title: track.title,
+        title: resolvedTrackTitle,
         artist: displayArtists,
         artists: artistsList,
-        album: track.album ?? undefined,
+        album: resolvedTrackAlbum ?? undefined,
         albumArtist: track.metadata?.albumArtist ?? artistsList[0],
         trackNumber: track.metadata?.trackNumber ?? undefined,
         totalTracks: track.metadata?.totalTracks ?? undefined,
         discNumber: track.metadata?.discNumber ?? undefined,
         year: trackYear,
-        releaseDate: track.metadata?.releaseDate ?? undefined,
-        genre: track.metadata?.genre ?? undefined,
+        releaseDate: resolvedReleaseDate ?? undefined,
+        genre: resolvedGenre ?? undefined,
         isrc: track.metadata?.isrc ?? undefined,
         spotifyId: track.metadata?.spotifyId ?? undefined,
         provenance: track.metadata?.provenance ?? undefined,
@@ -2382,10 +2503,10 @@ export class TrackPipelineProcessor {
       }
 
       const song = await this.deps.catalogService.importAudioFile(libraryId, finalOriginalPath, {
-        title: track.title,
+        title: resolvedTrackTitle,
         artist: displayArtists,
         artists: artistsList,
-        album: track.album ?? undefined,
+        album: resolvedTrackAlbum ?? undefined,
         albumArtist: baseTagPayload.albumArtist,
         duration: track.duration,
         trackNumber: baseTagPayload.trackNumber,
