@@ -64,6 +64,13 @@ export interface SlskdDownloadBatchTransfer {
   state?: string;
   size?: number;
   bytesTransferred?: number;
+  averageSpeed?: number;
+  stateDescription?: string | null;
+  exception?: string | null;
+  requestedAt?: string;
+  enqueuedAt?: string | null;
+  startedAt?: string | null;
+  endedAt?: string | null;
 }
 
 export interface SlskdDownloadBatch {
@@ -274,6 +281,17 @@ export class SlskdClient {
           files: [{ filename, size }],
         },
       },
+    );
+  }
+
+  /** Fetch one batch and its associated transfer records for progress tracking. */
+  getDownloadBatch(batchId: string, signal?: AbortSignal): Promise<SlskdDownloadBatch> {
+    const id = batchId.trim();
+    if (!id) throw new SlskdClientError('Soulseek batch ID is required');
+    return this.request<SlskdDownloadBatch>(
+      'GET',
+      `/api/v0/transfers/downloads/batches/${encodeURIComponent(id)}`,
+      { signal },
     );
   }
 
