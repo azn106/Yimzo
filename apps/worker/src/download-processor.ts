@@ -1335,22 +1335,17 @@ async function readSlskdAudioMetadata(
   filePath: string,
   signal?: AbortSignal,
 ): Promise<SlskdAudioMetadata> {
-  try {
-    const { stdout } = await execProcessGroupCommand(
-      'ffprobe',
-      [
-        '-v', 'error',
-        '-show_entries', 'format=duration:format_tags=title,artist,album_artist,albumartist:stream=codec_type,duration:stream_tags=title,artist,album_artist,albumartist',
-        '-of', 'json',
-        filePath,
-      ],
-      { timeoutMs: 30_000, signal },
-    );
-    return parseSlskdAudioMetadataJson(stdout);
-  } catch {
-    // Downtify treats unreadable embedded tags as absent; audio validity is checked separately.
-    return {};
-  }
+  const { stdout } = await execProcessGroupCommand(
+    'ffprobe',
+    [
+      '-v', 'error',
+      '-show_entries', 'format=duration:format_tags=title,artist,album_artist,albumartist:stream=codec_type,duration:stream_tags=title,artist,album_artist,albumartist',
+      '-of', 'json',
+      filePath,
+    ],
+    { timeoutMs: 30_000, signal },
+  );
+  return parseSlskdAudioMetadataJson(stdout);
 }
 
 async function stageSlskdAudioAsMp3(params: {
