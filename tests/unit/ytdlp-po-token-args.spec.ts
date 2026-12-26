@@ -80,6 +80,7 @@ describe('provider-aware yt-dlp download arguments', () => {
     expect(args).toContain('https://soundcloud.com/artist/track');
     expect(args).toContain('bestaudio[format_id!*=preview]/best[format_id!*=preview]');
     expect(args).not.toContain('youtube:player_client=tv_samsung');
+    expect(args).not.toContain('youtubepot-bgutilhttp:');
     expect(args).not.toContain('--remote-components');
   });
 });
