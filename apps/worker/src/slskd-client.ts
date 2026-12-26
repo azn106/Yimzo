@@ -142,11 +142,11 @@ export class SlskdClient {
         '/api/v0/application',
         { signal },
       );
-      const connected = typeof application.server?.isConnected === 'boolean'
-        ? application.server.isConnected
-        : null;
+      const reportedState = application.server?.isLoggedIn ?? application.server?.isConnected;
+      const connected = typeof reportedState === 'boolean' ? reportedState : null;
       return {
         reachable: true,
+        loggedIn: connected,
         connected,
         message: connected === true
           ? 'slskd is reachable and connected to Soulseek'
@@ -176,7 +176,7 @@ export class SlskdClient {
         minimumResponseFileCount: 1,
       },
     });
-    return id;
+    return String(result.id ?? result.searchId ?? id);
   }
 
   getSearchStatus(searchId: string, signal?: AbortSignal): Promise<SlskdSearchStatus> {
