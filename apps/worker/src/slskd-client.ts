@@ -426,7 +426,7 @@ export interface SlskdSongSearchMetadata {
 }
 
 function foldSoulseekAccents(value: string): string {
-  return value.normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
+  return value.normalize('NFKD').replace(/\p{M}/gu, '');
 }
 
 function soulseekCasefold(value: string): string {
