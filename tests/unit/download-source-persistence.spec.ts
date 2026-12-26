@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createYimstaContext, type YimstaContext } from '../../apps/api/src/runtime/yimsta-context.js';
-import { DEFAULT_DOWNLOAD_SOURCES_SETTINGS } from '@yimsta/contracts';
+import { DEFAULT_DOWNLOAD_SOURCES_SETTINGS, DEFAULT_SOULSEEK_DOWNLOAD_SETTINGS } from '@yimsta/contracts';
 
 describe('download source settings persistence', () => {
   let context: YimstaContext | undefined;
@@ -37,6 +37,7 @@ describe('download source settings persistence', () => {
     });
     const preferences = {
       fallbackEnabled: false,
+      soulseek: DEFAULT_SOULSEEK_DOWNLOAD_SETTINGS,
       providers: [
         { id: 'youtube', enabled: true, timeoutMs: 45_000, maxAttempts: 3 },
         { id: 'youtube_music', enabled: false, timeoutMs: 30_000, maxAttempts: 2 },
