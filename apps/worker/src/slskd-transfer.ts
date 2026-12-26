@@ -58,10 +58,10 @@ function relativeRemoteFilename(filename: string, remoteRoots: string[] = []): s
   return matchingRoot ? normalized.slice(matchingRoot.length).replace(/^\/+/, '') : normalized;
 }
 
-function parsePath(filename: string): { basename: string; parent: string } {
+function parsePath(filename: string): { basename: string; parentSegments: string[] } {
   const normalized=filename.replace(/\\/g,'/');
   const parts=normalized.split('/').filter(Boolean);
-  return { basename: parts.at(-1)??'', parent: parts.length>1?parts.at(-2)??'':'' };
+  return { basename: parts.at(-1)??'', parentSegments: parts.slice(0,-1) };
 }
 
 function extension(filename: string): string {
@@ -154,15 +154,15 @@ async function walkFiles(root: string): Promise<string[]> {
  */
 export async function findSlskdDownloadedFile(options: FindSlskdFileOptions): Promise<string|null> {
   const relativeFilename=relativeRemoteFilename(options.soulseekFilename,options.remoteRoots);
-  const { basename, parent }=parsePath(relativeFilename);
+  const { basename, parentSegments }=parsePath(relativeFilename);
   if(!basename)return null;
   const username=String(options.username??'').trim();
   const minSize=options.expectedSize?Math.max(1,Math.floor(options.expectedSize*0.95)):1;
   const roots=[...new Set(options.roots.map((root)=>path.resolve(root)))];
   const relativeCandidates:string[][]=[[basename]];
-  if(parent)relativeCandidates.push([parent,basename]);
+  if(parentSegments.length)relativeCandidates.push([...parentSegments,basename]);
   if(username)relativeCandidates.push([username,basename]);
-  if(username&&parent)relativeCandidates.push([username,parent,basename]);
+  if(username&&parentSegments.length)relativeCandidates.push([username,...parentSegments,basename]);
 
   for(const root of roots){
     for(const segments of relativeCandidates){
