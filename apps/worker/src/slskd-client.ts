@@ -16,7 +16,7 @@ export interface SlskdSearchStatus {
   isComplete?: boolean;
   fileCount?: number;
   lockedFileCount?: number;
-  responses?: SlskdSearchFile[];
+  responses?: SlskdSearchResponseGroup[];
 }
 
 export interface SlskdSearchFile {
