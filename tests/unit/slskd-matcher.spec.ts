@@ -17,6 +17,7 @@ describe('rankSlskdCandidates', () => {
         { filename: 'The Weeknd/After Hours/The Weeknd - Blinding Lights.flac', length: 200, bitRate: 1000 },
         { filename: 'The Weeknd/After Hours/Blinding Lights (Live).mp3', length: 200, bitRate: 320 },
         { filename: 'The Weeknd/After Hours/Blinding Lights.pdf', length: 200 },
+        { filename: 'The Weeknd/After Hours/Blinding Lights', length: 200 },
         { filename: 'The Weeknd/After Hours/Save Your Tears.mp3', length: 200 },
         { filename: 'The Weeknd/After Hours/Blinding Lights.mp3', length: 900 },
         { filename: 'The Weeknd/After Hours/Blinding Lights locked.flac', isLocked: true, length: 200 },
