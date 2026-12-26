@@ -96,7 +96,7 @@ describe('Downtify-style SoundCloud candidate matching', () => {
       title: 'Closing Time',
       artist: 'Semisonic',
       duration: 270,
-    })).toBeGreaterThanOrEqual(72);
+    })).toBeGreaterThanOrEqual(0.72);
   });
 
   it('rejects artist mismatches', () => {
