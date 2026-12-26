@@ -18,7 +18,7 @@ export interface SlskdTransferWaitSettings {
 }
 
 export interface SlskdTransferProgress {
-  (percent: number, message: string): void;
+  (percent: number, message: string, source?: string): void;
 }
 
 export interface FindSlskdFileOptions {
