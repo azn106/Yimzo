@@ -85,11 +85,12 @@ function titleInBasename(filename: string,title: string): boolean {
   const base=basename(filename),baseAlnum=alnum(base);
   if(title===baseAlnum)return true;
   const folded=foldAccents(normalizeSearchText(base)).toLocaleLowerCase();
-  const tokens=folded.split(/[\W_]+/u).map(alnum).filter(Boolean);
+  const tokens=folded.split(/[^\p{L}\p{N}_]+/u).map(alnum).filter(Boolean);
   if(tokens.includes(title))return true;
   if(title.length>=6&&baseAlnum.includes(title))return true;
   const joined=tokens.join(''),starts=new Set<number>(),ends=new Set<number>();
-  let pos=0;for(const token of tokens){starts.add(pos);pos+=token.length;ends.add(pos);}
+  let pos=0;
+  for(const token of tokens){starts.add(pos);pos+=token.length;ends.add(pos);}
   let at=joined.indexOf(title);
   while(at>=0){if(starts.has(at)&&ends.has(at+title.length))return true;at=joined.indexOf(title,at+1);}
   return false;
@@ -144,7 +145,7 @@ function hasMissingVersionWord(song: SlskdSongMetadata,filename: string): boolea
   const words=(value:string)=>VERSION_WORDS.filter((word)=>new RegExp(`\\b${word}\\b`,'i').test(foldAccents(value).toLocaleLowerCase()));
   const title=words(song.name),album=words(song.album_name??'');
   const wanted=[...title.filter((word)=>!album.includes(word)),...album.filter((word)=>title.includes(word))];
-  const path=` ${foldAccents(filename).toLocaleLowerCase().split(/[\W_]+/u).join(' ')} `;
+  const path=` ${foldAccents(filename).toLocaleLowerCase().split(/[^\\p{L}\\p{N}_]+/u).join(' ')} `;
   return wanted.some((word)=>!path.includes(` ${word} `));
 }
 function hasUnwantedVariant(song: SlskdSongMetadata,filename: string,allowMix: boolean): boolean {
@@ -154,41 +155,10 @@ function hasUnwantedVariant(song: SlskdSongMetadata,filename: string,allowMix: b
   return haystacks.some((text)=>remoteTextUnacceptable(song,text,allowMix));
 }
 
-function durationSeconds(song: SlskdSongMetadata): number {')).join('\\w{0,4}');
-  return new RegExp(escaped,'u').test(base);
-}
-function downtifyOtherVersionWord(song: SlskdSongMetadata, filename: string, allowMix: boolean): boolean {
-  const parts=filename.replace(/\\/g,'/').split('/');
-  const leaf=(parts.at(-1) ?? '').replace(/\.[^.]+$/,'');
-  const folder=parts.length>1 ? parts.at(-2) ?? '' : '';
-  const own=new Set([...downtifyPlainWords(song.name),...downtifyPlainWords(song.album_name ?? ''),...song.artists.flatMap(downtifyPlainWords)]);
-  const same=[...DOWNTIFY_SAME_PHRASES,...(allowMix?DOWNTIFY_MIX_MARKERS:[])];
-  const words=[...downtifyRemovePhrases(downtifyPlainWords(folder),same).filter((w)=>w!=='version'),...downtifyRemovePhrases(downtifyPlainWords(leaf),same)];
-  return words.some((word)=>OTHER_VERSION_WORDS.has(word)&&!own.has(word));
-}
-function downtifyRemoteTextUnacceptable(song: SlskdSongMetadata, text: string, allowMix: boolean): boolean {
-  const spam= ['audiobook','audio book','audiolibro','unabridged','abridged','narrated by','read by','full book','ebook','e-book','chapter 1','chapter 2','chapitre','podcast','spoken word','complete book',' hour ',' hours ',' hrs ',' part 1 of',' part 2 of','1 hour','2 hour'];
-  const variants=['karaoke','instrumental','acapella','a cappella','cover ','cover)','tribute','guitar lesson','sped up','slowed','reverb','nightcore','8d audio','bass boosted',' remix','(remix','remix)','extended',' clean','clean version',' live','- live','(live','live)','live version','live at','live from'];
-  const lower=text.toLocaleLowerCase(), songText=song.name.toLocaleLowerCase();
-  if (spam.some((word)=>lower.includes(word)&&!songText.includes(word))) return true;
-  const songBlob=`${song.name} ${song.artists.join(' ')}`.toLocaleLowerCase();
-  const skipExtended=allowMix&&DOWNTIFY_MIX_MARKERS.some((marker)=>lower.includes(marker)&&!songText.includes(marker));
-  const spaced=(value:string)=>` ${value.split(/[^\p{L}\p{N}]+/u).filter(Boolean).join(' ')} `;
-  return variants.some((word)=>!(skipExtended&&word==='extended')&&lower.includes(word)&&!songBlob.includes(word)&&!spaced(songBlob).includes(spaced(word)));
-}
-function downtifyHasMissingVersionWord(song: SlskdSongMetadata, filename: string): boolean {
-  const get=(value:string)=>DOWNTIFY_VERSION_WORDS.filter((word)=>new RegExp(`\\b${word}\\b`,'i').test(foldAccents(value).toLocaleLowerCase()));
-  const title=get(song.name), album=get(song.album_name ?? '');
-  const wanted=[...title.filter((word)=>!album.includes(word)),...album.filter((word)=>title.includes(word))];
-  const path=` ${foldAccents(filename).toLocaleLowerCase().split(/[\W_]+/u).join(' ')} `;
-  return wanted.some((word)=>!path.includes(` ${word} `));
-}
-
 function durationSeconds(song: SlskdSongMetadata): number {
-  const duration = Number(song.duration ?? 0);
-  return duration > 21_600 ? Math.floor(duration / 1000) : Math.max(0, Math.floor(duration));
+  const duration=Number(song.duration??0);
+  return duration>21_600?Math.floor(duration/1000):Math.max(0,Math.floor(duration));
 }
-
 function parseLength(value: unknown): number {
   if (typeof value === 'number' && Number.isFinite(value)) return Math.floor(value);
   const text = String(value ?? '').trim();
