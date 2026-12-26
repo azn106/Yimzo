@@ -182,9 +182,9 @@ export async function searchSlskdCandidates(params: {
   const missOrder: SlskdSearchMissReason[] = [
     'search_failed','search_timeout','no_results','no_match','low_confidence','quality_filtered',
   ];
-  let miss: SlskdSearchMiss = { status: 'miss', reason: 'no_match', detail: '' };
+  let miss: SlskdSearchMiss | null = null;
   const recordMiss = (reason: SlskdSearchMissReason, detail = '') => {
-    if (missOrder.indexOf(reason) >= missOrder.indexOf(miss.reason as SlskdSearchMissReason)) {
+    if (!miss || missOrder.indexOf(reason) >= missOrder.indexOf(miss.reason as SlskdSearchMissReason)) {
       miss = { status: 'miss', reason, detail: detail.slice(0, 200) };
     }
   };
@@ -315,7 +315,7 @@ export async function searchSlskdCandidates(params: {
     }
 
     await cleanupActiveSearch();
-    return miss;
+    return miss ?? { status: 'miss', reason: 'no_match', detail: '' };
   } catch (error) {
     await cleanupActiveSearch();
     throw error;
