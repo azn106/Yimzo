@@ -19,7 +19,7 @@ describe('slskd ffprobe metadata parser',()=>{
     expect(parseSlskdAudioMetadataJson(JSON.stringify({
       streams:[
         {codec_type:'video',duration:'0',tags:{title:'Cover Artwork'}},
-        {codec_type:'audio',duration:'199.8',tags:{title:'Song',artist:'Artist One; Artist Two'}},
+        {codec_type:'audio',duration:'199.8',tags:{title:'Song',album_artist:'Artist One; Artist Two'}},
       ],
     }))).toEqual({
       title:'Song',
