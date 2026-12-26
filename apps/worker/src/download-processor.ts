@@ -120,9 +120,9 @@ export function getImplementedDownloadSourceOrder(
   settings: DownloadSourcesSettings,
   options: { soulseekConfigured?: boolean } = {},
 ): Array<'youtube_music' | 'youtube' | 'soundcloud' | 'soulseek'> {
-  const implementedSources = options.soulseekConfigured
-    ? ['youtube_music', 'youtube', 'soundcloud', 'soulseek'] as const
-    : ['youtube_music', 'youtube', 'soundcloud'] as const;
+  const implementedSources: readonly ('youtube_music' | 'youtube' | 'soundcloud' | 'soulseek')[] = options.soulseekConfigured
+    ? ['youtube_music', 'youtube', 'soundcloud', 'soulseek']
+    : ['youtube_music', 'youtube', 'soundcloud'];
   return getEnabledDownloadSourceIds(settings, implementedSources).filter(
     (source): source is (typeof implementedSources)[number] =>
       implementedSources.includes(source as (typeof implementedSources)[number]),
@@ -2497,11 +2497,11 @@ export class TrackPipelineProcessor {
                     soulseekFilename: candidate.filename,
                     username: candidate.username,
                     expectedSize: Number(candidate.size ?? 0),
-                    extensions: soulseekSettings.extensionsWhitelist ? soulseekSettings.extensions : undefined,
+                    extensions: soulseekSettings.extensions_whitelist ? soulseekSettings.extensions : undefined,
                     settings: {
-                      poll_interval_seconds: soulseekSettings.pollIntervalSeconds,
-                      poll_max_attempts: soulseekSettings.pollMaxAttempts,
-                      queued_timeout_seconds: soulseekSettings.queuedTimeoutSeconds,
+                      poll_interval_seconds: soulseekSettings.poll_interval_seconds,
+                      poll_max_attempts: soulseekSettings.poll_max_attempts,
+                      queued_timeout_seconds: soulseekSettings.queued_timeout_seconds,
                     },
                     deadline: selection.deadline,
                     signal: abortController.signal,
@@ -2537,9 +2537,9 @@ export class TrackPipelineProcessor {
                     },
                     actual: actualMetadata,
                     fileName: localFile,
-                    toleranceSeconds: soulseekSettings.durationToleranceSeconds,
-                    tolerancePercent: soulseekSettings.durationTolerancePercent,
-                    mixTolerancePercent: soulseekSettings.mixDurationTolerancePercent,
+                    toleranceSeconds: soulseekSettings.duration_tolerance_seconds,
+                    tolerancePercent: soulseekSettings.duration_tolerance_percent,
+                    mixTolerancePercent: soulseekSettings.mix_duration_tolerance_percent,
                   });
                   if (!verification.matches) {
                     this.deps.logger.warn(
@@ -2560,7 +2560,7 @@ export class TrackPipelineProcessor {
                     sourcePath: localFile,
                     targetPath: rawDownloadPath,
                     bitrateKbps: runtimeSettings.downloader.audioBitrateKbps,
-                    timeoutMs: soulseekSettings.downloadTimeoutSeconds * 1_000,
+                    timeoutMs: soulseekSettings.download_timeout_seconds * 1_000,
                     signal: abortController.signal,
                   });
                   await this.assertNotCancelled(track.id, abortController.signal);
