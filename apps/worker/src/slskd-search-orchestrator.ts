@@ -1,4 +1,3 @@
-import type { SlskdClient } from './slskd-client.js';
 import type { SlskdSearchResponseGroup } from './slskd-client.js';
 import {
   buildSlskdSearchQueries,
@@ -201,12 +200,12 @@ export async function searchSlskdCandidates(params: {
     const timeoutSeconds = boundedInteger(settings.download_timeout_seconds, 600, 30, 3600);
     const deadline = now() + timeoutSeconds * 1000;
     const retries = boundedInteger(settings.search_retries, 5, 1, 100);
-    const pollMs = Math.max(1000, Number(settings.search_poll_seconds ?? 15) * 1000);
+    const pollMs = Math.max(1000, Number(settings.search_poll_seconds) * 1000 || 15_000);
+    const report = (percent: number, message: string) => { try { onProgress?.(percent, message); } catch { /* progress reporting must not break provider work */ } };
     const minScore = slskdMinimumMatchScore(settings);
     let answered = false;
     let loosenedFrom: number | null = null;
-    let selectedResult: SlskdSearchSelection | null = null;
-
+  
     for (let index = 0; index < queries.length; index += 1) {
       if (loosenedFrom !== null && index >= loosenedFrom && answered) break;
       if (loosenedFrom === null && index === queries.length - 1 && !answered) {
@@ -220,7 +219,7 @@ export async function searchSlskdCandidates(params: {
       }
 
       const query = queries[index];
-      onProgress?.(8, 'searching');
+      report(8, 'searching');
       try {
         activeSearchId = await client.startSearch(query, signal);
       } catch {
@@ -234,7 +233,7 @@ export async function searchSlskdCandidates(params: {
         throwIfAborted(signal);
         if (now() >= deadline) break;
         try {
-          onProgress?.(5 + (attempt / retries) * 30, 'searching');
+          report(5 + (attempt / retries) * 30, 'searching');
           const status = await client.getSearchStatus(activeSearchId, signal);
           if (status.isComplete) {
             const fileCount = Number(status.fileCount ?? 0);
@@ -298,7 +297,7 @@ export async function searchSlskdCandidates(params: {
       }
 
       const searchId = activeSearchId;
-      selectedResult = {
+      const selectedResult: SlskdSearchSelection = {
         status: 'selected',
         query,
         searchId,
@@ -317,6 +316,9 @@ export async function searchSlskdCandidates(params: {
 
     await cleanupActiveSearch();
     return miss;
+  } catch (error) {
+    await cleanupActiveSearch();
+    throw error;
   } finally {
     if (!keepSlot) release();
   }
