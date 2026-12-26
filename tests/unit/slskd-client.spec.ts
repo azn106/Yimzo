@@ -13,11 +13,12 @@ describe('SlskdClient', () => {
   });
 
   it('tests API reachability separately from Soulseek connection state', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(response({ server: { isLoggedIn: false } }));
+    const fetchMock = vi.fn().mockResolvedValue(response({ server: { isLoggedIn: false, isConnected: true } }));
     const client = new SlskdClient({ baseUrl: 'http://slskd:5030/', apiKey: 'test-key' }, fetchMock);
     await expect(client.testConnection()).resolves.toMatchObject({
       reachable: true,
-      connected: false,
+      loggedIn: false,
+      connected: true,
     });
     expect(fetchMock).toHaveBeenCalledWith(
       'http://slskd:5030/api/v0/application',
@@ -76,6 +77,16 @@ describe('SlskdClient', () => {
     expect(fetchMock.mock.calls[0][1].method).toBe('PUT');
   });
 
+  it('deletes a search separately from stopping it', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(response(undefined, 204));
+    const client = new SlskdClient({ baseUrl: 'http://slskd:5030', apiKey: 'key' }, fetchMock);
+    await client.deleteSearch('search-1');
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://slskd:5030/api/v0/searches/search-1',
+      expect.objectContaining({ method: 'DELETE' }),
+    );
+  });
+
   it('enqueues only a result with a peer and filename, preserving its remote path', async () => {
     const fetchMock = vi.fn().mockResolvedValue(response(undefined, 204));
     const client = new SlskdClient({ baseUrl: 'http://slskd:5030', apiKey: 'key' }, fetchMock);
@@ -101,7 +112,7 @@ describe('SlskdClient', () => {
     await expect(client.listDownloadTransfers()).resolves.toHaveLength(1);
     await client.cancelDownload('peer/name', 'transfer/1');
     expect(fetchMock.mock.calls[1][0]).toBe(
-      'http://slskd:5030/api/v0/transfers/downloads/peer%2Fname/transfer%2F1',
+      'http://slskd:5030/api/v0/transfers/downloads/peer%2Fname/transfer%2F1?remove=true',
     );
   });
 
