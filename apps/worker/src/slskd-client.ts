@@ -439,21 +439,22 @@ function soulseekPlainName(value: string): string {
     .replace(/-/g, ' ')
     .split(/\s+/)
     .map((raw) => raw
-      .replace(/(?<=[\p{L}function soulseekBareTitle(value: string): string {
+      .replace(/(?<=[\p{L}])!(?=[\p{L}])/gu, 'i')
+      .replace(/(?<=[\p{L}])@(?=[\p{L}])/gu, 'a')
+      .replace(/\$(?=[\p{L}])|(?<=[\p{L}])\$/gu, 's')
+      .replace(/[^\p{L}\p{N}_]+/gu, ''))
+    .filter(Boolean)
+    .join(' ');
+}
+
+function soulseekBareTitle(value: string): string {
   const core = soulseekCoreTitle(value);
-  const bracketed = core.match(/[\\(\\[][ ^\\)\\]]*[\\)\\]]/g) ?? [];
+  const bracketed = core.match(/\s*[\(\[][^\)\]]*[\)\]]/g) ?? [];
   if (!bracketed.length || bracketed.some((part) =>
-    [...SOULSEEK_VERSION_WORDS].some((word) => new RegExp(`\\\\b${word}\\\\b`, 'i').test(part))
+    [...SOULSEEK_VERSION_WORDS].some((word) => new RegExp('\\b' + word + '\\b', 'i').test(part))
       || /version|mix|edit/i.test(part)
   )) return '';
-  return core.replace(/[\\(\\[][ ^\\)\\]]*[\\)\\]]/g, '').trim();
-}
-
-rn core.replace(/[\(\[][^\)\]]*[\)\]]/g, '').trim();
-}
-
-function soulseekPlainName(value: string): string {
-  return foldSoulseekAccents(value).replace(/[^\p{L}\p{N}]+/gu, ' ').replace(/\s+/g, ' ').trim();
+  return core.replace(/\s*[\(\[][^\)\]]*[\)\]]/g, '').trim();
 }
 
 /**
