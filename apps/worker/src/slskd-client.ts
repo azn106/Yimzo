@@ -57,6 +57,32 @@ export interface SlskdTransferPeer {
   directories?: Array<{ directory?: string; files?: SlskdTransferFile[] }>;
 }
 
+export interface SlskdDownloadBatchTransfer {
+  id?: string;
+  username?: string;
+  filename?: string;
+  state?: string;
+  size?: number;
+  bytesTransferred?: number;
+}
+
+export interface SlskdDownloadBatch {
+  id?: string;
+  searchId?: string | null;
+  username?: string | null;
+  transfers?: SlskdDownloadBatchTransfer[] | null;
+}
+
+export interface SlskdDownloadBatchFailure {
+  filename?: string | null;
+  message?: string | null;
+}
+
+export interface SlskdDownloadBatchResult {
+  batch?: SlskdDownloadBatch;
+  failures?: SlskdDownloadBatchFailure[] | null;
+}
+
 export interface SlskdConnectionStatus {
   reachable: boolean;
   loggedIn: boolean | null;
@@ -220,21 +246,34 @@ export class SlskdClient {
   }
 
   /**
-   * Uses slskd's legacy single-peer queue endpoint. The worker integration
-   * should migrate to POST /transfers/downloads/batches when its response
-   * contract is implemented and covered by compatibility tests.
+   * Enqueue a single selected file using slskd's current batch endpoint.
+   * HTTP 200 is a valid response meaning every item failed to enqueue;
+   * callers must inspect failures rather than treating every 2xx as success.
    */
-  async enqueueDownload(usernameValue: string, file: SlskdSearchFile, signal?: AbortSignal): Promise<void> {
+  async enqueueDownload(
+    usernameValue: string,
+    file: SlskdSearchFile,
+    signal?: AbortSignal,
+    searchId?: string,
+  ): Promise<SlskdDownloadBatchResult> {
     const username = usernameValue.trim();
     const filename = String(file.filename ?? file.fileName ?? file.path ?? file.fullPath ?? '').trim();
     if (!username || !filename) {
       throw new SlskdClientError('Soulseek result is missing its peer or filename');
     }
     const size = Number.isFinite(file.size) ? Math.max(0, Number(file.size)) : 0;
-    await this.request(
+    return this.request<SlskdDownloadBatchResult>(
       'POST',
-      `/api/v0/transfers/downloads/${encodeURIComponent(username)}`,
-      { signal, body: [{ filename, size }] },
+      '/api/v0/transfers/downloads/batches',
+      {
+        signal,
+        body: {
+          id: randomUUID(),
+          ...(searchId ? { searchId } : {}),
+          username,
+          files: [{ filename, size }],
+        },
+      },
     );
   }
 
