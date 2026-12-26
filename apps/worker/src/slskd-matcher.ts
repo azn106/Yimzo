@@ -53,9 +53,9 @@ function normalizeSearchText(value: string): string {
 }
 function alnum(value: string): string {
   const folded=foldAccents(normalizeSearchText(value)).toLocaleLowerCase();
-  const joined=folded.replace(/(?:^|[^\\p{L}\\p{N}_])(?:and|&|\\+)(?=$|[^\\p{L}\\p{N}_])/gu,' ');
-  const numbered=joined.replace(/\\b(?:pt|part|vol|volume|chapter)\\b\\.?\\s*([ivx]+|\\d+)\\b/gi,(_m,n:string)=>` pt ${ROMAN[n.toLocaleLowerCase()]??n} `);
-  return numbered.replace(/[^\\p{L}\\p{N}]+/gu,'');
+  const joined=folded.replace(/(?:^|[^\p{L}\p{N}_])(?:and|&|\+)(?=$|[^\p{L}\p{N}_])/gu,' ');
+  const numbered=joined.replace(/\b(?:pt|part|vol|volume|chapter)\b\.?\s*([ivx]+|\d+)\b/gi,(_m,n:string)=>` pt ${ROMAN[n.toLocaleLowerCase()]??n} `);
+  return numbered.replace(/[^\p{L}\p{N}]+/gu,'');
 }
 function plainName(value: string): string {
   return foldAccents(String(value??'')).replace(/-/g,' ').split(/\s+/).map((raw)=>
@@ -95,10 +95,10 @@ function titleInBasename(filename: string,title: string): boolean {
   return false;
 }
 function censoredTitleIn(title: string,base: string): boolean {
-  if(!/[^\\W\\d_]\\*/u.test(title))return false;
-  const pieces=title.split(/\\*+/).map(alnum);
+  if(!/[^\W\d_]\*/u.test(title))return false;
+  const pieces=title.split(/\*+/).map(alnum);
   if(!pieces.some(Boolean))return false;
-  const escaped=pieces.map((part)=>part.replace(/[.*+?^${}()|[\\]\\\\]/g,'\\\\$&')).join('[\\\\p{L}\\\\p{N}_]{0,4}');
+  const escaped=pieces.map((part)=>part.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('[\\p{L}\\p{N}_]{0,4}');
   return new RegExp(escaped,'u').test(base);
 }
 function bareTitle(value: string): string {
@@ -117,7 +117,7 @@ function duoSurnamesIn(artist: string,path: string): string {
   return surnames.every((name)=>name.length>=3&&path.includes(name))?surnames[0]:'';
 }
 function plainWords(value: string): string[] {
-  return foldAccents(String(value??'')).toLocaleLowerCase().split(/[^\\p{L}\\p{N}]+/u).filter(Boolean);
+  return foldAccents(String(value??'')).toLocaleLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 }
 function removePhrases(words: string[],phrases: string[]): string[] {
   let value=` ${words.join(' ')} `;
@@ -137,7 +137,7 @@ function remoteTextUnacceptable(song: SlskdSongMetadata,text: string,allowMix: b
   if(SPAM_WORDS.some((word)=>lower.includes(word)&&!songTitle.includes(word)))return true;
   const blob=`${song.name} ${song.album_name??''} ${song.artists.join(' ')}`.toLocaleLowerCase();
   const skipExtended=allowMix&&MIX_MARKERS.some((marker)=>lower.includes(marker)&&!songTitle.includes(marker));
-  const spaced=(value:string)=>` ${value.split(/[^\\p{L}\\p{N}]+/u).filter(Boolean).join(' ')} `;
+  const spaced=(value:string)=>` ${value.split(/[^\p{L}\p{N}]+/u).filter(Boolean).join(' ')} `;
   return UNWANTED_VARIANTS.some((word)=>!(skipExtended&&word==='extended')&&lower.includes(word)&&!blob.includes(word)&&!spaced(blob).includes(spaced(word)));
 }
 function hasMissingVersionWord(song: SlskdSongMetadata,filename: string): boolean {
