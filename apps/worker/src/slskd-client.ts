@@ -97,6 +97,24 @@ export interface SlskdConnectionStatus {
   message: string;
 }
 
+export type SlskdTransferOutcome = 'queued' | 'active' | 'succeeded' | 'failed' | 'unknown';
+
+/**
+ * slskd serializes TransferStates as comma-separated flags, not always as a
+ * single state. Normalize the flags before deciding whether a transfer ended.
+ */
+export function classifySlskdTransferState(state: unknown): SlskdTransferOutcome {
+  if (typeof state !== 'string' || !state.trim()) return 'unknown';
+  const flags = new Set(state.split(',').map((part) => part.trim().toLowerCase()).filter(Boolean));
+  if (flags.has('succeeded')) return 'succeeded';
+  if (['cancelled', 'timedout', 'errored', 'rejected', 'aborted'].some((flag) => flags.has(flag))) {
+    return 'failed';
+  }
+  if (flags.has('inprogress') || flags.has('initializing')) return 'active';
+  if (flags.has('queued') || flags.has('requested')) return 'queued';
+  return 'unknown';
+}
+
 export class SlskdClientError extends Error {
   constructor(message: string, public readonly statusCode?: number) {
     super(message);
