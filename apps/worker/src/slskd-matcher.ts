@@ -49,7 +49,7 @@ function casefold(value: string): string {
   return value.toLocaleLowerCase().replace(/ß/g,'ss').replace(/ς/g,'σ');
 }
 function foldAccents(value: string): string {
-  return value.normalize('NFKD').replace(/[\u0300-\u036f]/g,'');
+  return value.normalize('NFKD').replace(/\p{M}/gu, '');
 }
 function normalizeSearchText(value: string): string {
   return value.normalize('NFKC').replace(/['’`]/g,'').replace(/\s+/g,' ').trim();
