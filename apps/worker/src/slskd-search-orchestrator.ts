@@ -306,6 +306,10 @@ export async function searchSlskdCandidates(params: {
       }
 
       const searchId = activeSearchId;
+      const cleanup = async () => {
+        if (activeSearchId === searchId) activeSearchId = '';
+        await deleteSearchQuietly(client, searchId);
+      };
       const selectedResult: SlskdSearchSelection = {
         status: 'selected',
         query,
@@ -313,12 +317,9 @@ export async function searchSlskdCandidates(params: {
         deadline,
         candidates: ranked,
         selected,
-        cleanup: async () => {
-          if (activeSearchId === searchId) activeSearchId = '';
-          await deleteSearchQuietly(client, searchId);
-        },
+        cleanup,
         release,
-        dispose: async () => { try { await selectedResult.cleanup(); } finally { release(); } },
+        dispose: async () => { try { await cleanup(); } finally { release(); } },
       };
       keepSlot = true;
       return selectedResult;
