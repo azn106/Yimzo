@@ -40,7 +40,7 @@ function titleWords(text:string,core=false):string[]{
     const head=value.split(' - ',1)[0];
     value=head.replace(TAG_CREDIT,'')||head;
   }
-  value=casefold(value).replace(/['’]/g,'');
+  value=casefold(value).replace(/['’‛]/g,'');
   value=value.replace(/(?<=[\p{L}])\*+/gu,'\u0000');
   value=value.replace(/\b(?:pt|part|vol|volume)\b\.?\s*([ivx]+|\d+)\b/gi,(_m,n:string)=>` pt ${TAG_ROMAN[n.toLocaleLowerCase()]??n} `);
   return value.split(/[^\p{L}\p{N}\u0000]+|_+/u).filter(Boolean).map((word)=>word.replace(/\u0000/g,'*')).filter((word)=>word!=='and');
