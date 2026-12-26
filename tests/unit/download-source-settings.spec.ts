@@ -32,6 +32,7 @@ describe('download source settings contract', () => {
 
   it('provides Downtify-equivalent Soulseek search, transfer, and quality defaults', () => {
     expect(DownloadSourcesSettingsSchema.parse({}).soulseek).toMatchObject({
+      timeoutSeconds: 20,
       searchRetries: 5,
       searchPollSeconds: 15,
       downloadTimeoutSeconds: 600,
