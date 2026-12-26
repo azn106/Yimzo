@@ -355,11 +355,13 @@ export function scoreSoundCloudCandidate(
   const wantedLower = title.toLocaleLowerCase();
   const foundLower = candidate.title.toLocaleLowerCase();
   const variantWords = ['bootleg', 'live', 'mashup', 'preview', 'remix', 'snippet', 'cover', 'tribute', 'karaoke', 'instrumental', 'guitar lesson', 'sped up', 'slowed', 'reverb', 'nightcore', '8d audio', '1 hour', 'bass boosted'];
-  const isUnrequestedVariant = variantWords.some((word) => {
-    if (word.includes(' ')) return foundLower.includes(word) && !wantedLower.includes(word);
-    const expression = new RegExp('\\\\b' + word + '\\\\b');
-    return expression.test(foundLower) && !expression.test(wantedLower);
-  });
+  const foundWords = new Set(foundLower.split(/[^a-z0-9]+/).filter(Boolean));
+  const wantedWords = new Set(wantedLower.split(/[^a-z0-9]+/).filter(Boolean));
+  const isUnrequestedVariant = variantWords.some((word) =>
+    word.includes(' ')
+      ? foundLower.includes(word) && !wantedLower.includes(word)
+      : foundWords.has(word) && !wantedWords.has(word),
+  );
   if (isUnrequestedVariant) return null;
   const artistMatch = normalizeSoundCloudText(candidate.artist + ' ' + candidate.title).includes(wantedArtist);
   if (!artistMatch) return null;
