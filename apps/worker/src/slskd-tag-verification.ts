@@ -49,14 +49,15 @@ function wordsWithin(words:string[],others:string[]):boolean{
   const pool=new Set(others);
   for(const word of words){
     if(word.includes('*')){
-      const pieces=word.split('*').map((part)=>part.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));
-      const pattern='^[\\p{L}\\p{N}_]{0,4}'+pieces.join('[\\p{L}\\p{N}_]{0,4}')+'
+      const pieces=word.split('*').map((part)=>part.replace(/[.*+?^${}()|[\\]\\\\]/g,'\\\\$&'));
+      const pattern='^[\\\\p{L}\\\\p{N}_]{0,4}'+pieces.join('[\\\\p{L}\\\\p{N}_]{0,4}')+'$';
       const regex=new RegExp(pattern,'u');
       if(![...pool].some((other)=>regex.test(other)))return false;
     }else if(!pool.has(word))return false;
   }
   return true;
 }
+
 export function slskdTitlesAlign(expected:string,actual:string):boolean{
   const expectedLoose=normalizeTagLoose(expected),actualLoose=normalizeTagLoose(actual);
   if(!expectedLoose||!actualLoose)return true;
