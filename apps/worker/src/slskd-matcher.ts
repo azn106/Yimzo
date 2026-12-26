@@ -175,12 +175,18 @@ function parseLength(value: unknown): number {
   return 0;
 }
 
+function boundedSetting(value: unknown,fallback: number,min: number,max: number): number {
+  if(value===undefined||value===null||value==='')return fallback;
+  const parsed=Number(value);
+  if(!Number.isFinite(parsed))return fallback;
+  return Math.min(max,Math.max(min,Math.trunc(parsed)));
+}
 function durationMatches(song: SlskdSongMetadata, length: number, settings: SlskdMatchSettings, mix: boolean): boolean {
   if (length <= 0) return true;
   const target = durationSeconds(song);
   if (!target) return length <= 600;
-  const seconds = Math.min(120, Math.max(1, Number(settings.duration_tolerance_seconds) || 10));
-  const percent = Math.min(100, Math.max(1, Number(settings.duration_tolerance_percent) || 15));
+  const seconds = boundedSetting(settings.duration_tolerance_seconds,10,1,120);
+  const percent = boundedSetting(settings.duration_tolerance_percent,15,1,100);
   const delta = Math.abs(length - target);
   if (delta <= seconds) return true;
   const cap = Math.max(45, Math.floor(target * percent / 100));
@@ -189,7 +195,7 @@ function durationMatches(song: SlskdSongMetadata, length: number, settings: Slsk
     if (length < Math.max(20, Math.floor(target * 0.5)) && target >= 60) return false;
     return delta <= cap;
   }
-  const mixPercent = Math.min(200, Math.max(1, Number(settings.mix_duration_tolerance_percent) || 50));
+  const mixPercent = boundedSetting(settings.mix_duration_tolerance_percent,50,1,200);
   if (length > Math.max(720, Math.floor(target * 2.5))) return false;
   if (length > Math.floor(target * 1.85) + 30) return false;
   if (length < Math.max(20, Math.floor(target * 0.35)) && target >= 60) return false;
@@ -252,9 +258,9 @@ function scoreCandidate(
     if(album&&value.includes(album)){score+=1;reasons.push('album_folder');break;}
   }
   if(target&&length){
-    const delta=Math.abs(target-length),strict=Math.min(STRICT_DURATION_SECONDS,Number(settings.duration_tolerance_seconds)||10);
+    const delta=Math.abs(target-length),toleranceSeconds=boundedSetting(settings.duration_tolerance_seconds,10,1,120),strict=Math.min(STRICT_DURATION_SECONDS,toleranceSeconds);
     if(delta<=strict){score+=3;reasons.push('duration_3s');}
-    else if(delta<=(Number(settings.duration_tolerance_seconds)||10)){score+=1;reasons.push('duration_10s');}
+    else if(delta<=toleranceSeconds){score+=1;reasons.push('duration_10s');}
   }
   if(album&&sanitized.includes(album)){score+=1;reasons.push('album');}
   if(title&&!base.includes(title)&&PATH_PENALTIES.some((word)=>filename.toLocaleLowerCase().includes(word))){score-=1;reasons.push('path_penalty');}
