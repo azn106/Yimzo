@@ -790,7 +790,7 @@ export class YtDlpTrackExecutor implements TrackDownloadExecutor {
     if (!sourceValidation.valid || !sourceValidation.canonicalUrl) {
       throw new Error(sourceValidation.error ?? 'Blocked download source URL');
     }
-    const check = soundcloud ? null : sourceValidation;
+    const check = soundcloud ? null : validateAndCanonicalizeYouTubeUrl(effectiveUrl, { allowPlaylist: false });
     const sourceHost = new URL(effectiveUrl).hostname.toLowerCase();
     const initialSourceArg = soundcloud
       ? sourceValidation.canonicalUrl
