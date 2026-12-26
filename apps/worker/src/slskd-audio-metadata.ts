@@ -19,7 +19,10 @@ export function parseSlskdAudioMetadataJson(output: string): SlskdAudioMetadata 
   const tags = { ...(audioStream?.tags ?? {}), ...(parsed.format?.tags ?? {}) };
   const getTag = (name: string): unknown =>
     Object.entries(tags).find(([key]) => key.toLocaleLowerCase() === name)?.[1];
-  const rawArtist = getTag('artist') || getTag('album_artist') || getTag('albumartist');
+  const artistCandidates = [getTag('artist'), getTag('album_artist'), getTag('albumartist')];
+  const rawArtist = artistCandidates.find((value) =>
+    Array.isArray(value) ? value.length > 0 : String(value ?? '').trim().length > 0,
+  );
   const artists = Array.isArray(rawArtist)
     ? rawArtist.map((value) => String(value).trim()).filter(Boolean)
     : String(rawArtist ?? '').split(/\s*;\s*|\s*\|\s*/).map((value) => value.trim()).filter(Boolean);
