@@ -1,9 +1,20 @@
 import { describe, expect, it, vi } from 'vitest';
-import { SlskdClient, SlskdClientError } from '../../apps/worker/src/slskd-client.js';
+import { classifySlskdTransferState, SlskdClient, SlskdClientError } from '../../apps/worker/src/slskd-client.js';
 
 function response(body: unknown, status = 200): Response {
   return new Response(body === undefined ? null : JSON.stringify(body), { status });
 }
+
+describe('classifySlskdTransferState', () => {
+  it('handles slskd comma-separated state flags', () => {
+    expect(classifySlskdTransferState('Queued, Remotely')).toBe('queued');
+    expect(classifySlskdTransferState('InProgress, Remotely')).toBe('active');
+    expect(classifySlskdTransferState('Completed, Succeeded')).toBe('succeeded');
+    expect(classifySlskdTransferState('Completed, TimedOut')).toBe('failed');
+    expect(classifySlskdTransferState('Completed, Rejected')).toBe('failed');
+    expect(classifySlskdTransferState('')).toBe('unknown');
+  });
+});
 
 describe('SlskdClient', () => {
   it('requires an HTTP(S) URL without embedded credentials and an API key', () => {
