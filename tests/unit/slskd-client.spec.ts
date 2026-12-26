@@ -45,7 +45,7 @@ describe('SlskdClient', () => {
     const searchId = await client.startSearch(' Artist - Song ', undefined, 90_000);
     expect(searchId).toBe('server-search-id');
     const submitted = JSON.parse(fetchMock.mock.calls[0][1].body as string);
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body as string)).toEqual({
+    expect(submitted).toEqual({
       id: expect.stringMatching(/^[0-9a-f-]{36}$/i),
       searchText: 'Artist - Song',
       searchTimeout: 60_000,
