@@ -75,10 +75,10 @@ function plainName(value:string):string{
 }
 function artistKey(value:string):string{
   const normalized=casefold(plainName(value)).replace(/^the\s+/,'');
-  return normalized.split(/[^\p{L}\p{N}_]+/u).filter((word)=>word&&word!=='and').join('');
+  return normalized.split(/[^\p{L}\p{N}]+/u).filter((word)=>word&&word!=='and').join('');
 }
 function artistWords(value:string):Set<string>{
-  return new Set(foldAccents(value).split(/[^\p{L}\p{N}_]+/u).map(casefold).filter((word)=>word.length>=4));
+  return new Set(foldAccents(value).split(/[^\p{L}\p{N}]+/u).map(casefold).filter((word)=>word.length>=4));
 }
 export function slskdArtistListsAlign(expected:string[],actual:string[]):boolean{
   if(!expected.length||!actual.length)return true;
@@ -108,7 +108,7 @@ export function slskdArtistListsAlign(expected:string[],actual:string[]):boolean
 export function snapshotSlskdSpotifyMetadata(song:SlskdTagSong):SlskdTagSong{
   return {
     ...song,
-    spotify_name:song.spotify_name?.trim()||song.name.trim(),
+    spotify_name:song.spotify_name||song.name.trim(),
     spotify_artists:song.spotify_artists?.length
       ?song.spotify_artists.map((artist)=>artist.trim()).filter(Boolean)
       :(song.artists??[]).map((artist)=>artist.trim()).filter(Boolean),
@@ -185,7 +185,7 @@ export function verifySlskdDownloadedAudioMetadata(params:{
 }):SlskdTagVerificationResult{
   const expected=snapshotSlskdSpotifyMetadata(params.expected);
   const actualTitle=String(params.actual.title??'').trim();
-  const duration=Number(params.actual.duration??0);
+  const duration=Math.max(0,Math.floor(Number(params.actual.duration??0)||0));
   if(duration>0){
     const spotifyTitle=String(expected.spotify_name||expected.name||'');
     const candidateTitle=actualTitle||pathStem(params.fileName??'');
