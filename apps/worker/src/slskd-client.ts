@@ -160,7 +160,8 @@ export class SlskdClient {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(new Error('slskd request timed out')), this.timeoutMs);
     const abort = () => controller.abort(options.signal?.reason);
-    options.signal?.addEventListener('abort', abort, { once: true });
+    if (options.signal?.aborted) controller.abort(options.signal.reason);
+    else options.signal?.addEventListener('abort', abort, { once: true });
     try {
       const response = await this.fetchImpl(`${this.baseUrl}${endpoint}`, {
         method,
