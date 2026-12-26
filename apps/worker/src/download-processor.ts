@@ -2399,7 +2399,7 @@ export class TrackPipelineProcessor {
         sourceFilePath: finalOriginalPath,
       });
 
-      if (effectiveYoutubeUrl) {
+      if (effectiveYoutubeUrl && (matchedSource === 'youtube_music' || matchedSource === 'youtube')) {
         const ytCheck = validateAndCanonicalizeYouTubeUrl(effectiveYoutubeUrl, {
           allowPlaylist: false,
         });
