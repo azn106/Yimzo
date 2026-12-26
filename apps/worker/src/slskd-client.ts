@@ -151,14 +151,20 @@ export class SlskdClient {
         '/api/v0/application',
         { signal },
       );
-      const reportedState = application.server?.isLoggedIn ?? application.server?.isConnected;
-      const connected = typeof reportedState === 'boolean' ? reportedState : null;
+      const loggedIn = typeof application.server?.isLoggedIn === 'boolean'
+        ? application.server.isLoggedIn
+        : null;
+      const connected = typeof application.server?.isConnected === 'boolean'
+        ? application.server.isConnected
+        : null;
       return {
         reachable: true,
-        loggedIn: connected,
+        loggedIn,
         connected,
         message: connected === true
-          ? 'slskd is reachable and connected to Soulseek'
+          ? loggedIn === false
+            ? 'slskd is connected to Soulseek but the user session is not logged in'
+            : 'slskd is reachable and connected to Soulseek'
           : connected === false
             ? 'slskd is reachable but not connected to Soulseek'
             : 'slskd is reachable; Soulseek connection state is not reported by this version',
@@ -209,6 +215,10 @@ export class SlskdClient {
     await this.request('PUT', `/api/v0/searches/${encodeURIComponent(searchId)}`, { signal });
   }
 
+  async deleteSearch(searchId: string, signal?: AbortSignal): Promise<void> {
+    await this.request('DELETE', `/api/v0/searches/${encodeURIComponent(searchId)}`, { signal });
+  }
+
   /**
    * Uses slskd's legacy single-peer queue endpoint. The worker integration
    * should migrate to POST /transfers/downloads/batches when its response
@@ -241,7 +251,7 @@ export class SlskdClient {
     }
     await this.request(
       'DELETE',
-      `/api/v0/transfers/downloads/${encodeURIComponent(username)}/${encodeURIComponent(transferId)}`,
+      `/api/v0/transfers/downloads/${encodeURIComponent(username)}/${encodeURIComponent(transferId)}?remove=true`,
       { signal },
     );
   }
