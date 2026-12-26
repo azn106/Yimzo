@@ -292,7 +292,7 @@ export function rankSlskdCandidates(
 }
 
 const FORMAT_EXTENSIONS: Record<string,string[]> = {
-  flac:['flac'],wav:['wav'],aiff:['aiff','aif'],ape:['ape'],wv:['wv'],
+  mp3:['mp3'],flac:['flac'],wav:['wav'],aiff:['aiff','aif'],ape:['ape'],wv:['wv'],
   m4a:['m4a','mp4','aac'],ogg:['ogg','oga'],opus:['opus'],
 };
 const FORMAT_OF_EXTENSION: Record<string,string> = Object.fromEntries(
