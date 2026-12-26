@@ -21,7 +21,7 @@ export interface SlskdTagVerificationResult {
 }
 
 function foldAccents(value:string):string{
-  return value.normalize('NFKD').replace(/[\u0300-\u036f]/g,'');
+  return value.normalize('NFKD').replace(/\p{M}/gu, '');
 }
 function casefold(value:string):string{
   return value.toLocaleLowerCase().replace(/ß/g,'ss').replace(/ς/g,'σ');
