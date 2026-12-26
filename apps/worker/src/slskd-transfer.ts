@@ -286,8 +286,16 @@ export function slskdTransferProgressPercent(params: {
 }
 
 function envInteger(name: string,fallback: number,min: number,max: number): number {
-  const value=Number.parseInt(process.env[name]??'',10);
-  return Number.isFinite(value)?Math.min(max,Math.max(min,value)):fallback;
+  const raw=process.env[name];
+  if(raw===undefined||raw.trim()==='')return fallback;
+  const value=Number(raw);
+  return Number.isInteger(value)?Math.min(max,Math.max(min,value)):fallback;
+}
+
+function settingInteger(value: unknown,fallback: number,min: number,max: number): number {
+  if(value===undefined||value===null||value==='')return fallback;
+  const parsed=Number(value);
+  return Number.isFinite(parsed)?Math.min(max,Math.max(min,Math.trunc(parsed))):fallback;
 }
 
 function abortError(): Error {
@@ -360,7 +368,7 @@ class PollSchedule {
 export async function waitForSlskdFile(options: WaitForSlskdFileOptions): Promise<string|null> {
   const now=options.now??(()=>performance.now());
   const poll=new PollSchedule(options.settings??{},now());
-  const queuedTimeoutMs=Math.min(3600,Math.max(15,Number(options.settings?.queued_timeout_seconds)||180))*1000;
+  const queuedTimeoutMs=settingInteger(options.settings?.queued_timeout_seconds,180,15,3600)*1000;
   let expectedSize=numberValue(options.expectedSize);
   let lastBytes=-1,lastProgress=poll.started,lastReported=-1;
   for(let attempt=0;attempt<poll.attempts;attempt++){
