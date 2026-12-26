@@ -2044,7 +2044,7 @@ export class TrackPipelineProcessor {
           .filter((item): item is { candidate: SoundCloudCandidate; score: number } => item.score !== null)
           .sort((a, b) => b.score - a.score);
         const best = ranked[0];
-        return best ? { candidate: best.candidate, score: Math.round(best.score * 100) } : null;
+        return best ? { candidate: best.candidate, score: Math.round(best.score * 100), isLowConfidence: false } : null;
       };
 
       const explicitSource = resolveExplicitDownloadSource(track);
