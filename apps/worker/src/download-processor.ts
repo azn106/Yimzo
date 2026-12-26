@@ -2057,18 +2057,25 @@ export class TrackPipelineProcessor {
         }
       }
       const hasExplicitYoutubeUrl = Boolean(track.youtubeUrl || explicitSource.url);
-      let effectiveYoutubeUrl = explicitSource.url;
+      const explicitSoundCloudUrl = explicitSource.provider === 'soundcloud' ? explicitSource.url : null;
+      const searchBeforeExplicitSoundCloud = Boolean(explicitSoundCloudUrl && runtimeSettings.downloadSources.fallbackEnabled);
+      let effectiveYoutubeUrl = searchBeforeExplicitSoundCloud ? null : explicitSource.url;
       let matchedSource: 'youtube_music' | 'youtube' | 'soundcloud' | null =
-        explicitSource.provider === 'youtube_music' || explicitSource.provider === 'youtube' || explicitSource.provider === 'soundcloud'
-          ? explicitSource.provider
-          : null;
+        searchBeforeExplicitSoundCloud
+          ? null
+          : explicitSource.provider === 'youtube_music' || explicitSource.provider === 'youtube' || explicitSource.provider === 'soundcloud'
+            ? explicitSource.provider
+            : null;
       if (!effectiveYoutubeUrl) {
         if (enabledSources.length === 0) {
           throw new Error('No enabled, implemented download sources are configured');
         }
-        const sourceOrder = runtimeSettings.downloadSources.fallbackEnabled
-          ? enabledSources
-          : enabledSources.slice(0, 1);
+        const soundCloudIndex = enabledSources.indexOf('soundcloud');
+        const sourceOrder = searchBeforeExplicitSoundCloud
+          ? enabledSources.slice(0, soundCloudIndex)
+          : runtimeSettings.downloadSources.fallbackEnabled
+            ? enabledSources
+            : enabledSources.slice(0, 1);
         for (const source of sourceOrder) {
           try {
             const matched = source === 'soundcloud' ? await resolveMatchedSoundCloud() : await resolveMatchedYouTube(source);
@@ -2091,6 +2098,10 @@ export class TrackPipelineProcessor {
             );
             if (!runtimeSettings.downloadSources.fallbackEnabled) break;
           }
+        }
+        if (!effectiveYoutubeUrl && explicitSoundCloudUrl) {
+          effectiveYoutubeUrl = explicitSoundCloudUrl;
+          matchedSource = 'soundcloud';
         }
         // Keep executor-level metadata resolution as a compatibility path for
         // integrations that can resolve a track without a prevalidated URL.
@@ -2123,11 +2134,13 @@ export class TrackPipelineProcessor {
       if (!reuseExistingOriginal) {
         const matchedSourceIndex = matchedSource ? enabledSources.indexOf(matchedSource) : -1;
         const fallbackSources = runtimeSettings.downloadSources.fallbackEnabled
-          ? hasExplicitYoutubeUrl
-            ? enabledSources.filter((source) => source !== matchedSource)
-            : matchedSource
-              ? enabledSources.slice(matchedSourceIndex + 1)
-              : []
+          ? explicitSoundCloudUrl
+            ? enabledSources.slice(matchedSourceIndex + 1)
+            : hasExplicitYoutubeUrl
+              ? enabledSources.filter((source) => source !== matchedSource)
+              : matchedSource
+                ? enabledSources.slice(matchedSourceIndex + 1)
+                : []
           : [];
         const attemptSources: Array<'youtube_music' | 'youtube' | 'soundcloud' | null> = [
           matchedSource,
@@ -2140,17 +2153,21 @@ export class TrackPipelineProcessor {
         for (const source of attemptSources) {
           let sourceUrl: string | null = effectiveYoutubeUrl;
           if (source && source !== matchedSource) {
-            try {
-              const fallbackMatch = source === 'soundcloud' ? await resolveMatchedSoundCloud() : await resolveMatchedYouTube(source);
-              if (!fallbackMatch?.candidate?.url || fallbackMatch.score < 40) continue;
-              sourceUrl = fallbackMatch.candidate.url;
-            } catch (fallbackSearchErr) {
-              if (abortController.signal.aborted) throw new JobCancelledError(track.id);
-              this.deps.logger.warn(
-                { trackJobId, source, err: fallbackSearchErr },
-                'Fallback source search failed',
-              );
-              continue;
+            if (source === 'soundcloud' && explicitSoundCloudUrl) {
+              sourceUrl = explicitSoundCloudUrl;
+            } else {
+              try {
+                const fallbackMatch = source === 'soundcloud' ? await resolveMatchedSoundCloud() : await resolveMatchedYouTube(source);
+                if (!fallbackMatch?.candidate?.url || fallbackMatch.score < 40) continue;
+                sourceUrl = fallbackMatch.candidate.url;
+              } catch (fallbackSearchErr) {
+                if (abortController.signal.aborted) throw new JobCancelledError(track.id);
+                this.deps.logger.warn(
+                  { trackJobId, source, err: fallbackSearchErr },
+                  'Fallback source search failed',
+                );
+                continue;
+              }
             }
           }
 
