@@ -2451,6 +2451,11 @@ export class TrackPipelineProcessor {
         }
       }
 
+      if (reuseExistingOriginal && matchedSoulseekSelection) {
+        await matchedSoulseekSelection.dispose();
+        matchedSoulseekSelection = null;
+      }
+
       if (!reuseExistingOriginal) {
         const matchedSourceIndex = matchedSource ? enabledSources.indexOf(matchedSource) : -1;
         const fallbackSources = runtimeSettings.downloadSources.fallbackEnabled
