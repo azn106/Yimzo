@@ -383,3 +383,134 @@ export class SlskdClient {
     );
   }
 }
+
+
+export interface SlskdSongSearchMetadata {
+  name: string;
+  artists: string[];
+}
+
+/** Normalize the song title for Downtify-compatible Soulseek query generation. */
+function normalizeSoulseekSearchText(value: string): string {
+  return value.normalize('NFKC').replace(/['’’`]/g, '').replace(/\s+/g, ' ').trim();
+}
+
+function foldSoulseekAccents(value: string): string {
+  return value.normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
+}
+
+function soulseekWords(value: string, joinApostrophes = false): string {
+  let folded = value.normalize('NFKC');
+  // Censored words do not match shared paths reliably; omit the token.
+  folded = folded.replace(/\S*[^\W\d_]\*+\S*/gu, ' ');
+  folded = folded.replace(/['’’`]/g, joinApostrophes ? '' : ' ');
+  return folded.replace(/[\W_]+/gu, ' ').trim();
+}
+
+const SOULSEEK_CREDIT_PART = /\s*[\(\[]\s*(?:feat\.?|ft\.?|featuring|with|from)\s[^\)\]]*[\)\]]/i;
+const SOULSEEK_CREDIT_TAIL = /\s+(?:feat\.?|ft\.?|featuring)\s.*$/i;
+const SOULSEEK_FILLER_WORDS = new Set([
+  'a', 'an', 'and', 'at', 'by', 'for', 'from', 'in', 'is', 'it', 'me',
+  'my', 'of', 'on', 'or', 'the', 'to', 'with', 'you', 'your',
+]);
+
+function soulseekPrimaryTitle(value: string): string {
+  const text = value.trim();
+  if (text.includes(' - ')) {
+    const head = text.split(' - ', 1)[0].trim();
+    if (head) return head;
+  }
+  return text;
+}
+
+function soulseekCoreTitle(value: string): string {
+  const primary = soulseekPrimaryTitle(value);
+  return SOULSEEK_CREDIT_TAIL.test(primary) || SOULSEEK_CREDIT_PART.test(primary)
+    ? (primary.replace(SOULSEEK_CREDIT_PART, '').replace(SOULSEEK_CREDIT_TAIL, '').trim() || primary)
+    : primary;
+}
+
+function soulseekBareTitle(value: string): string {
+  const core = soulseekCoreTitle(value);
+  const bracketed = core.match(/[\(\[][^\)\]]*[\)\]]/g) ?? [];
+  if (!bracketed.length || bracketed.some((part) => /remix|live|acoustic|instrumental|demo|unplugged|karaoke|acapella|a cappella|sped up|slowed|nightcore|reprise|orchestral|version|mix|edit/i.test(part))) {
+    return '';
+  }
+  return core.replace(/[\(\[][^\)\]]*[\)\]]/g, '').trim();
+}
+
+function soulseekPlainName(value: string): string {
+  return foldSoulseekAccents(value).replace(/[^\p{L}\p{N}]+/gu, ' ').replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Port of Downtify's ordered query variants. Search is intentionally broad
+ * after the first precise query; candidate scoring must decide which file is
+ * the requested recording.
+ */
+export function buildSlskdSearchQueries(song: SlskdSongSearchMetadata): string[] {
+  const artists = song.artists.slice(0, 2).map((value) => value.trim()).filter(Boolean);
+  const artist = artists[0] ?? '';
+  const title = song.name.trim();
+  const core = soulseekCoreTitle(title);
+  const shortTitle = soulseekPrimaryTitle(title);
+  const queries: string[] = [];
+  const seen = new Set<string>();
+  const add = (value: string, joinApostrophes = false) => {
+    const query = soulseekWords(value, joinApostrophes);
+    const key = query.toLocaleLowerCase();
+    if (query && !seen.has(key)) {
+      seen.add(key);
+      queries.push(query);
+    }
+  };
+
+  if (artist && core) {
+    add(`${artist} ${core}`);
+    add(`${artist} ${core}`, true);
+  }
+  if (artist && title) {
+    add(`${artist} ${title.replace(SOULSEEK_CREDIT_PART, '')}`);
+    if (shortTitle !== core) add(`${artist} ${shortTitle}`);
+  }
+  const plainArtist = soulseekPlainName(artist);
+  if (artist && core && plainArtist !== soulseekWords(artist)) {
+    add(`${plainArtist} ${core}`);
+  }
+  const bare = soulseekBareTitle(title);
+  if (artist && bare) add(`${artist} ${bare}`);
+  if (core) add(core);
+  if (artist && core) add(foldSoulseekAccents(`${artist} ${core}`));
+  return queries;
+}
+
+/** Downtify's bounded retries for Soulseek phrases that return no peers. */
+export function buildSlskdRelaxedSearchQueries(
+  song: SlskdSongSearchMetadata,
+  triedQueries: string[],
+): string[] {
+  const first = buildSlskdSearchQueries(song)[0];
+  if (!first) return [];
+  const words = first.split(/\s+/).filter(Boolean);
+  if (words.length < 3) return [];
+  const order = words.map((word, index) => ({ word, index })).sort((a, b) => {
+    const aFiller = SOULSEEK_FILLER_WORDS.has(a.word.toLocaleLowerCase());
+    const bFiller = SOULSEEK_FILLER_WORDS.has(b.word.toLocaleLowerCase());
+    return Number(bFiller) - Number(aFiller) || a.word.length - b.word.length;
+  });
+  const seen = new Set(triedQueries.map((query) => query.toLocaleLowerCase()));
+  const output: string[] = [];
+  const add = (dropped: Set<number>, limit: number) => {
+    const query = words.filter((_word, index) => !dropped.has(index)).join(' ');
+    if (output.length < limit && words.length - dropped.size >= 2 && !seen.has(query.toLocaleLowerCase())) {
+      seen.add(query.toLocaleLowerCase());
+      output.push(query);
+    }
+  };
+  for (const item of order) add(new Set([item.index]), 3);
+  if (words.length >= 4) {
+    add(new Set([order[0].index, order[1].index]), 5);
+    add(new Set([order[0].index, order[2].index]), 5);
+  }
+  return output;
+}
