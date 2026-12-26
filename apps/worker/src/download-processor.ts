@@ -2509,6 +2509,12 @@ export class TrackPipelineProcessor {
                     },
                     deadline: selection.deadline,
                     signal: abortController.signal,
+                    onProgress: (percent, message, progressSource) => {
+                      this.deps.logger.debug(
+                        { trackJobId, percent, message, progressSource },
+                        'Soulseek transfer progress',
+                      );
+                    },
                   });
                   if (!localFile) {
                     await giveUpOnSlskdCandidate({
