@@ -1,12 +1,14 @@
 import { readdir, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { SlskdTransferFile } from './slskd-client.js';
+import { rememberSlskdFailure, type SlskdFailureKind } from './slskd-failure-memory.js';
 
 const AUDIO_EXTENSIONS = new Set(['mp3','flac','m4a','ogg','opus']);
 const DISK_SCAN_MAX_SIZE_SHARE = 1.05;
 
 export interface SlskdTransferLookupPort {
   findTransfer(username: string, filename: string, signal?: AbortSignal): Promise<SlskdTransferFile | null>;
+  cancelDownload?(username: string, transferId: string, signal?: AbortSignal): Promise<void>;
 }
 
 export interface SlskdTransferWaitSettings {
@@ -202,6 +204,24 @@ export async function findSlskdDownloadedFile(options: FindSlskdFileOptions): Pr
     }
   }
   return best;
+}
+
+/** Remember a failed candidate and cancel it if slskd is still waiting on it. */
+export async function giveUpOnSlskdCandidate(params: {
+  client: SlskdTransferLookupPort;
+  username: string;
+  filename: string;
+  signal?: AbortSignal;
+}): Promise<SlskdFailureKind> {
+  let transfer:SlskdTransferFile|null=null;
+  try{transfer=await params.client.findTransfer(params.username,params.filename,params.signal);}catch{/* retain a slow-failure record even if status lookup failed */}
+  const kind=rememberSlskdFailure(params.username,params.filename,transfer);
+  const state=String(transfer?.state??'');
+  const id=String(transfer?.id??'').trim();
+  if(transfer&&id&&!state.includes('Completed')&&params.client.cancelDownload){
+    await params.client.cancelDownload(params.username,id,params.signal).catch(()=>undefined);
+  }
+  return kind;
 }
 
 export function isSlskdTransferFailed(transfer: SlskdTransferFile): boolean {
