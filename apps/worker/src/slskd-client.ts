@@ -402,14 +402,14 @@ function soulseekCasefold(value: string): string {
 function soulseekWords(value: string, joinApostrophes = false): string {
   let folded = value.normalize('NFKC');
   // Censored words do not match shared paths reliably; omit the token.
-  folded = folded.replace(/\\S*[\\p{L}]\\*+\\S*/gu, ' ');
-  folded = folded.replace(/['’`]/g, joinApostrophes ? '' : ' ');
-  return folded.replace(/[^\\p{L}\\p{N}]+/gu, ' ').trim();
+  folded = folded.replace(/\S*[\p{L}]\*+\S*/gu, ' ');
+  folded = folded.replace(/['’\u0060]/g, joinApostrophes ? '' : ' ');
+  return folded.replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 }
 
-const SOULSEEK_MIX_SUFFIX = /\\s*[-–—]\\s*(?:radio\\s+(?:mix|edit)|extended\\s+mix|club\\s+mix|original\\s+mix|clean\\s+version|explicit\\s+version|remix)\\s*$/i;
-const SOULSEEK_CREDIT_PART = /\\s*[\\(\\[]\\s*(?:feat\\.?|ft\\.?|featuring|with|from)\\s[^\\)\\]]*[\\)\\]]/gi;
-const SOULSEEK_CREDIT_TAIL = /\\s+(?:feat\\.?|ft\\.?|featuring)\\s.*$/i;
+const SOULSEEK_MIX_SUFFIX = /\s*[-–—]\s*(?:radio\s+(?:mix|edit)|extended\s+mix|club\s+mix|original\s+mix|clean\s+version|explicit\s+version|remix)\s*$/i;
+const SOULSEEK_CREDIT_PART = /\s*[\(\[]\s*(?:feat\.?|ft\.?|featuring|with|from)\s[^\)\]]*[\)\]]/gi;
+const SOULSEEK_CREDIT_TAIL = /\s+(?:feat\.?|ft\.?|featuring)\s.*$/i;
 const SOULSEEK_FILLER_WORDS = new Set([
   'a', 'an', 'and', 'at', 'by', 'for', 'from', 'in', 'is', 'it', 'me',
   'my', 'of', 'on', 'or', 'the', 'to', 'with', 'you', 'your',
@@ -433,12 +433,12 @@ function soulseekCoreTitle(value: string): string {
 function soulseekPlainName(value: string): string {
   return foldSoulseekAccents(value)
     .replace(/-/g, ' ')
-    .split(/\\s+/)
+    .split(/\s+/)
     .map((raw) => raw
-      .replace(/(?<=[\\p{L}])!(?=[\\p{L}])/gu, 'i')
-      .replace(/(?<=[\\p{L}])@(?=[\\p{L}])/gu, 'a')
-      .replace(/\\$(?=[\\p{L}])|(?<=[\\p{L}])\\$/gu, 's')
-      .replace(/[^\\p{L}\\p{N}_]+/gu, ''))
+      .replace(/(?<=[\p{L}])!(?=[\p{L}])/gu, 'i')
+      .replace(/(?<=[\p{L}])@(?=[\p{L}])/gu, 'a')
+      .replace(/\$(?=[\p{L}])|(?<=[\p{L}])\$/gu, 's')
+      .replace(/[^\p{L}\p{N}_]+/gu, ''))
     .filter(Boolean)
     .join(' ');
 }
