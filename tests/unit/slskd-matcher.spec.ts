@@ -38,6 +38,8 @@ describe('rankSlskdCandidates', () => {
     const responses = [{ username: 'peer', fileCount: 1, hasFreeUploadSlot: true, files: [{ filename: 'The Weeknd - Blinding Lights Extended Mix.mp3', length: 280 }] }];
     expect(rankSlskdCandidates(song, responses)).toHaveLength(0);
     expect(rankSlskdCandidates(song, responses, {}, { allowMixVariants: true })).toHaveLength(1);
+    const unrelatedExtended = [{ username: 'peer', fileCount: 1, hasFreeUploadSlot: true, files: [{ filename: 'The Weeknd - Blinding Lights Extended Version.mp3', length: 200 }] }];
+    expect(rankSlskdCandidates(song, unrelatedExtended, {}, { allowMixVariants: true })).toHaveLength(0);
   });
 });
 
