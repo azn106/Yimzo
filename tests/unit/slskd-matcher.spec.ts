@@ -201,6 +201,21 @@ describe('selectSlskdDownloadCandidates', () => {
       .toEqual(['d.mp3']);
   });
 
+  it('clamps zero-valued duration and attempt settings to Downtify minimums', () => {
+    const ranked = rankSlskdCandidates(song, [{
+      username: 'peer',
+      fileCount: 1,
+      hasFreeUploadSlot: true,
+      files: [{ filename: 'The Weeknd - Blinding Lights.mp3', length: 203, bitRate: 320 }],
+    }], { duration_tolerance_seconds: 0 });
+    expect(ranked).toHaveLength(1);
+    expect(ranked[0].match_reasons).not.toContain('duration_3s');
+    expect(selectSlskdDownloadCandidates([
+      { username: 'peer', filename: 'a.mp3', match_score: 8, match_reasons: [], bitRate: 320 },
+      { username: 'peer', filename: 'b.mp3', match_score: 7, match_reasons: [], bitRate: 256 },
+    ], { download_attempts: 0 })).toHaveLength(1);
+  });
+
   it('enforces strict format priority and minimum score defaults', () => {
     const ranked = [candidate('a.mp3', 10, 320), candidate('b.flac', 1, 900)];
     expect(selectSlskdDownloadCandidates(ranked, { extensions: ['flac', 'mp3'], strict_format_priority: true }).map((row) => row.filename))
