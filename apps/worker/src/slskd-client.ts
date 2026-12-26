@@ -271,35 +271,92 @@ export class SlskdClient {
   }
 
   /**
-   * Enqueue a single selected file using slskd's current batch endpoint.
-   * HTTP 200 is a valid response meaning every item failed to enqueue;
-   * callers must inspect failures rather than treating every 2xx as success.
+   * Enqueue one selected file using the same per-peer endpoint and payload
+   * used by Downtify. Keep this per candidate: it lets the worker try peers
+   * in ranked order and observe each peer's own transfer record.
    */
   async enqueueDownload(
     usernameValue: string,
     file: SlskdSearchFile,
     signal?: AbortSignal,
-    searchId?: string,
-  ): Promise<SlskdDownloadBatchResult> {
+  ): Promise<void> {
     const username = usernameValue.trim();
     const filename = String(file.filename ?? file.fileName ?? file.path ?? file.fullPath ?? '').trim();
     if (!username || !filename) {
       throw new SlskdClientError('Soulseek result is missing its peer or filename');
     }
     const size = Number.isFinite(file.size) ? Math.max(0, Number(file.size)) : 0;
-    return this.request<SlskdDownloadBatchResult>(
+    await this.request<unknown>(
       'POST',
-      '/api/v0/transfers/downloads/batches',
+      `/api/v0/transfers/downloads/${encodeURIComponent(username)}`,
       {
         signal,
-        body: {
-          id: randomUUID(),
-          ...(searchId ? { searchId } : {}),
-          username,
-          files: [{ filename, size }],
-        },
+        body: [{ filename, size }],
       },
     );
+  }
+
+  /**
+   * Read the shared transfer snapshot and locate the peer/file record.
+   * slskd groups downloads by peer, then directory, then file.
+   */
+  async findTransfer(
+    username: string,
+    filename: string,
+    signal?: AbortSignal,
+  ): Promise<SlskdTransferFile | null> {
+    const peers = await this.listDownloadTransfers(signal);
+    const basename = (value: string) => value.replace(/\\\\/g, '/').split('/').pop()?.toLocaleLowerCase() ?? '';
+    for (const peerFilter of [username, '']) {
+      for (const peer of peers) {
+        if (peerFilter && peer.username !== peerFilter) continue;
+        for (const directory of peer.directories ?? []) {
+          for (const file of directory.files ?? []) {
+            const candidate = String(file.filename ?? file.fileName ?? '');
+            if (candidate === filename || (basename(candidate) && basename(candidate) === basename(filename))) {
+              return file;
+            }
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Discover slskd's configured download/incomplete folders. These paths
+   * are only hints; the worker must confirm that they are mounted locally.
+   */
+  async remoteDownloadDirectories(signal?: AbortSignal): Promise<string[]> {
+    const collect = (value: unknown, found: string[]) => {
+      if (Array.isArray(value)) {
+        for (const item of value) collect(item, found);
+        return;
+      }
+      if (!value || typeof value !== 'object') return;
+      const row = value as Record<string, unknown>;
+      const directories = row.directories;
+      if (directories && typeof directories === 'object' && !Array.isArray(directories)) {
+        const paths = directories as Record<string, unknown>;
+        for (const key of ['downloads', 'incomplete', 'download']) {
+          const candidate = paths[key];
+          if (typeof candidate === 'string' && candidate.trim()) found.push(candidate.trim());
+        }
+      }
+      for (const child of Object.values(row)) collect(child, found);
+    };
+    for (const endpoint of ['/api/v0/options', '/api/v0/application']) {
+      try {
+        const data = await this.request<unknown>('GET', endpoint, { signal });
+        const found: string[] = [];
+        collect(data, found);
+        const unique = [...new Set(found)];
+        if (unique.length) return unique;
+      } catch {
+        // Downtify treats these configuration endpoints as best-effort.
+      }
+    }
+    return [];
   }
 
   /** Fetch one batch and its associated transfer records for progress tracking. */
@@ -326,7 +383,7 @@ export class SlskdClient {
     }
     await this.request(
       'DELETE',
-      `/api/v0/transfers/downloads/${encodeURIComponent(username)}/${encodeURIComponent(transferId)}?remove=true`,
+      `/api/v0/transfers/downloads/${encodeURIComponent(username)}/${encodeURIComponent(transferId)}`,
       { signal },
     );
   }
