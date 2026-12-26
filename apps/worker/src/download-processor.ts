@@ -395,7 +395,7 @@ export interface TrackDownloadExecutor {
 }
 
 function normalizeSoundCloudText(value: string): string {
-  return value.toLocaleLowerCase().replace(/[^a-z0-9]/g, '');
+  return value.toLocaleLowerCase().replace(/[^\\p{L}\\p{N}]/gu, '');
 }
 
 function soundCloudTitleSimilarity(left: string, right: string): number {
@@ -475,8 +475,8 @@ export function scoreSoundCloudCandidate(
     return null;
   }
   const soundCloudVariantWords = ['bootleg', 'live', 'mashup', 'preview', 'remix', 'snippet'];
-  const foundWords = new Set(foundLower.split(/[^a-z0-9]+/).filter(Boolean));
-  const wantedWords = new Set(wantedLower.split(/[^a-z0-9]+/).filter(Boolean));
+  const foundWords = new Set(foundLower.split(/[^\\p{L}\\p{N}]+/u).filter(Boolean));
+  const wantedWords = new Set(wantedLower.split(/[^\\p{L}\\p{N}]+/u).filter(Boolean));
   if (soundCloudVariantWords.some((word) => foundWords.has(word) && !wantedWords.has(word))) {
     return null;
   }
