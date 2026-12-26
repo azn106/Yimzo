@@ -86,7 +86,7 @@ function titleInBasename(filename: string,title: string): boolean {
   const base=basename(filename),baseAlnum=alnum(base);
   if(title===baseAlnum)return true;
   const folded=foldAccents(normalizeSearchText(base)).toLocaleLowerCase();
-  const tokens=folded.split(/[^\p{L}\p{N}_]+/u).map(alnum).filter(Boolean);
+  const tokens=folded.split(/[^\p{L}\p{N}]+/u).map(alnum).filter(Boolean);
   if(tokens.includes(title))return true;
   if(title.length>=6&&baseAlnum.includes(title))return true;
   const joined=tokens.join(''),starts=new Set<number>(),ends=new Set<number>();
@@ -146,7 +146,7 @@ function hasMissingVersionWord(song: SlskdSongMetadata,filename: string): boolea
   const words=(value:string)=>VERSION_WORDS.filter((word)=>new RegExp(`\\b${word}\\b`,'i').test(foldAccents(value).toLocaleLowerCase()));
   const title=words(song.name),album=words(song.album_name??'');
   const wanted=[...title.filter((word)=>!album.includes(word)),...album.filter((word)=>title.includes(word))];
-  const path=` ${foldAccents(filename).toLocaleLowerCase().split(/[^\p{L}\p{N}_]+/u).join(' ')} `;
+  const path=` ${foldAccents(filename).toLocaleLowerCase().split(/[^\p{L}\p{N}]+/u).join(' ')} `;
   return wanted.some((word)=>!path.includes(` ${word} `));
 }
 
