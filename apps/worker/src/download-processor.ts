@@ -2238,6 +2238,7 @@ export class TrackPipelineProcessor {
         prefer_bitrate: runtimeSettings.downloadSources.soulseek.preferBitrate,
       };
       let slskdConnectionChecked = false;
+      let soulseekRemoteRoots: string[] = [];
       const resolveMatchedSoulseek = async () => {
         if (!slskdClient) throw new Error('Soulseek is not configured with a reachable local download mount');
         if (!slskdConnectionChecked) {
@@ -2246,6 +2247,8 @@ export class TrackPipelineProcessor {
           if (!status.reachable || status.connected !== true || status.loggedIn !== true) {
             throw new Error(status.message || 'slskd is not logged in and connected to Soulseek');
           }
+          soulseekRemoteRoots = await slskdClient.remoteDownloadDirectories(abortController.signal);
+          await this.assertNotCancelled(track.id, abortController.signal);
           slskdConnectionChecked = true;
         }
         return searchSlskdCandidates({
@@ -2493,6 +2496,7 @@ export class TrackPipelineProcessor {
                   const localFile = await waitForSlskdFile({
                     client: slskdClient,
                     roots: soulseekRoots,
+                    remoteRoots: soulseekRemoteRoots,
                     songTitle: track.title,
                     soulseekFilename: candidate.filename,
                     username: candidate.username,
