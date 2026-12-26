@@ -145,9 +145,10 @@ function hasMissingVersionWord(song: SlskdSongMetadata,filename: string): boolea
   const words=(value:string)=>VERSION_WORDS.filter((word)=>new RegExp(`\\b${word}\\b`,'i').test(foldAccents(value).toLocaleLowerCase()));
   const title=words(song.name),album=words(song.album_name??'');
   const wanted=[...title.filter((word)=>!album.includes(word)),...album.filter((word)=>title.includes(word))];
-  const path=` ${foldAccents(filename).toLocaleLowerCase().split(/[^\\p{L}\\p{N}_]+/u).join(' ')} `;
+  const path=` ${foldAccents(filename).toLocaleLowerCase().split(/[^\p{L}\p{N}_]+/u).join(' ')} `;
   return wanted.some((word)=>!path.includes(` ${word} `));
 }
+
 function hasUnwantedVariant(song: SlskdSongMetadata,filename: string,allowMix: boolean): boolean {
   if(otherVersionWord(song,filename,allowMix))return true;
   const parts=filename.replace(/\\/g,'/').split('/');
