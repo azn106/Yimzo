@@ -30,6 +30,41 @@ describe('download source settings contract', () => {
       .toEqual(['youtube']);
   });
 
+  it('provides Downtify-equivalent Soulseek search, transfer, and quality defaults', () => {
+    expect(DownloadSourcesSettingsSchema.parse({}).soulseek).toMatchObject({
+      timeoutSeconds: 20,
+      searchRetries: 5,
+      searchPollSeconds: 15,
+      downloadTimeoutSeconds: 600,
+      queuedTimeoutSeconds: 180,
+      maxParallelDownloads: 3,
+      pollIntervalSeconds: 5,
+      pollMaxAttempts: 60,
+      matchMinScore: 5,
+      durationToleranceSeconds: 10,
+      durationTolerancePercent: 15,
+      mixDurationTolerancePercent: 50,
+      extensions: ['mp3', 'flac'],
+      downloadAttempts: 5,
+      unknownBitrate: 'auto',
+    });
+  });
+
+  it('rejects unsafe Soulseek concurrency, polling, duration, and bitrate settings', () => {
+    expect(() => DownloadSourcesSettingsSchema.parse({
+      soulseek: { maxParallelDownloads: 9 },
+    })).toThrow();
+    expect(() => DownloadSourcesSettingsSchema.parse({
+      soulseek: { searchRetries: 0 },
+    })).toThrow();
+    expect(() => DownloadSourcesSettingsSchema.parse({
+      soulseek: { durationTolerancePercent: 101 },
+    })).toThrow();
+    expect(() => DownloadSourcesSettingsSchema.parse({
+      soulseek: { formatMinBitrate: { mp3: 10_001 } },
+    })).toThrow();
+  });
+
   it('rejects duplicate provider IDs instead of silently changing priority', () => {
     expect(() => DownloadSourcesSettingsSchema.parse({
       providers: [

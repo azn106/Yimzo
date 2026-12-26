@@ -175,6 +175,10 @@ services:
       FANART_TV_API_KEY: ${FANART_TV_API_KEY:-}
       FANART_TV_CLIENT_KEY: ${FANART_TV_CLIENT_KEY:-}
       AUDIODB_API_KEY: ${AUDIODB_API_KEY:-}
+      # Query-based Soulseek requires a separate shared slskd download mount; roots stay empty until configured.
+      SLSKD_BASE_URL: ${SLSKD_BASE_URL:-}
+      SLSKD_API_KEY: ${SLSKD_API_KEY:-}
+      SLSKD_DOWNLOAD_ROOTS: ${SLSKD_DOWNLOAD_ROOTS:-}
       DATA_DIR: /data
       YTDLP_BIN_PATH: ${YTDLP_BIN_PATH:-/usr/local/bin/yt-dlp}
       YTDLP_POT_PROVIDER_URL: http://bgutil-pot-provider:4416

@@ -53,6 +53,11 @@ import {
 import { validateAndCanonicalizeYouTubeUrl, validateDownloadSourceUrl } from '@yimsta/shared';
 import { validateArtworkImageBuffer } from './safe-artwork-fetch.js';
 import { SongArtworkResolver, type ResolvedSongArtwork } from './song-artwork-resolver.js';
+import { SlskdClient } from './slskd-client.js';
+import { searchSlskdCandidates, type SlskdSearchSelection, type SlskdSearchSettings } from './slskd-search-orchestrator.js';
+import { giveUpOnSlskdCandidate, waitForSlskdFile } from './slskd-transfer.js';
+import { verifySlskdDownloadedAudioMetadata, type SlskdAudioMetadata } from './slskd-tag-verification.js';
+import { parseSlskdAudioMetadataJson } from './slskd-audio-metadata.js';
 import { AudioEngineClient, CancellationNotConfirmedError } from './audio-engine-client.js';
 
 export interface ExplicitDownloadSource {
@@ -62,8 +67,8 @@ export interface ExplicitDownloadSource {
 
 /**
  * Resolve a persisted provider identity without ever treating one provider's
- * URL as another provider's input. Only the established YouTube executors are
- * and SoundCloud executors are runnable; Soulseek and Deemix fail closed until their adapters land.
+ * URL as another provider's input. YouTube and SoundCloud accept direct source URLs.
+ * Soulseek is query-based and selected through provider order; Deemix remains fail-closed.
  */
 export function resolveExplicitDownloadSource(
   track: Pick<DownloadTrackJobRecord, 'sourceUrl' | 'sourceProvider' | 'youtubeUrl'>,
@@ -88,8 +93,11 @@ export function resolveExplicitDownloadSource(
     throw new Error(validation.error ?? 'Persisted provider source URL is invalid');
   }
 
-  if (provider === 'soulseek' || provider === 'deemix') {
-    throw new Error(`${provider} downloads are not available yet: the provider-specific worker adapter is not implemented`);
+  if (provider === 'soulseek') {
+    throw new Error('Soulseek is a query-based provider and does not accept direct source URLs; enable it in provider order');
+  }
+  if (provider === 'deemix') {
+    throw new Error('Deemix downloads are not available yet: the provider-specific worker adapter is not implemented');
   }
 
   if ((provider === 'youtube' || provider === 'youtube_music') && track.youtubeUrl) {
@@ -103,15 +111,18 @@ export function resolveExplicitDownloadSource(
 }
 
 export function isYouTubeDownloadSource(
-  source: 'youtube_music' | 'youtube' | 'soundcloud' | null | undefined,
+  source: 'youtube_music' | 'youtube' | 'soundcloud' | 'soulseek' | null | undefined,
 ): source is 'youtube_music' | 'youtube' {
   return source === 'youtube_music' || source === 'youtube';
 }
 
 export function getImplementedDownloadSourceOrder(
   settings: DownloadSourcesSettings,
-): Array<'youtube_music' | 'youtube' | 'soundcloud'> {
-  const implementedSources = ['youtube_music', 'youtube', 'soundcloud'] as const;
+  options: { soulseekConfigured?: boolean } = {},
+): Array<'youtube_music' | 'youtube' | 'soundcloud' | 'soulseek'> {
+  const implementedSources: readonly ('youtube_music' | 'youtube' | 'soundcloud' | 'soulseek')[] = options.soulseekConfigured
+    ? ['youtube_music', 'youtube', 'soundcloud', 'soulseek']
+    : ['youtube_music', 'youtube', 'soundcloud'];
   return getEnabledDownloadSourceIds(settings, implementedSources).filter(
     (source): source is (typeof implementedSources)[number] =>
       implementedSources.includes(source as (typeof implementedSources)[number]),
@@ -1320,6 +1331,53 @@ async function atomicInstallFile(stagedPath: string, destinationPath: string): P
   }
 }
 
+async function readSlskdAudioMetadata(
+  filePath: string,
+  signal?: AbortSignal,
+): Promise<SlskdAudioMetadata> {
+  const { stdout } = await execProcessGroupCommand(
+    'ffprobe',
+    [
+      '-v', 'error',
+      '-show_entries', 'format=duration:format_tags=title,artist,album_artist,albumartist:stream=codec_type,duration:stream_tags=title,artist,album_artist,albumartist',
+      '-of', 'json',
+      filePath,
+    ],
+    { timeoutMs: 30_000, signal },
+  );
+  return parseSlskdAudioMetadataJson(stdout);
+}
+
+async function stageSlskdAudioAsMp3(params: {
+  sourcePath: string;
+  targetPath: string;
+  bitrateKbps: number;
+  timeoutMs: number;
+  signal?: AbortSignal;
+}): Promise<void> {
+  if (path.extname(params.sourcePath).toLocaleLowerCase() === '.mp3') {
+    await fs.copyFile(params.sourcePath, params.targetPath);
+    return;
+  }
+  await fs.rm(params.targetPath, { force: true });
+  await execProcessGroupCommand(
+    'ffmpeg',
+    [
+      '-nostdin',
+      '-v', 'error',
+      '-i', params.sourcePath,
+      '-map', '0:a:0',
+      '-vn',
+      '-codec:a', 'libmp3lame',
+      '-b:a', `${Math.max(64, Math.min(320, Math.trunc(params.bitrateKbps || 320)))}k`,
+      '-map_metadata', '0',
+      '-y',
+      params.targetPath,
+    ],
+    { timeoutMs: Math.max(30_000, params.timeoutMs), signal: params.signal },
+  );
+}
+
 /**
  * Worker track and replacement pipeline processor:
  * Downloads audio, invokes audio-engine stem separation, runs dual-format lyrics cascade,
@@ -1367,6 +1425,7 @@ export class TrackPipelineProcessor {
       requireEmbeddedArtwork?: boolean;
       sampleAudioPath?: string;
       isQueuePaused?: () => Promise<boolean>;
+      slskd?: { baseUrl: string; apiKey: string; downloadRoots: string[] };
     },
   ) {
     this.artworkResolver = new SongArtworkResolver({
@@ -2021,6 +2080,7 @@ export class TrackPipelineProcessor {
     }
 
     const { track, libraryId } = initial;
+    let matchedSoulseekSelection: SlskdSearchSelection | null = null;
     const lib = await this.deps.catalogRepo.findLibraryById(libraryId);
     const libraryRoot = lib?.path ?? this.deps.downloadsDir;
     let nextVersion = track.aggregateVersion + 1;
@@ -2131,7 +2191,85 @@ export class TrackPipelineProcessor {
 
       // Resolve candidates in the administrator-configured source order.
       // Only adapters that are actually implemented can be selected by the worker.
-      const enabledSources = getImplementedDownloadSourceOrder(runtimeSettings.downloadSources);
+      const soulseekRoots = (this.deps.slskd?.downloadRoots ?? []).filter((root) => {
+        try { return fsSync.statSync(root).isDirectory(); } catch { return false; }
+      });
+      const soulseekConfigured = Boolean(this.deps.slskd?.baseUrl && this.deps.slskd.apiKey && soulseekRoots.length > 0);
+      const enabledSources = getImplementedDownloadSourceOrder(runtimeSettings.downloadSources, { soulseekConfigured });
+      if (runtimeSettings.downloadSources.providers.some((provider) => provider.id === 'soulseek' && provider.enabled) && !soulseekConfigured) {
+        this.deps.logger.warn(
+          { trackJobId, configured: Boolean(this.deps.slskd), mountedRoots: soulseekRoots.length },
+          'Soulseek is enabled in provider settings but its API credentials or local shared download mount are unavailable; keeping it fail-closed',
+        );
+      }
+      const soulseekProviderConfig = runtimeSettings.downloadSources.providers.find((provider) => provider.id === 'soulseek');
+      const slskdClient = soulseekConfigured && this.deps.slskd
+        ? new SlskdClient({
+            baseUrl: this.deps.slskd.baseUrl,
+            apiKey: this.deps.slskd.apiKey,
+            timeoutMs: Math.min(
+              runtimeSettings.downloadSources.soulseek.timeoutSeconds * 1_000,
+              soulseekProviderConfig?.timeoutMs ?? runtimeSettings.downloadSources.soulseek.timeoutSeconds * 1_000,
+            ),
+          })
+        : null;
+      const soulseekSettings: SlskdSearchSettings = {
+        search_retries: runtimeSettings.downloadSources.soulseek.searchRetries,
+        search_poll_seconds: runtimeSettings.downloadSources.soulseek.searchPollSeconds,
+        download_timeout_seconds: runtimeSettings.downloadSources.soulseek.downloadTimeoutSeconds,
+        queued_timeout_seconds: runtimeSettings.downloadSources.soulseek.queuedTimeoutSeconds,
+        max_parallel_downloads: runtimeSettings.downloadSources.soulseek.maxParallelDownloads,
+        poll_interval_seconds: runtimeSettings.downloadSources.soulseek.pollIntervalSeconds,
+        poll_max_attempts: runtimeSettings.downloadSources.soulseek.pollMaxAttempts,
+        match_min_score: runtimeSettings.downloadSources.soulseek.matchMinScore,
+        duration_tolerance_seconds: runtimeSettings.downloadSources.soulseek.durationToleranceSeconds,
+        duration_tolerance_percent: runtimeSettings.downloadSources.soulseek.durationTolerancePercent,
+        mix_duration_tolerance_percent: runtimeSettings.downloadSources.soulseek.mixDurationTolerancePercent,
+        extensions: runtimeSettings.downloadSources.soulseek.extensions,
+        avoid_formats: runtimeSettings.downloadSources.soulseek.avoidFormats,
+        extensions_whitelist: runtimeSettings.downloadSources.soulseek.extensionsWhitelist,
+        min_bitrate: runtimeSettings.downloadSources.soulseek.minBitrate,
+        max_bitrate: runtimeSettings.downloadSources.soulseek.maxBitrate,
+        strict_format_priority: runtimeSettings.downloadSources.soulseek.strictFormatPriority,
+        download_attempts: runtimeSettings.downloadSources.soulseek.downloadAttempts,
+        advanced: runtimeSettings.downloadSources.soulseek.advanced,
+        unknown_bitrate: runtimeSettings.downloadSources.soulseek.unknownBitrate,
+        format_min_bitrate: runtimeSettings.downloadSources.soulseek.formatMinBitrate,
+        prefer_bitrate: runtimeSettings.downloadSources.soulseek.preferBitrate,
+      };
+      let slskdConnectionChecked = false;
+      let soulseekRemoteRoots: string[] = [];
+      const resolveMatchedSoulseek = async () => {
+        if (!slskdClient) throw new Error('Soulseek is not configured with a reachable local download mount');
+        if (!slskdConnectionChecked) {
+          const status = await slskdClient.testConnection(abortController.signal);
+          await this.assertNotCancelled(track.id, abortController.signal);
+          if (!status.reachable || status.connected !== true || status.loggedIn !== true) {
+            throw new Error(status.message || 'slskd is not logged in and connected to Soulseek');
+          }
+          soulseekRemoteRoots = await slskdClient.remoteDownloadDirectories(abortController.signal);
+          await this.assertNotCancelled(track.id, abortController.signal);
+          slskdConnectionChecked = true;
+        }
+        return searchSlskdCandidates({
+          client: slskdClient,
+          song: {
+            name: track.title,
+            artists: track.metadata?.artists?.length ? track.metadata.artists : [track.artist],
+            album_name: track.album ?? undefined,
+            duration: track.duration || undefined,
+          },
+          settings: soulseekSettings,
+          signal: abortController.signal,
+          onProgress: (percent, message) => {
+            this.deps.logger.debug(
+              { trackJobId, percent, message, progressSource: 'slskd-search' },
+              'Soulseek search progress',
+            );
+          },
+        });
+      };
+
       const resolveMatchedYouTube = async (source: 'youtube_music' | 'youtube') => {
         const trackMeta = {
           title: track.title,
@@ -2212,7 +2350,7 @@ export class TrackPipelineProcessor {
       const explicitSoundCloudUrl = explicitSource.provider === 'soundcloud' ? explicitSource.url : null;
       const searchBeforeExplicitSoundCloud = Boolean(explicitSoundCloudUrl && runtimeSettings.downloadSources.fallbackEnabled);
       let effectiveYoutubeUrl = searchBeforeExplicitSoundCloud ? null : explicitSource.url;
-      let matchedSource: 'youtube_music' | 'youtube' | 'soundcloud' | null =
+      let matchedSource: 'youtube_music' | 'youtube' | 'soundcloud' | 'soulseek' | null =
         searchBeforeExplicitSoundCloud
           ? null
           : explicitSource.provider === 'youtube_music' || explicitSource.provider === 'youtube' || explicitSource.provider === 'soundcloud'
@@ -2228,8 +2366,24 @@ export class TrackPipelineProcessor {
           : runtimeSettings.downloadSources.fallbackEnabled
             ? enabledSources
             : enabledSources.slice(0, 1);
+        let lastSourceMatchError: unknown = null;
         for (const source of sourceOrder) {
           try {
+            if (source === 'soulseek') {
+              const soulseekMatch = await resolveMatchedSoulseek();
+              if (soulseekMatch.status === 'selected') {
+                matchedSoulseekSelection = soulseekMatch;
+                matchedSource = 'soulseek';
+                break;
+              }
+              lastSourceMatchError = new Error(`Soulseek ${soulseekMatch.reason}: ${soulseekMatch.detail}`);
+              this.deps.logger.warn(
+                { trackJobId, reason: soulseekMatch.reason, detail: soulseekMatch.detail },
+                'Soulseek search did not find a downloadable match',
+              );
+              if (!runtimeSettings.downloadSources.fallbackEnabled) break;
+              continue;
+            }
             const matched = source === 'soundcloud' ? await resolveMatchedSoundCloud() : await resolveMatchedYouTube(source);
             if (matched?.candidate?.url && matched.score >= 40) {
               effectiveYoutubeUrl = matched.candidate.url;
@@ -2244,6 +2398,7 @@ export class TrackPipelineProcessor {
             }
           } catch (matchErr) {
             if (abortController.signal.aborted) throw new JobCancelledError(track.id);
+            lastSourceMatchError = matchErr;
             this.deps.logger.warn(
               { trackJobId, source, err: matchErr },
               'Download source candidate matching failed',
@@ -2251,7 +2406,16 @@ export class TrackPipelineProcessor {
             if (!runtimeSettings.downloadSources.fallbackEnabled) break;
           }
         }
-        if (!effectiveYoutubeUrl && explicitSoundCloudUrl) {
+        if (
+          !effectiveYoutubeUrl &&
+          !matchedSource &&
+          sourceOrder.length === 1 &&
+          sourceOrder[0] === 'soulseek' &&
+          lastSourceMatchError
+        ) {
+          throw lastSourceMatchError;
+        }
+        if (!effectiveYoutubeUrl && !matchedSource && explicitSoundCloudUrl) {
           effectiveYoutubeUrl = explicitSoundCloudUrl;
           matchedSource = 'soundcloud';
         }
@@ -2283,6 +2447,11 @@ export class TrackPipelineProcessor {
         }
       }
 
+      if (reuseExistingOriginal && matchedSoulseekSelection) {
+        await matchedSoulseekSelection.dispose();
+        matchedSoulseekSelection = null;
+      }
+
       if (!reuseExistingOriginal) {
         const matchedSourceIndex = matchedSource ? enabledSources.indexOf(matchedSource) : -1;
         const fallbackSources = runtimeSettings.downloadSources.fallbackEnabled
@@ -2294,7 +2463,7 @@ export class TrackPipelineProcessor {
                 ? enabledSources.slice(matchedSourceIndex + 1)
                 : []
           : [];
-        const attemptSources: Array<'youtube_music' | 'youtube' | 'soundcloud' | null> = [
+        const attemptSources: Array<'youtube_music' | 'youtube' | 'soundcloud' | 'soulseek' | null> = [
           matchedSource,
           ...fallbackSources,
         ];
@@ -2303,6 +2472,136 @@ export class TrackPipelineProcessor {
         let downloaded = false;
         let lastDownloadError: unknown = null;
         for (const source of attemptSources) {
+          if (source === 'soulseek') {
+            let selection = matchedSoulseekSelection;
+            matchedSoulseekSelection = null;
+            if (!selection) {
+              try {
+                const result = await resolveMatchedSoulseek();
+                if (result.status !== 'selected') {
+                  lastDownloadError = new Error(`Soulseek ${result.reason}: ${result.detail}`);
+                  if (!runtimeSettings.downloadSources.fallbackEnabled) break;
+                  continue;
+                }
+                selection = result;
+              } catch (searchErr) {
+                if (abortController.signal.aborted) throw new JobCancelledError(track.id);
+                lastDownloadError = searchErr;
+                this.deps.logger.warn({ trackJobId, source, err: searchErr }, 'Soulseek fallback search failed');
+                if (!runtimeSettings.downloadSources.fallbackEnabled) break;
+                continue;
+              }
+            }
+
+            try {
+              if (!slskdClient) throw new Error('Soulseek client is not configured');
+              for (const candidate of selection.selected) {
+                await this.assertNotCancelled(track.id, abortController.signal);
+                try {
+                  await slskdClient.enqueueDownload(candidate.username, candidate, abortController.signal);
+                  const localFile = await waitForSlskdFile({
+                    client: slskdClient,
+                    roots: soulseekRoots,
+                    remoteRoots: soulseekRemoteRoots,
+                    songTitle: track.title,
+                    soulseekFilename: candidate.filename,
+                    username: candidate.username,
+                    expectedSize: Number(candidate.size ?? 0),
+                    extensions: soulseekSettings.extensions_whitelist ? soulseekSettings.extensions : undefined,
+                    settings: {
+                      poll_interval_seconds: soulseekSettings.poll_interval_seconds,
+                      poll_max_attempts: soulseekSettings.poll_max_attempts,
+                      queued_timeout_seconds: soulseekSettings.queued_timeout_seconds,
+                    },
+                    deadline: selection.deadline,
+                    signal: abortController.signal,
+                    onProgress: (percent, message, progressSource) => {
+                      this.deps.logger.debug(
+                        { trackJobId, percent, message, progressSource },
+                        'Soulseek transfer progress',
+                      );
+                    },
+                  });
+                  if (!localFile) {
+                    await giveUpOnSlskdCandidate({
+                      client: slskdClient,
+                      username: candidate.username,
+                      filename: candidate.filename,
+                      signal: abortController.signal,
+                    });
+                    lastDownloadError = new Error('Soulseek transfer failed or timed out before a complete local file was found');
+                    continue;
+                  }
+
+                  const actualMetadata = await readSlskdAudioMetadata(localFile, abortController.signal);
+                  await this.assertNotCancelled(track.id, abortController.signal);
+                  const expectedArtists = track.metadata?.artists?.length ? track.metadata.artists : [track.artist];
+                  const verification = verifySlskdDownloadedAudioMetadata({
+                    expected: {
+                      name: track.title,
+                      artists: expectedArtists,
+                      album_name: track.album ?? undefined,
+                      duration: track.duration || undefined,
+                      spotify_name: track.title,
+                      spotify_artists: expectedArtists,
+                    },
+                    actual: actualMetadata,
+                    fileName: localFile,
+                    toleranceSeconds: soulseekSettings.duration_tolerance_seconds,
+                    tolerancePercent: soulseekSettings.duration_tolerance_percent,
+                    mixTolerancePercent: soulseekSettings.mix_duration_tolerance_percent,
+                  });
+                  if (!verification.matches) {
+                    this.deps.logger.warn(
+                      { trackJobId, candidate: candidate.filename, reason: verification.reason, label: verification.label },
+                      'Soulseek candidate failed downloaded-audio metadata verification',
+                    );
+                    await giveUpOnSlskdCandidate({
+                      client: slskdClient,
+                      username: candidate.username,
+                      filename: candidate.filename,
+                      signal: abortController.signal,
+                    });
+                    lastDownloadError = new Error(verification.label ?? verification.reason ?? 'Soulseek downloaded audio did not match the requested track');
+                    continue;
+                  }
+
+                  await stageSlskdAudioAsMp3({
+                    sourcePath: localFile,
+                    targetPath: rawDownloadPath,
+                    bitrateKbps: runtimeSettings.downloader.audioBitrateKbps,
+                    timeoutMs: (soulseekSettings.download_timeout_seconds ?? 600) * 1_000,
+                    signal: abortController.signal,
+                  });
+                  await this.assertNotCancelled(track.id, abortController.signal);
+                  await validateOriginalRecordingFile(rawDownloadPath);
+                  effectiveYoutubeUrl = null;
+                  matchedSource = 'soulseek';
+                  downloaded = true;
+                  break;
+                } catch (candidateErr) {
+                  if (abortController.signal.aborted) throw new JobCancelledError(track.id);
+                  await removeYtDlpArtifacts(rawDownloadPath);
+                  await giveUpOnSlskdCandidate({
+                    client: slskdClient,
+                    username: candidate.username,
+                    filename: candidate.filename,
+                  });
+                  lastDownloadError = candidateErr;
+                  this.deps.logger.warn(
+                    { trackJobId, candidate: candidate.filename, err: candidateErr },
+                    'Soulseek candidate failed; trying the next ranked peer/file',
+                  );
+                }
+              }
+            } finally {
+              await selection.dispose();
+            }
+            if (downloaded) break;
+            if (!runtimeSettings.downloadSources.fallbackEnabled) break;
+            continue;
+          }
+
           let sourceUrl: string | null = effectiveYoutubeUrl;
           if (source && source !== matchedSource) {
             if (source === 'soundcloud' && explicitSoundCloudUrl) {
@@ -2801,6 +3100,8 @@ export class TrackPipelineProcessor {
         }
       }
     } finally {
+      await matchedSoulseekSelection?.dispose();
+      matchedSoulseekSelection = null;
       clearInterval(cancelWatch);
       unlinkAbort();
       await fs.rm(rawDownloadPath, { force: true }).catch(() => {});

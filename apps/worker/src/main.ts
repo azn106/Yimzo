@@ -887,6 +887,7 @@ async function bootstrap(): Promise<void> {
       },
       withGpuLock: (fn, options) => withGlobalGpuLock(activeRedis, config.audioEngineTimeoutMs, fn, options),
       separationQueue: new BullMqSeparationQueue(separationQueue, separationQueueEvents),
+      slskd: config.slskd,
     });
 
     const startupJobRecon = await trackProcessor.reconcileInterruptedJobsOnStartup();

@@ -43,6 +43,9 @@ const EnvInputSchema = z.object({
   FANART_TV_API_KEY: z.string().optional(),
   FANART_TV_CLIENT_KEY: z.string().optional(),
   AUDIODB_API_KEY: z.string().optional(),
+  SLSKD_BASE_URL: z.preprocess((value) => typeof value === 'string' && !value.trim() ? undefined : value, z.string().url().refine((value) => /^https?:\/\//i.test(value), 'SLSKD_BASE_URL must use HTTP or HTTPS').optional()),
+  SLSKD_API_KEY: z.preprocess((value) => typeof value === 'string' && !value.trim() ? undefined : value, z.string().optional()),
+  SLSKD_DOWNLOAD_ROOTS: z.preprocess((value) => typeof value === 'string' && !value.trim() ? undefined : value, z.string().optional()),
 
   AUDIO_ENGINE_URL: z.string().default('http://localhost:8090'),
   AUDIO_ENGINE_TIMEOUT_MS: z.coerce.number().int().min(1000).default(600_000),
@@ -140,6 +143,7 @@ export interface YimstaConfig {
   fanartTvApiKey?: string;
   fanartTvClientKey?: string;
   audioDbApiKey?: string;
+  slskd?: { baseUrl: string; apiKey: string; downloadRoots: string[] };
 }
 
 export function resolveStoragePaths(baseDataDir: string, overrides?: Partial<StoragePaths>): StoragePaths {
@@ -218,6 +222,9 @@ export function assertPreviewModeSafety(params: PreviewModeSafetyInput): void {
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): YimstaConfig {
   const parsed = EnvInputSchema.parse(env);
+  if (Boolean(parsed.SLSKD_BASE_URL) !== Boolean(parsed.SLSKD_API_KEY)) {
+    throw new Error('SLSKD_BASE_URL and SLSKD_API_KEY must be configured together');
+  }
 
   if (parsed.NODE_ENV === 'production') {
     if (!parsed.JWT_SECRET || parsed.JWT_SECRET.trim().length < 32) {
@@ -306,5 +313,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): YimstaConfig {
     fanartTvApiKey: parsed.FANART_TV_API_KEY?.trim() || undefined,
     fanartTvClientKey: parsed.FANART_TV_CLIENT_KEY?.trim() || undefined,
     audioDbApiKey: parsed.AUDIODB_API_KEY?.trim() || undefined,
+    slskd: parsed.SLSKD_BASE_URL && parsed.SLSKD_API_KEY
+      ? {
+          baseUrl: parsed.SLSKD_BASE_URL,
+          apiKey: parsed.SLSKD_API_KEY.trim(),
+          downloadRoots: (parsed.SLSKD_DOWNLOAD_ROOTS ?? '').split(',').map((root) => root.trim()).filter(Boolean).map((root) => path.resolve(root)),
+        }
+      : undefined,
   };
 }
