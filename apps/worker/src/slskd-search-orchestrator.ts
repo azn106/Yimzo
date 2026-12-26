@@ -55,6 +55,7 @@ export interface SlskdSearchSelection {
   /** Keep the search alive through transfer polling; call both in the caller's finally. */
   cleanup(): Promise<void>;
   release(): void;
+  dispose(): Promise<void>;
 }
 
 export interface SlskdSearchMiss {
@@ -317,6 +318,7 @@ export async function searchSlskdCandidates(params: {
           await deleteSearchQuietly(client, searchId);
         },
         release,
+        dispose: async () => { try { await selectedResult.cleanup(); } finally { release(); } },
       };
       keepSlot = true;
       return selectedResult;
