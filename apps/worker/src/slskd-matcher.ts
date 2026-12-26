@@ -147,6 +147,26 @@ function artistInPath(artists: string[], path: string): string {
   return keys[0] ?? '';
 }
 
+function versionWords(value: string): string[] {
+  return casefold(foldAccents(value))
+    .split(/[^\\p{L}\\p{N}]+/u)
+    .filter((word) => VERSION_WORDS.has(word));
+}
+
+function hasMissingVersionWord(song: SlskdSongMetadata, filename: string): boolean {
+  const titleWords = versionWords(song.name);
+  const albumWords = versionWords(song.album_name ?? '');
+  const wanted = [
+    ...titleWords.filter((word) => !albumWords.includes(word)),
+    ...albumWords.filter((word) => titleWords.includes(word)),
+  ];
+  if (!wanted.length) return false;
+  const path = casefold(foldAccents(filename))
+    .split(/[^\\p{L}\\p{N}]+/u)
+    .join(' ');
+  return wanted.some((word) => !path.includes(word));
+}
+
 function hasUnwantedVariant(song: SlskdSongMetadata,filename: string,allowMix: boolean): boolean {
   if(otherVersionWord(song,filename,allowMix))return true;
   const parts=filename.replace(/\\/g,'/').split('/');
