@@ -238,6 +238,7 @@ export async function searchSlskdCandidates(params: {
       }
 
       let complete = false;
+      let searchCompletedEmpty = false;
       for (let attempt = 0; attempt < retries; attempt += 1) {
         throwIfAborted(signal);
         if (now() >= deadline) break;
@@ -248,6 +249,7 @@ export async function searchSlskdCandidates(params: {
             const fileCount = Number(status.fileCount ?? 0);
             const lockedCount = Number(status.lockedFileCount ?? 0);
             complete = fileCount > 0 && fileCount !== lockedCount;
+            searchCompletedEmpty = !complete;
             break;
           }
         } catch {
@@ -258,7 +260,7 @@ export async function searchSlskdCandidates(params: {
         }
       }
       if (!complete) {
-        recordMiss('search_timeout', query);
+        recordMiss(searchCompletedEmpty ? 'no_results' : 'search_timeout', searchCompletedEmpty ? 'search completed with no free files' : query);
         await cleanupActiveSearch();
         continue;
       }
