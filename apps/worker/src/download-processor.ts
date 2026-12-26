@@ -104,8 +104,8 @@ export function resolveExplicitDownloadSource(
 
 export function getImplementedDownloadSourceOrder(
   settings: DownloadSourcesSettings,
-): Array<'youtube_music' | 'youtube' | 'soundcloud'> {
-  const implementedSources = ['youtube_music', 'youtube', 'soundcloud'] as const;
+): Array<'youtube_music' | 'youtube'> {
+  const implementedSources = ['youtube_music', 'youtube'] as const;
   return getEnabledDownloadSourceIds(settings, implementedSources).filter(
     (source): source is (typeof implementedSources)[number] =>
       implementedSources.includes(source as (typeof implementedSources)[number]),
