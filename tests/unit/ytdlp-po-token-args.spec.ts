@@ -2,7 +2,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { getYtDlpPoTokenArgs } from '../../apps/worker/src/download-processor.js';
+import { buildYtDlpAudioDownloadArgs, getYtDlpPoTokenArgs } from '../../apps/worker/src/download-processor.js';
 
 const originalPluginDir = process.env.YTDLP_PLUGIN_DIR;
 const originalProviderUrl = process.env.YTDLP_POT_PROVIDER_URL;
@@ -62,5 +62,24 @@ describe('yt-dlp PO Token provider arguments', () => {
     process.env.YTDLP_POT_PROVIDER_URL = providerUrl;
 
     expect(() => getYtDlpPoTokenArgs()).toThrow(/YTDLP_POT_PROVIDER_URL/);
+  });
+});
+
+
+describe('provider-aware yt-dlp download arguments', () => {
+  it('downloads a SoundCloud URL without applying YouTube-only extractor settings and excludes preview formats', () => {
+    const args = buildYtDlpAudioDownloadArgs({
+      url: 'https://soundcloud.com/artist/track',
+      outputTemplate: '/tmp/yimzo-track.%(ext)s',
+      format: 'mp3',
+      formatSelector: 'bestaudio[format_id!*=preview]/best[format_id!*=preview]',
+      useTvSamsungClient: false,
+      includeRemoteEjs: false,
+    });
+
+    expect(args).toContain('https://soundcloud.com/artist/track');
+    expect(args).toContain('bestaudio[format_id!*=preview]/best[format_id!*=preview]');
+    expect(args).not.toContain('youtube:player_client=tv_samsung');
+    expect(args).not.toContain('--remote-components');
   });
 });
