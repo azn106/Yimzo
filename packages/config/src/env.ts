@@ -144,6 +144,7 @@ export interface YimstaConfig {
   fanartTvApiKey?: string;
   fanartTvClientKey?: string;
   audioDbApiKey?: string;
+  slskd?: { baseUrl: string; apiKey: string; downloadRoots: string[]; timeoutMs: number };
 }
 
 export function resolveStoragePaths(baseDataDir: string, overrides?: Partial<StoragePaths>): StoragePaths {
@@ -222,6 +223,9 @@ export function assertPreviewModeSafety(params: PreviewModeSafetyInput): void {
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): YimstaConfig {
   const parsed = EnvInputSchema.parse(env);
+  if (Boolean(parsed.SLSKD_BASE_URL) !== Boolean(parsed.SLSKD_API_KEY)) {
+    throw new Error('SLSKD_BASE_URL and SLSKD_API_KEY must be configured together');
+  }
 
   if (parsed.NODE_ENV === 'production') {
     if (!parsed.JWT_SECRET || parsed.JWT_SECRET.trim().length < 32) {
@@ -309,6 +313,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): YimstaConfig {
     storage,
     fanartTvApiKey: parsed.FANART_TV_API_KEY?.trim() || undefined,
     fanartTvClientKey: parsed.FANART_TV_CLIENT_KEY?.trim() || undefined,
-    audioDbApiKey: parsed.AUDIODB_API_KEY?.trim() || undefined,\n    slskd: parsed.SLSKD_BASE_URL && parsed.SLSKD_API_KEY\n      ? {\n          baseUrl: parsed.SLSKD_BASE_URL,\n          apiKey: parsed.SLSKD_API_KEY.trim(),\n          downloadRoots: (parsed.SLSKD_DOWNLOAD_ROOTS ?? '').split(',').map((root) => root.trim()).filter(Boolean).map((root) => path.resolve(root)),\n          timeoutMs: parsed.SLSKD_REQUEST_TIMEOUT_MS,\n        }\n      : undefined,
+    audioDbApiKey: parsed.AUDIODB_API_KEY?.trim() || undefined,
+    slskd: parsed.SLSKD_BASE_URL && parsed.SLSKD_API_KEY
+      ? {
+          baseUrl: parsed.SLSKD_BASE_URL,
+          apiKey: parsed.SLSKD_API_KEY.trim(),
+          downloadRoots: (parsed.SLSKD_DOWNLOAD_ROOTS ?? '').split(',').map((root) => root.trim()).filter(Boolean).map((root) => path.resolve(root)),
+          timeoutMs: parsed.SLSKD_REQUEST_TIMEOUT_MS,
+        }
+      : undefined,
   };
 }
