@@ -164,7 +164,7 @@ export const sharedSlskdConcurrencyGate = new SlskdConcurrencyGate();
 
 function busyResponses(responses: SlskdSearchResponseGroup[]): SlskdSearchResponseGroup[] {
   return responses.filter((response) =>
-    response.hasFreeUploadSlot !== true && Number(response.fileCount ?? 0) > 0,
+    response.hasFreeUploadSlot !== true && Number(response.fileCount || response.files?.length || 0) > 0,
   );
 }
 
