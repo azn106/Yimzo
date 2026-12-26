@@ -109,7 +109,7 @@ function artistKey(value: string): string {
 
 function plainName(value: string): string {
   return foldAccents(value)
-    .replace(/-/g, ' ')
+    .replace(/[-_]+/g, ' ')
     .split(/\s+/)
     .map((raw) => raw
       .replace(/(?<=[\p{L}])!(?=[\p{L}])/gu, 'i')
