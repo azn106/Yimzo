@@ -474,7 +474,7 @@ export function scoreSoundCloudCandidate(
   if (negativeKeywords.some((keyword) => foundLower.includes(keyword) && !wantedLower.includes(keyword))) {
     return null;
   }
-  const soundCloudVariantWords = ['bootleg', 'live', 'mashup', 'preview', 'remix', 'snippet'];
+  const soundCloudVariantWords = ['bootleg', 'cover', 'live', 'mashup', 'preview', 'remix', 'snippet'];
   const foundWords = new Set(foundLower.split(/[^\p{L}\p{N}]+/u).filter(Boolean));
   const wantedWords = new Set(wantedLower.split(/[^\p{L}\p{N}]+/u).filter(Boolean));
   if (soundCloudVariantWords.some((word) => foundWords.has(word) && !wantedWords.has(word))) {
