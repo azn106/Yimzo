@@ -58,6 +58,30 @@ describe('rankSlskdCandidates', () => {
     expect(rankSlskdCandidates(shortSong, falsePositive)).toHaveLength(0);
   });
 
+  it('matches duo surnames, punctuation variants and normalized part numbers', () => {
+    const duoSong = { name: 'Shook Ones, Pt. II', artists: ['Mobb Deep'], album_name: 'The Infamous', duration: 300 };
+    const duo = [{ username: 'peer', fileCount: 1, hasFreeUploadSlot: true, files: [
+      { filename: 'Havoc & Prodigy - Shook Ones Part 2.mp3', length: 300, bitRate: 320 },
+    ] }];
+    expect(rankSlskdCandidates(duoSong, duo)).toHaveLength(1);
+
+    const hallOatesSong = { name: 'You Make My Dreams', artists: ['Daryl Hall & John Oates'], duration: 210 };
+    const hallOates = [{ username: 'peer', fileCount: 1, hasFreeUploadSlot: true, files: [
+      { filename: 'Hall & Oates - You Make My Dreams.mp3', length: 210, bitRate: 320 },
+    ] }];
+    expect(rankSlskdCandidates(hallOatesSong, hallOates)).toHaveLength(1);
+  });
+
+  it('requires remix/live/acoustic markers when the requested song title includes them', () => {
+    const remixSong = { name: 'Example Song - Remix', artists: ['Example Artist'], duration: 200 };
+    const responses = [{ username: 'peer', fileCount: 2, hasFreeUploadSlot: true, files: [
+      { filename: 'Example Artist - Example Song (Remix).mp3', length: 200 },
+      { filename: 'Example Artist - Example Song.mp3', length: 200 },
+    ] }];
+    expect(rankSlskdCandidates(remixSong, responses).map((row) => row.filename))
+      .toEqual(['Example Artist - Example Song (Remix).mp3']);
+  });
+
   it('does not infer a result count from a files array when slskd reports no fileCount', () => {
     const responses = [{ username: 'peer', hasFreeUploadSlot: true, files: [
       { filename: 'The Weeknd - Blinding Lights.mp3', length: 200 },
