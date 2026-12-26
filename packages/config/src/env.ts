@@ -46,7 +46,6 @@ const EnvInputSchema = z.object({
   SLSKD_BASE_URL: z.preprocess((value) => typeof value === 'string' && !value.trim() ? undefined : value, z.string().url().refine((value) => /^https?:\/\//i.test(value), 'SLSKD_BASE_URL must use HTTP or HTTPS').optional()),
   SLSKD_API_KEY: z.preprocess((value) => typeof value === 'string' && !value.trim() ? undefined : value, z.string().optional()),
   SLSKD_DOWNLOAD_ROOTS: z.preprocess((value) => typeof value === 'string' && !value.trim() ? undefined : value, z.string().optional()),
-  SLSKD_REQUEST_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(120_000).default(20_000),
 
   AUDIO_ENGINE_URL: z.string().default('http://localhost:8090'),
   AUDIO_ENGINE_TIMEOUT_MS: z.coerce.number().int().min(1000).default(600_000),
@@ -144,7 +143,7 @@ export interface YimstaConfig {
   fanartTvApiKey?: string;
   fanartTvClientKey?: string;
   audioDbApiKey?: string;
-  slskd?: { baseUrl: string; apiKey: string; downloadRoots: string[]; timeoutMs: number };
+  slskd?: { baseUrl: string; apiKey: string; downloadRoots: string[] };
 }
 
 export function resolveStoragePaths(baseDataDir: string, overrides?: Partial<StoragePaths>): StoragePaths {
@@ -319,7 +318,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): YimstaConfig {
           baseUrl: parsed.SLSKD_BASE_URL,
           apiKey: parsed.SLSKD_API_KEY.trim(),
           downloadRoots: (parsed.SLSKD_DOWNLOAD_ROOTS ?? '').split(',').map((root) => root.trim()).filter(Boolean).map((root) => path.resolve(root)),
-          timeoutMs: parsed.SLSKD_REQUEST_TIMEOUT_MS,
         }
       : undefined,
   };
