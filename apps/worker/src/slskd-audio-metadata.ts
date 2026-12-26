@@ -31,7 +31,5 @@ export function parseSlskdAudioMetadataJson(output: string): SlskdAudioMetadata 
       artists: artists.length ? artists : undefined,
       duration: Number.isFinite(duration) && duration > 0 ? Math.floor(duration) : undefined,
     };
-  } catch {
-    return {};
   }
 }
