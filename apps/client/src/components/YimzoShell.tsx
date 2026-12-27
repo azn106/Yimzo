@@ -400,7 +400,7 @@ export default function YimzoShell({ user, onLogout, installPromptEvent, onInsta
 
         </div>
 
-          <div className="shrink-0 border-t border-white/[0.06] px-3 pb-3 pt-3">
+          <div className="shrink-0 px-3 pb-3 pt-3">
             <div className="space-y-1">
               <button
                 type="button"
