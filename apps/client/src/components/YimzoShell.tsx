@@ -329,6 +329,19 @@ export default function YimzoShell({ user, onLogout, installPromptEvent, onInsta
             )}
           </nav>
 
+            {installPromptEvent && (
+              <button
+                type="button"
+                onClick={onInstall}
+                title="Install Yimzo"
+                className={`flex h-10 w-full items-center gap-3.5 rounded-xl px-3 text-sm font-medium text-[var(--c-muted,#8b8f98)] transition hover:bg-white/[0.04] hover:text-white ${
+                  !expanded ? 'justify-center px-2' : ''
+                }`}
+              >
+                <Smartphone className="h-[18px] w-[18px] shrink-0 text-zinc-400" />
+                {expanded && 'Install app'}
+              </button>
+            )}
           {expanded && sidebarPlaylists.length > 0 && (
             <div className="mt-5 flex flex-col gap-1">
               <div className="flex items-center justify-between px-3 pb-1.5">
@@ -385,73 +398,70 @@ export default function YimzoShell({ user, onLogout, installPromptEvent, onInsta
             </div>
           )}
 
-          <div className="mt-6 pt-3 space-y-1">
-            {installPromptEvent && (
+          <div className="shrink-0 border-t border-white/[0.06] px-3 pb-3 pt-3">
+            <div className="space-y-1">
               <button
                 type="button"
-                onClick={onInstall}
-                title="Install Yimzo"
-                className={`flex h-10 w-full items-center gap-3.5 rounded-xl px-3 text-sm font-medium text-[var(--c-muted,#8b8f98)] transition hover:bg-white/[0.04] hover:text-white ${
+                onClick={() => {
+                  navigate('/settings');
+                  closeMobile();
+                }}
+                title="Settings"
+                className={`flex h-10 w-full items-center gap-3.5 rounded-xl px-3 text-sm transition-colors ${
+                  !expanded ? 'justify-center px-2' : ''
+                } ${
+                  location.pathname.startsWith('/settings')
+                    ? 'bg-[var(--c-surface-2,#1a1b1f)] font-semibold text-white'
+                    : 'font-medium text-[var(--c-muted,#8b8f98)] hover:bg-white/[0.04] hover:text-white'
+                }`}
+              >
+                <Settings
+                  className={`h-[18px] w-[18px] shrink-0 ${
+                    location.pathname.startsWith('/settings') ? 'text-[var(--yimzo-accent)]' : 'text-zinc-400'
+                  }`}
+                />
+                {expanded && 'Settings'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onLogout();
+                  closeMobile();
+                }}
+                title="Sign out"
+                className={`flex h-10 w-full items-center gap-3.5 rounded-xl px-3 text-sm font-medium text-zinc-400 transition hover:bg-rose-400/[0.07] hover:text-rose-300 ${
                   !expanded ? 'justify-center px-2' : ''
                 }`}
               >
-                <Smartphone className="h-[18px] w-[18px] shrink-0 text-zinc-400" />
-                {expanded && 'Install app'}
+                <LogOut className="h-[18px] w-[18px] shrink-0 text-zinc-500" />
+                {expanded && (
+                  <>
+                    <span>Sign out</span>
+                    <span className="ml-auto max-w-[110px] truncate text-xs text-zinc-500">
+                      {user?.username || ''}
+                    </span>
+                  </>
+                )}
               </button>
+              <button
+                type="button"
+                onClick={() => setSidebarCollapsed((value) => !value)}
+                title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+                className="hidden h-10 w-full items-center gap-3.5 rounded-xl px-3 text-sm font-medium text-zinc-400 transition hover:bg-white/[0.04] hover:text-white xl:flex"
+              >
+                {sidebarCollapsed ? (
+                  <PanelLeftOpen className="h-[18px] w-[18px] shrink-0 text-zinc-500" />
+                ) : (
+                  <PanelLeftClose className="h-[18px] w-[18px] shrink-0 text-zinc-500" />
+                )}
+                {!sidebarCollapsed && 'Collapse sidebar'}
+              </button>
+            </div>
+            {expanded && (
+              <div className="mt-3 px-3 text-[11px] font-semibold tracking-wide text-zinc-500">
+                Yimzo
+              </div>
             )}
-            <button
-              type="button"
-              onClick={() => {
-                navigate('/settings');
-                closeMobile();
-              }}
-              title="Settings"
-              className={`flex h-10 w-full items-center gap-3.5 rounded-xl px-3 text-sm transition-colors ${
-                !expanded ? 'justify-center px-2' : ''
-              } ${
-                location.pathname.startsWith('/settings')
-                  ? 'bg-[var(--c-surface-2,#1a1b1f)] font-semibold text-white'
-                  : 'font-medium text-[var(--c-muted,#8b8f98)] hover:bg-white/[0.04] hover:text-white'
-              }`}
-            >
-              <Settings
-                className={`h-[18px] w-[18px] shrink-0 ${
-                  location.pathname.startsWith('/settings') ? 'text-[var(--yimzo-accent)]' : 'text-zinc-400'
-                }`}
-              />
-              {expanded && 'Settings'}
-            </button>
-            <button
-              type="button"
-              onClick={onLogout}
-              title="Sign out"
-              className={`flex h-10 w-full items-center gap-3.5 rounded-xl px-3 text-sm font-medium text-zinc-400 transition hover:bg-rose-400/[0.07] hover:text-rose-300 ${
-                !expanded ? 'justify-center px-2' : ''
-              }`}
-            >
-              <LogOut className="h-[18px] w-[18px] shrink-0 text-zinc-500" />
-              {expanded && (
-                <>
-                  <span>Sign out</span>
-                  <span className="ml-auto max-w-[110px] truncate text-xs text-zinc-500">
-                    {user?.username || ''}
-                  </span>
-                </>
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => setSidebarCollapsed((value) => !value)}
-              title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-              className="hidden h-10 w-full items-center gap-3.5 rounded-xl px-3 text-sm font-medium text-zinc-400 transition hover:bg-white/[0.04] hover:text-white xl:flex"
-            >
-              {sidebarCollapsed ? (
-                <PanelLeftOpen className="h-[18px] w-[18px] shrink-0 text-zinc-500" />
-              ) : (
-                <PanelLeftClose className="h-[18px] w-[18px] shrink-0 text-zinc-500" />
-              )}
-              {!sidebarCollapsed && 'Collapse sidebar'}
-            </button>
           </div>
         </div>
       </div>
