@@ -496,7 +496,7 @@ export default function YimzoShell({ user, onLogout, installPromptEvent, onInsta
         {
           '--yimzo-accent': '#F472B6',
           '--yimzo-accent-soft': 'rgba(244,114,182,.11)',
-          '--yimzo-accent-border': 'rgba(244,114,182,.25)',
+          '--yimzo-accent-border': 'rgba(244,114,182,.60)',
         } as CSSProperties
       }
     >
@@ -524,8 +524,8 @@ export default function YimzoShell({ user, onLogout, installPromptEvent, onInsta
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {/* TopBar (matches Downtify components/shell/TopBar.vue + GlobalSearch.vue) */}
-        <header className="sticky top-0 z-30 border-b border-solid border-[var(--c-line,#1c1d21)] bg-[var(--c-bg,#0b0c0e)]/85 backdrop-blur-xl">
-          <div className="mx-auto flex h-16 max-w-[1680px] items-center gap-2 px-4 sm:gap-3 sm:px-6 md:h-[72px] lg:px-10">
+        <header className="sticky top-0 z-30 border-b border-solid border-[var(--c-line,#1c1d21)] bg-[var(--c-bg,#0b0c0e)] backdrop-blur-xl">
+          <div className="mx-auto flex h-16 max-w-[1680px] items-center gap-2 px-4 sm:gap-3 sm:px-6 lg:px-10">
             <button
               type="button"
               onClick={() => setMobileOpen(true)}
