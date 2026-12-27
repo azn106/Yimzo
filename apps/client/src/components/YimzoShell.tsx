@@ -235,25 +235,25 @@ export default function YimzoShell({ user, onLogout, installPromptEvent, onInsta
   const sidebar = (mobile = false) => {
     const expanded = mobile || !sidebarCollapsed;
     return (
-      <div className="flex h-full min-h-0 flex-col">
+      <div className="flex h-full min-h-0 flex-col bg-[var(--c-side,#0f1012)] text-[var(--c-text,#ecedef)]">
         <div
-          className={`flex h-[73px] shrink-0 items-center gap-2.5 border-b border-solid border-[var(--c-line,#1c1d21)] ${
-            expanded ? 'px-5' : 'justify-center px-2'
+          className={`flex h-[73px] shrink-0 items-center gap-3 px-4 ${
+            expanded ? '' : 'justify-center px-2'
           }`}
         >
           <NavLink
             to="/"
             onClick={closeMobile}
             title="Yimzo home"
-            className="flex min-w-0 items-center gap-2.5"
+            className="flex min-w-0 items-center gap-3"
           >
             <img
               src="/yimzo-icon-192.png"
               alt="Yimzo"
-              className="h-7 w-7 shrink-0 rounded-lg object-cover"
+              className="h-8 w-8 shrink-0 rounded-xl object-cover"
             />
             {expanded && (
-              <span className="truncate text-[19px] font-bold tracking-tight text-white">
+              <span className="truncate text-[18px] font-bold tracking-tight text-white">
                 Yimzo
               </span>
             )}
@@ -270,7 +270,7 @@ export default function YimzoShell({ user, onLogout, installPromptEvent, onInsta
           )}
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2.5 py-2.5">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-2">
           <nav aria-label="Main navigation" className="flex flex-col gap-0.5">
             {visibleNavigation.map((item) => {
               const Icon = item.icon;
@@ -282,17 +282,17 @@ export default function YimzoShell({ user, onLogout, installPromptEvent, onInsta
                   end={item.end}
                   onClick={closeMobile}
                   title={!expanded ? item.label : undefined}
-                  className={`group relative flex h-9 items-center gap-3 rounded-[10px] px-3 text-sm transition-colors ${
+                  className={`group relative flex h-10 items-center gap-3.5 rounded-xl px-3 text-sm transition-colors ${
                     !expanded ? 'justify-center px-2' : ''
                   } ${
                     active
                       ? 'bg-[var(--c-surface-2,#1a1b1f)] font-semibold text-white'
-                      : 'font-medium text-[var(--c-muted,#8b8f98)] hover:bg-[var(--c-surface-2,#1a1b1f)]/60 hover:text-white'
+                      : 'font-medium text-[var(--c-muted,#8b8f98)] hover:bg-white/[0.04] hover:text-white'
                   }`}
                 >
                   <Icon
                     className={`h-[18px] w-[18px] shrink-0 ${
-                      active ? 'text-[var(--yimzo-accent)]' : ''
+                      active ? 'text-[var(--yimzo-accent)]' : 'text-zinc-400 group-hover:text-zinc-200'
                     }`}
                   />
                   {expanded && <span className="min-w-0 flex-1 truncate">{item.label}</span>}
@@ -306,12 +306,12 @@ export default function YimzoShell({ user, onLogout, installPromptEvent, onInsta
                 onClick={closeMobile}
                 title={!expanded ? 'Users' : undefined}
                 className={({ isActive }) =>
-                  `flex h-9 items-center gap-3 rounded-[10px] px-3 text-sm transition-colors ${
+                  `flex h-10 items-center gap-3.5 rounded-xl px-3 text-sm transition-colors ${
                     !expanded ? 'justify-center px-2' : ''
                   } ${
                     isActive
                       ? 'bg-[var(--c-surface-2,#1a1b1f)] font-semibold text-white'
-                      : 'font-medium text-[var(--c-muted,#8b8f98)] hover:bg-[var(--c-surface-2,#1a1b1f)]/60 hover:text-white'
+                      : 'font-medium text-[var(--c-muted,#8b8f98)] hover:bg-white/[0.04] hover:text-white'
                   }`
                 }
               >
@@ -319,7 +319,7 @@ export default function YimzoShell({ user, onLogout, installPromptEvent, onInsta
                   <>
                     <Users
                       className={`h-[18px] w-[18px] shrink-0 ${
-                        isActive ? 'text-[var(--yimzo-accent)]' : ''
+                        isActive ? 'text-[var(--yimzo-accent)]' : 'text-zinc-400'
                       }`}
                     />
                     {expanded && <span className="min-w-0 flex-1 truncate">Users</span>}
@@ -330,13 +330,13 @@ export default function YimzoShell({ user, onLogout, installPromptEvent, onInsta
           </nav>
 
           {expanded && sidebarPlaylists.length > 0 && (
-            <div className="mt-4 flex flex-col gap-1">
-              <div className="flex items-center justify-between px-3 pb-1">
-                <span className="eyebrow">Playlists</span>
+            <div className="mt-5 flex flex-col gap-1">
+              <div className="flex items-center justify-between px-3 pb-1.5">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">Playlists</span>
                 <NavLink
                   to="/library/playlists"
                   onClick={closeMobile}
-                  className="text-xs font-semibold text-[var(--c-faint,#5d616a)] hover:text-white"
+                  className="text-xs font-semibold text-zinc-400 hover:text-white"
                 >
                   See all
                 </NavLink>
@@ -355,10 +355,10 @@ export default function YimzoShell({ user, onLogout, installPromptEvent, onInsta
                     to={`/playlist/${playlist.id}`}
                     onClick={closeMobile}
                     className={({ isActive }) =>
-                      `flex h-11 items-center gap-2.5 rounded-[10px] px-3 transition-colors ${
+                      `flex h-11 items-center gap-3 rounded-xl px-2.5 transition-colors ${
                         isActive
-                          ? 'bg-[var(--c-surface-2,#1a1b1f)]'
-                          : 'hover:bg-[var(--c-surface-2,#1a1b1f)]/60'
+                          ? 'bg-[var(--c-surface-2,#1a1b1f)] text-white'
+                          : 'hover:bg-white/[0.04] text-zinc-300'
                       }`
                     }
                   >
@@ -366,16 +366,16 @@ export default function YimzoShell({ user, onLogout, installPromptEvent, onInsta
                       src={cover}
                       name={playlist.name}
                       kind="playlist"
-                      roundedClass="rounded-[7px]"
-                      letterSize={13}
+                      roundedClass="rounded-lg"
+                      letterSize={12}
                       iconSize={14}
-                      className="size-[30px] shrink-0"
+                      className="size-8 shrink-0"
                     />
                     <span className="flex min-w-0 flex-col">
-                      <span className="truncate text-[13px] font-medium text-[var(--c-text-2,#d3d5da)]">
+                      <span className="truncate text-[13px] font-medium text-zinc-200">
                         {playlist.name}
                       </span>
-                      <span className="tabular-nums text-[11px] text-[var(--c-faint,#5d616a)]">
+                      <span className="tabular-nums text-[11px] text-zinc-500">
                         {count} {count === 1 ? 'track' : 'tracks'}
                       </span>
                     </span>
@@ -384,75 +384,75 @@ export default function YimzoShell({ user, onLogout, installPromptEvent, onInsta
               })}
             </div>
           )}
-        </div>
 
-        <div className="shrink-0 space-y-1 border-t border-solid border-[var(--c-line,#1c1d21)] p-2.5">
-          {installPromptEvent && (
+          <div className="mt-6 pt-3 space-y-1">
+            {installPromptEvent && (
+              <button
+                type="button"
+                onClick={onInstall}
+                title="Install Yimzo"
+                className={`flex h-10 w-full items-center gap-3.5 rounded-xl px-3 text-sm font-medium text-[var(--c-muted,#8b8f98)] transition hover:bg-white/[0.04] hover:text-white ${
+                  !expanded ? 'justify-center px-2' : ''
+                }`}
+              >
+                <Smartphone className="h-[18px] w-[18px] shrink-0 text-zinc-400" />
+                {expanded && 'Install app'}
+              </button>
+            )}
             <button
               type="button"
-              onClick={onInstall}
-              title="Install Yimzo"
-              className={`flex h-10 w-full items-center gap-3 rounded-[10px] px-3 text-sm font-medium text-[var(--c-muted,#8b8f98)] transition hover:bg-white/[0.05] hover:text-white ${
+              onClick={() => {
+                navigate('/settings');
+                closeMobile();
+              }}
+              title="Settings"
+              className={`flex h-10 w-full items-center gap-3.5 rounded-xl px-3 text-sm transition-colors ${
+                !expanded ? 'justify-center px-2' : ''
+              } ${
+                location.pathname.startsWith('/settings')
+                  ? 'bg-[var(--c-surface-2,#1a1b1f)] font-semibold text-white'
+                  : 'font-medium text-[var(--c-muted,#8b8f98)] hover:bg-white/[0.04] hover:text-white'
+              }`}
+            >
+              <Settings
+                className={`h-[18px] w-[18px] shrink-0 ${
+                  location.pathname.startsWith('/settings') ? 'text-[var(--yimzo-accent)]' : 'text-zinc-400'
+                }`}
+              />
+              {expanded && 'Settings'}
+            </button>
+            <button
+              type="button"
+              onClick={onLogout}
+              title="Sign out"
+              className={`flex h-10 w-full items-center gap-3.5 rounded-xl px-3 text-sm font-medium text-zinc-400 transition hover:bg-rose-400/[0.07] hover:text-rose-300 ${
                 !expanded ? 'justify-center px-2' : ''
               }`}
             >
-              <Smartphone className="h-[18px] w-[18px] shrink-0" />
-              {expanded && 'Install app'}
+              <LogOut className="h-[18px] w-[18px] shrink-0 text-zinc-500" />
+              {expanded && (
+                <>
+                  <span>Sign out</span>
+                  <span className="ml-auto max-w-[110px] truncate text-xs text-zinc-500">
+                    {user?.username || ''}
+                  </span>
+                </>
+              )}
             </button>
-          )}
-          <button
-            type="button"
-            onClick={() => {
-              navigate('/settings');
-              closeMobile();
-            }}
-            title="Settings"
-            className={`flex h-10 w-full items-center gap-3 rounded-[10px] px-3 text-sm transition-colors ${
-              !expanded ? 'justify-center px-2' : ''
-            } ${
-              location.pathname.startsWith('/settings')
-                ? 'bg-[var(--c-surface-2,#1a1b1f)] font-semibold text-white'
-                : 'font-medium text-[var(--c-muted,#8b8f98)] hover:bg-white/[0.05] hover:text-white'
-            }`}
-          >
-            <Settings
-              className={`h-[18px] w-[18px] shrink-0 ${
-                location.pathname.startsWith('/settings') ? 'text-[var(--yimzo-accent)]' : ''
-              }`}
-            />
-            {expanded && 'Settings'}
-          </button>
-          <button
-            type="button"
-            onClick={onLogout}
-            title="Sign out"
-            className={`flex h-10 w-full items-center gap-3 rounded-[10px] px-3 text-sm font-medium text-zinc-500 transition hover:bg-rose-400/[0.07] hover:text-rose-300 ${
-              !expanded ? 'justify-center px-2' : ''
-            }`}
-          >
-            <LogOut className="h-[18px] w-[18px] shrink-0" />
-            {expanded && (
-              <>
-                <span>Sign out</span>
-                <span className="ml-auto max-w-[110px] truncate text-xs text-zinc-600">
-                  {user?.username || ''}
-                </span>
-              </>
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={() => setSidebarCollapsed((value) => !value)}
-            title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            className="hidden h-10 w-full items-center gap-3 rounded-[10px] px-3 text-sm font-medium text-zinc-500 transition hover:bg-white/[0.05] hover:text-white xl:flex"
-          >
-            {sidebarCollapsed ? (
-              <PanelLeftOpen className="h-[18px] w-[18px] shrink-0" />
-            ) : (
-              <PanelLeftClose className="h-[18px] w-[18px] shrink-0" />
-            )}
-            {!sidebarCollapsed && 'Collapse sidebar'}
-          </button>
+            <button
+              type="button"
+              onClick={() => setSidebarCollapsed((value) => !value)}
+              title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              className="hidden h-10 w-full items-center gap-3.5 rounded-xl px-3 text-sm font-medium text-zinc-400 transition hover:bg-white/[0.04] hover:text-white xl:flex"
+            >
+              {sidebarCollapsed ? (
+                <PanelLeftOpen className="h-[18px] w-[18px] shrink-0 text-zinc-500" />
+              ) : (
+                <PanelLeftClose className="h-[18px] w-[18px] shrink-0 text-zinc-500" />
+              )}
+              {!sidebarCollapsed && 'Collapse sidebar'}
+            </button>
+          </div>
         </div>
       </div>
     );
