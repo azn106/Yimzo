@@ -23,7 +23,10 @@ function serializeJobs(jobs: ReplacementJobInfo[]): string {
     .join('|');
 }
 
-export const ReplacementProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+export const ReplacementProvider: React.FC<{ children: React.ReactNode; enabled?: boolean }> = ({
+  children,
+  enabled = true,
+}) => {
   const location = useLocation();
   const [activeJobs, setActiveJobs] = useState<ReplacementJobInfo[]>([]);
   const [recentJobs, setRecentJobs] = useState<Map<string, { job: ReplacementJobInfo; expiry: number }>>(new Map());
@@ -33,6 +36,7 @@ export const ReplacementProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const hasActiveJobsRef = useRef(false);
 
   const isAuthSkippedRoute =
+    !enabled ||
     location.pathname === '/login' ||
     location.pathname === '/setup' ||
     location.pathname === '/join';
@@ -50,6 +54,7 @@ export const ReplacementProvider: React.FC<{ children: React.ReactNode }> = ({ c
     isPollingRef.current = true;
     try {
       const res = await fetch('/api/replacement-jobs/active', {
+        credentials: 'include',
         headers: {
           'Cache-Control': 'no-cache',
         },

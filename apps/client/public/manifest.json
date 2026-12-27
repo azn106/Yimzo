@@ -1,13 +1,13 @@
 {
   "id": "/",
-  "name": "Yimly",
-  "short_name": "Yimly",
-  "description": "A lightweight, self-hosted karaoke media server and web application.",
+  "name": "Yimzo",
+  "short_name": "Yimzo",
+  "description": "Discover, manage and play your music with Yimzo.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#08090E",
-  "theme_color": "#08090E",
+  "background_color": "#10091F",
+  "theme_color": "#F472B6",
   "icons": [
     {
       "src": "/apple-touch-icon-152x152.png",

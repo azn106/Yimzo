@@ -173,7 +173,7 @@ export default function App() {
   return (
     <BrowserRouter>
       <PlaybackProvider>
-        <ReplacementProvider>
+        <ReplacementProvider enabled={setupStatus === true}>
           <Suspense
             fallback={
               <div className="flex min-h-screen items-center justify-center bg-[#0A0B10] text-sm text-zinc-400" role="status" aria-live="polite">

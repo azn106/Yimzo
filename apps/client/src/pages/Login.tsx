@@ -151,7 +151,7 @@ export default function Login({ experience }: { experience?: AppExperience }) {
         </form>
 
         <p className="mt-6 text-center text-[11px] text-zinc-500">
-          One shared Yimzo account across Yimly, Yimsta and Yimzo
+          One shared account across Yimzo and Yimsta
         </p>
       </div>
     </div>

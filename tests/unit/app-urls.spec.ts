@@ -87,6 +87,22 @@ describe('Yimzo and Yimsta app identity resolution, manifests, and redirect hard
         search: '?app=yimly',
       }),
     ).toBe('yimzo');
+    expect(
+      resolveAppExperienceFromInputs({
+        host: 'localhost:3000',
+        hostname: 'localhost',
+        search: '?app=yimly',
+        storedExperience: 'yimsta',
+      }),
+    ).toBe('yimzo');
+    expect(
+      resolveAppExperienceFromInputs({
+        host: 'localhost:3000',
+        hostname: 'localhost',
+        search: '?app=yimsta',
+        storedExperience: 'yimzo',
+      }),
+    ).toBe('yimsta');
   });
 
   it('provides distinct PWA manifest files and icons for Yimsta and Yimzo only', () => {

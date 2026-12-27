@@ -64,6 +64,12 @@ export function isAppExperience(value: unknown): value is AppExperience {
   return value === 'yimsta' || value === 'yimzo';
 }
 
+function normalizeAppQueryParam(value: string | null | undefined): AppExperience | null {
+  const normalized = value?.toLowerCase();
+  if (normalized === 'yimly') return 'yimzo';
+  return isAppExperience(normalized) ? normalized : null;
+}
+
 export function resolveAppExperienceFromInputs(params: {
   host: string;
   hostname: string;
@@ -92,8 +98,8 @@ export function resolveAppExperienceFromInputs(params: {
   if (hostLower.includes('yimzo')) return 'yimzo';
 
   if (params.search) {
-    const appParam = new URLSearchParams(params.search).get('app')?.toLowerCase();
-    if (isAppExperience(appParam)) return appParam;
+    const queryApp = normalizeAppQueryParam(new URLSearchParams(params.search).get('app'));
+    if (queryApp) return queryApp;
   }
 
   if (isAppExperience(params.storedExperience)) {
@@ -119,10 +125,10 @@ export function resolveInitialBrowserAppExperience(): AppExperience {
     storedExperience: stored ?? preset ?? null,
   });
 
-  // Preserve ?app= selection for neutral hosts (e.g. localhost or preview URLs)
-  // within the active PWA/browser session without overriding real domain hosts.
-  const queryApp = new URLSearchParams(window.location.search).get('app')?.toLowerCase();
-  if (isAppExperience(queryApp)) {
+  // Preserve ?app= selection (normalizing legacy ?app=yimly to yimzo) for
+  // neutral hosts (e.g. localhost or preview URLs) within the active session.
+  const queryApp = normalizeAppQueryParam(new URLSearchParams(window.location.search).get('app'));
+  if (queryApp) {
     try {
       window.sessionStorage.setItem(APP_PARAM_STORAGE_KEY, queryApp);
     } catch {

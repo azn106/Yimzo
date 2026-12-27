@@ -235,26 +235,30 @@ export default function DowntifyHome() {
 
     const failures: string[] = [];
     const [summaryResult, playlistsResult, favoritesResult, recentResult, jobsResult] = results;
-    if (summaryResult.status === 'fulfilled') {
+    if (summaryResult.status === 'fulfilled' && summaryResult.value && typeof summaryResult.value === 'object') {
       setSummary(summaryResult.value);
-      setAlbums(summaryResult.value.recentAlbums ?? []);
+      setAlbums(Array.isArray(summaryResult.value.recentAlbums) ? summaryResult.value.recentAlbums : []);
     } else failures.push('library summary');
-    if (playlistsResult.status === 'fulfilled') {
+    if (playlistsResult.status === 'fulfilled' && Array.isArray(playlistsResult.value?.playlists)) {
       setPlaylists([...playlistsResult.value.playlists].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)));
     } else failures.push('playlists');
-    if (favoritesResult.status === 'fulfilled') setFavorites(favoritesResult.value.items);
-    else failures.push('favourites');
-    if (recentResult.status === 'fulfilled') setRecent(recentResult.value.items);
-    else failures.push('listening history');
-    if (jobsResult.status === 'fulfilled') {
-      setJobs(jobsResult.value.map((entry) => ({
-        id: entry.song.song_id,
-        query: [entry.song.title, entry.song.artist].filter(Boolean).join(' — '),
-        status: entry.status === 'done' ? 'completed' : entry.status === 'error' ? 'failed' : entry.status,
-        progress: entry.status === 'done' ? 100 : entry.progress,
-        errorMessage: entry.message || null,
-        createdAt: '',
-      })));
+    if (favoritesResult.status === 'fulfilled' && Array.isArray(favoritesResult.value?.items)) {
+      setFavorites(favoritesResult.value.items);
+    } else failures.push('favourites');
+    if (recentResult.status === 'fulfilled' && Array.isArray(recentResult.value?.items)) {
+      setRecent(recentResult.value.items);
+    } else failures.push('listening history');
+    if (jobsResult.status === 'fulfilled' && Array.isArray(jobsResult.value)) {
+      setJobs(jobsResult.value
+        .filter((entry): entry is CompatibleQueueEntry => Boolean(entry && entry.song))
+        .map((entry) => ({
+          id: entry.song.song_id,
+          query: [entry.song.title, entry.song.artist].filter(Boolean).join(' — '),
+          status: entry.status === 'done' ? 'completed' : entry.status === 'error' ? 'failed' : entry.status,
+          progress: entry.status === 'done' ? 100 : entry.progress,
+          errorMessage: entry.message || null,
+          createdAt: '',
+        })));
     } else failures.push('downloads');
 
     setLoadError(failures.length === 5
@@ -294,15 +298,17 @@ export default function DowntifyHome() {
     const refreshQueue = async () => {
       try {
         const queue = await fetchJson<CompatibleQueueEntry[]>('/api/queue');
-        if (disposed) return;
-        setJobs(queue.map((entry) => ({
-          id: entry.song.song_id,
-          query: [entry.song.title, entry.song.artist].filter(Boolean).join(' — '),
-          status: entry.status === 'done' ? 'completed' : entry.status === 'error' ? 'failed' : entry.status,
-          progress: entry.status === 'done' ? 100 : entry.progress,
-          errorMessage: entry.message || null,
-          createdAt: '',
-        })));
+        if (disposed || !Array.isArray(queue)) return;
+        setJobs(queue
+          .filter((entry): entry is CompatibleQueueEntry => Boolean(entry && entry.song))
+          .map((entry) => ({
+            id: entry.song.song_id,
+            query: [entry.song.title, entry.song.artist].filter(Boolean).join(' — '),
+            status: entry.status === 'done' ? 'completed' : entry.status === 'error' ? 'failed' : entry.status,
+            progress: entry.status === 'done' ? 100 : entry.progress,
+            errorMessage: entry.message || null,
+            createdAt: '',
+          })));
       } catch {
         // Keep the last successful progress snapshot; Home's main refresh
         // already surfaces initial queue-load failures to the user.
