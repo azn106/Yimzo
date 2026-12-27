@@ -398,6 +398,8 @@ export default function YimzoShell({ user, onLogout, installPromptEvent, onInsta
             </div>
           )}
 
+        </div>
+
           <div className="shrink-0 border-t border-white/[0.06] px-3 pb-3 pt-3">
             <div className="space-y-1">
               <button
@@ -463,7 +465,6 @@ export default function YimzoShell({ user, onLogout, installPromptEvent, onInsta
               </div>
             )}
           </div>
-        </div>
       </div>
     );
   };
