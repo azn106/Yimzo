@@ -147,7 +147,7 @@ export default function SearchPage() {
     setError('');
     const timer = window.setTimeout(() => {
       const params = new URLSearchParams({ q: value });
-      if (filter !== 'all') params.set('type', filter);
+      if (filter !== 'all' && filter !== 'video') params.set('type', filter);
       void getJson<SearchPayload>('/api/discovery/search?' + params.toString(), controller.signal)
         .then((data) => setResults(data))
         .catch((cause) => {
