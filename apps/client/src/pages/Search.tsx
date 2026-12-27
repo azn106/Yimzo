@@ -15,6 +15,7 @@ import {
 } from '../components/downtify';
 import type { DiscoveryItemDto } from '../types/catalogue';
 import { usePlayback } from '../context/PlaybackContext.tsx';
+import { classifySearchInput } from '../lib/search-input';
 
 type SearchVideo = { id: string; title: string; artist?: string | null; artists?: string[]; artworkUrl?: string | null; previewUrl?: string | null; externalUrl?: string | null; duration?: number | null; official?: boolean; views?: number | null };
 type Filter = 'all' | 'song' | 'album' | 'artist' | 'video' | 'playlist';
@@ -166,11 +167,22 @@ export default function SearchPage() {
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    const value = term.trim();
-    if (!value) {
+    const classified = classifySearchInput(term);
+    if (classified.type === 'empty') {
+      setError('');
       navigate('/search');
       return;
     }
+    if (classified.type === 'link') {
+      setError('');
+      navigate('/link?url=' + encodeURIComponent(classified.url));
+      return;
+    }
+    if (classified.type === 'unsupported') {
+      setError('This link type is not supported. Paste a Spotify, YouTube Music, YouTube, Deezer or SoundCloud link.');
+      return;
+    }
+    const value = classified.query;
     const next = [value, ...recent.filter((item) => item.toLowerCase() !== value.toLowerCase())].slice(0, 10);
     setRecent(next);
     try {
@@ -178,6 +190,7 @@ export default function SearchPage() {
     } catch {
       /* storage optional */
     }
+    setError('');
     setFilter('all');
     navigate('/search/' + encodeURIComponent(value));
   };
@@ -391,7 +404,8 @@ export default function SearchPage() {
             title="Search"
             subtitle="Search the discovery catalogue and your Yimzo library"
           />
-          <SearchBox value={term} onChange={setTerm} onSubmit={submit} />
+          <SearchBox value={term} onChange={(value) => { setTerm(value); setError(''); }} onSubmit={submit} />
+          {error && <p role="alert" className="text-xs text-rose-200">{error}</p>}
           <div className="grid gap-4 md:grid-cols-3" aria-label="Search tips">
             {tips.map((tip) => {
               const Icon = tip.icon;
