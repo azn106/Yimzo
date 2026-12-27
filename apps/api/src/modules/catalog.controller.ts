@@ -1913,6 +1913,82 @@ export class CatalogController {
     });
   }
 
+  @Get('home/overview')
+  async getHomeOverview(@Req() req: Request) {
+    const user = await requireUser(this.ctx, req);
+    const [summaryRes, playlistsRes, favoritesRes, listensRes, queueRes] = await Promise.allSettled([
+      this.ctx.catalogService.getLibrarySummary({
+        userId: user.sub,
+        includeHiddenCount: user.role === 'admin',
+      }),
+      this.ctx.catalogRepo.listPlaylistsForUser(user.sub),
+      this.ctx.catalogService.querySongs({ favoritesOnly: true, limit: 12, offset: 0, sort: 'recent', order: 'desc' }, user.sub),
+      this.ctx.catalogRepo.listListenEvents ? this.ctx.catalogRepo.listListenEvents(user.sub, { limit: 12 }) : Promise.resolve([]),
+      user.role === 'admin'
+        ? this.ctx.pipelineRepo.listDownloadJobs()
+        : this.ctx.pipelineRepo.listDownloadJobsForUser
+          ? this.ctx.pipelineRepo.listDownloadJobsForUser(user.sub)
+          : Promise.resolve([]),
+    ]);
+
+    const summary = summaryRes.status === 'fulfilled' ? summaryRes.value : null;
+    const playlistRows = playlistsRes.status === 'fulfilled' ? playlistsRes.value : [];
+    const playlists = playlistRows.map((playlist) => ({
+      ...playlist,
+      coverUrl: playlist.coverPath ? `/api/playlists/${playlist.id}/cover` : null,
+      isOwner: !playlist.shared,
+      canEdit: !playlist.shared,
+      permission: playlist.shared ? 'view' : 'owner',
+    }));
+
+    const favoritesItems = favoritesRes.status === 'fulfilled' ? favoritesRes.value.items : [];
+    const events = listensRes.status === 'fulfilled' ? listensRes.value : [];
+    const recentListens = events.map((event) => ({
+      ...event,
+      playedAt: event.playedAt.toISOString(),
+      createdAt: event.createdAt.toISOString(),
+    }));
+
+    const entries = queueRes.status === 'fulfilled' ? queueRes.value : [];
+    const queue = entries.flatMap(({ job, tracks }) =>
+      tracks.map((track) => {
+        const status =
+          track.status === 'ready' ? 'done' :
+          track.status === 'failed' || track.status === 'cancelled' ? 'error' :
+          track.status === 'downloading' || track.status === 'processing' || track.status === 'cancelling'
+            ? 'downloading'
+            : 'queued';
+        return {
+          song: {
+            song_id: track.id,
+            url: track.sourceUrl ?? track.youtubeUrl ?? track.spotifyUrl ?? '',
+            title: track.title,
+            artist: track.artist,
+            album: track.album ?? '',
+            duration: track.duration,
+            artwork: track.artworkUrl ?? '',
+          },
+          status,
+          progress: track.status === 'ready' ? 100 : (track.progress ?? 0),
+          filename: track.outputPath ?? undefined,
+          message: track.error ?? '',
+          position: track.position,
+          provider: undefined,
+          track_job_id: track.id,
+          download_job_id: job.id,
+        };
+      }),
+    );
+
+    return {
+      summary,
+      playlists: { playlists },
+      favorites: { items: favoritesItems },
+      recent: { items: recentListens },
+      queue,
+    };
+  }
+
   @Get('library/usage')
   async getLibraryUsage(@Req() req: Request) {
     await requireAdmin(this.ctx, req);
@@ -1920,3 +1996,4 @@ export class CatalogController {
     return this.ctx.catalogService.getLibraryUsage(assets);
   }
 }
+

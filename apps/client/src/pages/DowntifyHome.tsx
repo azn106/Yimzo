@@ -285,63 +285,92 @@ export default function DowntifyHome() {
   const playback = usePlayback();
 
   const loadHome = useCallback(async (signal?: AbortSignal) => {
-    setLoading(true);
+    try {
+      const cached = window.sessionStorage.getItem('yimzo_home_overview_cache');
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (parsed && typeof parsed === 'object') {
+          if (parsed.summary) {
+            setSummary(parsed.summary);
+            setAlbums(Array.isArray(parsed.summary.recentAlbums) ? parsed.summary.recentAlbums : []);
+          }
+          if (Array.isArray(parsed.playlists?.playlists)) setPlaylists(parsed.playlists.playlists);
+          if (Array.isArray(parsed.favorites?.items)) setFavorites(parsed.favorites.items);
+          if (Array.isArray(parsed.recent?.items)) setRecent(parsed.recent.items);
+          if (Array.isArray(parsed.queue)) {
+            setJobs(
+              parsed.queue
+                .filter((entry: any) => Boolean(entry && entry.song))
+                .map((entry: any) => ({
+                  id: entry.song.song_id,
+                  query: [entry.song.title, entry.song.artist].filter(Boolean).join(' — '),
+                  status: entry.status === 'done' ? 'completed' : entry.status === 'error' ? 'failed' : entry.status,
+                  progress: entry.status === 'done' ? 100 : entry.progress,
+                })),
+            );
+          }
+          setLoading(false);
+        }
+      }
+    } catch {
+      // Ignore cache read failures
+    }
+
     setLoadError('');
-    const results = await Promise.allSettled([
-      fetchJson<LibrarySummary>('/api/library/summary', signal),
-      fetchJson<{ playlists: PlaylistDto[] }>('/api/playlists', signal),
-      fetchJson<{ items: SongDto[] }>('/api/songs?favoritesOnly=true&limit=12&sort=recent&order=desc', signal),
-      fetchJson<{ items: ListenEventDto[] }>('/api/stats/listens?limit=12', signal),
-      fetchJson<CompatibleQueueEntry[]>('/api/queue', signal),
-    ]);
-    if (signal?.aborted) return;
+    try {
+      const payload = await fetchJson<{
+        summary: LibrarySummary | null;
+        playlists: { playlists: PlaylistDto[] };
+        favorites: { items: SongDto[] };
+        recent: { items: ListenEventDto[] };
+        queue: CompatibleQueueEntry[];
+      }>('/api/home/overview', signal);
 
-    const failures: string[] = [];
-    const [summaryResult, playlistsResult, favoritesResult, recentResult, jobsResult] = results;
+      if (signal?.aborted) return;
 
-    if (summaryResult.status === 'fulfilled' && summaryResult.value && typeof summaryResult.value === 'object') {
-      setSummary(summaryResult.value);
-      setAlbums(Array.isArray(summaryResult.value.recentAlbums) ? summaryResult.value.recentAlbums : []);
-    } else failures.push('library summary');
+      if (payload.summary) {
+        setSummary(payload.summary);
+        setAlbums(Array.isArray(payload.summary.recentAlbums) ? payload.summary.recentAlbums : []);
+      }
+      if (Array.isArray(payload.playlists?.playlists)) {
+        setPlaylists(
+          [...payload.playlists.playlists].sort(
+            (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt),
+          ),
+        );
+      }
+      if (Array.isArray(payload.favorites?.items)) setFavorites(payload.favorites.items);
+      if (Array.isArray(payload.recent?.items)) setRecent(payload.recent.items);
+      if (Array.isArray(payload.queue)) {
+        setJobs(
+          payload.queue
+            .filter((entry) => Boolean(entry && entry.song))
+            .map((entry) => ({
+              id: entry.song.song_id,
+              query: [entry.song.title, entry.song.artist].filter(Boolean).join(' — '),
+              status:
+                entry.status === 'done'
+                  ? 'completed'
+                  : entry.status === 'error'
+                    ? 'failed'
+                    : entry.status,
+              progress: entry.status === 'done' ? 100 : entry.progress,
+            })),
+        );
+      }
 
-    if (playlistsResult.status === 'fulfilled' && Array.isArray(playlistsResult.value?.playlists)) {
-      setPlaylists(
-        [...playlistsResult.value.playlists].sort(
-          (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt),
-        ),
-      );
-    } else failures.push('playlists');
-
-    if (favoritesResult.status === 'fulfilled' && Array.isArray(favoritesResult.value?.items)) {
-      setFavorites(favoritesResult.value.items);
-    } else failures.push('favourites');
-
-    if (recentResult.status === 'fulfilled' && Array.isArray(recentResult.value?.items)) {
-      setRecent(recentResult.value.items);
-    } else failures.push('listening history');
-
-    if (jobsResult.status === 'fulfilled' && Array.isArray(jobsResult.value)) {
-      setJobs(
-        jobsResult.value
-          .filter((entry): entry is CompatibleQueueEntry => Boolean(entry && entry.song))
-          .map((entry) => ({
-            id: entry.song.song_id,
-            query: [entry.song.title, entry.song.artist].filter(Boolean).join(' — '),
-            status:
-              entry.status === 'done'
-                ? 'completed'
-                : entry.status === 'error'
-                  ? 'failed'
-                  : entry.status,
-            progress: entry.status === 'done' ? 100 : entry.progress,
-          })),
-      );
-    } else failures.push('downloads');
-
-    setLoadError(
-      failures.length === 5 ? 'Home data could not be loaded. Check your connection and try again.' : '',
-    );
-    setLoading(false);
+      try {
+        window.sessionStorage.setItem('yimzo_home_overview_cache', JSON.stringify(payload));
+      } catch {
+        // Ignore cache write failures
+      }
+    } catch (err) {
+      if (!signal?.aborted) {
+        setLoadError(err instanceof Error ? err.message : 'Home data could not be loaded.');
+      }
+    } finally {
+      if (!signal?.aborted) setLoading(false);
+    }
   }, []);
 
   useEffect(() => {
