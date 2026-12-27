@@ -521,21 +521,6 @@ export default function DowntifyHome() {
     },
   ];
 
-  const onboarding = [
-    {
-      title: 'Find music',
-      body: 'Search the catalogue or paste any Spotify, YouTube Music, Deezer, or SoundCloud link.',
-    },
-    {
-      title: 'Build your library',
-      body: 'Bring tracks, albums, and playlists together across devices.',
-    },
-    {
-      title: 'Listen your way',
-      body: 'Play originals, switch to instrumental/vocal stems, and follow synced lyrics.',
-    },
-  ];
-
   return (
     <div className="flex flex-col gap-10 pb-8" data-page="home">
       {/* Hero: paste or search + Library summary card */}
@@ -795,28 +780,7 @@ export default function DowntifyHome() {
           </div>
         </section>
       )}
-
-      {/* First run onboarding */}
-      {!loading && summary?.totalSongs === 0 && (
-        <section className="grid gap-4 md:grid-cols-3">
-          {onboarding.map((step, index) => (
-            <div
-              key={step.title}
-              className="flex flex-col gap-2 rounded-[18px] border border-dashed border-[var(--c-line-3,#26272c)] p-5"
-            >
-              <span className="text-display tabular text-sm font-semibold text-[var(--yimzo-accent,#F472B6)]">
-                0{index + 1}
-              </span>
-              <p className="text-[15px] font-semibold text-[var(--c-text,#ecedef)]">
-                {step.title}
-              </p>
-              <p className="text-[13px] text-pretty text-[var(--c-muted,#8b8f98)]">
-                {step.body}
-              </p>
-            </div>
-          ))}
-        </section>
-      )}
     </div>
   );
 }
+
