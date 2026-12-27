@@ -205,7 +205,7 @@ export default function SearchPage() {
           : item.type === 'album'
             ? item.localAlbumId
             : undefined;
-      if (item.provider === 'local' && localId != null) {
+      if (localId != null) {
         navigate(`/${item.type}/${encodeURIComponent(String(localId))}`);
         return;
       }
