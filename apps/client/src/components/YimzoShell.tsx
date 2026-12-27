@@ -580,7 +580,7 @@ export default function YimzoShell({ user, onLogout, installPromptEvent, onInsta
                 autoComplete="off"
                 aria-label="Search music or paste link"
                 placeholder="Search songs, artists, albums, or paste link…"
-                className="h-full min-w-0 flex-1 bg-transparent text-sm text-[var(--c-text,#ecedef)] outline-none placeholder:text-[var(--c-faint,#5d616a)] [&::-webkit-search-cancel-button]:hidden"
+                className="h-full min-w-0 flex-1 border-0 bg-transparent text-sm text-[var(--c-text,#ecedef)] shadow-none outline-none ring-0 focus:border-0 focus:bg-transparent focus:shadow-none focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0 placeholder:text-[var(--c-faint,#5d616a)] [&::-webkit-search-cancel-button]:hidden"
               />
               {globalSearch ? (
                 <button
