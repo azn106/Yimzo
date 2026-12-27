@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Clock3, Disc3, Music2, RefreshCw, Search as SearchIcon, Users, X } from 'lucide-react';
+import { Clock3, Disc3, Film, Music2, Play, RefreshCw, Search as SearchIcon, Users, X } from 'lucide-react';
 import {
   CatalogueArtworkCard,
   CatalogueTrackRows,
@@ -16,14 +16,22 @@ import {
 import type { DiscoveryItemDto } from '../types/catalogue';
 import { usePlayback } from '../context/PlaybackContext.tsx';
 
-type Filter = 'all' | 'song' | 'album' | 'artist' | 'playlist';
+type SearchVideo = { id: string; title: string; artist?: string | null; artists?: string[]; artworkUrl?: string | null; previewUrl?: string | null; externalUrl?: string | null; duration?: number | null; official?: boolean; views?: number | null };
+type Filter = 'all' | 'song' | 'album' | 'artist' | 'video' | 'playlist';
 type SearchPayload = {
   catalogueSongs: CatalogueTrack[];
   catalogueAlbums: DiscoveryItemDto[];
   catalogueArtists: DiscoveryItemDto[];
   cataloguePlaylists: DiscoveryItemDto[];
+  /** Optional UI contract; video results appear only when supplied by the search response. */
+  catalogueVideos?: SearchVideo[];
   providerWarnings?: string[];
 };
+
+function formatVideoDuration(seconds?: number | null) {
+  if (seconds == null || !Number.isFinite(seconds)) return '';
+  return `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
+}
 
 async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
   const response = await fetch(url, { credentials: 'include', headers: { Accept: 'application/json' }, signal });
@@ -109,6 +117,7 @@ export default function SearchPage() {
   const [externalFavoriteKeys, setExternalFavoriteKeys] = useState<Set<string>>(() => new Set());
   const [downloadingTrackId, setDownloadingTrackId] = useState<string>();
   const [showAllSongs, setShowAllSongs] = useState(false);
+  const [previewingVideo, setPreviewingVideo] = useState<SearchVideo | null>(null);
   const [retryToken, setRetryToken] = useState(0);
 
   useEffect(() => {
@@ -310,7 +319,8 @@ export default function SearchPage() {
   const albums = results?.catalogueAlbums ?? [];
   const artists = results?.catalogueArtists ?? [];
   const playlists = results?.cataloguePlaylists ?? [];
-  const hasResults = songs.length + albums.length + artists.length + playlists.length > 0;
+  const videos = results?.catalogueVideos ?? [];
+  const hasResults = songs.length + albums.length + artists.length + videos.length + playlists.length > 0;
   const visibleSongs = filter === 'all' && !showAllSongs ? songs.slice(0, 8) : songs;
 
   const filterChips = useMemo(
@@ -319,9 +329,10 @@ export default function SearchPage() {
       { id: 'song' as const, label: 'Songs', count: songs.length },
       { id: 'album' as const, label: 'Albums', count: albums.length },
       { id: 'artist' as const, label: 'Artists', count: artists.length },
+      ...(videos.length ? [{ id: 'video' as const, label: 'Music Videos', count: videos.length }] : []),
       { id: 'playlist' as const, label: 'Playlists', count: playlists.length },
     ],
-    [songs.length, albums.length, artists.length, playlists.length],
+    [songs.length, albums.length, artists.length, videos.length, playlists.length],
   );
 
   const tips = [
@@ -415,7 +426,6 @@ export default function SearchPage() {
               title={`Results for “${query}”`}
               subtitle={loading ? 'Searching…' : undefined}
             />
-            <SearchBox value={term} onChange={setTerm} onSubmit={submit} compact />
             <UiChips items={filterChips} value={filter} onChange={setFilter} ariaLabel="Filter results" />
           </div>
 
@@ -515,6 +525,28 @@ export default function SearchPage() {
                 </section>
               )}
 
+              {(filter === 'all' || filter === 'video') && videos.length > 0 && (
+                <section className="flex flex-col gap-4">
+                  {filter === 'all' && <h2 className="text-display text-xl font-semibold text-[var(--c-text,#ecedef)]">Music Videos</h2>}
+                  <div className="grid grid-cols-1 gap-x-5 gap-y-7 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+                    {videos.map((video) => (
+                      <article key={video.id} className="group flex min-w-0 flex-col gap-2.5">
+                        <button type="button" onClick={() => setPreviewingVideo(video)} aria-label={`Preview ${video.title}`} className="relative block aspect-video w-full overflow-hidden rounded-[14px] bg-[var(--c-surface,#141518)] text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--yimzo-accent,#F472B6)]">
+                          {video.artworkUrl ? <img src={video.artworkUrl} alt="" loading="lazy" className="size-full object-cover transition-transform duration-300 group-hover:scale-[1.02]" /> : <span className="flex size-full items-center justify-center text-[var(--c-faint,#5d616a)]"><Film size={30} /></span>}
+                          {video.official && <span className="absolute left-2 top-2 rounded-full bg-black/65 px-2 py-0.5 text-[11px] font-semibold text-white">Official</span>}
+                          {video.duration != null && <span className="absolute bottom-2 right-2 rounded-md bg-black/70 px-1.5 py-0.5 text-[11px] font-semibold text-white">{formatVideoDuration(video.duration)}</span>}
+                          <span aria-hidden="true" className="absolute inset-0 flex items-center justify-center bg-black/0 transition-colors group-hover:bg-black/20"><span className="flex size-12 items-center justify-center rounded-full bg-black/60 text-white opacity-90 backdrop-blur"><Play size={20} fill="currentColor" /></span></span>
+                        </button>
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-semibold text-[var(--c-text,#ecedef)]">{video.title}</p>
+                          <p className="truncate text-[13px] text-[var(--c-muted,#8b8f98)]">{(video.artists ?? (video.artist ? [video.artist] : [])).join(', ')}</p>
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                </section>
+              )}
+
               {(filter === 'all' || filter === 'playlist') && playlists.length > 0 && (
                 <section className="flex flex-col gap-4">
                   {filter === 'all' && (
@@ -532,6 +564,20 @@ export default function SearchPage() {
             </div>
           )}
         </>
+      )}
+      {previewingVideo && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 p-4">
+          <section role="dialog" aria-modal="true" aria-label={previewingVideo.title} className="w-full max-w-3xl overflow-hidden rounded-2xl border border-solid border-white/10 bg-[var(--c-surface,#141518)] shadow-2xl">
+            <div className="flex items-center justify-between gap-3 px-4 py-3">
+              <div className="min-w-0"><p className="truncate text-sm font-semibold text-[var(--c-text,#ecedef)]">{previewingVideo.title}</p><p className="truncate text-xs text-[var(--c-muted,#8b8f98)]">{(previewingVideo.artists ?? (previewingVideo.artist ? [previewingVideo.artist] : [])).join(', ')}</p></div>
+              <button type="button" onClick={() => setPreviewingVideo(null)} aria-label="Close video preview" className="grid size-9 shrink-0 place-items-center rounded-full text-[var(--c-muted,#8b8f98)] hover:bg-white/[0.07] hover:text-white"><X size={18} /></button>
+            </div>
+            <div className="flex aspect-video w-full items-center justify-center bg-black">
+              {previewingVideo.previewUrl ? <video key={previewingVideo.id} src={previewingVideo.previewUrl} poster={previewingVideo.artworkUrl ?? undefined} controls autoPlay playsInline className="size-full" /> : <div className="flex flex-col items-center gap-3 p-6 text-center">{previewingVideo.artworkUrl && <img src={previewingVideo.artworkUrl} alt="" className="max-h-64 max-w-full object-contain opacity-70" />}<p className="text-sm text-white/75">A playable preview is not available for this result yet.</p></div>}
+            </div>
+            {previewingVideo.externalUrl && <div className="flex justify-end px-4 py-3"><a href={previewingVideo.externalUrl} target="_blank" rel="noopener noreferrer" className="text-xs font-semibold text-[var(--yimzo-accent,#F472B6)] hover:underline">Open video source</a></div>}
+          </section>
+        </div>
       )}
     </div>
   );
