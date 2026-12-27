@@ -11,8 +11,8 @@ export type SearchInput =
   | { type: 'link'; source: SearchLinkSource; kind: SearchEntityKind; url: string }
   | { type: 'unsupported'; source: 'spotify' | 'web'; kind: string | null };
 
-const SPOTIFY_ENTITY = /open\\.spotify\\.com\\/(track|album|playlist|artist|show|episode)\\//i;
-const DEEZER_ENTITY = /deezer\\.com\\/(?:[a-z]{2}\\/)?(track|album|playlist|artist)\\//i;
+const SPOTIFY_ENTITY = /open\.spotify\.com\/(track|album|playlist|artist|show|episode)\//i;
+const DEEZER_ENTITY = /deezer\.com\/(?:[a-z]{2}\/)?(track|album|playlist|artist)\//i;
 
 const SOUNDCLOUD_PAGES = new Set([
   'charts', 'discover', 'feed', 'messages', 'mobile', 'notifications',
@@ -26,15 +26,15 @@ const SOUNDCLOUD_USER_TABS = new Set([
 
 function normalizeSpotifyURL(value: string): string {
   return value.replace(
-    /(open\\.spotify\\.com\\/)intl-[a-zA-Z]{2,4}(?:-[a-zA-Z]{2,4})?\\//,
+    /(open\.spotify\.com\/)intl-[a-zA-Z]{2,4}(?:-[a-zA-Z]{2,4})?\//,
     '$1',
   );
 }
 
 function isYouTubePlaylistURL(value: string): boolean {
   try {
-    const url = new URL(/^https?:\\/\\//i.test(value) ? value : `https://${value}`);
-    return /^(?:www\\.)?(?:youtube\\.com|music\\.youtube\\.com)$/i.test(url.hostname)
+    const url = new URL(/^https?:\/\//i.test(value) ? value : `https://${value}`);
+    return /^(?:www\.)?(?:youtube\.com|music\.youtube\.com)$/i.test(url.hostname)
       && url.pathname === '/playlist'
       && Boolean(url.searchParams.get('list'));
   } catch {
@@ -45,29 +45,29 @@ function isYouTubePlaylistURL(value: string): boolean {
 function soundcloudTrackURL(value: string): string | null {
   let url: URL;
   try {
-    url = new URL(/^https?:\\/\\//i.test(value) ? value : `https://${value}`);
+    url = new URL(/^https?:\/\//i.test(value) ? value : `https://${value}`);
   } catch {
     return null;
   }
-  if (!/^(?:www\\.|m\\.)?soundcloud\\.com$/i.test(url.hostname)) return null;
+  if (!/^(?:www\.|m\.)?soundcloud\.com$/i.test(url.hostname)) return null;
   const parts = url.pathname.split('/').filter(Boolean);
   const isPrivate = parts.length === 3 && parts[2].startsWith('s-');
   if (parts.length !== 2 && !isPrivate) return null;
   if (
     SOUNDCLOUD_PAGES.has(parts[0].toLowerCase()) ||
     SOUNDCLOUD_USER_TABS.has((parts[1] || '').toLowerCase()) ||
-    !parts.every((part) => /^[\\w-]+$/.test(part))
+    !parts.every((part) => /^[\w-]+$/.test(part))
   ) return null;
   return `https://soundcloud.com/${parts.join('/')}`;
 }
 
 function youtubeKind(value: string): SearchEntityKind | null {
-  if (!/(?:youtube\\.com|youtu\\.be)\\//i.test(value)) return null;
-  if (/\\/channel\\/UC|youtube\\.com\\/@/i.test(value)) return 'artist';
-  if (/\\/browse\\/MPREb_/i.test(value)) return 'album';
+  if (!/(?:youtube\.com|youtu\.be)\//i.test(value)) return null;
+  if (/\/channel\/UC|youtube\.com\/@/i.test(value)) return 'artist';
+  if (/\/browse\/MPREb_/i.test(value)) return 'album';
   if (value.includes('/playlist?') && /[?&]list=OLAK5uy_/i.test(value)) return 'album';
   if (isYouTubePlaylistURL(value)) return 'playlist';
-  if (/[?&]v=/i.test(value) || /youtu\\.be\\//i.test(value)) return 'track';
+  if (/[?&]v=/i.test(value) || /youtu\.be\//i.test(value)) return 'track';
   return null;
 }
 
@@ -98,7 +98,7 @@ export function classifySearchInput(raw: string): SearchInput {
   const soundcloud = soundcloudTrackURL(value);
   if (soundcloud) return { type: 'link', source: 'soundcloud', kind: 'track', url: soundcloud };
 
-  const looksLikeUrl = /^https?:\\/\\//i.test(value) || /(?:youtube\\.com|youtu\\.be)\\//i.test(value);
+  const looksLikeUrl = /^https?:\/\//i.test(value) || /(?:youtube\.com|youtu\.be)\//i.test(value);
   if (looksLikeUrl) {
     const kind = youtubeKind(value);
     if (kind) return { type: 'link', source: 'youtube', kind, url: value };
