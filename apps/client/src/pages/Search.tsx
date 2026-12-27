@@ -113,6 +113,7 @@ export default function SearchPage() {
   const [results, setResults] = useState<SearchPayload | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [actionError, setActionError] = useState('');
   const [userPlaylists, setUserPlaylists] = useState<Array<{ id: number; name: string; canEdit?: boolean }>>([]);
   const [externalFavoriteKeys, setExternalFavoriteKeys] = useState<Set<string>>(() => new Set());
   const [downloadingTrackId, setDownloadingTrackId] = useState<string>();
@@ -217,18 +218,22 @@ export default function SearchPage() {
 
   useEffect(() => {
     const controller = new AbortController();
-    void Promise.all([
+    void Promise.allSettled([
       getJson<{ playlists?: Array<{ id: number; name: string; canEdit?: boolean }> }>('/api/playlists', controller.signal),
       getJson<{ favorites?: Array<{ provider: string; externalId: string }> }>('/api/favorites/external', controller.signal),
-    ])
-      .then(([playlistData, favoriteData]) => {
-        if (controller.signal.aborted) return;
-        setUserPlaylists((playlistData.playlists ?? []).filter((item) => item.canEdit !== false));
-        setExternalFavoriteKeys(new Set((favoriteData.favorites ?? []).map((item) => `${item.provider}:${item.externalId}`)));
-      })
-      .catch((cause) => {
-        if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Could not load search actions.');
-      });
+    ]).then(([playlistResult, favoriteResult]) => {
+      if (controller.signal.aborted) return;
+      if (playlistResult.status === 'fulfilled') {
+        setUserPlaylists((playlistResult.value.playlists ?? []).filter((item) => item.canEdit !== false));
+      } else {
+        setActionError('Your playlists could not be loaded. Search results are still available.');
+      }
+      if (favoriteResult.status === 'fulfilled') {
+        setExternalFavoriteKeys(new Set((favoriteResult.value.favorites ?? []).map((item) => `${item.provider}:${item.externalId}`)));
+      } else {
+        setActionError('Favourite status could not be loaded. Search results are still available.');
+      }
+    });
     return () => controller.abort();
   }, []);
 
@@ -326,7 +331,7 @@ export default function SearchPage() {
       try {
         await downloadTrack(track, playlistId);
       } catch (cause) {
-        setError(cause instanceof Error ? cause.message : 'Could not add track to playlist.');
+        setActionError(cause instanceof Error ? cause.message : 'Could not add track to playlist.');
       } finally {
         setDownloadingTrackId(undefined);
       }
@@ -454,6 +459,7 @@ export default function SearchPage() {
           {results?.providerWarnings?.length ? (
             <p className="text-xs text-amber-200/80">{results.providerWarnings.join(' ')}</p>
           ) : null}
+          {actionError && <p role="status" className="text-xs text-amber-200/80">{actionError}</p>}
 
           {loading ? (
             <UiSkeletonRows count={6} action label="Searching…" />
@@ -485,13 +491,13 @@ export default function SearchPage() {
                       onDownload={(track) => {
                         setDownloadingTrackId(track.id);
                         void downloadTrack(track)
-                          .catch((cause) => setError(cause instanceof Error ? cause.message : 'Download failed.'))
+                          .catch((cause) => setActionError(cause instanceof Error ? cause.message : 'Download failed.'))
                           .finally(() => setDownloadingTrackId(undefined));
                       }}
                       downloadingTrackId={downloadingTrackId}
                       onToggleFavorite={(track) => {
                         void toggleFavorite(track).catch((cause) =>
-                          setError(cause instanceof Error ? cause.message : 'Favourite update failed.'),
+                          setActionError(cause instanceof Error ? cause.message : 'Favourite update failed.'),
                         );
                       }}
                       playlists={userPlaylists}
@@ -500,7 +506,7 @@ export default function SearchPage() {
                       }}
                       onRemoveFromLibrary={(track) => {
                         void removeFromLibrary(track).catch((cause) =>
-                          setError(cause instanceof Error ? cause.message : 'Could not remove library entry.'),
+                          setActionError(cause instanceof Error ? cause.message : 'Could not remove library entry.'),
                         );
                       }}
                     />
