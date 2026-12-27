@@ -176,6 +176,18 @@ export default function SearchPage() {
 
   const openItem = useCallback(
     (item: DiscoveryItemDto) => {
+      // Local library entities use the numeric detail routes; provider routes
+      // are reserved for external catalogue entities.
+      const localId =
+        item.type === 'artist'
+          ? item.localArtistId
+          : item.type === 'album'
+            ? item.localAlbumId
+            : undefined;
+      if (item.provider === 'local' && localId != null) {
+        navigate(`/${item.type}/${encodeURIComponent(String(localId))}`);
+        return;
+      }
       navigate(`/${item.type}/${encodeURIComponent(item.provider)}/${encodeURIComponent(item.externalId)}`);
     },
     [navigate],
