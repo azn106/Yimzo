@@ -117,6 +117,9 @@ export default function SearchPage() {
   const [externalFavoriteKeys, setExternalFavoriteKeys] = useState<Set<string>>(() => new Set());
   const [downloadingTrackId, setDownloadingTrackId] = useState<string>();
   const [showAllSongs, setShowAllSongs] = useState(false);
+  const [showAllAlbums, setShowAllAlbums] = useState(false);
+  const [showAllArtists, setShowAllArtists] = useState(false);
+  const [showAllVideos, setShowAllVideos] = useState(false);
   const [previewingVideo, setPreviewingVideo] = useState<SearchVideo | null>(null);
   const [retryToken, setRetryToken] = useState(0);
 
@@ -124,6 +127,10 @@ export default function SearchPage() {
     setTerm(query);
     setFilter('all');
     setShowAllSongs(false);
+    setShowAllAlbums(false);
+    setShowAllArtists(false);
+    setShowAllVideos(false);
+    setPreviewingVideo(null);
   }, [query]);
 
   useEffect(() => {
@@ -334,6 +341,9 @@ export default function SearchPage() {
   const videos = results?.catalogueVideos ?? [];
   const hasResults = songs.length + albums.length + artists.length + videos.length + playlists.length > 0;
   const visibleSongs = filter === 'all' && !showAllSongs ? songs.slice(0, 8) : songs;
+  const visibleAlbums = filter === 'all' && !showAllAlbums ? albums.slice(0, 6) : albums;
+  const visibleArtists = filter === 'all' && !showAllArtists ? artists.slice(0, 6) : artists;
+  const visibleVideos = filter === 'all' && !showAllVideos ? videos.slice(0, 4) : videos;
 
   const filterChips = useMemo(
     () => [
@@ -515,10 +525,15 @@ export default function SearchPage() {
                     </h2>
                   )}
                   <div className="grid grid-cols-2 gap-x-5 gap-y-7 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 2xl:grid-cols-6">
-                    {albums.map((item) => (
+                    {visibleAlbums.map((item) => (
                       <CatalogueArtworkCard key={item.id} item={item} kind="album" onOpen={() => openItem(item)} />
                     ))}
                   </div>
+                  {filter === 'all' && albums.length > visibleAlbums.length && (
+                    <button type="button" onClick={() => setShowAllAlbums(true)} className="self-start text-[13px] font-semibold text-[var(--c-muted,#8b8f98)] hover:text-[var(--c-text,#ecedef)]">
+                      Show all {albums.length} albums
+                    </button>
+                  )}
                 </section>
               )}
 
@@ -530,10 +545,15 @@ export default function SearchPage() {
                     </h2>
                   )}
                   <div className="grid grid-cols-2 gap-x-5 gap-y-7 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 2xl:grid-cols-6">
-                    {artists.map((item) => (
+                    {visibleArtists.map((item) => (
                       <CatalogueArtworkCard key={item.id} item={item} kind="artist" onOpen={() => openItem(item)} />
                     ))}
                   </div>
+                  {filter === 'all' && artists.length > visibleArtists.length && (
+                    <button type="button" onClick={() => setShowAllArtists(true)} className="self-start text-[13px] font-semibold text-[var(--c-muted,#8b8f98)] hover:text-[var(--c-text,#ecedef)]">
+                      Show all {artists.length} artists
+                    </button>
+                  )}
                 </section>
               )}
 
@@ -541,7 +561,7 @@ export default function SearchPage() {
                 <section className="flex flex-col gap-4">
                   {filter === 'all' && <h2 className="text-display text-xl font-semibold text-[var(--c-text,#ecedef)]">Music Videos</h2>}
                   <div className="grid grid-cols-1 gap-x-5 gap-y-7 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
-                    {videos.map((video) => (
+                    {visibleVideos.map((video) => (
                       <article key={video.id} className="group flex min-w-0 flex-col gap-2.5">
                         <button type="button" onClick={() => setPreviewingVideo(video)} aria-label={`Preview ${video.title}`} className="relative block aspect-video w-full overflow-hidden rounded-[14px] bg-[var(--c-surface,#141518)] text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--yimzo-accent,#F472B6)]">
                           {video.artworkUrl ? <img src={video.artworkUrl} alt="" loading="lazy" className="size-full object-cover transition-transform duration-300 group-hover:scale-[1.02]" /> : <span className="flex size-full items-center justify-center text-[var(--c-faint,#5d616a)]"><Film size={30} /></span>}
@@ -556,6 +576,11 @@ export default function SearchPage() {
                       </article>
                     ))}
                   </div>
+                  {filter === 'all' && videos.length > visibleVideos.length && (
+                    <button type="button" onClick={() => setShowAllVideos(true)} className="self-start text-[13px] font-semibold text-[var(--c-muted,#8b8f98)] hover:text-[var(--c-text,#ecedef)]">
+                      Show all {videos.length} music videos
+                    </button>
+                  )}
                 </section>
               )}
 
