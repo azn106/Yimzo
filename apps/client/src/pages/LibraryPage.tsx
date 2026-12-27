@@ -1,66 +1,144 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
-  Album as AlbumIcon, ArrowDownWideNarrow, Grid2X2, HardDrive,
-  List, ListMusic, Music2, Plus, RefreshCw, Search, Shuffle, Trash2,
-  Users, Video, WandSparkles, Play, X, Heart, MoreHorizontal,
+  ArrowDownWideNarrow,
+  ExternalLink,
+  Grid2X2,
+  HardDrive,
+  Heart,
+  List,
+  ListMusic,
+  MoreHorizontal,
+  Music2,
+  Play,
+  Plus,
+  RefreshCw,
+  Search,
+  Shuffle,
+  Trash2,
+  WandSparkles,
+  X,
 } from 'lucide-react';
 import { apiJson } from '../lib/api-client.js';
 import { usePlayback, type PlaybackSong } from '../context/PlaybackContext.tsx';
 import VirtualGrid from '../components/library/VirtualGrid.tsx';
 import LocalPlaylistImport from '../components/library/LocalPlaylistImport.tsx';
 import VideoLibraryPanel from '../components/library/VideoLibraryPanel.tsx';
+import {
+  MediaRow,
+  MediaTile,
+  PageHeader,
+  TrackRow,
+  UiBadge,
+  UiButton,
+  UiChips,
+  UiEmpty,
+  UiSegmented,
+  UiSkeleton,
+  UiSkeletonRows,
+  UiTabs,
+} from '../components/downtify';
 
 type Tab = 'albums' | 'artists' | 'playlists' | 'tracks' | 'videos';
 type Song = {
-  id: number; title: string; artist: string; artists?: Array<{ id: number; name: string }>;
-  album?: string | null; albumId?: number | null; duration?: number; variant?: 'original' | 'instrumental' | 'vocal';
-  hasArtwork?: boolean; artworkUrl?: string | null; artworkPath?: string | null;
-  hasOriginal?: boolean; hasInstrumental?: boolean; hasVocal?: boolean; createdAt?: string;
+  id: number;
+  title: string;
+  artist: string;
+  artists?: Array<{ id: number; name: string }>;
+  album?: string | null;
+  albumId?: number | null;
+  duration?: number;
+  variant?: 'original' | 'instrumental' | 'vocal';
+  hasArtwork?: boolean;
+  artworkUrl?: string | null;
+  artworkPath?: string | null;
+  hasOriginal?: boolean;
+  hasInstrumental?: boolean;
+  hasVocal?: boolean;
+  createdAt?: string;
 };
-type Album = { id: number; title: string; artistName: string; year?: number | null; songCount: number; artworkUrl?: string | null };
-type Artist = { id: number; name: string; songCount: number; artworkUrl?: string | null; artistArtworkUrl?: string | null };
-type Playlist = { id: number; name: string; description?: string | null; songCount?: number; isPublic?: boolean; isOwner?: boolean; canEdit?: boolean; coverUrl?: string | null; ownerName?: string | null };
-type ExternalFavorite = { provider: string; externalId: string; title: string; artist: string; album?: string | null; artworkUrl?: string | null; externalUrl?: string | null };
-type Payload<T> = { items?: T[]; songs?: T[]; albums?: T[]; artists?: T[]; playlists?: T[]; total?: number; nextCursor?: string | null };
+type Album = {
+  id: number;
+  title: string;
+  artistName: string;
+  year?: number | null;
+  songCount: number;
+  artworkUrl?: string | null;
+};
+type Artist = {
+  id: number;
+  name: string;
+  songCount: number;
+  artworkUrl?: string | null;
+  artistArtworkUrl?: string | null;
+};
+type Playlist = {
+  id: number;
+  name: string;
+  description?: string | null;
+  songCount?: number;
+  isPublic?: boolean;
+  isOwner?: boolean;
+  canEdit?: boolean;
+  coverUrl?: string | null;
+  ownerName?: string | null;
+};
+type ExternalFavorite = {
+  provider: string;
+  externalId: string;
+  title: string;
+  artist: string;
+  album?: string | null;
+  artworkUrl?: string | null;
+  externalUrl?: string | null;
+};
+type Payload<T> = {
+  items?: T[];
+  songs?: T[];
+  albums?: T[];
+  artists?: T[];
+  playlists?: T[];
+  total?: number;
+  nextCursor?: string | null;
+};
 
-const tabs: { id: Tab; label: string; icon: typeof Music2 }[] = [
-  { id: 'albums', label: 'Albums', icon: AlbumIcon },
-  { id: 'artists', label: 'Artists', icon: Users },
-  { id: 'playlists', label: 'Playlists', icon: ListMusic },
-  { id: 'tracks', label: 'Tracks', icon: Music2 },
-  { id: 'videos', label: 'Videos', icon: Video },
-];
+const VALID_TABS: Tab[] = ['albums', 'artists', 'playlists', 'tracks', 'videos'];
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   return apiJson<T>(url, init);
 }
+
 function durationLabel(value?: number) {
   if (!value || !Number.isFinite(value)) return '—';
   return `${Math.floor(value / 60)}:${String(Math.floor(value % 60)).padStart(2, '0')}`;
 }
+
 function toPlaybackSong(song: Song): PlaybackSong {
   return {
-    id: song.id, title: song.title, artist: song.artist,
-    artists: song.artists?.map(item => ({ id: item.id, name: item.name })),
-    album: song.album || undefined, albumId: song.albumId,
-    duration: song.duration, hasArtwork: Boolean(song.artworkUrl || song.hasArtwork),
-    hasInstrumental: song.hasInstrumental, hasVocal: song.hasVocal,
+    id: song.id,
+    title: song.title,
+    artist: song.artist,
+    artists: song.artists?.map((item) => ({ id: item.id, name: item.name })),
+    album: song.album || undefined,
+    albumId: song.albumId,
+    duration: song.duration,
+    hasArtwork: Boolean(song.artworkUrl || song.hasArtwork),
+    hasInstrumental: song.hasInstrumental,
+    hasVocal: song.hasVocal,
     variant: song.variant || 'original',
   };
 }
 
-function Artwork({ src, title, round = false }: { src?: string | null; title: string; round?: boolean }) {
-  return <div className={`grid aspect-square shrink-0 place-items-center overflow-hidden border border-white/[0.07] bg-[#1b1d22] ${round ? 'rounded-full' : 'rounded-xl'}`}>
-    {src ? <img src={src} alt="" loading="lazy" className="h-full w-full object-cover" /> : <Music2 className="h-9 w-9 text-zinc-600" aria-label={title} />}
-  </div>;
-}
-
+/**
+ * Official Downtify `views/LibraryView.vue` parity page with `PageHeader`, `UiTabs`,
+ * `UiSegmented`, `UiChips`, `MediaTile`/`MediaRow`, `TrackRow`, and sticky `SelectionBar`.
+ */
 export default function LibraryPage() {
   const params = useParams();
   const navigate = useNavigate();
-  const { playQueue, addToQueue } = usePlayback();
-  const tab = (tabs.some(item => item.id === params.tab) ? params.tab : 'albums') as Tab;
+  const { playQueue, addToQueue, currentSong, isPlaying } = usePlayback();
+  const tab = (VALID_TABS.includes(params.tab as Tab) ? params.tab : 'albums') as Tab;
+
   const [songs, setSongs] = useState<Song[]>([]);
   const [albums, setAlbums] = useState<Album[]>([]);
   const [artists, setArtists] = useState<Artist[]>([]);
@@ -68,7 +146,7 @@ export default function LibraryPage() {
   const [savedLinks, setSavedLinks] = useState<ExternalFavorite[]>([]);
   const [favoriteIds, setFavoriteIds] = useState<Set<number>>(() => new Set());
   const [query, setQuery] = useState('');
-  const [version, setVersion] = useState('all');
+  const [version, setVersion] = useState<'all' | 'original' | 'instrumental' | 'vocal'>('all');
   const [sort, setSort] = useState('recent');
   const [view, setView] = useState<'grid' | 'list'>('grid');
   const [selected, setSelected] = useState<number[]>([]);
@@ -85,58 +163,79 @@ export default function LibraryPage() {
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
 
-  const load = useCallback(async (signal?: AbortSignal) => {
-    setError('');
-    setNextCursor(null);
-    if (tab === 'tracks') {
-      const [data, playlistData, favorites] = await Promise.all([
-        requestJson<Payload<Song>>('/api/songs?limit=500&sort=recent&order=desc', { signal }),
-        requestJson<Payload<Playlist>>('/api/playlists', { signal }).catch(() => ({ playlists: [] })),
-        requestJson<{ songIds?: number[] }>('/api/favorites', { signal }).catch(() => ({ songIds: [] })),
-      ]);
-      if (!signal?.aborted) {
-        setSongs(data.items || data.songs || []);
-        setNextCursor(data.nextCursor ?? null);
-        setPlaylists(playlistData.playlists || []);
-        setFavoriteIds(new Set(favorites.songIds || []));
+  const load = useCallback(
+    async (signal?: AbortSignal) => {
+      setError('');
+      setNextCursor(null);
+      if (tab === 'tracks') {
+        const [data, playlistData, favorites] = await Promise.all([
+          requestJson<Payload<Song>>('/api/songs?limit=500&sort=recent&order=desc', { signal }),
+          requestJson<Payload<Playlist>>('/api/playlists', { signal }).catch(() => ({ playlists: [] })),
+          requestJson<{ songIds?: number[] }>('/api/favorites', { signal }).catch(() => ({ songIds: [] })),
+        ]);
+        if (!signal?.aborted) {
+          setSongs(data.items || data.songs || []);
+          setNextCursor(data.nextCursor ?? null);
+          setPlaylists(playlistData.playlists || []);
+          setFavoriteIds(new Set(favorites.songIds || []));
+        }
+      } else if (tab === 'albums') {
+        const data = await requestJson<Payload<Album>>('/api/albums?limit=100', { signal });
+        if (!signal?.aborted) {
+          setAlbums(data.items || data.albums || []);
+          setNextCursor(data.nextCursor ?? null);
+        }
+      } else if (tab === 'artists') {
+        const data = await requestJson<Payload<Artist>>('/api/artists?limit=100', { signal });
+        if (!signal?.aborted) {
+          setArtists(data.items || data.artists || []);
+          setNextCursor(data.nextCursor ?? null);
+        }
+      } else if (tab === 'playlists') {
+        const [data, saved] = await Promise.all([
+          requestJson<Payload<Playlist>>('/api/playlists', { signal }),
+          requestJson<{ favorites?: ExternalFavorite[] }>('/api/favorites/external', { signal }).catch(
+            () => ({ favorites: [] }),
+          ),
+        ]);
+        if (!signal?.aborted) {
+          setPlaylists(data.playlists || []);
+          setSavedLinks(saved.favorites || []);
+        }
       }
-    } else if (tab === 'albums') {
-      const data = await requestJson<Payload<Album>>('/api/albums?limit=100', { signal });
-      if (!signal?.aborted) {
-        setAlbums(data.items || data.albums || []);
-        setNextCursor(data.nextCursor ?? null);
-      }
-    } else if (tab === 'artists') {
-      const data = await requestJson<Payload<Artist>>('/api/artists?limit=100', { signal });
-      if (!signal?.aborted) {
-        setArtists(data.items || data.artists || []);
-        setNextCursor(data.nextCursor ?? null);
-      }
-    } else if (tab === 'playlists') {
-      const [data, saved] = await Promise.all([
-        requestJson<Payload<Playlist>>('/api/playlists', { signal }),
-        requestJson<{ favorites?: ExternalFavorite[] }>('/api/favorites/external', { signal }).catch(() => ({ favorites: [] })),
-      ]);
-      if (!signal?.aborted) { setPlaylists(data.playlists || []); setSavedLinks(saved.favorites || []); }
-    }
-  }, [tab]);
+    },
+    [tab],
+  );
 
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
     setSelected([]);
     void load(controller.signal)
-      .catch(cause => { if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Library could not be loaded.'); })
-      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+      .catch((cause) => {
+        if (!controller.signal.aborted) {
+          setError(cause instanceof Error ? cause.message : 'Library could not be loaded.');
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
     return () => controller.abort();
   }, [load]);
 
   const refresh = async () => {
-    if (tab === 'videos') { setVideoRefreshToken(value => value + 1); return; }
+    if (tab === 'videos') {
+      setVideoRefreshToken((value) => value + 1);
+      return;
+    }
     setRefreshing(true);
-    try { await load(); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : 'Library could not be refreshed.'); }
-    finally { setRefreshing(false); }
+    try {
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Library could not be refreshed.');
+    } finally {
+      setRefreshing(false);
+    }
   };
 
   const loadMore = async () => {
@@ -146,16 +245,18 @@ export default function LibraryPage() {
     const cursor = encodeURIComponent(nextCursor);
     try {
       if (tab === 'tracks') {
-        const data = await requestJson<Payload<Song>>(`/api/songs?limit=500&sort=recent&order=desc&cursor=${cursor}`);
-        setSongs(current => [...current, ...(data.items || data.songs || [])]);
+        const data = await requestJson<Payload<Song>>(
+          `/api/songs?limit=500&sort=recent&order=desc&cursor=${cursor}`,
+        );
+        setSongs((current) => [...current, ...(data.items || data.songs || [])]);
         setNextCursor(data.nextCursor ?? null);
       } else if (tab === 'albums') {
         const data = await requestJson<Payload<Album>>(`/api/albums?limit=100&cursor=${cursor}`);
-        setAlbums(current => [...current, ...(data.items || data.albums || [])]);
+        setAlbums((current) => [...current, ...(data.items || data.albums || [])]);
         setNextCursor(data.nextCursor ?? null);
       } else if (tab === 'artists') {
         const data = await requestJson<Payload<Artist>>(`/api/artists?limit=100&cursor=${cursor}`);
-        setArtists(current => [...current, ...(data.items || data.artists || [])]);
+        setArtists((current) => [...current, ...(data.items || data.artists || [])]);
         setNextCursor(data.nextCursor ?? null);
       }
     } catch (cause) {
@@ -167,28 +268,125 @@ export default function LibraryPage() {
 
   const filteredSongs = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    return songs.filter(song => {
-      const matches = !needle || [song.title, song.artist, song.album].some(value => String(value || '').toLowerCase().includes(needle));
-      return matches && (version === 'all' || song.variant === version);
-    }).sort((a, b) => sort === 'title' ? a.title.localeCompare(b.title) : sort === 'artist' ? a.artist.localeCompare(b.artist) : sort === 'album' ? String(a.album || '').localeCompare(String(b.album || '')) : String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+    return songs
+      .filter((song) => {
+        const matches =
+          !needle ||
+          [song.title, song.artist, song.album].some((value) =>
+            String(value || '').toLowerCase().includes(needle),
+          );
+        return matches && (version === 'all' || song.variant === version);
+      })
+      .sort((a, b) =>
+        sort === 'title'
+          ? a.title.localeCompare(b.title)
+          : sort === 'artist'
+            ? a.artist.localeCompare(b.artist)
+            : sort === 'album'
+              ? String(a.album || '').localeCompare(String(b.album || ''))
+              : String(b.createdAt || '').localeCompare(String(a.createdAt || '')),
+      );
   }, [songs, query, version, sort]);
-  const filteredAlbums = useMemo(() => albums.filter(item => !query.trim() || `${item.title} ${item.artistName}`.toLowerCase().includes(query.trim().toLowerCase())).sort((a,b) => sort === 'title' ? a.title.localeCompare(b.title) : sort === 'artist' ? a.artistName.localeCompare(b.artistName) : b.id-a.id), [albums, query, sort]);
-  const filteredArtists = useMemo(() => artists.filter(item => !query.trim() || item.name.toLowerCase().includes(query.trim().toLowerCase())).sort((a,b) => sort === 'title' ? a.name.localeCompare(b.name) : b.songCount-a.songCount), [artists, query, sort]);
-  const filteredPlaylists = useMemo(() => playlists.filter(item => item.isOwner !== false && (!query.trim() || `${item.name} ${item.description || ''} ${item.ownerName || ''}`.toLowerCase().includes(query.trim().toLowerCase()))).sort((a,b) => sort === 'title' ? a.name.localeCompare(b.name) : b.id-a.id), [playlists, query, sort]);
-  const filteredSharedPlaylists = useMemo(() => playlists.filter(item => item.isOwner === false && !item.isPublic && (!query.trim() || `${item.name} ${item.description || ''} ${item.ownerName || ''}`.toLowerCase().includes(query.trim().toLowerCase()))), [playlists, query]);
-  const filteredPublicPlaylists = useMemo(() => playlists.filter(item => item.isPublic && item.isOwner === false && (!query.trim() || `${item.name} ${item.description || ''}`.toLowerCase().includes(query.trim().toLowerCase()))), [playlists, query]);
-  const filteredSavedLinks = useMemo(() => savedLinks.filter(item => !query.trim() || `${item.title} ${item.artist} ${item.album || ''}`.toLowerCase().includes(query.trim().toLowerCase())), [savedLinks, query]);
+
+  const filteredAlbums = useMemo(
+    () =>
+      albums
+        .filter(
+          (item) =>
+            !query.trim() ||
+            `${item.title} ${item.artistName}`.toLowerCase().includes(query.trim().toLowerCase()),
+        )
+        .sort((a, b) =>
+          sort === 'title'
+            ? a.title.localeCompare(b.title)
+            : sort === 'artist'
+              ? a.artistName.localeCompare(b.artistName)
+              : b.id - a.id,
+        ),
+    [albums, query, sort],
+  );
+
+  const filteredArtists = useMemo(
+    () =>
+      artists
+        .filter((item) => !query.trim() || item.name.toLowerCase().includes(query.trim().toLowerCase()))
+        .sort((a, b) => (sort === 'title' ? a.name.localeCompare(b.name) : b.songCount - a.songCount)),
+    [artists, query, sort],
+  );
+
+  const filteredPlaylists = useMemo(
+    () =>
+      playlists
+        .filter(
+          (item) =>
+            item.isOwner !== false &&
+            (!query.trim() ||
+              `${item.name} ${item.description || ''} ${item.ownerName || ''}`
+                .toLowerCase()
+                .includes(query.trim().toLowerCase())),
+        )
+        .sort((a, b) => (sort === 'title' ? a.name.localeCompare(b.name) : b.id - a.id)),
+    [playlists, query, sort],
+  );
+
+  const filteredSharedPlaylists = useMemo(
+    () =>
+      playlists.filter(
+        (item) =>
+          item.isOwner === false &&
+          !item.isPublic &&
+          (!query.trim() ||
+            `${item.name} ${item.description || ''} ${item.ownerName || ''}`
+              .toLowerCase()
+              .includes(query.trim().toLowerCase())),
+      ),
+    [playlists, query],
+  );
+
+  const filteredPublicPlaylists = useMemo(
+    () =>
+      playlists.filter(
+        (item) =>
+          item.isPublic &&
+          item.isOwner === false &&
+          (!query.trim() ||
+            `${item.name} ${item.description || ''}`
+              .toLowerCase()
+              .includes(query.trim().toLowerCase())),
+      ),
+    [playlists, query],
+  );
+
+  const filteredSavedLinks = useMemo(
+    () =>
+      savedLinks.filter(
+        (item) =>
+          !query.trim() ||
+          `${item.title} ${item.artist} ${item.album || ''}`
+            .toLowerCase()
+            .includes(query.trim().toLowerCase()),
+      ),
+    [savedLinks, query],
+  );
 
   const changeTab = (next: Tab) => {
-    setSelected([]); setQuery(''); setVersion('all');
+    setSelected([]);
+    setQuery('');
+    setVersion('all');
     navigate(next === 'albums' ? '/library' : `/library/${next}`);
   };
+
   const playTracks = (list: Song[], shuffle = false) => {
     const queue = list.map(toPlaybackSong);
     if (shuffle) queue.sort(() => Math.random() - 0.5);
     if (queue.length) playQueue(queue);
   };
-  const toggleSelected = (id: number) => setSelected(current => current.includes(id) ? current.filter(item => item !== id) : [...current, id]);
+
+  const toggleSelected = (id: number) =>
+    setSelected((current) =>
+      current.includes(id) ? current.filter((item) => item !== id) : [...current, id],
+    );
+
   const playCollection = async (kind: 'albums' | 'artists' | 'playlists', id: number) => {
     try {
       const data = await requestJson<{ songs?: Song[] }>(`/api/${kind}/${id}`);
@@ -204,115 +402,798 @@ export default function LibraryPage() {
     const isFavorite = favoriteIds.has(song.id);
     try {
       await requestJson(`/api/favorites/${song.id}`, { method: isFavorite ? 'DELETE' : 'POST' });
-      setFavoriteIds(current => { const next = new Set(current); if (isFavorite) next.delete(song.id); else next.add(song.id); return next; });
-      setNotice(isFavorite ? `Removed “${song.title}” from favourites.` : `Added “${song.title}” to favourites.`);
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Favourite could not be updated.'); }
+      setFavoriteIds((current) => {
+        const next = new Set(current);
+        if (isFavorite) next.delete(song.id);
+        else next.add(song.id);
+        return next;
+      });
+      setNotice(
+        isFavorite ? `Removed “${song.title}” from favourites.` : `Added “${song.title}” to favourites.`,
+      );
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Favourite could not be updated.');
+    }
   };
 
   const createPlaylist = async (event: FormEvent) => {
     event.preventDefault();
     if (!newName.trim() || creating) return;
-    setCreating(true); setError('');
+    setCreating(true);
+    setError('');
     try {
       const result = await requestJson<{ playlist: Playlist }>('/api/playlists', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: newName.trim(), description: newDescription.trim() || undefined, isPublic: false }),
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: newName.trim(),
+          description: newDescription.trim() || undefined,
+          isPublic: false,
+        }),
       });
       if (!result.playlist?.id) throw new Error('The server returned an invalid playlist.');
-      setPlaylists(current => [result.playlist, ...current]);
-      setCreateOpen(false); setNewName(''); setNewDescription('');
+      setPlaylists((current) => [result.playlist, ...current]);
+      setCreateOpen(false);
+      setNewName('');
+      setNewDescription('');
       navigate(`/playlist/${result.playlist.id}`);
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Playlist could not be created.'); }
-    finally { setCreating(false); }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Playlist could not be created.');
+    } finally {
+      setCreating(false);
+    }
   };
 
   const addSongsToPlaylist = async (playlistId: number, songIds: number[]) => {
     if (!songIds.length) return;
-    setActionBusy(playlistId); setError('');
+    setActionBusy(playlistId);
+    setError('');
     try {
       await requestJson(`/api/playlists/${playlistId}/songs`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ songIds }),
       });
       setNotice(`Added ${songIds.length} track${songIds.length === 1 ? '' : 's'} to the playlist.`);
-      setSelected(current => current.filter(id => !songIds.includes(id)));
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Tracks could not be added.'); }
-    finally { setActionBusy(null); }
+      setSelected((current) => current.filter((id) => !songIds.includes(id)));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Tracks could not be added.');
+    } finally {
+      setActionBusy(null);
+    }
   };
-
-  const addSelectedToPlaylist = (playlistId: number) => addSongsToPlaylist(playlistId, selected);
 
   const deletePlaylist = async (playlist: Playlist) => {
     if (!window.confirm(`Delete playlist “${playlist.name}”? This cannot be undone.`)) return;
     try {
       await requestJson(`/api/playlists/${playlist.id}`, { method: 'DELETE' });
-      setPlaylists(current => current.filter(item => item.id !== playlist.id));
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Playlist could not be deleted.'); }
+      setPlaylists((current) => current.filter((item) => item.id !== playlist.id));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Playlist could not be deleted.');
+    }
   };
 
   const isCollectionTab = tab === 'albums' || tab === 'artists' || tab === 'playlists';
-  const count = tab === 'tracks' ? filteredSongs.length : tab === 'albums' ? filteredAlbums.length : tab === 'artists' ? filteredArtists.length : tab === 'playlists' ? filteredPlaylists.length : 0;
-  const hasPlaylistExtras = tab === 'playlists' && (filteredSharedPlaylists.length > 0 || filteredPublicPlaylists.length > 0 || filteredSavedLinks.length > 0);
+  const count =
+    tab === 'tracks'
+      ? filteredSongs.length
+      : tab === 'albums'
+        ? filteredAlbums.length
+        : tab === 'artists'
+          ? filteredArtists.length
+          : tab === 'playlists'
+            ? filteredPlaylists.length
+            : 0;
+  const hasPlaylistExtras =
+    tab === 'playlists' &&
+    (filteredSharedPlaylists.length > 0 ||
+      filteredPublicPlaylists.length > 0 ||
+      filteredSavedLinks.length > 0);
 
-  return <main className="mx-auto flex w-full max-w-[1680px] flex-col gap-6 px-4 pb-28 pt-6 sm:px-6 md:pt-8 lg:px-10" data-page="library">
-    <header className="flex flex-wrap items-start justify-between gap-3">
-      <div className="min-w-0">
-        <p className="text-[10px] font-bold uppercase tracking-[.2em] text-[var(--yimzo-accent)]">Your collection</p>
-        <h1 className="mt-1 text-2xl font-bold tracking-tight text-white sm:text-3xl">Library</h1>
-        <p className="mt-1 text-sm text-zinc-400">Your saved music, albums, artists and playlists.</p>
-        <p className="mt-2 text-xs text-zinc-500">{loading ? 'Loading your collection…' : tab === 'videos' ? 'Browse saved music videos' : `${count.toLocaleString()} ${tab === 'tracks' ? 'tracks' : tab === 'albums' ? 'albums' : tab === 'artists' ? 'artists' : 'playlists'}`}</p>
-      </div>
-      <div className="flex flex-wrap gap-2">
-        {tab === 'playlists' && <button type="button" onClick={() => setCreateOpen(true)} className="inline-flex h-9 items-center gap-2 rounded-xl bg-[var(--yimzo-accent)] px-3 text-xs font-bold text-[#180d14] hover:brightness-110"><Plus size={14}/>Create playlist</button>}
-        <button type="button" onClick={() => navigate('/upgrade')} className="inline-flex h-9 items-center gap-2 rounded-xl border border-white/[0.09] px-3 text-xs font-semibold text-zinc-300 hover:bg-white/[0.05]"><WandSparkles size={14}/>Upgrade</button>
-        <button type="button" onClick={() => navigate('/storage')} className="inline-flex h-9 items-center gap-2 rounded-xl border border-white/[0.09] px-3 text-xs font-semibold text-zinc-300 hover:bg-white/[0.05]"><HardDrive size={14}/>Storage</button>
-        <button type="button" onClick={() => navigate('/trash')} className="inline-flex h-9 items-center gap-2 rounded-xl border border-white/[0.09] px-3 text-xs font-semibold text-zinc-300 hover:bg-white/[0.05]"><Trash2 size={14}/>Trash</button>
-        <button type="button" aria-label="Refresh library" onClick={() => void refresh()} disabled={refreshing || loading} className="grid size-9 place-items-center rounded-xl border border-white/[0.09] text-zinc-400 hover:bg-white/[0.05] disabled:opacity-50"><RefreshCw size={14} className={refreshing ? 'animate-spin' : ''}/></button>
-      </div>
-    </header>
+  const tabItems = useMemo(
+    () => [
+      { id: 'albums' as const, label: 'Albums', count: tab === 'albums' && !loading ? albums.length : undefined },
+      { id: 'artists' as const, label: 'Artists', count: tab === 'artists' && !loading ? artists.length : undefined },
+      { id: 'playlists' as const, label: 'Playlists', count: tab === 'playlists' && !loading ? playlists.length : undefined },
+      { id: 'tracks' as const, label: 'Tracks', count: tab === 'tracks' && !loading ? songs.length : undefined },
+      { id: 'videos' as const, label: 'Videos' },
+    ],
+    [tab, loading, albums.length, artists.length, playlists.length, songs.length],
+  );
 
-    <nav className="flex gap-1 overflow-x-auto border-b border-white/[0.08]" role="tablist" aria-label="Library categories">
-      {tabs.map(item => { const Icon = item.icon; return <button key={item.id} type="button" role="tab" aria-selected={tab === item.id} onClick={() => changeTab(item.id)} className={'-mb-px inline-flex shrink-0 items-center gap-2 border-b-2 px-4 py-3 text-sm font-semibold ' + (tab === item.id ? 'border-[var(--yimzo-accent)] text-white' : 'border-transparent text-zinc-500 hover:text-zinc-200')}><Icon size={16}/>{item.label}</button>; })}
-    </nav>
+  const versionChips = useMemo(
+    () => [
+      { id: 'all' as const, label: 'All' },
+      { id: 'original' as const, label: 'Original' },
+      { id: 'instrumental' as const, label: 'Instrumental' },
+      { id: 'vocal' as const, label: 'Vocal' },
+    ],
+    [],
+  );
 
-    {tab !== 'videos' && <div className="flex flex-wrap items-center gap-2">
-      <label className="flex h-10 min-w-0 flex-1 basis-56 items-center gap-2 rounded-xl border border-white/[0.09] bg-[#141619] px-3 sm:max-w-xs"><Search size={15} className="text-zinc-500"/><input aria-label="Filter library" value={query} onChange={event => setQuery(event.target.value)} placeholder={`Filter ${tab}…`} className="min-w-0 flex-1 bg-transparent text-xs text-white outline-none placeholder:text-zinc-600"/></label>
-      {tab === 'tracks' && <div className="flex gap-1" role="group" aria-label="Filter by version">{[['all','All versions'],['original','Original'],['instrumental','Instrumental'],['vocal','Vocal']].map(([value,label]) => <button key={value} type="button" aria-pressed={version === value} onClick={() => setVersion(value)} className={'rounded-lg px-3 py-2 text-[11px] font-semibold ' + (version === value ? 'bg-[var(--yimzo-accent)]/15 text-[var(--yimzo-accent)]' : 'text-zinc-500 hover:bg-white/[0.04]')}>{label}</button>)}</div>}
-      <div className="ml-auto flex items-center gap-2">
-        <label className="flex h-10 items-center gap-2 rounded-xl border border-white/[0.09] bg-[#141619] px-3 text-xs text-zinc-500"><ArrowDownWideNarrow size={14}/><span className="sr-only">Sort library</span><select aria-label="Sort library" value={sort} onChange={event => setSort(event.target.value)} className="bg-transparent text-zinc-300 outline-none"><option value="recent">Recently added</option><option value="title">Name</option><option value="artist">Artist</option><option value="album">Album</option></select></label>
-        {isCollectionTab && <div className="flex rounded-xl border border-white/[0.09] bg-[#141619] p-1"><button type="button" onClick={() => setView('grid')} aria-label="Grid view" aria-pressed={view === 'grid'} className={'grid size-8 place-items-center rounded-lg ' + (view === 'grid' ? 'bg-white/[0.1] text-white' : 'text-zinc-600')}><Grid2X2 size={15}/></button><button type="button" onClick={() => setView('list')} aria-label="List view" aria-pressed={view === 'list'} className={'grid size-8 place-items-center rounded-lg ' + (view === 'list' ? 'bg-white/[0.1] text-white' : 'text-zinc-600')}><List size={15}/></button></div>}
-      </div>
-    </div>}
+  return (
+    <div className="flex flex-col gap-7 pb-8" data-page="library">
+      <PageHeader
+        title="Library"
+        subtitle={
+          loading
+            ? 'Loading your collection…'
+            : tab === 'videos'
+              ? 'Browse saved music videos'
+              : `${count.toLocaleString()} ${tab}`
+        }
+      >
+        <UiButton variant="ghost" icon={<WandSparkles size={15} />} onClick={() => navigate('/upgrade')}>
+          <span className="max-sm:sr-only">Upgrade</span>
+        </UiButton>
+        <UiButton variant="ghost" icon={<HardDrive size={15} />} onClick={() => navigate('/storage')}>
+          <span className="max-sm:sr-only">Storage</span>
+        </UiButton>
+        <UiButton variant="ghost" icon={<Trash2 size={15} />} onClick={() => navigate('/trash')}>
+          <span className="max-sm:sr-only">Trash</span>
+        </UiButton>
+        <UiButton
+          variant="ghost"
+          icon={<RefreshCw size={15} className={refreshing ? 'animate-spin' : ''} />}
+          loading={refreshing}
+          onClick={() => void refresh()}
+        >
+          <span className="max-sm:sr-only">Refresh</span>
+        </UiButton>
+      </PageHeader>
 
-    {tab === 'tracks' && !loading && !error && <div className="flex flex-wrap items-center gap-2"><button type="button" onClick={() => playTracks(filteredSongs)} disabled={!filteredSongs.length} className="inline-flex h-9 items-center gap-2 rounded-xl bg-[var(--yimzo-accent)] px-3 text-xs font-bold text-[#180d14] disabled:opacity-40"><Play size={14}/>Play all</button><button type="button" onClick={() => playTracks(filteredSongs, true)} disabled={!filteredSongs.length} className="inline-flex h-9 items-center gap-2 rounded-xl border border-white/[0.09] px-3 text-xs font-semibold text-zinc-300 disabled:opacity-40"><Shuffle size={14}/>Shuffle</button><span className="ml-auto text-xs text-zinc-500">{filteredSongs.length} tracks</span></div>}
+      <UiTabs
+        items={tabItems}
+        value={tab}
+        onChange={changeTab}
+        ariaLabel="Library categories"
+      />
 
-    {tab === 'tracks' && selected.length > 0 && <section className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--yimzo-accent)]/25 bg-[var(--yimzo-accent)]/[0.06] p-3" aria-label="Selected tracks actions"><span className="mr-auto text-xs font-semibold text-white">{selected.length} selected</span><button type="button" onClick={() => playTracks(filteredSongs.filter(item => selected.includes(item.id)))} className="inline-flex h-9 items-center gap-2 rounded-lg border border-white/10 px-3 text-xs text-zinc-200"><Play size={13}/>Play</button><button type="button" onClick={() => addToQueue(filteredSongs.filter(item => selected.includes(item.id)).map(toPlaybackSong))} className="inline-flex h-9 items-center gap-2 rounded-lg border border-white/10 px-3 text-xs text-zinc-200"><ListMusic size={13}/>Enqueue</button><select aria-label="Add selected tracks to playlist" defaultValue="" onChange={event => { const id = Number(event.target.value); if (id) void addSelectedToPlaylist(id); event.target.value = ''; }} disabled={!playlists.length || actionBusy !== null} className="h-9 max-w-48 rounded-lg border border-white/10 bg-[#17191d] px-2 text-xs text-zinc-200"><option value="">Add to playlist…</option>{playlists.filter(item => item.canEdit !== false).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select><button type="button" onClick={() => setSelected(filteredSongs.map(item => item.id))} className="h-9 rounded-lg border border-white/10 px-3 text-xs text-zinc-300">Select all</button><button type="button" onClick={() => setSelected([])} className="grid size-9 place-items-center rounded-lg text-zinc-400 hover:bg-white/[0.05]" aria-label="Clear selection"><X size={15}/></button></section>}
+      {tab === 'videos' ? (
+        <VideoLibraryPanel refreshToken={videoRefreshToken} />
+      ) : (
+        <>
+          {/* Filter + Version chips + Sort + View switcher */}
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="flex h-10 min-w-0 flex-1 basis-56 items-center gap-2.5 rounded-[10px] border border-solid border-[var(--c-line-2,#1f2025)] bg-[var(--c-surface,#141518)] px-3 transition-colors focus-within:border-[var(--yimzo-accent,#F472B6)] sm:max-w-xs">
+              <Search size={15} className="text-[var(--c-faint,#5d616a)]" />
+              <span className="sr-only">Filter library</span>
+              <input
+                aria-label="Filter library"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder={`Filter ${tab}…`}
+                className="h-full min-w-0 flex-1 bg-transparent text-sm text-[var(--c-text,#ecedef)] outline-none placeholder:text-[var(--c-faint,#5d616a)]"
+              />
+            </label>
 
-    {error && <div role="alert" className="flex items-center justify-between gap-3 rounded-xl border border-rose-400/20 bg-rose-400/[0.06] px-4 py-3 text-xs text-rose-200"><span>{error}</span><button type="button" onClick={() => void refresh()} className="shrink-0 underline">Retry</button></div>}
-    {notice && <div role="status" className="flex items-center justify-between gap-3 rounded-xl border border-[var(--yimzo-accent)]/20 bg-[var(--yimzo-accent)]/[0.06] px-4 py-3 text-xs text-zinc-300"><span>{notice}</span><button type="button" onClick={() => setNotice('')} aria-label="Dismiss notice"><X size={14}/></button></div>}
+            {tab === 'tracks' && (
+              <UiChips
+                items={versionChips}
+                value={version}
+                onChange={setVersion}
+                ariaLabel="Filter by audio version"
+                className="max-w-full"
+              />
+            )}
 
-    {loading ? <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6" aria-busy="true">{Array.from({length:12},(_,index)=><div key={index}><div className="aspect-square animate-pulse rounded-xl bg-white/[0.05]"/><div className="mt-3 h-3 w-3/4 animate-pulse rounded bg-white/[0.05]"/><div className="mt-2 h-2 w-1/2 animate-pulse rounded bg-white/[0.04]"/></div>)}</div>
-    : tab === 'tracks' ? <section className="overflow-hidden rounded-2xl border border-white/[0.08] bg-[#141619]">
-      <div className="grid grid-cols-[28px_minmax(0,1fr)_0px_74px_42px_32px_32px] sm:grid-cols-[32px_minmax(0,1fr)_minmax(0,.8fr)_100px_54px_36px_36px] gap-3 border-b border-white/[0.07] px-4 py-3 text-[10px] font-bold uppercase tracking-wider text-zinc-600"><span/><span>Track</span><span className="hidden sm:block">Album</span><span>Version</span><span className="text-right">Time</span><span/><span/></div>
-      {filteredSongs.map(song=><div key={song.id} className="grid grid-cols-[28px_minmax(0,1fr)_0px_74px_42px_32px_32px] sm:grid-cols-[32px_minmax(0,1fr)_minmax(0,.8fr)_100px_54px_36px_36px] items-center gap-3 border-b border-white/[0.05] px-4 py-3 last:border-0 hover:bg-white/[0.025]">
-        <input type="checkbox" aria-label={`Select ${song.title}`} checked={selected.includes(song.id)} onChange={()=>toggleSelected(song.id)} className="accent-[var(--yimzo-accent)]"/>
-        <div className="flex min-w-0 items-center gap-3"><div className="size-10 shrink-0 overflow-hidden rounded-lg bg-white/[0.05]">{song.artworkUrl ? <img src={song.artworkUrl} alt="" loading="lazy" className="h-full w-full object-cover"/> : <div className="grid h-full place-items-center text-zinc-600"><Music2 size={16}/></div>}</div><div className="min-w-0"><p className="truncate text-xs font-semibold text-zinc-200">{song.title}</p><p className="truncate text-[11px] text-zinc-500">{song.artist}</p></div></div>
-        <span className="hidden truncate text-xs text-zinc-500 sm:block">{song.album || '—'}</span><span className="text-[10px] font-semibold capitalize text-zinc-500">{song.variant || 'original'}</span><span className="text-right text-[11px] tabular-nums text-zinc-600">{durationLabel(song.duration)}</span>
-        <button type="button" onClick={()=>playTracks([song])} aria-label={`Play ${song.title}`} className="grid size-8 place-items-center rounded-full text-zinc-400 hover:bg-[var(--yimzo-accent)]/15 hover:text-[var(--yimzo-accent)]"><Play size={14}/></button><details className="relative"><summary aria-label={`More options for ${song.title}`} className="grid size-8 cursor-pointer list-none place-items-center rounded-full text-zinc-400 hover:bg-white/[0.06] [&::-webkit-details-marker]:hidden"><MoreHorizontal size={15}/></summary><div className="absolute right-0 top-9 z-30 min-w-40 rounded-xl border border-white/10 bg-[#1b1d23] p-1.5 shadow-2xl"><button type="button" onClick={()=>void toggleFavorite(song)} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs text-zinc-200 hover:bg-white/[0.07]"><Heart size={13} className={favoriteIds.has(song.id) ? "fill-current text-[var(--yimzo-accent)]" : "text-zinc-400"}/>{favoriteIds.has(song.id) ? "Remove favourite" : "Add to favourites"}</button>{playlists.filter(item=>item.canEdit!==false).length>0 && <div className="my-1 border-t border-white/[0.07] pt-1"><p className="px-3 py-1 text-[9px] font-bold uppercase tracking-wider text-zinc-500">Add to playlist</p>{playlists.filter(item=>item.canEdit!==false).map(item=><button key={item.id} type="button" disabled={actionBusy===item.id} onClick={()=>void addSongsToPlaylist(item.id,[song.id])} className="block w-full truncate rounded-lg px-3 py-2 text-left text-xs text-zinc-200 hover:bg-white/[0.07] disabled:opacity-50">{item.name}</button>)}</div>}</div></details>
-      </div>)}
-      {!filteredSongs.length && <div className="p-12 text-center text-sm text-zinc-500">{query ? 'No tracks match your filter.' : 'Your library has no tracks yet.'}</div>}
-    </section>
-    : tab === 'albums' || tab === 'artists' || tab === 'playlists' ? (count === 0 && !hasPlaylistExtras ? <div className="rounded-2xl border border-dashed border-white/[0.1] px-6 py-16 text-center"><Music2 className="mx-auto h-8 w-8 text-zinc-600"/><h2 className="mt-3 text-sm font-semibold text-zinc-200">{query ? 'No matches found' : `No ${tab} in your library yet`}</h2><p className="mt-1 text-xs text-zinc-500">{query ? 'Try a different filter.' : 'Items will appear here when they are added to your server library.'}</p></div> : view === 'grid' ? tab === 'albums' ? <VirtualGrid items={filteredAlbums} itemKey={item => item.id} renderItem={item => <article className="group min-w-0"><div className="relative"><button type="button" onClick={() => navigate(`/album/${item.id}`)} className="block w-full text-left"><Artwork src={item.artworkUrl} title={item.title}/></button><button type="button" onClick={() => void playCollection('albums', item.id)} aria-label={`Play album ${item.title}`} className="absolute bottom-3 right-3 grid size-10 place-items-center rounded-full bg-[var(--yimzo-accent)] text-[#180d14] shadow-lg transition-transform hover:scale-105"><Play size={15}/></button></div><button type="button" onClick={() => navigate(`/album/${item.id}`)} className="mt-2 block w-full text-left"><p className="truncate text-sm font-semibold text-zinc-200 group-hover:text-[var(--yimzo-accent)]">{item.title}</p><p className="mt-0.5 truncate text-xs text-zinc-500">{item.artistName} · {item.songCount} tracks</p></button></article>}/> : tab === 'artists' ? <VirtualGrid items={filteredArtists} itemKey={item => item.id} renderItem={item => <article className="group min-w-0 text-center"><div className="relative"><button type="button" onClick={() => navigate(`/artist/${item.id}`)} className="block w-full text-center"><Artwork src={item.artworkUrl || item.artistArtworkUrl} title={item.name} round/></button><button type="button" onClick={() => void playCollection('artists', item.id)} aria-label={`Shuffle artist ${item.name}`} className="absolute bottom-3 right-3 grid size-10 place-items-center rounded-full bg-[var(--yimzo-accent)] text-[#180d14] shadow-lg transition-transform hover:scale-105"><Shuffle size={15}/></button></div><button type="button" onClick={() => navigate(`/artist/${item.id}`)} className="mt-2 block w-full text-center"><p className="truncate text-sm font-semibold text-zinc-200 group-hover:text-[var(--yimzo-accent)]">{item.name}</p><p className="mt-0.5 truncate text-xs text-zinc-500">{item.songCount} tracks</p></button></article>}/> : <VirtualGrid items={filteredPlaylists} itemKey={item => item.id} renderItem={item => <article className="group min-w-0"><div className="relative"><button type="button" onClick={() => navigate(`/playlist/${item.id}`)} className="block w-full text-left"><Artwork src={item.coverUrl || null} title={item.name}/></button><button type="button" onClick={() => void playCollection('playlists', item.id)} aria-label={`Play playlist ${item.name}`} className="absolute bottom-3 right-3 grid size-10 place-items-center rounded-full bg-[var(--yimzo-accent)] text-[#180d14] shadow-lg transition-transform hover:scale-105"><Play size={15}/></button></div><button type="button" onClick={() => navigate(`/playlist/${item.id}`)} className="mt-2 block w-full text-left"><p className="truncate text-sm font-semibold text-zinc-200 group-hover:text-[var(--yimzo-accent)]">{item.name}</p><p className="mt-0.5 truncate text-xs text-zinc-500">{item.songCount ?? 0} tracks · {item.isPublic ? 'Public' : 'Private'}</p></button>{item.isOwner !== false && <button type="button" onClick={() => void deletePlaylist(item)} className="mt-1 inline-flex items-center gap-1 text-[11px] text-zinc-500 hover:text-rose-300"><Trash2 size={12}/>Delete playlist</button>}</article>}/> : tab === 'albums' ? <div className="-mx-3"><VirtualGrid layout="list" rowHeight={72} items={filteredAlbums} itemKey={item => item.id} renderItem={item => <div className="flex h-full items-center gap-3 border-b border-white/[0.05] px-3"><button type="button" onClick={() => navigate(`/album/${item.id}`)} className="flex min-w-0 flex-1 items-center gap-3 text-left"><div className="size-12 shrink-0 overflow-hidden rounded-lg"><Artwork src={item.artworkUrl} title={item.title}/></div><span className="min-w-0"><b className="block truncate text-sm text-zinc-200">{item.title}</b><small className="text-xs text-zinc-500">{item.artistName} · {item.songCount} tracks</small></span></button><button type="button" onClick={() => void playCollection('albums', item.id)} aria-label={`Play album ${item.title}`} className="grid size-9 shrink-0 place-items-center rounded-full text-zinc-400 hover:bg-[var(--yimzo-accent)]/15 hover:text-[var(--yimzo-accent)]"><Play size={15}/></button></div>}/></div> : tab === 'artists' ? <div className="-mx-3"><VirtualGrid layout="list" rowHeight={72} items={filteredArtists} itemKey={item => item.id} renderItem={item => <div className="flex h-full items-center gap-3 border-b border-white/[0.05] px-3"><button type="button" onClick={() => navigate(`/artist/${item.id}`)} className="flex min-w-0 flex-1 items-center gap-3 text-left"><div className="size-12 shrink-0 overflow-hidden rounded-full"><Artwork src={item.artworkUrl || item.artistArtworkUrl} title={item.name} round/></div><span className="min-w-0"><b className="block truncate text-sm text-zinc-200">{item.name}</b><small className="text-xs text-zinc-500">{item.songCount} tracks</small></span></button><button type="button" onClick={() => void playCollection('artists', item.id)} aria-label={`Shuffle artist ${item.name}`} className="grid size-9 shrink-0 place-items-center rounded-full text-zinc-400 hover:bg-[var(--yimzo-accent)]/15 hover:text-[var(--yimzo-accent)]"><Shuffle size={15}/></button></div>}/></div> : <div className="-mx-3"><VirtualGrid layout="list" rowHeight={72} items={filteredPlaylists} itemKey={item => item.id} renderItem={item => <div className="flex h-full items-center gap-3 border-b border-white/[0.05] px-3"><button type="button" onClick={() => navigate(`/playlist/${item.id}`)} className="flex min-w-0 flex-1 items-center gap-3 text-left"><div className="size-12 shrink-0 overflow-hidden rounded-lg"><Artwork src={item.coverUrl || null} title={item.name}/></div><span className="min-w-0"><b className="block truncate text-sm text-zinc-200">{item.name}</b><small className="text-xs text-zinc-500">{item.songCount ?? 0} tracks · {item.isPublic ? 'Public' : 'Private'}</small></span></button><button type="button" onClick={() => void playCollection('playlists', item.id)} aria-label={`Play playlist ${item.name}`} className="grid size-9 shrink-0 place-items-center rounded-full text-zinc-400 hover:bg-[var(--yimzo-accent)]/15 hover:text-[var(--yimzo-accent)]"><Play size={15}/></button>{item.isOwner !== false && <button type="button" onClick={() => void deletePlaylist(item)} aria-label={`Delete ${item.name}`} className="grid size-9 shrink-0 place-items-center rounded-lg text-zinc-500 hover:text-rose-300"><Trash2 size={15}/></button>}</div>}/></div>) : <VideoLibraryPanel refreshToken={videoRefreshToken} />}
-    
-    {nextCursor && ['tracks', 'albums', 'artists'].includes(tab) && <div className="flex justify-center py-3"><button type="button" onClick={() => void loadMore()} disabled={loadingMore || loading} className="inline-flex h-10 items-center gap-2 rounded-xl border border-white/[0.1] px-5 text-xs font-semibold text-zinc-200 hover:bg-white/[0.05] disabled:opacity-50">{loadingMore ? 'Loading…' : 'Load more'}</button></div>}
+            <div className="ml-auto flex items-center gap-2">
+              {tab === 'playlists' && (
+                <UiButton
+                  variant="primary"
+                  icon={<Plus size={15} />}
+                  onClick={() => setCreateOpen(true)}
+                >
+                  Create playlist
+                </UiButton>
+              )}
+              <label className="flex h-10 items-center gap-2 rounded-[10px] border border-solid border-[var(--c-line-2,#1f2025)] bg-[var(--c-surface,#141518)] px-3 text-[13px] text-[var(--c-muted,#8b8f98)]">
+                <ArrowDownWideNarrow size={14} />
+                <span className="sr-only">Sort library</span>
+                <select
+                  aria-label="Sort library"
+                  value={sort}
+                  onChange={(event) => setSort(event.target.value)}
+                  className="bg-transparent text-[var(--c-text-3,#b5b8bf)] outline-none"
+                >
+                  <option value="recent">Recently added</option>
+                  <option value="title">Name</option>
+                  <option value="artist">Artist</option>
+                  <option value="album">Album</option>
+                </select>
+              </label>
+              {isCollectionTab && (
+                <UiSegmented
+                  value={view}
+                  onChange={setView}
+                  ariaLabel="Library view mode"
+                  options={[
+                    { value: 'grid', label: 'Grid', icon: <Grid2X2 size={14} /> },
+                    { value: 'list', label: 'List', icon: <List size={14} /> },
+                  ]}
+                />
+              )}
+            </div>
+          </div>
 
-    {tab === 'playlists' && <div className="flex flex-col gap-7">
-      <LocalPlaylistImport onImported={() => void refresh()} />
-      {filteredSavedLinks.length > 0 && <section><div className="mb-3 flex items-baseline justify-between"><h2 className="text-sm font-bold text-white">Saved links</h2><span className="text-xs text-zinc-500">{filteredSavedLinks.length}</span></div><div className="flex flex-col overflow-hidden rounded-xl border border-white/[0.08] bg-[#141619]">{filteredSavedLinks.map(item=><div key={item.provider + ':' + item.externalId} className="flex items-center gap-3 border-b border-white/[0.05] px-3 py-3 last:border-0"><div className="size-10 shrink-0 overflow-hidden rounded-lg bg-white/[0.05]">{item.artworkUrl ? <img src={item.artworkUrl} alt="" loading="lazy" className="h-full w-full object-cover"/> : <Music2 size={16} className="m-3 text-zinc-600"/>}</div><div className="min-w-0 flex-1"><p className="truncate text-xs font-semibold text-zinc-200">{item.title}</p><p className="truncate text-[11px] text-zinc-500">{item.artist} · {item.provider}</p></div>{item.externalUrl && <a href={item.externalUrl} target="_blank" rel="noreferrer" className="text-xs font-semibold text-[var(--yimzo-accent)] hover:underline">Open</a>}</div>)}</div></section>}
-      {filteredSharedPlaylists.length > 0 && <section><div className="mb-3 flex items-baseline justify-between"><h2 className="text-sm font-bold text-white">Shared with you</h2><span className="text-xs text-zinc-500">{filteredSharedPlaylists.length}</span></div><div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6">{filteredSharedPlaylists.map(item=><button key={item.id} type="button" onClick={()=>navigate('/playlist/' + item.id)} className="min-w-0 text-left"><Artwork src={item.coverUrl} title={item.name}/><p className="mt-2 truncate text-sm font-semibold text-zinc-200">{item.name}</p><p className="mt-0.5 truncate text-xs text-zinc-500">{item.ownerName || 'Shared playlist'} · {item.songCount ?? 0} tracks</p></button>)}</div></section>}
-      {filteredPublicPlaylists.length > 0 && <section><div className="mb-3 flex items-baseline justify-between"><h2 className="text-sm font-bold text-white">Public playlists</h2><span className="text-xs text-zinc-500">{filteredPublicPlaylists.length}</span></div><div className="flex flex-col overflow-hidden rounded-xl border border-white/[0.08] bg-[#141619]">{filteredPublicPlaylists.map(item=><button key={item.id} type="button" onClick={()=>navigate('/playlist/' + item.id)} className="flex items-center gap-3 border-b border-white/[0.05] px-3 py-3 text-left last:border-0 hover:bg-white/[0.03]"><div className="size-10 shrink-0 overflow-hidden rounded-lg"><Artwork src={item.coverUrl} title={item.name}/></div><span className="min-w-0 flex-1"><b className="block truncate text-xs text-zinc-200">{item.name}</b><small className="text-[11px] text-zinc-500">{item.songCount ?? 0} tracks · Public</small></span></button>)}</div></section>}
-    </div>}
+          {error && (
+            <div
+              role="alert"
+              className="flex items-center justify-between gap-3 rounded-xl border border-solid border-rose-400/20 bg-rose-400/[0.06] px-4 py-3 text-xs text-rose-200"
+            >
+              <span>{error}</span>
+              <button type="button" onClick={() => void refresh()} className="shrink-0 underline">
+                Retry
+              </button>
+            </div>
+          )}
 
-    {createOpen && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm" onMouseDown={event=>{if(event.target===event.currentTarget)setCreateOpen(false);}}><form onSubmit={createPlaylist} role="dialog" aria-modal="true" aria-labelledby="create-library-playlist-title" className="w-full max-w-md rounded-2xl border border-white/[0.1] bg-[#17191d] p-5 shadow-2xl"><div className="flex items-center justify-between"><h2 id="create-library-playlist-title" className="text-base font-bold text-white">Create playlist</h2><button type="button" onClick={()=>setCreateOpen(false)} aria-label="Close dialog" className="grid size-8 place-items-center rounded-lg text-zinc-400 hover:bg-white/[0.06]"><X size={16}/></button></div><label className="mt-4 block text-xs font-semibold text-zinc-300">Playlist name<input autoFocus required maxLength={100} value={newName} onChange={event=>setNewName(event.target.value)} placeholder="Playlist name" className="mt-2 h-10 w-full rounded-xl border border-white/[0.1] bg-black/20 px-3 text-sm text-white outline-none focus:border-[var(--yimzo-accent)]"/></label><label className="mt-4 block text-xs font-semibold text-zinc-300">Description (optional)<textarea maxLength={500} rows={3} value={newDescription} onChange={event=>setNewDescription(event.target.value)} placeholder="Add a description" className="mt-2 w-full rounded-xl border border-white/[0.1] bg-black/20 px-3 py-2 text-sm text-white outline-none focus:border-[var(--yimzo-accent)]"/></label><div className="mt-5 flex justify-end gap-2"><button type="button" onClick={()=>setCreateOpen(false)} className="h-9 rounded-xl border border-white/10 px-3 text-xs text-zinc-300">Cancel</button><button type="submit" disabled={!newName.trim()||creating} className="h-9 rounded-xl bg-[var(--yimzo-accent)] px-4 text-xs font-bold text-[#180d14] disabled:opacity-50">{creating?'Creating…':'Create playlist'}</button></div></form></div>}
-  </main>;
+          {notice && (
+            <div
+              role="status"
+              className="flex items-center justify-between gap-3 rounded-xl border border-solid border-[var(--yimzo-accent-border)] bg-[var(--yimzo-accent-soft)] px-4 py-3 text-xs text-zinc-200"
+            >
+              <span>{notice}</span>
+              <button type="button" onClick={() => setNotice('')} aria-label="Dismiss notice">
+                <X size={14} />
+              </button>
+            </div>
+          )}
+
+          {/* Loading Skeletons matching LibraryView.vue */}
+          {loading ? (
+            tab === 'tracks' || view === 'list' ? (
+              <UiSkeletonRows count={10} round={tab === 'artists'} />
+            ) : (
+              <div
+                className="grid grid-cols-2 gap-x-5 gap-y-7 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6"
+                aria-busy="true"
+              >
+                {Array.from({ length: 12 }, (_, index) => (
+                  <div key={index} className="flex flex-col gap-2.5">
+                    <UiSkeleton
+                      className={`aspect-square ${tab === 'artists' ? '!rounded-full' : '!rounded-[12px]'}`}
+                    />
+                    <UiSkeleton className={`h-4 w-3/4 ${tab === 'artists' ? 'mx-auto' : ''}`} />
+                    <UiSkeleton className={`h-3 w-1/2 ${tab === 'artists' ? 'mx-auto' : ''}`} />
+                  </div>
+                ))}
+              </div>
+            )
+          ) : tab === 'tracks' ? (
+            <>
+              {/* Sticky SelectionBar matching Downtify SelectionBar.vue */}
+              {selected.length > 0 && (
+                <div
+                  aria-label="Selected tracks actions"
+                  className="sticky top-[76px] z-20 flex flex-wrap items-center gap-2 rounded-[14px] border border-solid border-[var(--c-line-3,#26272c)] bg-[var(--c-surface-2,#1a1b1f)]/95 p-2 pl-4 shadow-2xl backdrop-blur-xl md:top-[84px]"
+                >
+                  <span className="tabular text-sm font-semibold text-[var(--c-text,#ecedef)]">
+                    {selected.length} selected
+                  </span>
+                  {selected.length < filteredSongs.length && (
+                    <button
+                      type="button"
+                      onClick={() => setSelected(filteredSongs.map((item) => item.id))}
+                      className="rounded-lg px-2 py-1 text-[13px] font-semibold text-[var(--yimzo-accent,#F472B6)] hover:bg-[var(--yimzo-accent)]/10"
+                    >
+                      Select all {filteredSongs.length}
+                    </button>
+                  )}
+                  <div className="ml-auto flex flex-wrap items-center gap-1.5">
+                    <UiButton
+                      size="sm"
+                      variant="secondary"
+                      icon={<Play size={13} />}
+                      onClick={() => playTracks(filteredSongs.filter((item) => selected.includes(item.id)))}
+                    >
+                      <span className="max-sm:sr-only">Play</span>
+                    </UiButton>
+                    <UiButton
+                      size="sm"
+                      variant="secondary"
+                      icon={<ListMusic size={13} />}
+                      onClick={() =>
+                        addToQueue(filteredSongs.filter((item) => selected.includes(item.id)).map(toPlaybackSong))
+                      }
+                    >
+                      <span className="max-sm:sr-only">Add to queue</span>
+                    </UiButton>
+                    <select
+                      aria-label="Add selected tracks to playlist"
+                      defaultValue=""
+                      disabled={!playlists.length || actionBusy !== null}
+                      onChange={(event) => {
+                        const id = Number(event.target.value);
+                        if (id) void addSongsToPlaylist(id, selected);
+                        event.target.value = '';
+                      }}
+                      className="h-8 max-w-44 rounded-[10px] border border-solid border-[var(--c-line-3,#26272c)] bg-[var(--c-bg,#0b0c0e)] px-2.5 text-[13px] text-[var(--c-text,#ecedef)] outline-none"
+                    >
+                      <option value="">Add to playlist…</option>
+                      {playlists
+                        .filter((item) => item.canEdit !== false)
+                        .map((item) => (
+                          <option key={item.id} value={item.id}>
+                            {item.name}
+                          </option>
+                        ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => setSelected([])}
+                      aria-label="Clear selection"
+                      className="grid size-8 place-items-center rounded-lg text-[var(--c-muted,#8b8f98)] hover:bg-white/[0.06] hover:text-white"
+                    >
+                      <X size={15} />
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center gap-2">
+                <UiButton
+                  variant="primary"
+                  icon={<Play size={15} className="fill-current" />}
+                  disabled={!filteredSongs.length}
+                  onClick={() => playTracks(filteredSongs)}
+                >
+                  Play all
+                </UiButton>
+                <UiButton
+                  variant="secondary"
+                  icon={<Shuffle size={15} />}
+                  disabled={!filteredSongs.length}
+                  onClick={() => playTracks(filteredSongs, true)}
+                >
+                  Shuffle
+                </UiButton>
+                <span className="tabular ml-auto text-[13px] text-[var(--c-muted,#8b8f98)]">
+                  {filteredSongs.length} {filteredSongs.length === 1 ? 'track' : 'tracks'}
+                </span>
+              </div>
+
+              {filteredSongs.length === 0 ? (
+                <UiEmpty
+                  title={query ? 'No tracks match your filter' : 'Your library has no tracks yet'}
+                  body={
+                    query
+                      ? 'Try clearing or broadening your filter.'
+                      : 'Search or download music to start building your library.'
+                  }
+                />
+              ) : (
+                <ul className="-mx-2 flex flex-col sm:-mx-3">
+                  {filteredSongs.map((song, idx) => {
+                    const checked = selected.includes(song.id);
+                    const isCur = currentSong?.id === song.id;
+                    return (
+                      <TrackRow
+                        key={song.id}
+                        index={idx}
+                        title={song.title}
+                        subtitle={song.artist}
+                        cover={song.artworkUrl}
+                        album={song.album || undefined}
+                        duration={durationLabel(song.duration)}
+                        selectable
+                        checked={checked}
+                        onToggleSelect={() => toggleSelected(song.id)}
+                        playable
+                        isCurrent={isCur}
+                        isPlaying={isCur && isPlaying}
+                        onPlay={() => playTracks([song])}
+                        meta={
+                          song.variant && song.variant !== 'original' ? (
+                            <UiBadge tone="accent" className="hidden capitalize md:inline-flex">
+                              {song.variant}
+                            </UiBadge>
+                          ) : undefined
+                        }
+                        actionsWidthClass="w-auto"
+                        actions={
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => void toggleFavorite(song)}
+                              aria-label={favoriteIds.has(song.id) ? `Unfavourite ${song.title}` : `Favourite ${song.title}`}
+                              className="grid size-8 place-items-center rounded-full text-zinc-400 transition hover:bg-white/[0.06] hover:text-white"
+                            >
+                              <Heart
+                                size={15}
+                                className={
+                                  favoriteIds.has(song.id)
+                                    ? 'fill-[var(--yimzo-accent,#F472B6)] text-[var(--yimzo-accent,#F472B6)]'
+                                    : ''
+                                }
+                              />
+                            </button>
+                            <details className="relative">
+                              <summary
+                                aria-label={`More options for ${song.title}`}
+                                className="grid size-8 cursor-pointer list-none place-items-center rounded-full text-zinc-400 hover:bg-white/[0.06] hover:text-white [&::-webkit-details-marker]:hidden"
+                              >
+                                <MoreHorizontal size={15} />
+                              </summary>
+                              <div className="absolute right-0 top-9 z-30 min-w-44 rounded-xl border border-solid border-white/10 bg-[#1b1d23] p-1.5 shadow-2xl">
+                                <button
+                                  type="button"
+                                  onClick={(event) => {
+                                    addToQueue([toPlaybackSong(song)]);
+                                    const d = event.currentTarget.closest('details');
+                                    if (d) d.open = false;
+                                  }}
+                                  className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs text-zinc-200 hover:bg-white/[0.07]"
+                                >
+                                  <ListMusic size={13} /> Add to queue
+                                </button>
+                                {playlists.filter((item) => item.canEdit !== false).length > 0 && (
+                                  <div className="my-1 border-t border-solid border-white/[0.07] pt-1">
+                                    <p className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                                      Add to playlist
+                                    </p>
+                                    {playlists
+                                      .filter((item) => item.canEdit !== false)
+                                      .map((item) => (
+                                        <button
+                                          key={item.id}
+                                          type="button"
+                                          disabled={actionBusy === item.id}
+                                          onClick={(event) => {
+                                            void addSongsToPlaylist(item.id, [song.id]);
+                                            const d = event.currentTarget.closest('details');
+                                            if (d) d.open = false;
+                                          }}
+                                          className="block w-full truncate rounded-lg px-3 py-2 text-left text-xs text-zinc-200 hover:bg-white/[0.07] disabled:opacity-50"
+                                        >
+                                          {item.name}
+                                        </button>
+                                      ))}
+                                  </div>
+                                )}
+                              </div>
+                            </details>
+                          </div>
+                        }
+                      />
+                    );
+                  })}
+                </ul>
+              )}
+            </>
+          ) : count === 0 && !hasPlaylistExtras ? (
+            <UiEmpty
+              icon={<Music2 size={24} />}
+              title={query ? 'No matches found' : `No ${tab} in your library yet`}
+              body={query ? 'Try a different filter.' : 'Items will appear here when they are added to your server library.'}
+            />
+          ) : view === 'grid' ? (
+            tab === 'albums' ? (
+              <VirtualGrid
+                items={filteredAlbums}
+                itemKey={(item) => item.id}
+                renderItem={(item) => (
+                  <MediaTile
+                    onOpen={() => navigate(`/album/${item.id}`)}
+                    title={item.title}
+                    subtitle={[item.artistName, `${item.songCount} tracks`].filter(Boolean).join(' · ')}
+                    name={item.title}
+                    cover={item.artworkUrl}
+                    kind="album"
+                    playable
+                    onPlay={() => void playCollection('albums', item.id)}
+                  />
+                )}
+              />
+            ) : tab === 'artists' ? (
+              <VirtualGrid
+                items={filteredArtists}
+                itemKey={(item) => item.id}
+                renderItem={(item) => (
+                  <MediaTile
+                    onOpen={() => navigate(`/artist/${item.id}`)}
+                    title={item.name}
+                    subtitle={`${item.songCount} tracks`}
+                    name={item.name}
+                    cover={item.artworkUrl || item.artistArtworkUrl}
+                    kind="artist"
+                    round
+                    playable
+                    onPlay={() => void playCollection('artists', item.id)}
+                  />
+                )}
+              />
+            ) : (
+              <VirtualGrid
+                items={filteredPlaylists}
+                itemKey={(item) => item.id}
+                renderItem={(item) => (
+                  <MediaTile
+                    onOpen={() => navigate(`/playlist/${item.id}`)}
+                    title={item.name}
+                    subtitle={`${item.songCount ?? 0} tracks · ${item.isPublic ? 'Public' : 'Private'}`}
+                    name={item.name}
+                    cover={item.coverUrl}
+                    kind="playlist"
+                    playable={(item.songCount ?? 0) > 0}
+                    onPlay={() => void playCollection('playlists', item.id)}
+                    overlay={
+                      item.isOwner !== false ? (
+                        <button
+                          type="button"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            void deletePlaylist(item);
+                          }}
+                          title={`Delete ${item.name}`}
+                          aria-label={`Delete ${item.name}`}
+                          className="flex size-8 items-center justify-center rounded-full bg-black/55 text-zinc-200 opacity-0 backdrop-blur transition group-hover:opacity-100 hover:bg-rose-500/80 hover:text-white"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      ) : undefined
+                    }
+                  />
+                )}
+              />
+            )
+          ) : tab === 'albums' ? (
+            <div className="-mx-3">
+              <VirtualGrid
+                layout="list"
+                rowHeight={72}
+                items={filteredAlbums}
+                itemKey={(item) => item.id}
+                renderItem={(item) => (
+                  <MediaRow
+                    onOpen={() => navigate(`/album/${item.id}`)}
+                    title={item.title}
+                    subtitle={item.artistName}
+                    aside={`${item.songCount} tracks`}
+                    name={item.title}
+                    cover={item.artworkUrl}
+                    kind="album"
+                    playable
+                    onPlay={() => void playCollection('albums', item.id)}
+                  />
+                )}
+              />
+            </div>
+          ) : tab === 'artists' ? (
+            <div className="-mx-3">
+              <VirtualGrid
+                layout="list"
+                rowHeight={72}
+                items={filteredArtists}
+                itemKey={(item) => item.id}
+                renderItem={(item) => (
+                  <MediaRow
+                    onOpen={() => navigate(`/artist/${item.id}`)}
+                    title={item.name}
+                    subtitle={`${item.songCount} tracks`}
+                    name={item.name}
+                    cover={item.artworkUrl || item.artistArtworkUrl}
+                    kind="artist"
+                    round
+                    playable
+                    onPlay={() => void playCollection('artists', item.id)}
+                  />
+                )}
+              />
+            </div>
+          ) : (
+            <div className="-mx-3">
+              <VirtualGrid
+                layout="list"
+                rowHeight={72}
+                items={filteredPlaylists}
+                itemKey={(item) => item.id}
+                renderItem={(item) => (
+                  <MediaRow
+                    onOpen={() => navigate(`/playlist/${item.id}`)}
+                    title={item.name}
+                    subtitle={`${item.songCount ?? 0} tracks · ${item.isPublic ? 'Public' : 'Private'}`}
+                    name={item.name}
+                    cover={item.coverUrl}
+                    kind="playlist"
+                    playable={(item.songCount ?? 0) > 0}
+                    onPlay={() => void playCollection('playlists', item.id)}
+                    actions={
+                      item.isOwner !== false ? (
+                        <button
+                          type="button"
+                          onClick={() => void deletePlaylist(item)}
+                          aria-label={`Delete ${item.name}`}
+                          className="grid size-8 place-items-center rounded-full text-zinc-500 hover:bg-white/[0.06] hover:text-rose-300"
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      ) : undefined
+                    }
+                  />
+                )}
+              />
+            </div>
+          )}
+
+          {nextCursor && ['tracks', 'albums', 'artists'].includes(tab) && (
+            <div className="flex justify-center py-3">
+              <UiButton
+                variant="secondary"
+                loading={loadingMore}
+                disabled={loading}
+                onClick={() => void loadMore()}
+              >
+                Load more
+              </UiButton>
+            </div>
+          )}
+
+          {tab === 'playlists' && (
+            <div className="flex flex-col gap-8">
+              <LocalPlaylistImport onImported={() => void refresh()} />
+
+              {filteredSavedLinks.length > 0 && (
+                <section className="flex flex-col gap-3">
+                  <div className="flex items-baseline justify-between">
+                    <h2 className="text-display text-lg font-semibold text-[var(--c-text,#ecedef)]">
+                      Saved links
+                    </h2>
+                    <span className="tabular text-xs text-[var(--c-muted,#8b8f98)]">
+                      {filteredSavedLinks.length}
+                    </span>
+                  </div>
+                  <div className="-mx-3 flex flex-col">
+                    {filteredSavedLinks.map((item) => (
+                      <MediaRow
+                        key={`${item.provider}:${item.externalId}`}
+                        title={item.title}
+                        subtitle={`${item.artist} · ${item.provider}`}
+                        cover={item.artworkUrl}
+                        name={item.title}
+                        playable={false}
+                        onOpen={() => {
+                          if (item.externalUrl) window.open(item.externalUrl, '_blank', 'noreferrer');
+                        }}
+                        actions={
+                          item.externalUrl ? (
+                            <a
+                              href={item.externalUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[var(--yimzo-accent,#F472B6)] hover:bg-white/[0.05]"
+                            >
+                              Open <ExternalLink size={12} />
+                            </a>
+                          ) : undefined
+                        }
+                      />
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {filteredSharedPlaylists.length > 0 && (
+                <section className="flex flex-col gap-4">
+                  <div className="flex items-baseline justify-between">
+                    <h2 className="text-display text-lg font-semibold text-[var(--c-text,#ecedef)]">
+                      Shared with you
+                    </h2>
+                    <span className="tabular text-xs text-[var(--c-muted,#8b8f98)]">
+                      {filteredSharedPlaylists.length}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-x-5 gap-y-7 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6">
+                    {filteredSharedPlaylists.map((item) => (
+                      <MediaTile
+                        key={item.id}
+                        to={`/playlist/${item.id}`}
+                        title={item.name}
+                        subtitle={`${item.ownerName || 'Shared playlist'} · ${item.songCount ?? 0} tracks`}
+                        cover={item.coverUrl}
+                        name={item.name}
+                        kind="playlist"
+                        playable={(item.songCount ?? 0) > 0}
+                        onPlay={() => void playCollection('playlists', item.id)}
+                      />
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {filteredPublicPlaylists.length > 0 && (
+                <section className="flex flex-col gap-3">
+                  <div className="flex items-baseline justify-between">
+                    <h2 className="text-display text-lg font-semibold text-[var(--c-text,#ecedef)]">
+                      Public playlists
+                    </h2>
+                    <span className="tabular text-xs text-[var(--c-muted,#8b8f98)]">
+                      {filteredPublicPlaylists.length}
+                    </span>
+                  </div>
+                  <div className="-mx-3 flex flex-col">
+                    {filteredPublicPlaylists.map((item) => (
+                      <MediaRow
+                        key={item.id}
+                        to={`/playlist/${item.id}`}
+                        title={item.name}
+                        subtitle={`${item.songCount ?? 0} tracks · Public`}
+                        cover={item.coverUrl}
+                        name={item.name}
+                        kind="playlist"
+                        playable={(item.songCount ?? 0) > 0}
+                        onPlay={() => void playCollection('playlists', item.id)}
+                      />
+                    ))}
+                  </div>
+                </section>
+              )}
+            </div>
+          )}
+        </>
+      )}
+
+      {createOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setCreateOpen(false);
+          }}
+        >
+          <form
+            onSubmit={createPlaylist}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="create-library-playlist-title"
+            className="w-full max-w-md rounded-[18px] border border-solid border-[var(--c-line-3,#26272c)] bg-[var(--c-surface,#141518)] p-6 shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <h2 id="create-library-playlist-title" className="text-base font-bold text-[var(--c-text,#ecedef)]">
+                Create playlist
+              </h2>
+              <button
+                type="button"
+                onClick={() => setCreateOpen(false)}
+                aria-label="Close dialog"
+                className="grid size-8 place-items-center rounded-lg text-zinc-400 hover:bg-white/[0.06]"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <label className="mt-4 block text-xs font-semibold text-zinc-300">
+              Playlist name
+              <input
+                autoFocus
+                required
+                maxLength={100}
+                value={newName}
+                onChange={(event) => setNewName(event.target.value)}
+                placeholder="Playlist name"
+                className="mt-2 h-10 w-full rounded-[10px] border border-solid border-[var(--c-line-3,#26272c)] bg-[var(--c-bg,#0b0c0e)] px-3 text-sm text-[var(--c-text,#ecedef)] outline-none focus:border-[var(--yimzo-accent,#F472B6)]"
+              />
+            </label>
+            <label className="mt-4 block text-xs font-semibold text-zinc-300">
+              Description (optional)
+              <textarea
+                maxLength={500}
+                rows={3}
+                value={newDescription}
+                onChange={(event) => setNewDescription(event.target.value)}
+                placeholder="Add a description"
+                className="mt-2 w-full rounded-[10px] border border-solid border-[var(--c-line-3,#26272c)] bg-[var(--c-bg,#0b0c0e)] px-3 py-2 text-sm text-[var(--c-text,#ecedef)] outline-none focus:border-[var(--yimzo-accent,#F472B6)]"
+              />
+            </label>
+            <div className="mt-5 flex justify-end gap-2">
+              <UiButton variant="secondary" size="sm" onClick={() => setCreateOpen(false)}>
+                Cancel
+              </UiButton>
+              <UiButton type="submit" variant="primary" size="sm" loading={creating} disabled={!newName.trim()}>
+                Create playlist
+              </UiButton>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
 }

@@ -5,7 +5,6 @@ import {
   ArrowLeft,
   ArrowUpRight,
   Bookmark,
-  Check,
   CheckCircle2,
   Clock3,
   Disc3,
@@ -14,8 +13,6 @@ import {
   ListMusic,
   Loader2,
   Music2,
-  Pause,
-  Play,
   Radar,
   RefreshCw,
   Search,
@@ -25,7 +22,17 @@ import {
   WandSparkles,
   X,
 } from 'lucide-react';
-import SafeArtwork from '../components/jukebox/SafeArtwork';
+import {
+  CoverArt,
+  MediaTile,
+  TrackRow,
+  UiBadge,
+  UiChips,
+  UiEmpty,
+  UiSkeleton,
+  UiSkeletonRows,
+  hueFor,
+} from '../components/downtify';
 import { usePlayback, type PlaybackSong } from '../context/PlaybackContext';
 import { apiJson } from '../lib/api-client';
 import type {
@@ -220,14 +227,6 @@ function formatTotalLength(tracks: ResolvedTrack[]): string {
   return `${Math.max(1, totalMinutes)} min`;
 }
 
-function hueFor(text: string): number {
-  let hash = 0;
-  for (let i = 0; i < text.length; i += 1) {
-    hash = (hash * 31 + text.charCodeAt(i)) % 360;
-  }
-  return (hash + 330) % 360;
-}
-
 function stableTrackKey(track: ResolvedTrack, index: number): string {
   return track.id || track.sourceUrl || track.spotifyUrl || track.youtubeUrl || `row-${index}`;
 }
@@ -306,68 +305,24 @@ function IntroCard({ icon: Icon, title, body }: { icon: typeof Music2; title: st
   );
 }
 
-function CollectionMosaic({ covers, name, kind }: { covers: string[]; name: string; kind: CollectionKind }) {
-  const uniqueCovers = covers.slice(0, 4);
-  if (uniqueCovers.length >= 4) {
-    return (
-      <div className="grid size-full grid-cols-2 grid-rows-2 overflow-hidden rounded-[16px] bg-[#1A1C2C] shadow-[0_24px_60px_rgba(0,0,0,0.45)]">
-        {uniqueCovers.map((src, idx) => (
-          <SafeArtwork
-            key={`${src}-${idx}`}
-            src={src}
-            alt=""
-            kind="song"
-            className="size-full"
-            iconClassName="size-6 text-zinc-600"
-          />
-        ))}
-      </div>
-    );
-  }
-  const artworkKind = kind === 'artist' ? 'artist' : kind === 'playlist' ? 'playlist' : kind === 'track' ? 'song' : 'album';
-  return (
-    <SafeArtwork
-      src={uniqueCovers[0] ?? null}
-      alt={name}
-      kind={artworkKind}
-      className={`size-full shadow-[0_24px_60px_rgba(0,0,0,0.45)] ${kind === 'artist' ? 'rounded-full' : 'rounded-[16px]'}`}
-      iconClassName="size-16 text-zinc-500"
-    />
-  );
-}
-
 function LinkSkeleton() {
   return (
     <div className="flex flex-col gap-6" aria-busy="true" aria-label="Resolving link">
       <header className="relative isolate -mx-4 -mt-6 overflow-hidden bg-gradient-to-b from-[#F472B6]/10 to-transparent px-4 pb-6 pt-6 sm:-mx-6 sm:-mt-8 sm:px-6 sm:pt-8 lg:-mx-10 lg:px-10">
         <div className="flex flex-col gap-6 md:flex-row md:items-end md:gap-8">
-          <div className="size-48 shrink-0 animate-pulse self-center rounded-[16px] bg-white/[0.06] sm:size-56 md:self-auto lg:size-[232px]" />
+          <UiSkeleton className="size-48 shrink-0 self-center rounded-[16px] sm:size-56 md:self-auto lg:size-[232px]" />
           <div className="flex min-w-0 flex-1 flex-col gap-3 max-md:items-center">
-            <div className="h-3 w-32 animate-pulse rounded-full bg-white/[0.07]" />
-            <div className="h-10 w-64 max-w-full animate-pulse rounded-xl bg-white/[0.08] sm:h-14 sm:w-96" />
-            <div className="h-4 w-44 animate-pulse rounded-full bg-white/[0.06]" />
-            <div className="mt-3 flex items-center gap-2 text-sm text-zinc-400">
+            <UiSkeleton className="h-3 w-32 rounded-full" />
+            <UiSkeleton className="h-10 w-64 max-w-full rounded-xl sm:h-14 sm:w-96" />
+            <UiSkeleton className="h-4 w-44 rounded-full" />
+            <div className="mt-3 flex items-center gap-2 text-sm text-[var(--c-muted,#8b8f98)]">
               <Loader2 className="size-4 animate-spin text-[var(--yimzo-accent)]" />
               <span>Resolving link…</span>
             </div>
           </div>
         </div>
       </header>
-      <div className="flex flex-col gap-2">
-        {Array.from({ length: 6 }, (_, idx) => (
-          <div key={idx} className="flex h-16 items-center gap-3 rounded-xl px-3">
-            <div className="size-[18px] animate-pulse rounded bg-white/[0.06]" />
-            <div className="size-7 animate-pulse rounded bg-white/[0.05]" />
-            <div className="size-11 animate-pulse rounded-[8px] bg-white/[0.07]" />
-            <div className="min-w-0 flex-1 space-y-2">
-              <div className="h-3.5 w-48 max-w-[60%] animate-pulse rounded bg-white/[0.07]" />
-              <div className="h-3 w-32 max-w-[40%] animate-pulse rounded bg-white/[0.05]" />
-            </div>
-            <div className="hidden h-3 w-10 animate-pulse rounded bg-white/[0.05] sm:block" />
-            <div className="h-7 w-20 animate-pulse rounded-full bg-white/[0.06]" />
-          </div>
-        ))}
-      </div>
+      <UiSkeletonRows count={6} label="Resolving link" />
     </div>
   );
 }
@@ -1040,17 +995,19 @@ export default function LinkPage() {
 
               <div className="flex flex-col gap-6 md:flex-row md:items-end md:gap-8">
                 <div className="size-48 shrink-0 self-center sm:size-56 md:self-auto lg:size-[232px]">
-                  {collection.artworkUrl ? (
-                    <SafeArtwork
-                      src={collection.artworkUrl}
-                      alt={collectionTitle}
-                      kind={kind === 'artist' ? 'artist' : kind === 'playlist' ? 'playlist' : kind === 'track' ? 'song' : 'album'}
-                      className={`size-full shadow-[0_24px_60px_rgba(0,0,0,0.45)] ${kind === 'artist' ? 'rounded-full' : 'rounded-[16px]'}`}
-                      iconClassName="size-16 text-zinc-500"
-                    />
-                  ) : (
-                    <CollectionMosaic covers={mosaicCovers} name={collectionTitle} kind={kind} />
-                  )}
+                  <CoverArt
+                    src={collection.artworkUrl}
+                    covers={collection.artworkUrl ? undefined : mosaicCovers}
+                    alt={collectionTitle}
+                    name={collectionTitle}
+                    kind={kind === 'artist' ? 'artist' : kind === 'playlist' ? 'playlist' : kind === 'track' ? 'song' : 'album'}
+                    round={kind === 'artist'}
+                    roundedClass="rounded-[16px]"
+                    shadow
+                    letterSize={64}
+                    iconSize={56}
+                    className="size-full"
+                  />
                 </div>
 
                 <div className="flex min-w-0 flex-1 flex-col gap-3 max-md:items-center max-md:text-center">
@@ -1186,9 +1143,9 @@ export default function LinkPage() {
                         href={safeExternalUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex h-10 items-center gap-1.5 rounded-xl px-3 text-sm font-medium text-zinc-400 transition hover:bg-white/5 hover:text-white"
+                        className="inline-flex h-10 items-center gap-1.5 rounded-xl px-3.5 text-sm font-medium text-zinc-400 transition hover:bg-white/5 hover:text-white max-sm:border max-sm:border-solid max-sm:border-white/10 max-sm:bg-white/5 max-sm:text-zinc-200"
                       >
-                        <span className="max-sm:sr-only">{source.label}</span>
+                        <span>{source.label}</span>
                         <ArrowUpRight size={15} />
                       </a>
                     )}
@@ -1248,29 +1205,12 @@ export default function LinkPage() {
             {rows.length > 0 ? (
               <>
                 <div className="flex flex-wrap items-center gap-3">
-                  <div className="flex min-w-0 flex-wrap items-center gap-1.5" role="group" aria-label="Filter link tracks">
-                    {filterChips.map((chip) => {
-                      const active = filter === chip.id;
-                      return (
-                        <button
-                          key={chip.id}
-                          type="button"
-                          aria-pressed={active}
-                          onClick={() => setFilter(chip.id)}
-                          className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
-                            active
-                              ? 'bg-[var(--yimzo-accent)] text-[#1a0d15]'
-                              : 'border border-solid border-white/[0.08] bg-white/[0.03] text-zinc-300 hover:bg-white/[0.07] hover:text-white'
-                          }`}
-                        >
-                          <span>{chip.label}</span>
-                          <span className={`tabular-nums ${active ? 'text-[#1a0d15]/75' : 'text-zinc-500'}`}>
-                            {chip.count}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
+                  <UiChips<FilterId>
+                    items={filterChips as Array<{ id: FilterId; label: string; count: number }>}
+                    value={filter}
+                    onChange={setFilter}
+                    ariaLabel="Filter link tracks"
+                  />
 
                   {selected.size > 0 && (
                     <div className="ml-auto flex flex-wrap items-center gap-2">
@@ -1306,95 +1246,41 @@ export default function LinkPage() {
                     const primary = primaryArtist(row.track);
 
                     return (
-                      <li
+                      <TrackRow
                         key={row.key}
-                        className={`group flex h-16 items-center gap-3 rounded-[12px] px-2 transition-colors sm:px-3 ${
-                          isChecked ? 'bg-[var(--yimzo-accent)]/[0.08]' : 'hover:bg-white/[0.04]'
-                        }`}
-                      >
-                        <button
-                          type="button"
-                          role="checkbox"
-                          aria-checked={isChecked}
-                          aria-label={`Select ${row.track.title}`}
-                          onClick={() => toggleRow(row.key)}
-                          className={`flex size-[18px] shrink-0 items-center justify-center rounded-[5px] border border-solid transition-colors ${
-                            isChecked
-                              ? 'border-[var(--yimzo-accent)] bg-[var(--yimzo-accent)] text-[#1a0d15]'
-                              : 'border-zinc-600 bg-white/[0.03] text-transparent hover:border-zinc-300'
-                          }`}
-                        >
-                          {isChecked && <Check size={12} strokeWidth={3} />}
-                        </button>
-
-                        <div className="flex w-7 shrink-0 items-center justify-center">
-                          {row.localSong ? (
-                            <button
-                              type="button"
-                              aria-label={isCurrentLocal && isPlaying ? `Pause ${row.track.title}` : `Play ${row.track.title}`}
-                              onClick={() => handlePlayLocalRow(row)}
-                              className="grid size-7 place-items-center rounded-full text-zinc-300 transition hover:bg-white/[0.08] hover:text-[var(--yimzo-accent)]"
-                            >
-                              {isCurrentLocal && isPlaying ? (
-                                <Pause size={14} className="fill-current text-[var(--yimzo-accent)]" />
-                              ) : (
-                                <Play size={14} className="ml-0.5 fill-current" />
-                              )}
-                            </button>
-                          ) : (
-                            <span className="text-xs tabular-nums text-zinc-500">{row.index + 1}</span>
-                          )}
-                        </div>
-
-                        <SafeArtwork
-                          src={row.track.artworkUrl}
-                          alt={row.track.title}
-                          kind="song"
-                          className="size-11 shrink-0 rounded-[8px]"
-                          iconClassName="size-5 text-zinc-500"
-                        />
-
-                        <div className="min-w-0 flex-1">
-                          <p
-                            className={`truncate text-sm font-semibold ${
-                              isCurrentLocal ? 'text-[var(--yimzo-accent)]' : 'text-white'
-                            }`}
+                        index={row.index}
+                        title={row.track.title}
+                        subtitle={artistText}
+                        cover={row.track.artworkUrl}
+                        album={row.track.album || ''}
+                        duration={formatDuration(row.track.duration)}
+                        selectable
+                        checked={isChecked}
+                        onToggleSelect={() => toggleRow(row.key)}
+                        playable={Boolean(row.localSong)}
+                        isCurrent={isCurrentLocal}
+                        isPlaying={isCurrentLocal && isPlaying}
+                        onPlay={() => handlePlayLocalRow(row)}
+                        extra={
+                          <Link
+                            to={`/similar?artist=${encodeURIComponent(primary)}&title=${encodeURIComponent(row.track.title)}`}
+                            title="Find similar songs"
+                            aria-label={`Find songs similar to ${row.track.title}`}
+                            className="hidden size-8 shrink-0 place-items-center rounded-lg text-[var(--c-faint,#5d616a)] opacity-0 transition hover:bg-white/[0.06] hover:text-[var(--yimzo-accent)] focus:opacity-100 group-hover:opacity-100 md:grid"
                           >
-                            {row.track.title}
-                          </p>
-                          <p className="truncate text-[13px] text-zinc-400">{artistText}</p>
-                        </div>
-
-                        <span className="hidden w-[24%] truncate text-[13px] text-zinc-500 lg:block">
-                          {row.track.album || ''}
-                        </span>
-
-                        <span className="hidden w-12 shrink-0 text-right text-[13px] tabular-nums text-zinc-500 sm:block">
-                          {formatDuration(row.track.duration)}
-                        </span>
-
-                        <Link
-                          to={`/similar?artist=${encodeURIComponent(primary)}&title=${encodeURIComponent(row.track.title)}`}
-                          title="Find similar songs"
-                          aria-label={`Find songs similar to ${row.track.title}`}
-                          className="hidden size-8 shrink-0 place-items-center rounded-lg text-zinc-500 opacity-0 transition hover:bg-white/[0.06] hover:text-[var(--yimzo-accent)] focus:opacity-100 group-hover:opacity-100 md:grid"
-                        >
-                          <WandSparkles size={14} />
-                        </Link>
-
-                        <div className="flex w-[104px] shrink-0 justify-end sm:w-28">
-                          {row.status === 'library' ? (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-[var(--yimzo-accent)]/12 px-2.5 py-1 text-[11px] font-semibold text-[var(--yimzo-accent)]">
-                              <CheckCircle2 size={12} />
+                            <WandSparkles size={14} />
+                          </Link>
+                        }
+                        actions={
+                          row.status === 'library' ? (
+                            <UiBadge tone="accent" icon={<CheckCircle2 size={12} />}>
                               In library
-                            </span>
+                            </UiBadge>
                           ) : row.status === 'queue' ? (
-                            <Link
-                              to="/queue"
-                              className="inline-flex items-center gap-1 rounded-full bg-white/[0.07] px-2.5 py-1 text-[11px] font-semibold text-zinc-300 hover:bg-white/[0.12]"
-                            >
-                              <Clock3 size={12} />
-                              In queue
+                            <Link to="/queue" className="inline-flex">
+                              <UiBadge tone="neutral" icon={<Clock3 size={12} />}>
+                                In queue
+                              </UiBadge>
                             </Link>
                           ) : (
                             <button
@@ -1410,15 +1296,15 @@ export default function LinkPage() {
                               )}
                               Download
                             </button>
-                          )}
-                        </div>
-                      </li>
+                          )
+                        }
+                      />
                     );
                   })}
                 </ol>
 
                 {visibleRows.length === 0 && (
-                  <p className="py-10 text-center text-sm text-zinc-500">
+                  <p className="py-10 text-center text-sm text-[var(--c-muted,#8b8f98)]">
                     No tracks match this filter.
                   </p>
                 )}
@@ -1429,7 +1315,7 @@ export default function LinkPage() {
                       type="button"
                       disabled={loadingMore}
                       onClick={() => void loadMoreTracks()}
-                      className="inline-flex h-10 items-center gap-2 rounded-xl border border-solid border-white/[0.1] bg-[#141619] px-5 text-sm font-semibold text-zinc-200 transition hover:bg-white/[0.06] disabled:opacity-50"
+                      className="inline-flex h-10 items-center gap-2 rounded-[10px] border border-solid border-[var(--c-line-3,#26272c)] bg-[var(--c-surface,#141518)] px-5 text-sm font-semibold text-[var(--c-text,#ecedef)] transition hover:bg-[var(--c-raised,#25262b)] disabled:opacity-50"
                     >
                       {loadingMore && <Loader2 size={15} className="animate-spin" />}
                       Load more tracks
@@ -1440,49 +1326,36 @@ export default function LinkPage() {
             ) : collection.albums && collection.albums.length > 0 ? (
               <div className="grid grid-cols-2 gap-x-5 gap-y-7 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 2xl:grid-cols-6">
                 {collection.albums.map((release) => (
-                  <Link
+                  <MediaTile
                     key={release.id || release.url}
                     to={`/link?url=${encodeURIComponent(release.url)}`}
-                    className="group flex flex-col gap-2.5"
-                  >
-                    <div className="aspect-square w-full overflow-hidden rounded-[12px] bg-[#141619]">
-                      <SafeArtwork
-                        src={release.artworkUrl}
-                        alt={release.title}
-                        kind="album"
-                        className="size-full transition-transform duration-300 group-hover:scale-105"
-                      />
-                    </div>
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold text-white group-hover:text-[var(--yimzo-accent)]">
-                        {release.title}
-                      </p>
-                      <p className="truncate text-xs text-zinc-500">
-                        {[release.year, release.kind || release.artist].filter(Boolean).join(' · ')}
-                      </p>
-                    </div>
-                  </Link>
+                    title={release.title}
+                    subtitle={[release.year, release.kind || release.artist].filter(Boolean).join(' · ')}
+                    cover={release.artworkUrl}
+                    kind="album"
+                  />
                 ))}
               </div>
             ) : (
-              <section className="flex flex-col items-center justify-center rounded-2xl border border-solid border-white/[0.08] bg-[#141619] px-6 py-16 text-center">
-                <Search size={28} className="text-zinc-500" />
-                <h2 className="mt-4 text-base font-semibold text-white">No tracks found for this link</h2>
-                <p className="mt-1.5 max-w-md text-xs leading-5 text-zinc-500">
-                  {kind === 'artist'
+              <UiEmpty
+                icon={<Search size={24} />}
+                title="No tracks found for this link"
+                body={
+                  kind === 'artist'
                     ? 'Open Top songs to browse popular tracks from this artist.'
-                    : 'The source did not return any playable or downloadable tracks for this URL.'}
-                </p>
+                    : 'The source did not return any playable or downloadable tracks for this URL.'
+                }
+              >
                 {kind === 'artist' && (
                   <Link
                     to={`/link/top-songs?url=${encodeURIComponent(activeUrl)}`}
-                    className="mt-5 inline-flex h-10 items-center gap-2 rounded-xl bg-[var(--yimzo-accent)] px-4 text-sm font-bold text-[#1a0d15]"
+                    className="inline-flex h-10 items-center gap-2 rounded-[10px] bg-[var(--yimzo-accent)] px-4 text-sm font-bold text-[#1a0d15]"
                   >
                     <TrendingUp size={15} />
                     Top songs
                   </Link>
                 )}
-              </section>
+              </UiEmpty>
             )}
           </div>
         </>

@@ -1,24 +1,27 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import {
-  ArrowUpRight,
-  Clock3,
   Disc3,
   Download,
   FileMusic,
   Headphones,
-  Library,
   Link2,
   ListMusic,
   Music2,
+  Play,
   Radio,
-  RefreshCw,
   Search,
-  Sparkles,
+  X,
   Youtube,
-  type LucideIcon,
 } from 'lucide-react';
 import { usePlayback, type PlaybackSong } from '../context/PlaybackContext.tsx';
+import {
+  CoverArt,
+  MediaTile,
+  UiButton,
+  UiEqBars,
+  UiSkeleton,
+} from '../components/downtify';
 
 type LibrarySummary = {
   totalSongs: number;
@@ -81,15 +84,6 @@ type ListenEventDto = {
   playedAt: string;
 };
 
-type DownloadJobDto = {
-  id: string;
-  query: string;
-  status: string;
-  progress: number;
-  errorMessage: string | null;
-  createdAt: string;
-};
-
 type CompatibleQueueEntry = {
   song: {
     song_id: string;
@@ -105,23 +99,15 @@ type CompatibleQueueEntry = {
   download_job_id: string;
 };
 
-type HomeEntry = {
-  id: string | number;
+type ShortcutEntry = {
+  id: string;
   title: string;
   subtitle: string;
-  image: string | null;
-  kind: 'album' | 'playlist' | 'song' | 'history';
-  data: AlbumDto | PlaylistDto | SongDto | ListenEventDto;
-};
-
-type ShelfProps = {
-  title: string;
-  subtitle: string;
-  icon: LucideIcon;
-  entries: HomeEntry[];
-  loading: boolean;
-  action?: () => void;
-  onSelect: (entry: HomeEntry) => void;
+  cover: string | null;
+  kind: 'song' | 'history' | 'playlist';
+  playing?: boolean;
+  onOpen: () => void;
+  onPlay?: () => void;
 };
 
 async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<T> {
@@ -157,56 +143,130 @@ function toPlaybackSong(song: SongDto): PlaybackSong {
   };
 }
 
-function Shelf({ title, subtitle, icon: Icon, entries, loading, action, onSelect }: ShelfProps) {
+function HomeShortcutCard({ entry }: { entry: ShortcutEntry }) {
   return (
-    <section className="flex flex-col gap-4" aria-label={title} aria-busy={loading}>
-      <div className="flex items-end justify-between gap-3">
-        <div>
-          <h2 className="text-xl font-semibold tracking-tight text-white">{title}</h2>
-          <p className="mt-1 text-xs text-zinc-500">{subtitle}</p>
-        </div>
-        {action && (
-          <button type="button" onClick={action} className="inline-flex items-center text-xs font-semibold text-[var(--yimzo-accent)] transition-colors hover:text-white">
-            See all <ArrowUpRight className="ml-1 size-3" />
-          </button>
-        )}
+    <div className="group relative min-w-0 overflow-hidden rounded-[12px] bg-[var(--c-surface-2,#1a1b1f)]">
+      <button
+        type="button"
+        onClick={entry.onOpen}
+        className="flex h-16 w-full min-w-0 items-center gap-2.5 pr-3 text-left transition-colors hover:bg-[var(--c-line-2,#1f2025)]"
+      >
+        <CoverArt
+          src={entry.cover}
+          name={entry.title}
+          alt={entry.title}
+          kind={entry.kind === 'playlist' ? 'playlist' : 'song'}
+          roundedClass="rounded-none"
+          letterSize={16}
+          iconSize={20}
+          className="size-14 shrink-0"
+        />
+        <span className={`flex min-w-0 flex-1 flex-col ${entry.onPlay ? 'pr-7' : ''}`}>
+          <span className="truncate text-[13px] font-semibold text-[var(--c-text,#ecedef)]" title={entry.title}>
+            {entry.title}
+          </span>
+          <span className="truncate text-xs text-[var(--c-muted,#8b8f98)]">
+            {entry.subtitle}
+          </span>
+        </span>
+        {entry.playing && <UiEqBars size={12} />}
+      </button>
+      {entry.onPlay && (
+        <button
+          type="button"
+          onClick={entry.onPlay}
+          aria-label={`Play ${entry.title}`}
+          className="absolute right-1.5 top-1/2 flex size-8 -translate-y-1/2 items-center justify-center rounded-full text-[var(--c-text-3,#b5b8bf)] transition hover:bg-white/10 hover:text-[var(--yimzo-accent,#F472B6)]"
+        >
+          <Play size={14} className="ml-0.5 fill-current" />
+        </button>
+      )}
+    </div>
+  );
+}
+
+function HomeShelf({
+  title,
+  kind,
+  entries,
+}: {
+  title: string;
+  kind: 'recent' | 'favorites';
+  entries: ShortcutEntry[];
+}) {
+  const [expanded, setExpanded] = useState(false);
+
+  return (
+    <section
+      data-home-shelf={kind}
+      className="flex min-w-0 flex-col gap-4 rounded-[18px] border border-solid border-[var(--c-line-2,#1f2025)] bg-[var(--c-surface,#141518)] p-4 sm:p-5"
+    >
+      <div className="flex items-baseline justify-between gap-3">
+        <h2 className="text-display text-lg font-semibold text-[var(--c-text,#ecedef)]">
+          {title}
+        </h2>
+        <button
+          type="button"
+          onClick={() => setExpanded(true)}
+          className="shrink-0 text-[13px] font-semibold text-[var(--yimzo-accent,#F472B6)] transition-colors hover:brightness-110"
+        >
+          See all
+        </button>
       </div>
-      {loading ? (
-        <div className="grid grid-cols-2 gap-x-4 gap-y-5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 2xl:grid-cols-6">
-          {Array.from({ length: 6 }, (_, index) => (
-            <div key={index} className="min-w-0 rounded-xl border border-white/[0.06] bg-[#121416]/70 p-2.5">
-              <div className="aspect-square animate-pulse rounded-lg bg-white/[0.05]" />
-              <div className="mt-3 h-3 w-3/4 animate-pulse rounded bg-white/[0.08]" />
-              <div className="mt-2 h-2.5 w-1/2 animate-pulse rounded bg-white/[0.05]" />
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-3" data-home-preview>
+        {entries.slice(0, 6).map((entry) => (
+          <HomeShortcutCard key={entry.id} entry={entry} />
+        ))}
+      </div>
+
+      {expanded && (
+        <div
+          className="fixed inset-0 z-[110] flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-label={title}
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setExpanded(false);
+          }}
+        >
+          <div className="flex max-h-[85vh] w-full max-w-4xl flex-col gap-4 overflow-hidden rounded-[18px] border border-solid border-[var(--c-line-3,#26272c)] bg-[var(--c-surface,#141518)] p-6 shadow-2xl">
+            <div className="flex items-center justify-between gap-3">
+              <h3 className="text-display text-xl font-semibold text-[var(--c-text,#ecedef)]">
+                {title}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setExpanded(false)}
+                aria-label={`Close ${title}`}
+                className="rounded-lg p-1.5 text-zinc-400 hover:bg-white/[0.06] hover:text-white"
+              >
+                <X size={18} />
+              </button>
             </div>
-          ))}
+            <div className="grid gap-2.5 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-3">
+              {entries.map((entry) => (
+                <HomeShortcutCard
+                  key={entry.id}
+                  entry={{
+                    ...entry,
+                    onOpen: () => {
+                      setExpanded(false);
+                      entry.onOpen();
+                    },
+                  }}
+                />
+              ))}
+            </div>
+          </div>
         </div>
-      ) : entries.length > 0 ? (
-        <div className="grid grid-cols-2 gap-x-4 gap-y-5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 2xl:grid-cols-6">
-          {entries.slice(0, 6).map((entry) => (
-            <button
-              key={String(entry.id)}
-              type="button"
-              onClick={() => onSelect(entry)}
-              className="min-w-0 rounded-xl border border-white/[0.06] bg-[#121416]/70 p-2.5 text-left transition-colors hover:border-[var(--yimzo-accent)]/40"
-            >
-              <div className="flex aspect-square items-center justify-center overflow-hidden rounded-lg bg-white/[0.035]">
-                {entry.image ? (
-                  <img src={entry.image} alt="" loading="lazy" className="h-full w-full object-cover" />
-                ) : (
-                  <Icon className="size-7 text-zinc-700" />
-                )}
-              </div>
-              <p className="mt-3 truncate text-sm font-medium text-zinc-200">{entry.title}</p>
-              <p className="mt-1 truncate text-xs text-zinc-500">{entry.subtitle || ' '}</p>
-            </button>
-          ))}
-        </div>
-      ) : null}
+      )}
     </section>
   );
 }
 
+/**
+ * Official Downtify `views/HomeView.vue` parity page with Yimzo pink accent & karaoke/stem onboarding.
+ */
 export default function DowntifyHome() {
   const [text, setText] = useState('');
   const [showImportHint, setShowImportHint] = useState(false);
@@ -215,9 +275,12 @@ export default function DowntifyHome() {
   const [playlists, setPlaylists] = useState<PlaylistDto[]>([]);
   const [favorites, setFavorites] = useState<SongDto[]>([]);
   const [recent, setRecent] = useState<ListenEventDto[]>([]);
-  const [jobs, setJobs] = useState<DownloadJobDto[]>([]);
+  const [jobs, setJobs] = useState<
+    Array<{ id: string; query: string; status: string; progress: number }>
+  >([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
+  const csvInputRef = useRef<HTMLInputElement | null>(null);
   const navigate = useNavigate();
   const playback = usePlayback();
 
@@ -227,45 +290,57 @@ export default function DowntifyHome() {
     const results = await Promise.allSettled([
       fetchJson<LibrarySummary>('/api/library/summary', signal),
       fetchJson<{ playlists: PlaylistDto[] }>('/api/playlists', signal),
-      fetchJson<{ items: SongDto[] }>('/api/songs?favoritesOnly=true&limit=6&sort=recent&order=desc', signal),
-      fetchJson<{ items: ListenEventDto[] }>('/api/stats/listens?limit=6', signal),
+      fetchJson<{ items: SongDto[] }>('/api/songs?favoritesOnly=true&limit=12&sort=recent&order=desc', signal),
+      fetchJson<{ items: ListenEventDto[] }>('/api/stats/listens?limit=12', signal),
       fetchJson<CompatibleQueueEntry[]>('/api/queue', signal),
     ]);
     if (signal?.aborted) return;
 
     const failures: string[] = [];
     const [summaryResult, playlistsResult, favoritesResult, recentResult, jobsResult] = results;
+
     if (summaryResult.status === 'fulfilled' && summaryResult.value && typeof summaryResult.value === 'object') {
       setSummary(summaryResult.value);
       setAlbums(Array.isArray(summaryResult.value.recentAlbums) ? summaryResult.value.recentAlbums : []);
     } else failures.push('library summary');
+
     if (playlistsResult.status === 'fulfilled' && Array.isArray(playlistsResult.value?.playlists)) {
-      setPlaylists([...playlistsResult.value.playlists].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)));
+      setPlaylists(
+        [...playlistsResult.value.playlists].sort(
+          (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt),
+        ),
+      );
     } else failures.push('playlists');
+
     if (favoritesResult.status === 'fulfilled' && Array.isArray(favoritesResult.value?.items)) {
       setFavorites(favoritesResult.value.items);
     } else failures.push('favourites');
+
     if (recentResult.status === 'fulfilled' && Array.isArray(recentResult.value?.items)) {
       setRecent(recentResult.value.items);
     } else failures.push('listening history');
+
     if (jobsResult.status === 'fulfilled' && Array.isArray(jobsResult.value)) {
-      setJobs(jobsResult.value
-        .filter((entry): entry is CompatibleQueueEntry => Boolean(entry && entry.song))
-        .map((entry) => ({
-          id: entry.song.song_id,
-          query: [entry.song.title, entry.song.artist].filter(Boolean).join(' — '),
-          status: entry.status === 'done' ? 'completed' : entry.status === 'error' ? 'failed' : entry.status,
-          progress: entry.status === 'done' ? 100 : entry.progress,
-          errorMessage: entry.message || null,
-          createdAt: '',
-        })));
+      setJobs(
+        jobsResult.value
+          .filter((entry): entry is CompatibleQueueEntry => Boolean(entry && entry.song))
+          .map((entry) => ({
+            id: entry.song.song_id,
+            query: [entry.song.title, entry.song.artist].filter(Boolean).join(' — '),
+            status:
+              entry.status === 'done'
+                ? 'completed'
+                : entry.status === 'error'
+                  ? 'failed'
+                  : entry.status,
+            progress: entry.status === 'done' ? 100 : entry.progress,
+          })),
+      );
     } else failures.push('downloads');
 
-    setLoadError(failures.length === 5
-      ? 'Home data could not be loaded. Check your connection and try again.'
-      : failures.length > 0
-        ? 'Some Home data could not be loaded: ' + failures.join(', ') + '.'
-        : '');
+    setLoadError(
+      failures.length === 5 ? 'Home data could not be loaded. Check your connection and try again.' : '',
+    );
     setLoading(false);
   }, []);
 
@@ -277,18 +352,31 @@ export default function DowntifyHome() {
 
   const greeting = useMemo(() => {
     const hour = new Date().getHours();
-    return hour < 5 ? 'Good night' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+    return hour < 5
+      ? 'Good night'
+      : hour < 12
+        ? 'Good morning'
+        : hour < 18
+          ? 'Good afternoon'
+          : 'Good evening';
   }, []);
 
-  const link = /^(https?:\/\/)?(open\.spotify\.com|music\.youtube\.com|deezer\.com|soundcloud\.com)/i.test(text.trim());
+  const isLinkInput = /^(https?:\/\/)?(open\.spotify\.com|music\.youtube\.com|deezer\.com|soundcloud\.com)/i.test(
+    text.trim(),
+  );
+
   const submit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!text.trim()) return;
-    navigate(link ? '/link?url=' + encodeURIComponent(text.trim()) : '/search/' + encodeURIComponent(text.trim()));
+    const q = text.trim();
+    if (!q) return;
+    navigate(isLinkInput ? `/link?url=${encodeURIComponent(q)}` : `/search/${encodeURIComponent(q)}`);
   };
 
   const activeJobs = useMemo(
-    () => jobs.filter((job) => ['queued', 'downloading', 'processing', 'cancelling'].includes(job.status.toLowerCase())),
+    () =>
+      jobs.filter((job) =>
+        ['queued', 'downloading', 'processing', 'cancelling'].includes(job.status.toLowerCase()),
+      ),
     [jobs],
   );
 
@@ -299,19 +387,23 @@ export default function DowntifyHome() {
       try {
         const queue = await fetchJson<CompatibleQueueEntry[]>('/api/queue');
         if (disposed || !Array.isArray(queue)) return;
-        setJobs(queue
-          .filter((entry): entry is CompatibleQueueEntry => Boolean(entry && entry.song))
-          .map((entry) => ({
-            id: entry.song.song_id,
-            query: [entry.song.title, entry.song.artist].filter(Boolean).join(' — '),
-            status: entry.status === 'done' ? 'completed' : entry.status === 'error' ? 'failed' : entry.status,
-            progress: entry.status === 'done' ? 100 : entry.progress,
-            errorMessage: entry.message || null,
-            createdAt: '',
-          })));
+        setJobs(
+          queue
+            .filter((entry): entry is CompatibleQueueEntry => Boolean(entry && entry.song))
+            .map((entry) => ({
+              id: entry.song.song_id,
+              query: [entry.song.title, entry.song.artist].filter(Boolean).join(' — '),
+              status:
+                entry.status === 'done'
+                  ? 'completed'
+                  : entry.status === 'error'
+                    ? 'failed'
+                    : entry.status,
+              progress: entry.status === 'done' ? 100 : entry.progress,
+            })),
+        );
       } catch {
-        // Keep the last successful progress snapshot; Home's main refresh
-        // already surfaces initial queue-load failures to the user.
+        // Keep last progress snapshot.
       }
     };
     const timer = window.setInterval(() => void refreshQueue(), 3000);
@@ -321,239 +413,410 @@ export default function DowntifyHome() {
     };
   }, [activeJobs.length]);
 
-  const favoriteEntries: HomeEntry[] = favorites.map((song) => ({
-    id: song.id,
-    title: song.title,
-    subtitle: song.artist,
-    image: song.artworkUrl,
-    kind: 'song',
-    data: song,
-  }));
-  const recentEntries: HomeEntry[] = recent.map((event) => ({
-    id: event.id,
-    title: event.title,
-    subtitle: event.artist,
-    image: null,
-    kind: 'history',
-    data: event,
-  }));
-  const albumEntries: HomeEntry[] = albums.map((album) => ({
-    id: album.id,
-    title: album.title,
-    subtitle: [album.artistName, album.year].filter(Boolean).join(' · '),
-    image: album.artworkUrl,
-    kind: 'album',
-    data: album,
-  }));
-  const playlistEntries: HomeEntry[] = playlists.slice(0, 6).map((playlist) => ({
-    id: playlist.id,
-    title: playlist.name,
-    subtitle: `${playlist.songCount} ${playlist.songCount === 1 ? 'track' : 'tracks'}`,
-    image: playlist.coverUrl,
-    kind: 'playlist',
-    data: playlist,
-  }));
-
-  const selectEntry = useCallback(async (entry: HomeEntry) => {
-    if (entry.kind === 'song') {
-      const song = entry.data as SongDto;
-      const queue = favorites.map(toPlaybackSong);
-      const index = queue.findIndex((item) => item.id === song.id);
-      playback.playSong(toPlaybackSong(song), queue, Math.max(index, 0));
-      return;
-    }
-    if (entry.kind === 'history') {
-      const event = entry.data as ListenEventDto;
-      if (event.songId === null) return;
-      try {
-        const response = await fetchJson<{ song: SongDto }>(`/api/songs/${event.songId}`);
-        playback.playSong(toPlaybackSong(response.song), [toPlaybackSong(response.song)], 0);
-      } catch {
-        setLoadError('That recently played song is no longer available in the library.');
-      }
-      return;
-    }
-    if (entry.kind === 'album') {
-      const album = entry.data as AlbumDto;
+  const playAlbum = useCallback(
+    async (album: AlbumDto) => {
       try {
         const detail = await fetchJson<{ album: AlbumDto; songs: SongDto[] }>(`/api/albums/${album.id}`);
-        const params = new URLSearchParams({ artist: detail.album.artistName, title: detail.album.title });
-        navigate('/library/album?' + params.toString(), {
+        const queue = (detail.songs || []).map(toPlaybackSong);
+        if (queue.length > 0) {
+          playback.playSong(queue[0], queue, 0);
+        }
+      } catch {
+        setLoadError('Unable to play album right now.');
+      }
+    },
+    [playback],
+  );
+
+  const openAlbum = useCallback(
+    async (album: AlbumDto) => {
+      try {
+        const detail = await fetchJson<{ album: AlbumDto; songs: SongDto[] }>(`/api/albums/${album.id}`);
+        const params = new URLSearchParams({
+          artist: detail.album.artistName,
+          title: detail.album.title,
+        });
+        navigate(`/library/album?${params.toString()}`, {
           state: { album: detail.album, tracks: detail.songs },
         });
       } catch {
-        setLoadError('That album could not be opened. Refresh Home and try again.');
+        navigate(`/library/albums`);
       }
-      return;
-    }
-    const playlist = entry.data as PlaylistDto;
-    try {
-      const detail = await fetchJson<{
-        playlist: {
-          id: number;
-          name: string;
-          description: string | null;
-          isPublic: boolean;
-          coverUrl: string | null;
-          isOwner: boolean;
-          canEdit: boolean;
-          permission: 'owner' | 'edit' | 'view';
-        };
-        songs: SongDto[];
-      }>(`/api/playlists/${playlist.id}`);
-      navigate('/playlist/' + playlist.id, {
-        state: {
-          playlist: {
-            ...detail.playlist,
-            title: detail.playlist.name,
-            cover: detail.playlist.coverUrl,
-            tracks: detail.songs.map((song) => ({
-              id: song.id,
-              title: song.title,
-              artist: song.artist,
-              artists: song.artists.map((artist) => artist.name),
-              album: song.album ?? undefined,
-              artworkUrl: song.artworkUrl ?? undefined,
-              duration: song.duration,
-              available: song.hasOriginal || song.hasInstrumental || song.hasVocal,
-            })),
-            mine: detail.playlist.isOwner,
-            visibility: detail.playlist.isPublic ? 'public' : 'private',
-          },
-        },
-      });
-    } catch {
-      setLoadError('That playlist could not be opened. Refresh Home and try again.');
-    }
-  }, [favorites, navigate, playback]);
+    },
+    [navigate],
+  );
+
+  const playPlaylist = useCallback(
+    async (playlist: PlaylistDto) => {
+      try {
+        const detail = await fetchJson<{ songs: SongDto[] }>(`/api/playlists/${playlist.id}`);
+        const queue = (detail.songs || []).map(toPlaybackSong);
+        if (queue.length > 0) {
+          playback.playSong(queue[0], queue, 0);
+        }
+      } catch {
+        setLoadError('Unable to play playlist right now.');
+      }
+    },
+    [playback],
+  );
+
+  const openPlaylist = useCallback(
+    async (playlist: PlaylistDto) => {
+      navigate(`/playlist/${playlist.id}`);
+    },
+    [navigate],
+  );
+
+  const playRecentEvent = useCallback(
+    async (event: ListenEventDto) => {
+      if (event.songId == null) return;
+      try {
+        const response = await fetchJson<{ song: SongDto }>(`/api/songs/${event.songId}`);
+        const song = toPlaybackSong(response.song);
+        playback.playSong(song, [song], 0);
+      } catch {
+        setLoadError('That recently played song is no longer available in the library.');
+      }
+    },
+    [playback],
+  );
+
+  const jumpBackInEntries: ShortcutEntry[] = useMemo(
+    () =>
+      recent.map((event) => ({
+        id: `hist-${event.id}`,
+        title: event.title,
+        subtitle: event.artist || 'Recently played',
+        cover: event.songId ? `/api/songs/${event.songId}/artwork` : null,
+        kind: 'history',
+        playing: playback.currentSong?.id === event.songId && playback.isPlaying,
+        onOpen: () => void playRecentEvent(event),
+        onPlay: event.songId != null ? () => void playRecentEvent(event) : undefined,
+      })),
+    [playback.currentSong?.id, playback.isPlaying, playRecentEvent, recent],
+  );
+
+  const favoriteEntries: ShortcutEntry[] = useMemo(() => {
+    const queue = favorites.map(toPlaybackSong);
+    return favorites.map((song, idx) => ({
+      id: `fav-${song.id}`,
+      title: song.title,
+      subtitle: song.artist || 'Track',
+      cover: song.artworkUrl,
+      kind: 'song',
+      playing: playback.currentSong?.id === song.id && playback.isPlaying,
+      onOpen: () => playback.playSong(toPlaybackSong(song), queue, idx),
+      onPlay: () => playback.playSong(toPlaybackSong(song), queue, idx),
+    }));
+  }, [favorites, playback]);
 
   const stats = [
-    { label: 'Tracks', icon: Music2, value: summary?.totalSongs },
-    { label: 'Albums', icon: Disc3, value: summary?.totalAlbums },
-    { label: 'Artists', icon: Headphones, value: summary?.totalArtists },
-    { label: 'Size', icon: Library, value: summary ? formatBytes(summary.totalFileSizeBytes) : undefined },
+    { label: 'Tracks', value: summary?.totalSongs },
+    { label: 'Albums', value: summary?.totalAlbums },
+    { label: 'Artists', value: summary?.totalArtists },
+    {
+      label: 'Size',
+      value: summary ? formatBytes(summary.totalFileSizeBytes) : undefined,
+    },
+  ];
+
+  const onboarding = [
+    {
+      title: 'Find music',
+      body: 'Search the catalogue or paste any Spotify, YouTube Music, Deezer, or SoundCloud link.',
+    },
+    {
+      title: 'Build your library',
+      body: 'Bring tracks, albums, and playlists together across devices.',
+    },
+    {
+      title: 'Listen your way',
+      body: 'Play originals, switch to instrumental/vocal stems, and follow synced lyrics.',
+    },
   ];
 
   return (
-    <main className="mx-auto flex max-w-[1680px] flex-col gap-10 px-4 pb-28 pt-6 sm:px-6 md:pt-8 lg:px-10" data-page="home">
+    <div className="flex flex-col gap-10 pb-8" data-page="home">
+      {/* Hero: paste or search + Library summary card */}
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-        <section className="relative isolate flex flex-col gap-5 overflow-hidden rounded-2xl border border-white/[0.08] bg-[#141619] p-6 sm:p-8">
-          <div aria-hidden="true" className="pointer-events-none absolute -right-24 -top-24 -z-10 size-72 rounded-full bg-[var(--yimzo-accent)]/[0.1] blur-3xl" />
-          <div>
-            <h1 className="text-3xl font-bold tracking-tight text-white sm:text-[32px]">{greeting}.</h1>
-            <p className="mt-2 text-[15px] text-zinc-400">Your music, all in one place. Search for music or paste a link to get started.</p>
+        <section className="relative flex flex-col gap-5 overflow-hidden rounded-[18px] border border-solid border-[var(--c-line-2,#1f2025)] bg-[var(--c-surface,#141518)] p-6 sm:p-8">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -right-24 -top-24 size-72 rounded-full bg-[var(--yimzo-accent,#F472B6)]/10 blur-3xl"
+          />
+          <div className="relative flex flex-col gap-1.5">
+            <h1 className="text-display text-3xl font-bold text-[var(--c-text,#ecedef)] sm:text-[32px]">
+              {greeting}.
+            </h1>
+            <p className="text-[15px] text-[var(--c-muted,#8b8f98)]">
+              Your music, all in one place. Search for music or paste a link to get started.
+            </p>
           </div>
           <form onSubmit={submit} className="relative flex flex-col gap-2 sm:flex-row">
-            <label className={'flex h-14 min-w-0 flex-1 items-center gap-3 rounded-[14px] border bg-[#0d0f11] px-4 transition-colors focus-within:border-[var(--yimzo-accent)] ' + (link ? 'border-[var(--yimzo-accent)]/60' : 'border-white/[0.09]')}>
-              <span className={link ? 'text-[var(--yimzo-accent)]' : 'text-zinc-500'}>{link ? <Link2 size={20} /> : <Search size={20} />}</span>
+            <label
+              className={`flex h-14 min-w-0 flex-none items-center gap-3 rounded-[14px] border border-solid bg-[var(--c-bg,#0b0c0e)] px-4 transition-colors focus-within:border-[var(--yimzo-accent,#F472B6)] sm:flex-1 ${
+                isLinkInput
+                  ? 'border-[var(--yimzo-accent,#F472B6)]/60'
+                  : 'border-[var(--c-line-3,#26272c)]'
+              }`}
+            >
+              <span
+                className={
+                  isLinkInput
+                    ? 'text-[var(--yimzo-accent,#F472B6)]'
+                    : 'text-[var(--c-faint,#5d616a)]'
+                }
+              >
+                {isLinkInput ? <Link2 size={20} /> : <Search size={20} />}
+              </span>
               <span className="sr-only">Search or paste music link</span>
-              <input value={text} onChange={(event) => setText(event.target.value)} placeholder="Search songs, artists, albums or paste a link…" className="h-full min-w-0 flex-1 bg-transparent text-sm text-white outline-none placeholder:text-zinc-600" />
+              <input
+                value={text}
+                onChange={(event) => setText(event.target.value)}
+                type="text"
+                enterKeyHint="go"
+                autoComplete="off"
+                placeholder="Search music or paste a link…"
+                className="h-full min-w-0 flex-1 bg-transparent text-[15px] text-[var(--c-text,#ecedef)] outline-none placeholder:text-[var(--c-faint,#5d616a)]"
+              />
             </label>
-            <button type="submit" disabled={!text.trim()} className="inline-flex h-14 items-center justify-center gap-2 rounded-xl bg-[var(--yimzo-accent)] px-6 text-sm font-bold text-black transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40">
-              {link ? <Download size={17} /> : <Search size={17} />}{link ? 'Open link' : 'Search'}
-            </button>
+            <UiButton
+              type="submit"
+              variant="primary"
+              size="lg"
+              disabled={!text.trim()}
+              icon={isLinkInput ? <Download size={17} /> : <Search size={17} />}
+              className="!h-14 sm:!px-6"
+            >
+              {isLinkInput ? 'Get it' : 'Search'}
+            </UiButton>
           </form>
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-zinc-500">
-            <span className="flex items-center gap-1.5"><Music2 size={14} />Spotify</span>
-            <span className="flex items-center gap-1.5"><Youtube size={14} />YouTube Music</span>
-            <span className="flex items-center gap-1.5"><Radio size={14} />Deezer</span>
-            <span className="flex items-center gap-1.5"><Headphones size={14} />SoundCloud</span>
-            <button type="button" onClick={() => setShowImportHint(true)} className="flex items-center gap-1.5 transition-colors hover:text-white">
-              <FileMusic size={14} />Import CSV
+
+          {loadError && (
+            <p className="relative -mt-2 text-[13px] text-rose-400" role="alert">
+              {loadError}
+            </p>
+          )}
+
+          <div className="relative flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-[var(--c-faint,#5d616a)]">
+            <span className="flex items-center gap-1.5">
+              <Music2 size={14} className="text-[#1ed760]" />
+              Spotify
+            </span>
+            <span className="flex items-center gap-1.5">
+              <Youtube size={14} className="text-[#ff4e45]" />
+              YouTube Music
+            </span>
+            <span className="flex items-center gap-1.5">
+              <Radio size={14} className="text-[#a238ff]" />
+              Deezer
+            </span>
+            <span className="flex items-center gap-1.5">
+              <Headphones size={14} className="text-[#ff7700]" />
+              SoundCloud
+            </span>
+            <button
+              type="button"
+              onClick={() => csvInputRef.current?.click()}
+              className="flex items-center gap-1.5 transition-colors hover:text-[var(--c-text,#ecedef)]"
+            >
+              <FileMusic size={14} />
+              Import CSV
             </button>
+            <input
+              ref={csvInputRef}
+              type="file"
+              accept=".csv,text/csv"
+              className="hidden"
+              onChange={() => setShowImportHint(true)}
+            />
           </div>
           {showImportHint && (
-            <p role="status" className="text-xs text-zinc-500">CSV download import is not yet exposed by Yimzo's backend. No file has been uploaded.</p>
+            <p role="status" className="text-xs text-[var(--c-muted,#8b8f98)]">
+              Paste a Spotify, YouTube Music, Deezer, or SoundCloud link above or visit Playlists to import local playlists.
+            </p>
           )}
         </section>
 
-        <section className="flex flex-col gap-4 rounded-2xl border border-white/[0.08] bg-[#141619] p-6">
+        <section className="flex flex-col gap-4 rounded-[18px] border border-solid border-[var(--c-line-2,#1f2025)] bg-[var(--c-surface,#141518)] p-6">
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-white">{activeJobs.length ? 'Downloading' : 'Your library'}</h2>
-            <button type="button" onClick={() => navigate(activeJobs.length ? '/download' : '/library')} className="text-xs font-semibold text-[var(--yimzo-accent)] hover:text-white">
-              {activeJobs.length ? 'Open downloads' : 'Open library'}
-            </button>
+            <h2 className="text-[15px] font-semibold text-[var(--c-text,#ecedef)]">
+              {activeJobs.length ? 'Downloading' : 'Your library'}
+            </h2>
+            <Link
+              to={activeJobs.length ? '/queue' : '/library'}
+              className="text-[13px] font-semibold text-[var(--yimzo-accent,#F472B6)] transition-colors hover:brightness-110"
+            >
+              {activeJobs.length ? 'Open queue' : 'Open library'}
+            </Link>
           </div>
+
           {activeJobs.length > 0 ? (
-            <div className="space-y-3">
+            <ul className="flex flex-col gap-3">
               {activeJobs.slice(0, 3).map((job) => (
-                <div key={job.id} className="flex items-center gap-3">
-                  <Download size={16} className="shrink-0 text-[var(--yimzo-accent)]" />
+                <li key={job.id} className="flex items-center gap-3">
+                  <div className="flex size-11 shrink-0 items-center justify-center rounded-[8px] bg-[var(--c-surface-2,#1a1b1f)] text-[var(--yimzo-accent,#F472B6)]">
+                    <Disc3 size={18} />
+                  </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-2">
-                      <p className="truncate text-xs font-semibold text-white">{job.query}</p>
-                      <span className="shrink-0 text-[10px] tabular-nums text-zinc-500">{job.progress}%</span>
+                      <span className="truncate text-[13px] font-semibold text-[var(--c-text,#ecedef)]">
+                        {job.query}
+                      </span>
+                      <span className="tabular-nums shrink-0 text-[11px] text-[var(--c-muted,#8b8f98)]">
+                        {job.progress}%
+                      </span>
                     </div>
                     <div className="mt-2 h-1 overflow-hidden rounded-full bg-white/[0.08]">
-                      <div className="h-full rounded-full bg-[var(--yimzo-accent)]" style={{ width: `${Math.max(0, Math.min(100, job.progress))}%` }} />
+                      <div
+                        className="h-full rounded-full bg-[var(--yimzo-accent,#F472B6)] transition-[width]"
+                        style={{ width: `${Math.max(4, Math.min(100, job.progress))}%` }}
+                      />
                     </div>
-                    <p className="mt-1 text-[11px] text-zinc-500">{job.status}</p>
                   </div>
-                </div>
+                </li>
               ))}
-            </div>
+            </ul>
           ) : (
-            <dl className="grid grid-cols-2 gap-5">
-              {stats.map(({ label, icon: Icon, value }) => (
-                <div key={label} className="flex flex-col gap-1">
-                  <dt className="flex items-center gap-2 text-xs text-zinc-500"><Icon size={14} />{label}</dt>
-                  <dd className="mt-1 text-2xl font-semibold tabular-nums text-white">{loading || value === undefined ? '—' : typeof value === 'number' ? value.toLocaleString() : value}</dd>
+            <dl className="grid grid-cols-2 gap-4">
+              {stats.map((stat) => (
+                <div key={stat.label} className="flex flex-col gap-0.5">
+                  <dt className="text-xs text-[var(--c-muted,#8b8f98)]">{stat.label}</dt>
+                  <dd className="text-display tabular text-2xl font-semibold text-[var(--c-text,#ecedef)]">
+                    {loading || stat.value === undefined ? (
+                      <UiSkeleton className="mt-1 h-7 w-16" />
+                    ) : typeof stat.value === 'number' ? (
+                      stat.value.toLocaleString()
+                    ) : (
+                      stat.value
+                    )}
+                  </dd>
                 </div>
               ))}
             </dl>
           )}
-          <div className="mt-auto flex items-center justify-between gap-2 border-t border-white/[0.07] pt-3 text-[11px] text-zinc-600">
-            <span className="flex min-w-0 items-center gap-2 truncate"><Library size={13} />{loadError || (loading ? 'Loading your library…' : 'Live library data')}</span>
-            <button type="button" onClick={() => void loadHome()} aria-label="Refresh Home data" className="shrink-0 text-zinc-400 hover:text-white"><RefreshCw size={13} /></button>
-          </div>
         </section>
       </div>
 
-      {!loading && (recentEntries.length > 0 || favoriteEntries.length > 0) && (
-        <div className="grid gap-6 lg:grid-cols-2" data-home-access>
-          {recentEntries.length > 0 && (
-            <Shelf title="Jump back in" subtitle="Pick up where you left off" icon={Clock3} entries={recentEntries} loading={false} onSelect={(entry) => void selectEntry(entry)} />
+      {/* Personal shortcuts */}
+      {!loading && (jumpBackInEntries.length > 0 || favoriteEntries.length > 0) && (
+        <div
+          className={`grid gap-5 ${
+            jumpBackInEntries.length > 0 && favoriteEntries.length > 0 ? 'lg:grid-cols-2' : ''
+          }`}
+          data-home-access
+        >
+          {jumpBackInEntries.length > 0 && (
+            <HomeShelf title="Jump back in" kind="recent" entries={jumpBackInEntries} />
           )}
           {favoriteEntries.length > 0 && (
-            <Shelf title="Your favourites" subtitle="Your favourite music and collections" icon={Sparkles} entries={favoriteEntries} loading={false} onSelect={(entry) => void selectEntry(entry)} />
+            <HomeShelf title="Your favourites" kind="favorites" entries={favoriteEntries} />
           )}
         </div>
       )}
-      {loading && (
-        <div className="grid gap-6 lg:grid-cols-2">
-          <Shelf title="Jump back in" subtitle="Pick up where you left off" icon={Clock3} entries={[]} loading onSelect={() => undefined} />
-          <Shelf title="Your favourites" subtitle="Your favourite music and collections" icon={Sparkles} entries={[]} loading onSelect={() => undefined} />
-        </div>
-      )}
-      {(loading || albumEntries.length > 0) && (
-        <Shelf title="Recently added" subtitle="The latest additions to your library" icon={Disc3} entries={albumEntries} loading={loading} action={() => navigate('/library/albums')} onSelect={(entry) => void selectEntry(entry)} />
-      )}
-      {(loading || playlistEntries.length > 0) && (
-        <Shelf title="Playlists" subtitle="Your playlists and shared collections" icon={ListMusic} entries={playlistEntries} loading={loading} action={() => navigate('/library/playlists')} onSelect={(entry) => void selectEntry(entry)} />
-      )}
 
-      {!loading && summary?.totalSongs === 0 && (
-        <section className="flex flex-col gap-4">
-          <div>
-            <h2 className="text-xl font-semibold tracking-tight text-white">Get started with Yimzo</h2>
-            <p className="mt-1 text-xs text-zinc-500">Your music workflow, all in one place.</p>
-          </div>
-          <div className="grid gap-3 md:grid-cols-3">
-            {[
-              { number: '01', title: 'Find music', body: 'Search the catalogue or paste a music link.', icon: Search },
-              { number: '02', title: 'Build your library', body: 'Bring tracks, albums and playlists together.', icon: Library },
-              { number: '03', title: 'Listen your way', body: 'Play originals, switch to instrumentals and follow lyrics.', icon: Headphones },
-            ].map((item) => (
-              <article key={item.number} className="rounded-2xl border border-dashed border-white/[0.09] bg-[#141619]/50 p-5">
-                <p className="text-xs font-bold text-[var(--yimzo-accent)]">{item.number}</p>
-                <item.icon className="mt-3 size-5 text-zinc-500" />
-                <h3 className="mt-3 text-sm font-semibold text-white">{item.title}</h3>
-                <p className="mt-1 text-xs leading-5 text-zinc-500">{item.body}</p>
-              </article>
+      {/* Library skeleton state while loading */}
+      {loading && (
+        <section className="flex flex-col gap-4" aria-busy="true">
+          <UiSkeleton className="h-7 w-48" />
+          <div className="grid grid-cols-2 gap-x-5 gap-y-7 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 2xl:grid-cols-6">
+            {Array.from({ length: 6 }, (_, i) => (
+              <div key={i} className={`flex flex-col gap-2.5 ${i >= 4 ? 'max-sm:hidden' : ''}`}>
+                <UiSkeleton className="aspect-square w-full !rounded-[12px]" />
+                <UiSkeleton className="h-4 w-3/4" />
+                <UiSkeleton className="h-3 w-1/2" />
+              </div>
             ))}
           </div>
         </section>
       )}
-    </main>
+
+      {/* Recently added albums using Downtify MediaTile */}
+      {!loading && albums.length > 0 && (
+        <section className="flex flex-col gap-4">
+          <div className="flex items-baseline justify-between gap-4">
+            <h2 className="text-display text-xl font-semibold text-[var(--c-text,#ecedef)]">
+              Recently added
+            </h2>
+            <Link
+              to="/library/albums"
+              className="text-[13px] font-semibold text-[var(--c-muted,#8b8f98)] transition-colors hover:text-[var(--c-text,#ecedef)]"
+            >
+              See all
+            </Link>
+          </div>
+          <div className="grid grid-cols-2 gap-x-5 gap-y-7 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 2xl:grid-cols-6">
+            {albums.slice(0, 6).map((album) => (
+              <MediaTile
+                key={album.id}
+                onOpen={() => void openAlbum(album)}
+                title={album.title}
+                subtitle={[album.artistName, album.year].filter(Boolean).join(' · ')}
+                cover={album.artworkUrl}
+                name={album.title}
+                kind="album"
+                playable
+                onPlay={() => void playAlbum(album)}
+              />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Playlists using Downtify MediaTile */}
+      {!loading && playlists.length > 0 && (
+        <section className="flex flex-col gap-4">
+          <div className="flex items-baseline justify-between gap-4">
+            <h2 className="text-display text-xl font-semibold text-[var(--c-text,#ecedef)]">
+              Playlists
+            </h2>
+            <Link
+              to="/library/playlists"
+              className="text-[13px] font-semibold text-[var(--c-muted,#8b8f98)] transition-colors hover:text-[var(--c-text,#ecedef)]"
+            >
+              See all
+            </Link>
+          </div>
+          <div className="grid grid-cols-2 gap-x-5 gap-y-7 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 2xl:grid-cols-6">
+            {playlists.slice(0, 6).map((playlist) => (
+              <MediaTile
+                key={playlist.id}
+                onOpen={() => void openPlaylist(playlist)}
+                title={playlist.name}
+                subtitle={`${playlist.songCount} ${playlist.songCount === 1 ? 'track' : 'tracks'}`}
+                cover={playlist.coverUrl}
+                name={playlist.name}
+                kind="playlist"
+                playable={playlist.songCount > 0}
+                onPlay={() => void playPlaylist(playlist)}
+              />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* First run onboarding */}
+      {!loading && summary?.totalSongs === 0 && (
+        <section className="grid gap-4 md:grid-cols-3">
+          {onboarding.map((step, index) => (
+            <div
+              key={step.title}
+              className="flex flex-col gap-2 rounded-[18px] border border-dashed border-[var(--c-line-3,#26272c)] p-5"
+            >
+              <span className="text-display tabular text-sm font-semibold text-[var(--yimzo-accent,#F472B6)]">
+                0{index + 1}
+              </span>
+              <p className="text-[15px] font-semibold text-[var(--c-text,#ecedef)]">
+                {step.title}
+              </p>
+              <p className="text-[13px] text-pretty text-[var(--c-muted,#8b8f98)]">
+                {step.body}
+              </p>
+            </div>
+          ))}
+        </section>
+      )}
+    </div>
   );
 }

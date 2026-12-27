@@ -29,7 +29,15 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import SafeArtwork from '../components/jukebox/SafeArtwork';
+import {
+  CoverArt,
+  PageHeader,
+  UiEmpty,
+  UiSegmented,
+  UiSkeletonRows,
+  UiSwitch,
+  UiTabs,
+} from '../components/downtify';
 import { ApiError, apiJson } from '../lib/api-client';
 import {
   DownloadQueueStateDtoSchema,
@@ -534,28 +542,14 @@ function ReleaseFilters({
           );
         })}
       </div>
-      <div className="flex items-start justify-between gap-4 border-t border-solid border-white/[0.06] pt-3">
-        <label htmlFor="monitor-new-only" className="min-w-0 cursor-pointer">
-          <span className="block text-sm font-medium text-white">New releases only</span>
-          <span className="mt-0.5 block text-xs leading-relaxed text-zinc-500">{hint}</span>
-        </label>
-        <button
-          id="monitor-new-only"
-          type="button"
-          role="switch"
-          aria-checked={newOnly}
-          aria-label="New releases only"
-          onClick={() => onChangeNewOnly(!newOnly)}
-          className={`relative mt-0.5 inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
-            newOnly ? 'bg-[var(--yimzo-accent)]' : 'bg-white/15'
-          }`}
-        >
-          <span
-            className={`inline-block size-4 rounded-full bg-white shadow transition-transform ${
-              newOnly ? 'translate-x-6' : 'translate-x-1'
-            }`}
-          />
-        </button>
+      <div className="border-t border-solid border-[var(--c-line,#1c1d21)] pt-3">
+        <UiSwitch
+          checked={newOnly}
+          onChange={onChangeNewOnly}
+          label="New releases only"
+          description={hint}
+          ariaLabel="New releases only"
+        />
       </div>
     </div>
   );
@@ -1472,57 +1466,52 @@ export default function Monitor() {
       data-page="monitor"
     >
       {/* Header matching Downtify PageHeader + GlobalQueueControl */}
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="text-2xl font-bold tracking-tight text-white">Monitor</h1>
-          <p className="mt-1 text-sm text-zinc-400">
-            New tracks from watched playlists and artists download automatically.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {!isWanted && enabledInTab.length > 0 && (
-            <button
-              type="button"
-              disabled={checkingAll}
-              onClick={() => void checkAllWatches()}
-              className="inline-flex h-10 items-center gap-2 rounded-xl border border-solid border-white/10 bg-white/[0.03] px-3.5 text-sm font-medium text-zinc-200 transition hover:border-[var(--yimzo-accent)]/50 hover:text-white disabled:opacity-50"
-            >
-              <RefreshCw className={`size-4 ${checkingAll ? 'animate-spin' : ''}`} />
-              Check all now
-            </button>
-          )}
+      <PageHeader
+        title="Monitor"
+        subtitle="New tracks from watched playlists and artists download automatically."
+      >
+        {!isWanted && enabledInTab.length > 0 && (
           <button
             type="button"
-            disabled={queueBusy || !queueState}
-            onClick={() => void toggleQueuePause()}
-            title={
-              queueError ||
-              (queueState?.paused
-                ? 'Resume the global download queue'
-                : 'Pause the global download queue')
-            }
-            className={`inline-flex h-10 items-center gap-2 rounded-xl border border-solid px-3.5 text-sm font-medium transition disabled:opacity-50 ${
-              queueState?.paused
-                ? 'border-amber-500/40 bg-amber-500/10 text-amber-200 hover:bg-amber-500/15'
-                : 'border-white/10 bg-white/[0.03] text-zinc-200 hover:bg-white/[0.06]'
-            }`}
+            disabled={checkingAll}
+            onClick={() => void checkAllWatches()}
+            className="inline-flex h-10 items-center gap-2 rounded-[10px] border border-solid border-[var(--c-line-3,#26272c)] bg-[var(--c-surface-2,#1a1b1f)] px-3.5 text-sm font-medium text-[var(--c-text,#ecedef)] transition hover:border-[var(--yimzo-accent)]/50 hover:bg-[var(--c-raised,#25262b)] disabled:opacity-50"
           >
-            {queueBusy ? (
-              <Loader2 className="size-4 animate-spin" />
-            ) : queueState?.paused ? (
-              <Play className="size-4" />
-            ) : (
-              <Pause className="size-4" />
-            )}
-            <span>{queueState?.paused ? 'Resume queue' : 'Pause queue'}</span>
-            {activeJobCount > 0 && (
-              <span className="tabular-nums rounded-full bg-white/10 px-1.5 py-0.5 text-[11px] font-semibold text-zinc-200">
-                {activeJobCount}
-              </span>
-            )}
+            <RefreshCw className={`size-4 ${checkingAll ? 'animate-spin' : ''}`} />
+            Check all now
           </button>
-        </div>
-      </header>
+        )}
+        <button
+          type="button"
+          disabled={queueBusy || !queueState}
+          onClick={() => void toggleQueuePause()}
+          title={
+            queueError ||
+            (queueState?.paused
+              ? 'Resume the global download queue'
+              : 'Pause the global download queue')
+          }
+          className={`inline-flex h-10 items-center gap-2 rounded-[10px] border border-solid px-3.5 text-sm font-medium transition disabled:opacity-50 ${
+            queueState?.paused
+              ? 'border-amber-500/40 bg-amber-500/10 text-amber-200 hover:bg-amber-500/15'
+              : 'border-[var(--c-line-3,#26272c)] bg-[var(--c-surface-2,#1a1b1f)] text-[var(--c-text,#ecedef)] hover:bg-[var(--c-raised,#25262b)]'
+          }`}
+        >
+          {queueBusy ? (
+            <Loader2 className="size-4 animate-spin" />
+          ) : queueState?.paused ? (
+            <Play className="size-4" />
+          ) : (
+            <Pause className="size-4" />
+          )}
+          <span>{queueState?.paused ? 'Resume queue' : 'Pause queue'}</span>
+          {activeJobCount > 0 && (
+            <span className="tabular-nums rounded-full bg-white/10 px-1.5 py-0.5 text-[11px] font-semibold text-zinc-200">
+              {activeJobCount}
+            </span>
+          )}
+        </button>
+      </PageHeader>
 
       {/* Toast notice */}
       {toast && (
@@ -1574,47 +1563,21 @@ export default function Monitor() {
         </div>
       )}
 
-      {/* Tabs */}
-      <div
-        className="flex items-center gap-1 overflow-x-auto border-b border-solid border-white/[0.08]"
-        role="tablist"
-        aria-label="Monitor categories"
-      >
-        {(
-          [
-            { id: 'playlists' as MonitorTab, label: 'Playlists', count: monitorUnavailable ? '—' : String(counts.playlist) },
-            { id: 'artists' as MonitorTab, label: 'Artists', count: monitorUnavailable ? '—' : String(counts.artist) },
-            {
-              id: 'wanted' as MonitorTab,
-              label: 'Wanted',
-              count: wantedData ? String(wantedData.totals?.releases ?? wantedData.artists.length) : '—',
-            },
-          ] as const
-        ).map((item) => {
-          const active = activeTab === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              onClick={() => switchTab(item.id)}
-              className={`relative -mb-px inline-flex shrink-0 items-center gap-2 border-b-2 border-solid px-4 py-3 text-sm font-medium transition ${
-                active ? 'border-[var(--yimzo-accent)] text-white' : 'border-transparent text-zinc-500 hover:text-zinc-200'
-              }`}
-            >
-              {item.label}
-              <span
-                className={`tabular-nums rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
-                  active ? 'bg-[var(--yimzo-accent)]/15 text-[var(--yimzo-accent)]' : 'bg-white/[0.05] text-zinc-500'
-                }`}
-              >
-                {item.count}
-              </span>
-            </button>
-          );
-        })}
-      </div>
+      {/* Tabs (shared Downtify sliding-bar UiTabs) */}
+      <UiTabs
+        ariaLabel="Monitor categories"
+        value={activeTab}
+        onChange={(next) => switchTab(next)}
+        items={[
+          { id: 'playlists', label: 'Playlists', count: monitorUnavailable ? '—' : String(counts.playlist) },
+          { id: 'artists', label: 'Artists', count: monitorUnavailable ? '—' : String(counts.artist) },
+          {
+            id: 'wanted',
+            label: 'Wanted',
+            count: wantedData ? String(wantedData.totals?.releases ?? wantedData.artists.length) : '—',
+          },
+        ]}
+      />
 
       {/* Admin ReconcileSummary */}
       {isAdmin && reconcile && (reconcile.held || (reconcile.removed?.length ?? 0) > 0) && (
@@ -1771,12 +1734,15 @@ export default function Monitor() {
                         key={`${candidate.provider}:${candidate.externalId}`}
                         className="flex items-center gap-3 px-4 py-2.5 hover:bg-white/[0.04]"
                       >
-                        <SafeArtwork
+                        <CoverArt
                           src={candidate.artworkUrl}
                           alt={candidate.title}
+                          name={candidate.title}
                           kind="artist"
-                          className="size-10 shrink-0 rounded-full"
-                          iconClassName="size-4 text-zinc-500"
+                          round
+                          letterSize={14}
+                          iconSize={16}
+                          className="size-10 shrink-0"
                         />
                         <div className="min-w-0 flex-1">
                           <p className="truncate text-sm font-medium text-white">{candidate.title}</p>
@@ -1909,7 +1875,7 @@ export default function Monitor() {
           )}
 
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-            <label className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-xl border border-solid border-white/[0.09] bg-[#121416] px-3 focus-within:border-[var(--yimzo-accent)]">
+            <label className="flex h-10 w-full min-w-0 shrink-0 items-center gap-2 rounded-xl border border-solid border-white/[0.09] bg-[#121416] px-3 focus-within:border-[var(--yimzo-accent)] sm:w-auto sm:flex-1">
               <Search className="size-4 shrink-0 text-zinc-500" />
               <span className="sr-only">Filter wanted releases</span>
               <input
@@ -1934,28 +1900,23 @@ export default function Monitor() {
           </div>
 
           {wantedLoading && !wantedData ? (
-            <div className="flex flex-col gap-2">
-              {Array.from({ length: 4 }, (_, idx) => (
-                <div key={idx} className="h-16 animate-pulse rounded-xl bg-white/[0.04]" />
-              ))}
-            </div>
+            <UiSkeletonRows count={4} action={false} label="Loading wanted releases" />
           ) : wantedError ? (
             <div role="alert" className="rounded-2xl border border-solid border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-200">
               {wantedError}
             </div>
           ) : filteredWantedArtists.length === 0 ? (
-            <section className="flex min-h-[260px] flex-col items-center justify-center rounded-2xl border border-solid border-white/[0.08] bg-[#121416] px-6 py-12 text-center">
-              {wantedQuery ? <Search className="size-9 text-zinc-600" /> : <Disc3 className="size-9 text-zinc-600" />}
-              <h3 className="mt-4 text-base font-semibold text-white">
-                {wantedQuery || wantedTypeFilter !== 'all' ? 'No matching wanted releases' : 'No wanted releases'}
-              </h3>
-              <p className="mt-1 max-w-md text-sm text-zinc-500">
-                {wantedQuery || wantedTypeFilter !== 'all'
+            <UiEmpty
+              icon={wantedQuery ? <Search size={24} /> : <Disc3 size={24} />}
+              title={wantedQuery || wantedTypeFilter !== 'all' ? 'No matching wanted releases' : 'No wanted releases'}
+              body={
+                wantedQuery || wantedTypeFilter !== 'all'
                   ? 'Try another artist or release title.'
                   : monitorUnavailable
                     ? 'Missing releases will appear here once /api/monitor/wanted is enabled on the backend.'
-                    : 'Nothing missing: every artist you watch is complete.'}
-              </p>
+                    : 'Nothing missing: every artist you watch is complete.'
+              }
+            >
               {(wantedQuery || wantedTypeFilter !== 'all') && (
                 <button
                   type="button"
@@ -1963,12 +1924,12 @@ export default function Monitor() {
                     setWantedQuery('');
                     setWantedTypeFilter('all');
                   }}
-                  className="mt-4 rounded-xl border border-solid border-white/10 px-3 py-2 text-xs font-medium text-zinc-300 hover:bg-white/[0.04]"
+                  className="rounded-[10px] border border-solid border-[var(--c-line-3,#26272c)] bg-[var(--c-surface-2,#1a1b1f)] px-3.5 py-2 text-xs font-medium text-[var(--c-text,#ecedef)] hover:bg-[var(--c-raised,#25262b)]"
                 >
                   Clear search
                 </button>
               )}
-            </section>
+            </UiEmpty>
           ) : (
             <div className="flex flex-col gap-5">
               {filteredWantedArtists.map((entry) => {
@@ -2000,12 +1961,15 @@ export default function Monitor() {
                         const safeHref = release.url ? normalizeHttpUrl(release.url) : null;
                         return (
                           <li key={release.id} className="flex items-center gap-3 py-2.5">
-                            <SafeArtwork
+                            <CoverArt
                               src={release.cover_url}
                               alt={release.name}
+                              name={release.name}
                               kind="album"
-                              className="size-12 shrink-0 rounded-lg"
-                              iconClassName="size-5 text-zinc-500"
+                              roundedClass="rounded-[8px]"
+                              letterSize={16}
+                              iconSize={18}
+                              className="size-12 shrink-0"
                             />
                             <div className="min-w-0 flex-1">
                               {safeHref ? (
@@ -2113,27 +2077,16 @@ export default function Monitor() {
               </div>
             ))}
             {statsError && <p className="text-xs text-rose-300">Couldn&apos;t load statistics.</p>}
-            <div
-              className="ml-auto flex flex-wrap items-center gap-1 rounded-xl border border-solid border-white/[0.08] p-1"
-              role="group"
-              aria-label="Monitoring statistics period"
-            >
-              {STAT_PERIODS.map((value) => (
-                <button
-                  key={value}
-                  type="button"
-                  aria-pressed={days === value}
-                  onClick={() => setDays(value)}
-                  className={`rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
-                    days === value
-                      ? 'bg-[var(--yimzo-accent)]/15 text-[var(--yimzo-accent)]'
-                      : 'text-zinc-500 hover:text-zinc-200'
-                  }`}
-                >
-                  {value === 365 ? 'All time' : `${value} days`}
-                </button>
-              ))}
-            </div>
+            <UiSegmented
+              ariaLabel="Monitoring statistics period"
+              value={days}
+              onChange={(next) => setDays(next)}
+              className="ml-auto max-sm:w-full max-sm:justify-between"
+              options={STAT_PERIODS.map((value) => ({
+                value,
+                label: value === 365 ? 'All time' : `${value} days`,
+              }))}
+            />
           </section>
 
           {/* Filter, Columns, Sort, Select Toolbar */}
@@ -2347,10 +2300,8 @@ export default function Monitor() {
           {/* Watches Table */}
           <section className="overflow-hidden rounded-2xl border border-solid border-white/[0.08] bg-[#121416]">
             {watchesLoading ? (
-              <div className="flex flex-col gap-2 p-4">
-                {Array.from({ length: 4 }, (_, idx) => (
-                  <div key={idx} className="h-14 animate-pulse rounded-xl bg-white/[0.04]" />
-                ))}
+              <div className="p-2">
+                <UiSkeletonRows count={4} action={false} label="Loading monitored items" />
               </div>
             ) : watchesError ? (
               <div className="flex flex-col items-center justify-center gap-3 px-6 py-12 text-center">
@@ -2360,43 +2311,43 @@ export default function Monitor() {
                 <button
                   type="button"
                   onClick={() => void loadWatches()}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[var(--yimzo-accent)] px-4 text-xs font-bold text-[#180d14]"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-[10px] bg-[var(--yimzo-accent)] px-4 text-xs font-bold text-[#180d14]"
                 >
                   <RefreshCw className="size-3.5" />
                   Retry
                 </button>
               </div>
             ) : visible.length === 0 ? (
-              <div className="flex min-h-[220px] flex-col items-center justify-center px-6 py-10 text-center">
-                {query.trim() || statusFilter !== 'all' ? (
-                  <Search className="size-8 text-zinc-600" />
-                ) : (
-                  <Radar className="size-8 text-zinc-600" />
-                )}
-                <h2 className="mt-3 text-sm font-semibold text-zinc-200">
-                  {query.trim() || statusFilter !== 'all'
-                    ? 'No matching monitored items'
-                    : `No monitored ${watchTabKind === 'artist' ? 'artists' : 'playlists'} yet`}
-                </h2>
-                <p className="mt-1 max-w-sm text-xs leading-5 text-zinc-500">
-                  {query.trim() || statusFilter !== 'all'
-                    ? 'Try adjusting your search or status filter.'
-                    : monitorUnavailable
-                      ? 'Add/list persistence activates once /api/monitor/* routes are deployed on the server.'
-                      : `Add a ${watchTabKind === 'artist' ? 'name or artist link' : 'playlist URL'} above to start monitoring.`}
-                </p>
-                {(query.trim() || statusFilter !== 'all') && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setQuery('');
-                      setStatusFilter('all');
-                    }}
-                    className="mt-4 rounded-xl border border-solid border-white/10 px-3 py-2 text-xs font-medium text-zinc-300 hover:bg-white/[0.04]"
-                  >
-                    Clear filters
-                  </button>
-                )}
+              <div className="p-4">
+                <UiEmpty
+                  icon={query.trim() || statusFilter !== 'all' ? <Search size={24} /> : <Radar size={24} />}
+                  title={
+                    query.trim() || statusFilter !== 'all'
+                      ? 'No matching monitored items'
+                      : `No monitored ${watchTabKind === 'artist' ? 'artists' : 'playlists'} yet`
+                  }
+                  body={
+                    query.trim() || statusFilter !== 'all'
+                      ? 'Try adjusting your search or status filter.'
+                      : monitorUnavailable
+                        ? 'Add/list persistence activates once /api/monitor/* routes are deployed on the server.'
+                        : `Add a ${watchTabKind === 'artist' ? 'name or artist link' : 'playlist URL'} above to start monitoring.`
+                  }
+                  className="border-0 py-10"
+                >
+                  {(query.trim() || statusFilter !== 'all') && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setQuery('');
+                        setStatusFilter('all');
+                      }}
+                      className="rounded-[10px] border border-solid border-[var(--c-line-3,#26272c)] bg-[var(--c-surface-2,#1a1b1f)] px-3.5 py-2 text-xs font-medium text-[var(--c-text,#ecedef)] hover:bg-[var(--c-raised,#25262b)]"
+                    >
+                      Clear filters
+                    </button>
+                  )}
+                </UiEmpty>
               </div>
             ) : (
               <div className="overflow-x-auto">
@@ -2442,12 +2393,16 @@ export default function Monitor() {
                                 />
                               )}
                               <div className={`flex min-w-0 flex-1 items-center gap-2.5 ${item.enabled ? '' : 'opacity-50'}`}>
-                                <SafeArtwork
+                                <CoverArt
                                   src={item.cover_url}
                                   alt={item.name}
+                                  name={item.name}
                                   kind={watchKind(item) === 'artist' ? 'artist' : 'playlist'}
-                                  className={`size-10 shrink-0 ${watchKind(item) === 'artist' ? 'rounded-full' : 'rounded-lg'}`}
-                                  iconClassName="size-4 text-zinc-500"
+                                  round={watchKind(item) === 'artist'}
+                                  roundedClass="rounded-[8px]"
+                                  letterSize={14}
+                                  iconSize={16}
+                                  className="size-10 shrink-0"
                                 />
                                 <div className="min-w-0">
                                   <Link
@@ -2578,22 +2533,11 @@ export default function Monitor() {
 
                           {!hiddenCols.has('active') && (
                             <td className="hidden whitespace-nowrap px-2 py-3 lg:table-cell">
-                              <button
-                                type="button"
-                                role="switch"
-                                aria-checked={item.enabled}
-                                aria-label={`Toggle monitoring for ${item.name}`}
-                                onClick={() => void updateWatch(item, { enabled: !item.enabled })}
-                                className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${
-                                  item.enabled ? 'bg-[var(--yimzo-accent)]' : 'bg-white/15'
-                                }`}
-                              >
-                                <span
-                                  className={`inline-block size-3.5 rounded-full bg-white shadow transition-transform ${
-                                    item.enabled ? 'translate-x-4.5' : 'translate-x-0.5'
-                                  }`}
-                                />
-                              </button>
+                              <UiSwitch
+                                checked={item.enabled}
+                                ariaLabel={`Toggle monitoring for ${item.name}`}
+                                onChange={(checked) => void updateWatch(item, { enabled: checked })}
+                              />
                             </td>
                           )}
 
@@ -2760,12 +2704,15 @@ export default function Monitor() {
                     key={`${artist.provider}:${artist.externalId}`}
                     className="flex items-center gap-3 rounded-xl border border-solid border-white/[0.06] bg-white/[0.02] p-2.5 transition hover:border-white/15 hover:bg-white/[0.04]"
                   >
-                    <SafeArtwork
+                    <CoverArt
                       src={artist.artworkUrl}
                       alt={artist.title}
+                      name={artist.title}
                       kind="artist"
-                      className="size-11 shrink-0 rounded-full"
-                      iconClassName="size-5 text-zinc-500"
+                      round
+                      letterSize={15}
+                      iconSize={18}
+                      className="size-11 shrink-0"
                     />
                     <div className="min-w-0 flex-1">
                       <Link

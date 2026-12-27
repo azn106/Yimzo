@@ -22,6 +22,45 @@
   --bg-card: #181926;
   --bg-elevated: #222436;
   --border-subtle: rgba(255, 255, 255, 0.08);
+
+  /* Downtify Nocturne design tokens (retaining Yimzo pink accent) */
+  --c-bg: #0b0c0e;
+  --c-side: #0f1012;
+  --c-surface: #141518;
+  --c-surface-2: #1a1b1f;
+  --c-raised: #25262b;
+  --c-line: #1c1d21;
+  --c-line-2: #1f2025;
+  --c-line-3: #26272c;
+  --c-text: #ecedef;
+  --c-text-2: #d3d5da;
+  --c-text-3: #b5b8bf;
+  --c-muted: #8b8f98;
+  --c-faint: #5d616a;
+  --c-accent: #F472B6;
+  --c-accent-hi: #f9a8d4;
+  --c-on-accent: #180d14;
+  --c-danger: #f26d6d;
+  --c-warn: #e8b04b;
+  --c-glass: rgb(22 23 27 / 0.86);
+  --c-invert: #ecedef;
+  --c-on-invert: #0b0c0e;
+  --c-spotify: #1ed760;
+  --c-deezer: #a238ff;
+  --sh-float: 0 20px 50px rgb(0 0 0 / 0.5);
+  --sh-cover: 0 10px 30px rgb(0 0 0 / 0.35);
+  --radius-control: 10px;
+  --radius-cover: 12px;
+  --radius-panel: 18px;
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-soft: cubic-bezier(0.55, 0, 1, 0.45);
+  --ease-in-out-soft: cubic-bezier(0.65, 0, 0.35, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --dur-instant: 100ms;
+  --dur-fast: 150ms;
+  --dur-base: 200ms;
+  --dur-slow: 300ms;
+  --dur-sheet: 420ms;
 }
 
 html, body {
@@ -386,3 +425,50 @@ html, body {
   }
 }
 
+/* Downtify Nocturne shared utilities & cover tile motion */
+@layer components {
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .eyebrow {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--c-faint);
+  }
+
+  .tile {
+    transition: transform var(--dur-base) var(--ease-out-soft);
+  }
+
+  @media (hover: hover) {
+    .tile:hover {
+      transform: translateY(-4px);
+    }
+  }
+
+  .tile .tile-play {
+    opacity: 0;
+    transform: translateY(6px);
+    transition:
+      opacity var(--dur-fast) var(--ease-out-soft),
+      transform var(--dur-base) var(--ease-out-soft),
+      scale var(--dur-fast) var(--ease-out-soft);
+  }
+
+  .tile:hover .tile-play,
+  .tile:focus-within .tile-play {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tile,
+  .tile .tile-play {
+    transition-duration: 1ms !important;
+    transform: none !important;
+  }
+}

@@ -4,7 +4,6 @@ import {
   AlertCircle,
   ArrowLeft,
   ArrowUpRight,
-  Check,
   CheckCircle2,
   Clock3,
   Download,
@@ -12,14 +11,21 @@ import {
   Link2,
   Loader2,
   Music2,
-  Pause,
-  Play,
   RefreshCw,
   Search,
   WandSparkles,
   X,
 } from 'lucide-react';
-import SafeArtwork from '../components/jukebox/SafeArtwork';
+import {
+  CoverArt,
+  TrackRow,
+  UiBadge,
+  UiEmpty,
+  UiSkeleton,
+  UiSkeletonRows,
+  UiSwitch,
+  hueFor,
+} from '../components/downtify';
 import { usePlayback, type PlaybackSong } from '../context/PlaybackContext';
 import { apiJson } from '../lib/api-client';
 import type {
@@ -253,14 +259,6 @@ function formatPlayCount(count: number): string {
   }
 }
 
-function hueFor(text: string): number {
-  let hash = 0;
-  for (let i = 0; i < text.length; i += 1) {
-    hash = (hash * 31 + text.charCodeAt(i)) % 360;
-  }
-  return (hash + 330) % 360;
-}
-
 function toPlaybackSong(song: SongDto): PlaybackSong {
   return {
     id: song.id,
@@ -305,34 +303,20 @@ function TopSongsSkeleton() {
     <div className="flex flex-col gap-6" aria-busy="true" aria-label="Resolving top songs">
       <header className="relative isolate -mx-4 -mt-6 overflow-hidden bg-gradient-to-b from-[#F472B6]/10 to-transparent px-4 pb-6 pt-6 sm:-mx-6 sm:-mt-8 sm:px-6 sm:pt-8 lg:-mx-10 lg:px-10">
         <div className="flex flex-col gap-6 md:flex-row md:items-end md:gap-8">
-          <div className="size-48 shrink-0 animate-pulse self-center rounded-full bg-white/[0.06] sm:size-56 md:self-auto lg:size-[232px]" />
+          <UiSkeleton className="size-48 shrink-0 self-center rounded-full sm:size-56 md:self-auto lg:size-[232px]" />
           <div className="flex min-w-0 flex-1 flex-col gap-3 max-md:items-center">
-            <div className="h-3 w-32 animate-pulse rounded-full bg-white/[0.07]" />
-            <div className="h-10 w-64 max-w-full animate-pulse rounded-xl bg-white/[0.08] sm:h-14 sm:w-96" />
-            <div className="h-4 w-44 animate-pulse rounded-full bg-white/[0.06]" />
-            <div className="mt-3 flex items-center gap-2 text-sm text-zinc-400">
+            <UiSkeleton className="h-3 w-32 rounded-full" />
+            <UiSkeleton className="h-10 w-64 max-w-full rounded-xl sm:h-14 sm:w-96" />
+            <UiSkeleton className="h-4 w-44 rounded-full" />
+            <div className="mt-3 flex items-center gap-2 text-sm text-[var(--c-muted,#8b8f98)]">
               <Loader2 className="size-4 animate-spin text-[var(--yimzo-accent)]" />
               <span>Resolving link…</span>
             </div>
           </div>
         </div>
       </header>
-      <div className="h-16 w-full animate-pulse rounded-[12px] bg-white/[0.05]" />
-      <div className="flex flex-col gap-2">
-        {Array.from({ length: 6 }, (_, idx) => (
-          <div key={idx} className="flex h-16 items-center gap-3 rounded-xl px-3">
-            <div className="size-[18px] animate-pulse rounded bg-white/[0.06]" />
-            <div className="size-7 animate-pulse rounded bg-white/[0.05]" />
-            <div className="size-11 animate-pulse rounded-[8px] bg-white/[0.07]" />
-            <div className="min-w-0 flex-1 space-y-2">
-              <div className="h-3.5 w-48 max-w-[60%] animate-pulse rounded bg-white/[0.07]" />
-              <div className="h-3 w-32 max-w-[40%] animate-pulse rounded bg-white/[0.05]" />
-            </div>
-            <div className="hidden h-3 w-10 animate-pulse rounded bg-white/[0.05] sm:block" />
-            <div className="h-7 w-20 animate-pulse rounded-full bg-white/[0.06]" />
-          </div>
-        ))}
-      </div>
+      <UiSkeleton className="h-16 w-full rounded-[12px]" />
+      <UiSkeletonRows count={6} label="Resolving top songs" />
     </div>
   );
 }
@@ -878,12 +862,16 @@ export default function TopSongs() {
 
               <div className="flex flex-col gap-6 md:flex-row md:items-end md:gap-8">
                 <div className="size-48 shrink-0 self-center sm:size-56 md:self-auto lg:size-[232px]">
-                  <SafeArtwork
+                  <CoverArt
                     src={artist.coverUrl}
                     alt={artist.name}
+                    name={artist.name}
                     kind="artist"
-                    className="size-full rounded-full shadow-[0_24px_60px_rgba(0,0,0,0.45)]"
-                    iconClassName="size-16 text-zinc-500"
+                    round
+                    shadow
+                    letterSize={64}
+                    iconSize={56}
+                    className="size-full"
                   />
                 </div>
 
@@ -1000,31 +988,13 @@ export default function TopSongs() {
 
             {rows.length > 0 ? (
               <section className="flex flex-col gap-5">
-                <div className="flex items-center justify-between gap-4 rounded-[12px] border border-solid border-white/10 bg-[#141619] p-4">
-                  <div className="min-w-0">
-                    <p id="create-playlist-label" className="text-sm font-semibold text-white">
-                      Create playlist
-                    </p>
-                    <p className="mt-0.5 text-xs text-zinc-400">
-                      Save downloaded tracks into &ldquo;{topSongsPlaylistName(artist.name)}&rdquo; in ranking order.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={createPlaylist}
-                    aria-labelledby="create-playlist-label"
-                    onClick={() => setPlaylistChoice(!createPlaylist)}
-                    className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
-                      createPlaylist ? 'bg-[var(--yimzo-accent)]' : 'bg-white/15'
-                    }`}
-                  >
-                    <span
-                      className={`inline-block size-4 transform rounded-full bg-white shadow transition-transform ${
-                        createPlaylist ? 'translate-x-6' : 'translate-x-1'
-                      }`}
-                    />
-                  </button>
+                <div className="rounded-[12px] border border-solid border-[var(--c-line-2,#1f2025)] bg-[var(--c-surface,#141518)] p-4">
+                  <UiSwitch
+                    checked={createPlaylist}
+                    onChange={setPlaylistChoice}
+                    label="Create playlist"
+                    description={`Save downloaded tracks into “${topSongsPlaylistName(artist.name)}” in ranking order.`}
+                  />
                 </div>
 
                 <div className="flex flex-wrap items-center gap-3">
@@ -1082,113 +1052,57 @@ export default function TopSongs() {
                     const isYoutube = row.song.source === 'youtube';
 
                     return (
-                      <li
+                      <TrackRow
                         key={row.key}
-                        className={`group flex h-16 items-center gap-3 rounded-[12px] px-2 transition-colors sm:px-3 ${
-                          isChecked ? 'bg-[var(--yimzo-accent)]/[0.08]' : 'hover:bg-white/[0.04]'
-                        }`}
-                      >
-                        <button
-                          type="button"
-                          role="checkbox"
-                          aria-checked={isChecked}
-                          aria-label={`Select ${row.song.title}`}
-                          onClick={() => toggleRow(row.key)}
-                          className={`flex size-[18px] shrink-0 items-center justify-center rounded-[5px] border border-solid transition-colors ${
-                            isChecked
-                              ? 'border-[var(--yimzo-accent)] bg-[var(--yimzo-accent)] text-[#1a0d15]'
-                              : 'border-zinc-600 bg-white/[0.03] text-transparent hover:border-zinc-300'
-                          }`}
-                        >
-                          {isChecked && <Check size={12} strokeWidth={3} />}
-                        </button>
-
-                        <div className="flex w-7 shrink-0 items-center justify-center">
-                          {row.localSong ? (
-                            <button
-                              type="button"
-                              aria-label={isCurrentLocal && isPlaying ? `Pause ${row.song.title}` : `Play ${row.song.title}`}
-                              onClick={() => handlePlayLocalRow(row)}
-                              className="grid size-7 place-items-center rounded-full text-zinc-300 transition hover:bg-white/10 hover:text-[var(--yimzo-accent)]"
-                            >
-                              {isCurrentLocal && isPlaying ? (
-                                <Pause size={14} className="fill-current text-[var(--yimzo-accent)]" />
-                              ) : (
-                                <Play size={14} className="ml-0.5 fill-current" />
-                              )}
-                            </button>
-                          ) : (
-                            <span className="text-xs tabular-nums text-zinc-500">{row.index + 1}</span>
-                          )}
-                        </div>
-
-                        <SafeArtwork
-                          src={row.song.artworkUrl}
-                          alt={row.song.title}
-                          kind="song"
-                          className="size-11 shrink-0 rounded-[8px]"
-                          iconClassName="size-5 text-zinc-500"
-                        />
-
-                        <div className="min-w-0 flex-1">
-                          <p
-                            className={`truncate text-sm font-semibold ${
-                              isCurrentLocal ? 'text-[var(--yimzo-accent)]' : 'text-white'
-                            }`}
+                        index={row.index}
+                        title={row.song.title}
+                        subtitle={artistText}
+                        cover={row.song.artworkUrl}
+                        album={row.song.album || ''}
+                        duration={formatDuration(row.song.duration)}
+                        selectable
+                        checked={isChecked}
+                        onToggleSelect={() => toggleRow(row.key)}
+                        playable={Boolean(row.localSong)}
+                        isCurrent={isCurrentLocal}
+                        isPlaying={isCurrentLocal && isPlaying}
+                        onPlay={() => handlePlayLocalRow(row)}
+                        meta={
+                          hasPlays ? (
+                            <div className="hidden w-32 shrink-0 justify-end md:flex">
+                              {row.song.playCount && row.song.playCount > 0 ? (
+                                <UiBadge
+                                  tone={isYoutube ? 'ytm' : 'accent'}
+                                  title={isYoutube ? 'YouTube Music play count (rounded)' : 'Play count'}
+                                  icon={<Eye size={11} />}
+                                  className="tabular-nums"
+                                >
+                                  {formatPlayCount(row.song.playCount)}
+                                </UiBadge>
+                              ) : null}
+                            </div>
+                          ) : undefined
+                        }
+                        extra={
+                          <Link
+                            to={`/similar?artist=${encodeURIComponent(primary)}&title=${encodeURIComponent(row.song.title)}`}
+                            title="Find similar songs"
+                            aria-label={`Find songs similar to ${row.song.title}`}
+                            className="hidden size-8 shrink-0 place-items-center rounded-lg text-[var(--c-faint,#5d616a)] opacity-0 transition hover:bg-white/10 hover:text-[var(--yimzo-accent)] focus:opacity-100 group-hover:opacity-100 md:grid"
                           >
-                            {row.song.title}
-                          </p>
-                          <p className="truncate text-[13px] text-zinc-400">{artistText}</p>
-                        </div>
-
-                        <span className="hidden w-[24%] truncate text-[13px] text-zinc-500 lg:block">
-                          {row.song.album || ''}
-                        </span>
-
-                        <span className="hidden w-12 shrink-0 text-right text-[13px] tabular-nums text-zinc-500 sm:block">
-                          {formatDuration(row.song.duration)}
-                        </span>
-
-                        {hasPlays && (
-                          <div className="hidden w-32 shrink-0 justify-end md:flex">
-                            {row.song.playCount && row.song.playCount > 0 ? (
-                              <span
-                                title={isYoutube ? 'YouTube Music play count (rounded)' : 'Play count'}
-                                className={`inline-flex items-center gap-1 rounded-full border border-solid px-2.5 py-0.5 text-[11px] font-medium tabular-nums ${
-                                  isYoutube
-                                    ? 'border-rose-500/30 bg-rose-500/10 text-rose-200'
-                                    : 'border-[var(--yimzo-accent)]/30 bg-[var(--yimzo-accent)]/10 text-pink-200'
-                                }`}
-                              >
-                                <Eye size={11} />
-                                {formatPlayCount(row.song.playCount)}
-                              </span>
-                            ) : null}
-                          </div>
-                        )}
-
-                        <Link
-                          to={`/similar?artist=${encodeURIComponent(primary)}&title=${encodeURIComponent(row.song.title)}`}
-                          title="Find similar songs"
-                          aria-label={`Find songs similar to ${row.song.title}`}
-                          className="hidden size-8 shrink-0 place-items-center rounded-lg text-zinc-500 opacity-0 transition hover:bg-white/10 hover:text-[var(--yimzo-accent)] focus:opacity-100 group-hover:opacity-100 md:grid"
-                        >
-                          <WandSparkles size={14} />
-                        </Link>
-
-                        <div className="flex w-[104px] shrink-0 justify-end sm:w-28">
-                          {row.status === 'library' ? (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-[var(--yimzo-accent)]/12 px-2.5 py-1 text-[11px] font-semibold text-[var(--yimzo-accent)]">
-                              <CheckCircle2 size={12} />
+                            <WandSparkles size={14} />
+                          </Link>
+                        }
+                        actions={
+                          row.status === 'library' ? (
+                            <UiBadge tone="accent" icon={<CheckCircle2 size={12} />}>
                               In library
-                            </span>
+                            </UiBadge>
                           ) : row.status === 'queue' ? (
-                            <Link
-                              to="/queue"
-                              className="inline-flex items-center gap-1 rounded-full bg-white/[0.07] px-2.5 py-1 text-[11px] font-semibold text-zinc-300 hover:bg-white/[0.12]"
-                            >
-                              <Clock3 size={12} />
-                              In queue
+                            <Link to="/queue" className="inline-flex">
+                              <UiBadge tone="neutral" icon={<Clock3 size={12} />}>
+                                In queue
+                              </UiBadge>
                             </Link>
                           ) : (
                             <button
@@ -1204,27 +1118,26 @@ export default function TopSongs() {
                               )}
                               Download
                             </button>
-                          )}
-                        </div>
-                      </li>
+                          )
+                        }
+                      />
                     );
                   })}
                 </ol>
               </section>
             ) : (
-              <section className="flex flex-col items-center justify-center rounded-2xl border border-solid border-white/10 bg-[#141619] px-6 py-16 text-center">
-                <Music2 size={28} className="text-zinc-500" />
-                <h2 className="mt-4 text-base font-semibold text-white">No top songs found</h2>
-                <p className="mt-1.5 max-w-md text-xs leading-5 text-zinc-500">
-                  This artist link did not return ranked popular tracks. Try opening a Deezer or Apple Music artist URL, or search directly from Discover.
-                </p>
+              <UiEmpty
+                icon={<Music2 size={24} />}
+                title="No top songs found"
+                body="This artist link did not return ranked popular tracks. Try opening a Deezer or Apple Music artist URL, or search directly from Discover."
+              >
                 <Link
                   to="/catalogue"
-                  className="mt-5 inline-flex h-10 items-center gap-2 rounded-xl border border-solid border-white/10 bg-white/5 px-4 text-sm font-semibold text-zinc-200 hover:bg-white/10"
+                  className="inline-flex h-10 items-center gap-2 rounded-[10px] border border-solid border-[var(--c-line-3,#26272c)] bg-[var(--c-surface-2,#1a1b1f)] px-4 text-sm font-semibold text-[var(--c-text,#ecedef)] hover:bg-[var(--c-raised,#25262b)]"
                 >
                   Open Discover
                 </Link>
-              </section>
+              </UiEmpty>
             )}
           </div>
         </>

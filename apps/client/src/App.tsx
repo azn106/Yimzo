@@ -212,7 +212,7 @@ export default function App() {
                     <Route path="discover" element={appExperience === 'yimzo' ? <DiscoveryCatalogue /> : <Navigate to="/" replace />} />
                     <Route path="artist/:id" element={appExperience === 'yimzo' ? <ArtistDetailPage /> : <Navigate to="/" replace />} />
                     <Route path="artist/:provider/:externalId" element={appExperience === 'yimzo' ? <ArtistDetailPage /> : <Navigate to="/" replace />} />
-                    <Route path="album/:id" element={<Navigate to="/" replace />} />
+                    <Route path="album/:id" element={appExperience === 'yimzo' ? <AlbumDetailPage /> : <Navigate to="/" replace />} />
                     <Route path="album/:provider/:externalId" element={appExperience === 'yimzo' ? <AlbumDetailPage /> : <Navigate to="/" replace />} />
                     <Route path="playlist/:id" element={appExperience === 'yimzo' ? <PlaylistDetailPage /> : <Navigate to="/" replace />} />
                     <Route path="playlist/:provider/:externalId" element={appExperience === 'yimzo' ? <PlaylistDetailPage /> : <Navigate to="/" replace />} />

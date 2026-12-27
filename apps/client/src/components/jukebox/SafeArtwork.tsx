@@ -23,9 +23,11 @@ export default function SafeArtwork({
   onError,
 }: SafeArtworkProps) {
   const [failed, setFailed] = useState(false);
+  const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
     setFailed(false);
+    setLoaded(false);
   }, [src]);
 
   const FallbackIcon =
@@ -48,9 +50,14 @@ export default function SafeArtwork({
           alt={alt}
           loading="lazy"
           decoding="async"
-          className="absolute inset-0 h-full w-full object-cover yk-artwork-image"
+          referrerPolicy="no-referrer"
+          className={`absolute inset-0 h-full w-full object-cover yk-artwork-image transition-opacity duration-200 ${
+            loaded ? 'opacity-100' : 'opacity-0'
+          }`}
+          onLoad={() => setLoaded(true)}
           onError={() => {
             setFailed(true);
+            setLoaded(false);
             onError?.();
           }}
         />

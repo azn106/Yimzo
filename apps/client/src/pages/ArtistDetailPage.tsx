@@ -1,28 +1,48 @@
-import { useEffect, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, Music2, Play, UserRound } from 'lucide-react';
-import { usePlayback } from '../context/PlaybackContext.tsx';
-import SafeArtwork from '../components/jukebox/SafeArtwork';
-import { CatalogueGrid, CatalogueTrackRows, type CatalogueDetail, type CatalogueTrack } from '../components/jukebox/CatalogueUi';
+import { useEffect, useMemo, useState } from 'react';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { ArrowLeft, Disc3, ListPlus, Music2, Search, Shuffle, Users } from 'lucide-react';
+import { usePlayback, type PlaybackSong } from '../context/PlaybackContext.tsx';
+import {
+  CatalogueGrid,
+  CatalogueTrackRows,
+  type CatalogueDetail,
+  type CatalogueTrack,
+} from '../components/jukebox/CatalogueUi';
+import {
+  CollectionHero,
+  DetailState,
+  PlayButton,
+  UiButton,
+  UiEmpty,
+  UiTabs,
+  type UiTabItem,
+} from '../components/downtify';
 import type { DiscoveryItemDto } from '../types/catalogue';
 
 type SearchResponse = { catalogueArtists?: DiscoveryItemDto[] };
+type ArtistTab = 'albums' | 'tracks' | 'related' | 'bio';
+
 async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
-  const response = await fetch(url, { credentials: 'include', headers: { Accept: 'application/json' }, signal });
+  const response = await fetch(url, {
+    credentials: 'include',
+    headers: { Accept: 'application/json' },
+    signal,
+  });
   const payload = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(payload?.message || payload?.error || `Request failed (HTTP ${response.status})`);
+  if (!response.ok) {
+    throw new Error(payload?.message || payload?.error || `Request failed (HTTP ${response.status})`);
+  }
   return payload as T;
 }
 
 export default function ArtistDetailPage() {
   const { provider: routeProvider, externalId: routeExternalId, id: legacyId } = useParams();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { playSong } = usePlayback();
+  const { playQueue, addToQueue, pause, isPlaying, currentSong } = usePlayback();
   const [detail, setDetail] = useState<CatalogueDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [tab, setTab] = useState<'tracks' | 'albums' | 'related' | 'bio'>('tracks');
   const [downloadingId, setDownloadingId] = useState('');
   const [playlists, setPlaylists] = useState<Array<{ id: number; name: string; canEdit?: boolean }>>([]);
   const [actionMessage, setActionMessage] = useState('');
@@ -36,36 +56,125 @@ export default function ArtistDetailPage() {
     setDetail(null);
     const load = async () => {
       try {
+        if (legacyId && /^\d+$/.test(legacyId)) {
+          const payload = await getJson<{
+            artist: { id: number; name: string; artworkUrl?: string | null; songCount?: number };
+            albums: Array<{ id: number; artistId: number; artistName: string; title: string; year?: number | null; artworkUrl?: string | null; songCount?: number }>;
+            songs: Array<{ id: number; title: string; artist: string; album?: string | null; duration?: number; trackNumber?: number | null; discNumber?: number | null; artworkUrl?: string | null; explicit?: boolean }>;
+          }>(`/api/artists/${encodeURIComponent(legacyId)}`, controller.signal);
+
+          if (!active) return;
+          const art = payload.artist;
+          const albums = payload.albums || [];
+          const songs = payload.songs || [];
+          setDetail({
+            entity: {
+              id: String(art.id),
+              type: 'artist',
+              provider: 'local',
+              externalId: String(art.id),
+              title: art.name,
+              subtitle: `${albums.length} albums · ${songs.length} tracks`,
+              artist: art.name,
+              artworkUrl: art.artworkUrl,
+              state: 'available_locally',
+              inLibrary: true,
+              localArtistId: art.id,
+            },
+            albums: albums.map((al) => ({
+              id: String(al.id),
+              type: 'album',
+              provider: 'local',
+              externalId: String(al.id),
+              title: al.title,
+              subtitle: art.name,
+              artist: art.name,
+              album: al.title,
+              artworkUrl: al.artworkUrl,
+              releaseYear: al.year ?? undefined,
+              trackCount: al.songCount,
+              state: 'available_locally',
+              inLibrary: true,
+              localAlbumId: al.id,
+              localArtistId: art.id,
+            })),
+            tracks: songs.map((s) => ({
+              id: String(s.id),
+              type: 'song',
+              provider: 'local',
+              externalId: String(s.id),
+              title: s.title,
+              subtitle: s.artist,
+              artist: s.artist,
+              album: s.album || undefined,
+              artworkUrl: s.artworkUrl || art.artworkUrl,
+              duration: s.duration,
+              trackNumber: s.trackNumber,
+              discNumber: s.discNumber,
+              state: 'available_locally',
+              inLibrary: true,
+              localSongId: s.id,
+              localArtistId: art.id,
+            })),
+            relatedArtists: [],
+            bio: null,
+          });
+          return;
+        }
+
         let provider = routeProvider || searchParams.get('provider') || '';
         let externalId = routeExternalId || searchParams.get('id') || '';
         if (!provider || !externalId) {
           const name = (legacyId || searchParams.get('name') || '').trim();
           if (!name) throw new Error('Artist details are missing from this link.');
-          const results = await getJson<SearchResponse>(`/api/discovery/search?q=${encodeURIComponent(name)}&type=artist`, controller.signal);
+          const results = await getJson<SearchResponse>(
+            `/api/discovery/search?q=${encodeURIComponent(name)}&type=artist`,
+            controller.signal,
+          );
           const match = results.catalogueArtists?.[0];
           if (!match) throw new Error(`No catalogue artist found for “${name}”.`);
           provider = match.provider;
           externalId = match.externalId;
-          if (active) navigate(`/artist/${encodeURIComponent(provider)}/${encodeURIComponent(externalId)}`, { replace: true });
+          if (active) {
+            navigate(`/artist/${encodeURIComponent(provider)}/${encodeURIComponent(externalId)}`, {
+              replace: true,
+            });
+          }
         }
-        const result = await getJson<CatalogueDetail>(`/api/discovery/artists/${encodeURIComponent(provider)}/${encodeURIComponent(externalId)}`, controller.signal);
+        const result = await getJson<CatalogueDetail>(
+          `/api/discovery/artists/${encodeURIComponent(provider)}/${encodeURIComponent(externalId)}`,
+          controller.signal,
+        );
         if (active) setDetail(result);
       } catch (cause) {
-        if (active && !controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Artist details could not be loaded.');
+        if (active && !controller.signal.aborted) {
+          setError(cause instanceof Error ? cause.message : 'Artist details could not be loaded.');
+        }
       } finally {
         if (active && !controller.signal.aborted) setLoading(false);
       }
     };
     void load();
-    return () => { active = false; controller.abort(); };
+    return () => {
+      active = false;
+      controller.abort();
+    };
   }, [routeProvider, routeExternalId, legacyId, searchParams, navigate]);
 
   useEffect(() => {
     let active = true;
     void getJson<{ playlists?: Array<{ id: number; name: string; canEdit?: boolean }> }>('/api/playlists')
-      .then(payload => { if (active) setPlaylists(payload.playlists || []); })
-      .catch(cause => { if (active) setActionError(cause instanceof Error ? cause.message : 'Playlists could not be loaded.'); });
-    return () => { active = false; };
+      .then((payload) => {
+        if (active) setPlaylists(payload.playlists || []);
+      })
+      .catch((cause) => {
+        if (active) {
+          setActionError(cause instanceof Error ? cause.message : 'Playlists could not be loaded.');
+        }
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   const entity = detail?.entity;
@@ -73,27 +182,118 @@ export default function ArtistDetailPage() {
   const albums = detail?.albums || [];
   const related = detail?.relatedArtists || [];
   const artistName = entity?.title || 'Artist';
+
+  const requestedTab = searchParams.get('tab') as ArtistTab | null;
+  const validTabs: ArtistTab[] = ['tracks', 'albums', 'related', 'bio'];
+  const defaultTab: ArtistTab = tracks.length ? 'tracks' : albums.length ? 'albums' : 'tracks';
+  const activeTab: ArtistTab = requestedTab && validTabs.includes(requestedTab) ? requestedTab : defaultTab;
+
+  const setTab = (next: ArtistTab) => {
+    const params = new URLSearchParams(searchParams);
+    params.set('tab', next);
+    setSearchParams(params, { replace: true });
+  };
+
+  const tabItems = useMemo<Array<UiTabItem<ArtistTab>>>(() => {
+    const list: Array<UiTabItem<ArtistTab>> = [
+      { id: 'tracks', label: 'Tracks', count: tracks.length },
+      { id: 'albums', label: 'Albums', count: albums.length },
+      { id: 'related', label: 'Related', count: related.length },
+      { id: 'bio', label: 'Biography' },
+    ];
+    return list;
+  }, [tracks.length, albums.length, related.length]);
+
+  const toPlaybackSong = (track: CatalogueTrack): PlaybackSong | null =>
+    track.localSongId
+      ? {
+          id: track.localSongId,
+          title: track.title,
+          artist: track.artist || track.subtitle || artistName,
+          album: track.album ?? undefined,
+          duration: track.duration,
+          hasArtwork: Boolean(track.artworkUrl),
+        }
+      : null;
+
+  const playableSongs = useMemo(
+    () => tracks.map(toPlaybackSong).filter((song): song is PlaybackSong => Boolean(song)),
+    [tracks, artistName],
+  );
+
+  const isThisPlaying = useMemo(
+    () => isPlaying && Boolean(currentSong && playableSongs.some((song) => song.id === currentSong.id)),
+    [isPlaying, currentSong, playableSongs],
+  );
+
   const playTrack = (track: CatalogueTrack) => {
     if (!track.localSongId) return;
-    playSong({ id: track.localSongId, title: track.title, artist: track.artist || track.subtitle || artistName, album: track.album ?? undefined, duration: track.duration, hasArtwork: Boolean(track.artworkUrl) });
+    if (currentSong?.id === track.localSongId && isPlaying) {
+      pause();
+      return;
+    }
+    const index = playableSongs.findIndex((song) => song.id === track.localSongId);
+    if (index >= 0) playQueue(playableSongs, index);
   };
+
+  const togglePlayAll = () => {
+    if (!playableSongs.length) return;
+    if (isThisPlaying) pause();
+    else playQueue(playableSongs, 0);
+  };
+
+  const shufflePlay = () => {
+    if (!playableSongs.length) return;
+    const shuffled = [...playableSongs];
+    for (let i = shuffled.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+    }
+    playQueue(shuffled, 0);
+  };
+
   const downloadTrack = async (track: CatalogueTrack) => {
     setDownloadingId(track.id);
     setActionError('');
     setActionMessage('');
     try {
       const response = await fetch('/api/library/download-collection', {
-        method: 'POST', credentials: 'include',
+        method: 'POST',
+        credentials: 'include',
         headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          collectionType: 'song', provider: track.provider, externalId: track.externalId,
-          title: track.title, artist: track.artist || track.subtitle || artistName, artworkUrl: track.artworkUrl,
-          tracks: [{ provider: track.provider, externalId: track.externalId, title: track.title, artist: track.artist || track.subtitle || artistName, album: track.album, artworkUrl: track.artworkUrl, duration: track.duration ?? 0, trackNumber: track.trackNumber, discNumber: track.discNumber, isrc: track.isrc, versionTag: track.versionTag }],
+          collectionType: 'song',
+          provider: track.provider,
+          externalId: track.externalId,
+          title: track.title,
+          artist: track.artist || track.subtitle || artistName,
+          artworkUrl: track.artworkUrl,
+          tracks: [
+            {
+              provider: track.provider,
+              externalId: track.externalId,
+              title: track.title,
+              artist: track.artist || track.subtitle || artistName,
+              album: track.album,
+              artworkUrl: track.artworkUrl,
+              duration: track.duration ?? 0,
+              trackNumber: track.trackNumber,
+              discNumber: track.discNumber,
+              isrc: track.isrc,
+              versionTag: track.versionTag,
+            },
+          ],
         }),
       });
       const payload = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(payload?.message || payload?.error || 'Download could not be queued.');
-      setActionMessage(payload?.queuedCount > 0 ? 'Queued “' + track.title + '” for download.' : 'Download request accepted for “' + track.title + '”.');
+      if (!response.ok) {
+        throw new Error(payload?.message || payload?.error || 'Download could not be queued.');
+      }
+      setActionMessage(
+        payload?.queuedCount > 0
+          ? `Queued “${track.title}” for download.`
+          : `Download request accepted for “${track.title}”.`,
+      );
     } catch (cause) {
       setActionError(cause instanceof Error ? cause.message : 'Download could not be queued.');
     } finally {
@@ -108,27 +308,57 @@ export default function ArtistDetailPage() {
       if (track.localSongId) {
         const current = await getJson<{ songIds?: number[] }>('/api/favorites');
         const isFavorite = (current.songIds || []).includes(track.localSongId);
-        const response = await fetch('/api/favorites/' + track.localSongId, {
-          method: isFavorite ? 'DELETE' : 'POST', credentials: 'include', headers: { Accept: 'application/json' },
+        const response = await fetch(`/api/favorites/${track.localSongId}`, {
+          method: isFavorite ? 'DELETE' : 'POST',
+          credentials: 'include',
+          headers: { Accept: 'application/json' },
         });
         const payload = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(payload?.message || payload?.error || 'Favourite update failed (HTTP ' + response.status + ')');
-        setActionMessage(isFavorite ? 'Removed “' + track.title + '” from favourites.' : 'Added “' + track.title + '” to favourites.');
+        if (!response.ok) {
+          throw new Error(payload?.message || payload?.error || `Favourite update failed (HTTP ${response.status})`);
+        }
+        setActionMessage(
+          isFavorite ? `Removed “${track.title}” from favourites.` : `Added “${track.title}” to favourites.`,
+        );
       } else {
-        const current = await getJson<{ favorites?: Array<{ provider: string; externalId: string }> }>('/api/favorites/external');
-        const isFavorite = (current.favorites || []).some(item => item.provider === track.provider && item.externalId === track.externalId);
-        const response = await fetch('/api/favorites/external' + (isFavorite ? '/' + encodeURIComponent(track.provider) + '/' + encodeURIComponent(track.externalId) : ''), {
-          method: isFavorite ? 'DELETE' : 'PUT', credentials: 'include',
-          headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-          ...(!isFavorite ? { body: JSON.stringify({
-            provider: track.provider, externalId: track.externalId, title: track.title,
-            artist: track.artist || track.subtitle || artistName, album: track.album, artworkUrl: track.artworkUrl,
-            duration: track.duration, externalUrl: track.externalUrl,
-          }) } : {}),
-        });
+        const current = await getJson<{ favorites?: Array<{ provider: string; externalId: string }> }>(
+          '/api/favorites/external',
+        );
+        const isFavorite = (current.favorites || []).some(
+          (item) => item.provider === track.provider && item.externalId === track.externalId,
+        );
+        const response = await fetch(
+          '/api/favorites/external' +
+            (isFavorite
+              ? '/' + encodeURIComponent(track.provider) + '/' + encodeURIComponent(track.externalId)
+              : ''),
+          {
+            method: isFavorite ? 'DELETE' : 'PUT',
+            credentials: 'include',
+            headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+            ...(!isFavorite
+              ? {
+                  body: JSON.stringify({
+                    provider: track.provider,
+                    externalId: track.externalId,
+                    title: track.title,
+                    artist: track.artist || track.subtitle || artistName,
+                    album: track.album,
+                    artworkUrl: track.artworkUrl,
+                    duration: track.duration,
+                    externalUrl: track.externalUrl,
+                  }),
+                }
+              : {}),
+          },
+        );
         const payload = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(payload?.message || payload?.error || 'Favourite update failed (HTTP ' + response.status + ')');
-        setActionMessage(isFavorite ? 'Removed “' + track.title + '” from favourites.' : 'Added “' + track.title + '” to favourites.');
+        if (!response.ok) {
+          throw new Error(payload?.message || payload?.error || `Favourite update failed (HTTP ${response.status})`);
+        }
+        setActionMessage(
+          isFavorite ? `Removed “${track.title}” from favourites.` : `Added “${track.title}” to favourites.`,
+        );
       }
     } catch (cause) {
       setActionError(cause instanceof Error ? cause.message : 'Favourite could not be updated.');
@@ -141,75 +371,219 @@ export default function ArtistDetailPage() {
     try {
       const artist = track.artist || track.subtitle || artistName;
       const response = track.localSongId
-        ? await fetch('/api/playlists/' + playlistId + '/songs', {
-            method: 'POST', credentials: 'include', headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+        ? await fetch(`/api/playlists/${playlistId}/songs`, {
+            method: 'POST',
+            credentials: 'include',
+            headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
             body: JSON.stringify({ songIds: [track.localSongId] }),
           })
         : await fetch('/api/library/download-collection', {
-            method: 'POST', credentials: 'include', headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+            method: 'POST',
+            credentials: 'include',
+            headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
             body: JSON.stringify({
-              collectionType: 'song', provider: track.provider, externalId: track.externalId,
-              title: track.title, artist, artworkUrl: track.artworkUrl, targetPlaylistId: playlistId,
-              tracks: [{ provider: track.provider, externalId: track.externalId, title: track.title, artist,
-                album: track.album, artworkUrl: track.artworkUrl, duration: track.duration ?? 0,
-                trackNumber: track.trackNumber, discNumber: track.discNumber, isrc: track.isrc, versionTag: track.versionTag }],
+              collectionType: 'song',
+              provider: track.provider,
+              externalId: track.externalId,
+              title: track.title,
+              artist,
+              artworkUrl: track.artworkUrl,
+              targetPlaylistId: playlistId,
+              tracks: [
+                {
+                  provider: track.provider,
+                  externalId: track.externalId,
+                  title: track.title,
+                  artist,
+                  album: track.album,
+                  artworkUrl: track.artworkUrl,
+                  duration: track.duration ?? 0,
+                  trackNumber: track.trackNumber,
+                  discNumber: track.discNumber,
+                  isrc: track.isrc,
+                  versionTag: track.versionTag,
+                },
+              ],
             }),
           });
       const payload = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(payload?.message || payload?.error || 'Playlist update failed (HTTP ' + response.status + ')');
-      const name = playlists.find(playlist => playlist.id === playlistId)?.name || 'playlist';
-      setActionMessage(track.localSongId ? 'Added “' + track.title + '” to “' + name + '”.' : 'Queued “' + track.title + '” for “' + name + '”.');
+      if (!response.ok) {
+        throw new Error(payload?.message || payload?.error || `Playlist update failed (HTTP ${response.status})`);
+      }
+      const name = playlists.find((playlist) => playlist.id === playlistId)?.name || 'playlist';
+      setActionMessage(
+        track.localSongId ? `Added “${track.title}” to “${name}”.` : `Queued “${track.title}” for “${name}”.`,
+      );
     } catch (cause) {
       setActionError(cause instanceof Error ? cause.message : 'Track could not be added to the playlist.');
     }
   };
 
-  if (loading) return <main data-page="artist" aria-busy="true" className="mx-auto flex max-w-[1500px] flex-col gap-6 px-4 py-8 sm:px-6 lg:px-10">
-    <div className="h-64 animate-pulse rounded-2xl bg-white/[0.04]" />
-    <div className="h-8 w-48 animate-pulse rounded bg-white/[0.04]" />
-    {Array.from({ length: 5 }, (_, index) => <div key={index} className="h-14 animate-pulse rounded-lg bg-white/[0.035]" />)}
-  </main>;
+  const facts = [
+    detail?.fans ? `${detail.fans.toLocaleString()} fans` : entity?.subtitle || '',
+    albums.length ? `${albums.length} ${albums.length === 1 ? 'album' : 'albums'}` : '',
+    tracks.length ? `${tracks.length} ${tracks.length === 1 ? 'track' : 'tracks'}` : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
-  if (error && !detail) return <main data-page="artist" className="mx-auto flex max-w-3xl flex-col items-center gap-3 px-4 py-24 text-center">
-    <UserRound className="h-9 w-9 text-zinc-500" />
-    <h1 className="text-xl font-semibold text-white">Artist unavailable</h1>
-    <p role="alert" className="text-sm text-zinc-400">{error}</p>
-    <Link to="/discover" className="mt-3 rounded-full bg-[var(--yimzo-accent)] px-4 py-2 text-sm font-semibold text-black">Back to Discover</Link>
-  </main>;
+  const bioParagraphs = useMemo(
+    () =>
+      (detail?.bio || '')
+        .split(/\n\s*\n/)
+        .map((p) => p.trim())
+        .filter(Boolean),
+    [detail?.bio],
+  );
 
-  return <main data-page="artist" className="mx-auto flex max-w-[1500px] flex-col gap-7 pb-28">
-    <header className="relative isolate flex min-h-[270px] items-end overflow-hidden px-4 py-7 sm:min-h-[340px] sm:px-6 lg:px-10">
-      <div className="absolute inset-0 -z-20 bg-gradient-to-br from-pink-500/25 via-[#17191d] to-[#101114]" />
-      {entity?.artworkUrl && <SafeArtwork src={entity.artworkUrl} alt="" kind="artist" className="absolute inset-0 -z-20 h-full w-full object-cover opacity-35 blur-sm" />}
-      <div className="absolute inset-0 -z-10 bg-gradient-to-t from-[#101114] via-[#101114]/55 to-transparent" />
-      <div className="flex w-full flex-col items-center gap-6 sm:flex-row sm:items-end">
-        <div className="h-40 w-40 shrink-0 overflow-hidden rounded-full border border-white/10 bg-white/[0.04] shadow-2xl sm:h-52 sm:w-52">
-          <SafeArtwork src={entity?.artworkUrl} alt={artistName} kind="artist" className="h-full w-full object-cover" />
-        </div>
-        <div className="min-w-0 text-center sm:text-left">
-          <p className="text-xs font-bold uppercase tracking-[.18em] text-pink-200">Artist</p>
-          <h1 className="mt-2 break-words text-4xl font-bold tracking-tight text-white sm:text-6xl">{artistName}</h1>
-          <p className="mt-3 text-sm text-zinc-300">{detail?.fans ? `${detail.fans.toLocaleString()} fans` : entity?.subtitle || 'Artist catalogue'}</p>
-          <div className="mt-5 flex flex-wrap justify-center gap-2 sm:justify-start">
-            <button type="button" disabled={!tracks.some(track => track.localSongId)} onClick={() => { const first = tracks.find(track => track.localSongId); if (first) playTrack(first); }} className="inline-flex h-10 items-center gap-2 rounded-full bg-[var(--yimzo-accent)] px-5 text-sm font-bold text-black disabled:opacity-40"><Play className="h-4 w-4 fill-current" /> Play available</button>
-            <span className="inline-flex h-10 items-center gap-2 rounded-full border border-white/10 px-4 text-xs text-zinc-300"><Music2 className="h-4 w-4" /> {tracks.length} tracks · {albums.length} albums</span>
-          </div>
-        </div>
-      </div>
-    </header>
+  return (
+    <div data-page="artist" className="flex flex-col gap-6 pb-8">
+      <DetailState
+        loaded={!loading}
+        found={Boolean(detail && entity)}
+        missingTitle="Artist unavailable"
+        missingBody={error || 'This artist could not be found in the catalogue.'}
+        onBack={() => navigate('/discover')}
+        backLabel="Back to Discover"
+      >
+        <CollectionHero
+          title={artistName}
+          kicker="Artist"
+          cover={entity?.artworkUrl}
+          name={artistName}
+          kind="artist"
+          round
+          subtitle={facts || 'Artist catalogue'}
+          actions={
+            <>
+              <PlayButton
+                label={`Play ${artistName}`}
+                playing={isThisPlaying}
+                disabled={!playableSongs.length}
+                onClick={togglePlayAll}
+              />
+              <button
+                type="button"
+                aria-label={`Shuffle ${artistName}`}
+                disabled={!playableSongs.length}
+                onClick={shufflePlay}
+                className="flex size-12 items-center justify-center rounded-full border border-solid border-[var(--c-line-3,#26272c)] bg-[var(--c-surface-2,#1a1b1f)] text-[var(--c-text,#ecedef)] transition-colors hover:bg-[var(--c-raised,#25262b)] disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <Shuffle size={18} />
+              </button>
+              <UiButton
+                variant="ghost"
+                icon={<ListPlus size={16} />}
+                disabled={!playableSongs.length}
+                onClick={() => {
+                  addToQueue(playableSongs);
+                  setActionMessage(`Added ${playableSongs.length} tracks to queue.`);
+                }}
+              >
+                Add to queue
+              </UiButton>
+              <UiButton
+                variant="ghost"
+                icon={<Search size={16} />}
+                onClick={() => navigate(`/search/${encodeURIComponent(artistName)}`)}
+              >
+                Find more
+              </UiButton>
+              <UiButton variant="plain" icon={<ArrowLeft size={16} />} onClick={() => navigate(-1)}>
+                Back
+              </UiButton>
+            </>
+          }
+        />
 
-    {error && <p role="alert" className="mx-4 rounded-lg border border-rose-400/20 bg-rose-400/5 px-3 py-2 text-sm text-rose-200 sm:mx-6 lg:mx-10">{error}</p>}
-    {actionError && <p role="alert" className="mx-4 rounded-lg border border-rose-400/20 bg-rose-400/5 px-3 py-2 text-sm text-rose-200 sm:mx-6 lg:mx-10">{actionError}</p>}
-    {actionMessage && <p role="status" className="mx-4 rounded-lg border border-emerald-400/20 bg-emerald-400/5 px-3 py-2 text-sm text-emerald-200 sm:mx-6 lg:mx-10">{actionMessage}</p>}
-    <section className="flex flex-col gap-5 px-4 sm:px-6 lg:px-10">
-      <nav aria-label="Artist sections" className="flex gap-2 overflow-x-auto border-b border-white/[0.08]">
-        {(['tracks', 'albums', 'related', 'bio'] as const).map(value => <button key={value} type="button" aria-pressed={tab === value} onClick={() => setTab(value)} className={`shrink-0 border-b-2 px-4 py-3 text-sm font-semibold capitalize ${tab === value ? 'border-[var(--yimzo-accent)] text-white' : 'border-transparent text-zinc-500 hover:text-white'}`}>{value === 'bio' ? 'Biography' : value.charAt(0).toUpperCase() + value.slice(1)}</button>)}
-      </nav>
-      {tab === 'tracks' && <CatalogueTrackRows tracks={tracks} onPlay={playTrack} onDownload={downloadTrack} downloadingTrackId={downloadingId} onToggleFavorite={toggleFavorite} playlists={playlists} onAddToPlaylist={addTrackToPlaylist} />}
-      {tab === 'albums' && <CatalogueGrid items={albums} kind="album" onOpen={album => navigate(`/discover?type=album&provider=${encodeURIComponent(album.provider)}&id=${encodeURIComponent(album.externalId)}`)} />}
-      {tab === 'related' && <CatalogueGrid items={related} kind="artist" onOpen={artist => navigate(`/artist/${encodeURIComponent(artist.provider)}/${encodeURIComponent(artist.externalId)}`)} />}
-      {tab === 'bio' && <p className="max-w-4xl whitespace-pre-line text-sm leading-7 text-zinc-300">{detail?.bio || 'Artist biography is not available.'}</p>}
-    </section>
-    <div className="px-4 sm:px-6 lg:px-10"><button type="button" onClick={() => navigate(-1)} className="inline-flex items-center gap-2 text-xs text-zinc-500 hover:text-white"><ArrowLeft className="h-4 w-4" /> Back</button></div>
-  </main>;
+        {error && (
+          <p role="alert" className="rounded-[12px] border border-solid border-rose-400/20 bg-rose-400/5 px-4 py-2.5 text-sm text-rose-200">
+            {error}
+          </p>
+        )}
+        {actionError && (
+          <p role="alert" className="rounded-[12px] border border-solid border-rose-400/20 bg-rose-400/5 px-4 py-2.5 text-sm text-rose-200">
+            {actionError}
+          </p>
+        )}
+        {actionMessage && (
+          <p role="status" className="rounded-[12px] border border-solid border-emerald-400/20 bg-emerald-400/5 px-4 py-2.5 text-sm text-emerald-200">
+            {actionMessage}
+          </p>
+        )}
+
+        <UiTabs items={tabItems} value={activeTab} onChange={setTab} ariaLabel="Artist sections" />
+
+        {activeTab === 'tracks' && (
+          <section className="-mx-2 sm:-mx-3" aria-label="Artist tracks">
+            {tracks.length ? (
+              <CatalogueTrackRows
+                tracks={tracks}
+                currentSongId={currentSong?.id}
+                isPlaying={isPlaying}
+                onPlay={playTrack}
+                onDownload={downloadTrack}
+                downloadingTrackId={downloadingId}
+                onToggleFavorite={toggleFavorite}
+                playlists={playlists}
+                onAddToPlaylist={addTrackToPlaylist}
+              />
+            ) : (
+              <UiEmpty icon={<Music2 size={24} />} title="No top tracks found" />
+            )}
+          </section>
+        )}
+
+        {activeTab === 'albums' && (
+          <section aria-label="Artist albums">
+            {albums.length ? (
+              <CatalogueGrid
+                items={albums}
+                kind="album"
+                onOpen={(album) =>
+                  navigate(`/album/${encodeURIComponent(album.provider)}/${encodeURIComponent(album.externalId)}`)
+                }
+              />
+            ) : (
+              <UiEmpty icon={<Disc3 size={24} />} title="No albums available" />
+            )}
+          </section>
+        )}
+
+        {activeTab === 'related' && (
+          <section aria-label="Related artists">
+            {related.length ? (
+              <CatalogueGrid
+                items={related}
+                kind="artist"
+                onOpen={(item) =>
+                  navigate(`/artist/${encodeURIComponent(item.provider)}/${encodeURIComponent(item.externalId)}`)
+                }
+              />
+            ) : (
+              <UiEmpty icon={<Users size={24} />} title="No related artists listed" />
+            )}
+          </section>
+        )}
+
+        {activeTab === 'bio' && (
+          <section aria-label="Artist biography" className="max-w-4xl">
+            {bioParagraphs.length ? (
+              <div className="flex flex-col gap-3 text-[15px] leading-relaxed text-[var(--c-text-3,#b5b8bf)]">
+                {bioParagraphs.map((paragraph, index) => (
+                  <p key={index} className="whitespace-pre-line">
+                    {paragraph}
+                  </p>
+                ))}
+              </div>
+            ) : (
+              <p className="text-[13px] text-[var(--c-muted,#8b8f98)]">
+                Artist biography is not available.
+              </p>
+            )}
+          </section>
+        )}
+      </DetailState>
+    </div>
+  );
 }
