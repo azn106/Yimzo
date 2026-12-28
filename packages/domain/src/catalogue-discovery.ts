@@ -1340,7 +1340,7 @@ export class CatalogueDiscoveryService {
     const matches = (Array.isArray(response?.data) ? response.data : []).filter((row: any) => {
       const rowArtist = normalizeSearchText(String(row?.artist?.name ?? ''));
       const rowTitles = [row?.title, row?.title_short].map((value) => normalizeSearchText(String(value ?? '')));
-      const preview = typeof row?.preview === 'string' && /^https:\\/\\//i.test(row.preview);
+      const preview = typeof row?.preview === 'string' && row.preview.startsWith('https://');
       return preview && rowArtist === wantedArtist && rowTitles.includes(wantedTitle);
     });
     if (!matches.length) return '';
