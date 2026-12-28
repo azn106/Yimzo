@@ -238,11 +238,14 @@ export class SearchController {
 
   @Get('buy')
   async buyLinks(
+    @Req() req: Request,
     @Query('artist') rawArtist = '',
     @Query('title') rawTitle = '',
     @Query('album') rawAlbum = '',
     @Query('country') rawCountry = 'US',
   ) {
+    this.assertYimzoHost(req);
+    await requireUser(this.ctx, req);
     const artist = rawArtist.trim();
     const title = rawTitle.trim();
     const album = rawAlbum.trim();
