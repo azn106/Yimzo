@@ -1331,6 +1331,26 @@ export class CatalogueDiscoveryService {
     return Object.fromEntries(rows.filter((row): row is readonly [string, number] => row !== null));
   }
 
+  async findFinderPreview(artist: string, title: string, duration?: number): Promise<string> {
+    const wantedArtist = normalizeSearchText(artist);
+    const wantedTitle = normalizeSearchText(title);
+    if (!wantedArtist || !wantedTitle) return '';
+    const params = new URLSearchParams({ q: `${artist} ${title}`, limit: '25' });
+    const response = await this.fetchJson(`https://api.deezer.com/search/track?${params.toString()}`);
+    const matches = (Array.isArray(response?.data) ? response.data : []).filter((row: any) => {
+      const rowArtist = normalizeSearchText(String(row?.artist?.name ?? ''));
+      const rowTitles = [row?.title, row?.title_short].map((value) => normalizeSearchText(String(value ?? '')));
+      const preview = typeof row?.preview === 'string' && /^https:\\/\\//i.test(row.preview);
+      return preview && rowArtist === wantedArtist && rowTitles.includes(wantedTitle);
+    });
+    if (!matches.length) return '';
+    if (typeof duration === 'number' && Number.isFinite(duration) && duration > 0) {
+      matches.sort((a: any, b: any) =>
+        Math.abs(Number(a?.duration ?? 0) - duration) - Math.abs(Number(b?.duration ?? 0) - duration));
+    }
+    return String(matches[0].preview);
+  }
+
   async finderAlbum(albumId: string): Promise<Record<string, unknown>> {
     const id = albumId.trim();
     if (!/^\\d+$/.test(id)) throw new Error('Invalid Deezer album id');
