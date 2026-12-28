@@ -1,4 +1,4 @@
-import { CheckCircle2, Disc3, Download, Heart, Loader2, MoreHorizontal, Music2, Play, Trash2 } from 'lucide-react';
+import { ArrowUpRight, CheckCircle2, Disc3, Download, Heart, Loader2, MoreHorizontal, Music2, Play, Trash2 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { DiscoveryItemDto } from '../../types/catalogue';
 import { MediaTile, TrackRow, UiEmpty } from '../downtify';
@@ -251,6 +251,22 @@ export function CatalogueTrackRows({
               ) : track.album
             ) : undefined}
             duration={formatTrackDuration(track.duration)}
+            titleBadges={track.isExplicit ? (
+              <span title="Explicit" aria-label="Explicit" className="inline-flex h-4 min-w-4 items-center justify-center rounded-[3px] bg-white/10 px-1 text-[10px] font-bold text-[var(--c-muted,#8b8f98)]">E</span>
+            ) : undefined}
+            extra={track.externalUrl?.startsWith('https://') ? (
+              <a
+                href={track.externalUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                title="Open source"
+                aria-label={`Open source for ${track.title}`}
+                onClick={(event) => event.stopPropagation()}
+                className="hidden size-8 items-center justify-center rounded-full text-[var(--c-faint,#5d616a)] hover:bg-white/[0.07] hover:text-[var(--c-text,#ecedef)] sm:flex lg:opacity-0 lg:group-hover:opacity-100"
+              >
+                <ArrowUpRight size={16} />
+              </a>
+            ) : undefined}
             playable={isPlayableLocal}
             isCurrent={isCurrent}
             isPlaying={isCurrent && isPlaying}
