@@ -1615,7 +1615,7 @@ export class CatalogueDiscoveryService {
         this.setCached(cacheKey, cached);
       } else if (provider === 'youtube') {
         const response = await this.youtubeMusic.browse(externalId);
-        const header = response?.header?.musicImmersiveHeaderRenderer;
+        const header = (response as any)?.header?.musicImmersiveHeaderRenderer;
         const name = header?.title?.runs?.[0]?.text;
         if (typeof name !== 'string' || !name.trim()) return null;
 
