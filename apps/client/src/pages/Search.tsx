@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Clock3, Disc3, Film, Music2, Play, RefreshCw, Search as SearchIcon, Users, X } from 'lucide-react';
+import { Clock3, Disc3, Film, Music2, Play, RefreshCw, Search as SearchIcon, Users } from 'lucide-react';
 import {
   CatalogueArtworkCard,
   CatalogueTrackRows,
@@ -15,7 +15,6 @@ import {
 } from '../components/downtify';
 import type { DiscoveryItemDto } from '../types/catalogue';
 import { usePlayback } from '../context/PlaybackContext.tsx';
-import { classifySearchInput } from '../lib/search-input';
 
 type SearchVideo = { id: string; title: string; artist?: string | null; artists?: string[]; artworkUrl?: string | null; previewUrl?: string | null; externalUrl?: string | null; duration?: number | null; official?: boolean; views?: number | null };
 type Filter = 'all' | 'song' | 'album' | 'artist' | 'video' | 'playlist';
@@ -50,56 +49,6 @@ function readRecent(): string[] {
   }
 }
 
-function SearchBox({
-  value,
-  onChange,
-  onSubmit,
-  compact = false,
-}: {
-  value: string;
-  onChange: (value: string) => void;
-  onSubmit: (event: FormEvent) => void;
-  compact?: boolean;
-}) {
-  return (
-    <form onSubmit={onSubmit} role="search" className="flex items-center gap-2">
-      <div
-        className={`flex min-w-0 flex-1 items-center gap-3 rounded-[12px] border border-solid border-[var(--c-line-2,#1f2025)] bg-[var(--c-surface,#141518)] px-4 transition-colors focus-within:border-[var(--yimzo-accent,#F472B6)] ${
-          compact ? 'h-11' : 'h-13'
-        }`}
-      >
-        <SearchIcon className="size-[18px] shrink-0 text-[var(--c-faint,#5d616a)]" />
-        <input
-          value={value}
-          onChange={(event) => onChange(event.target.value)}
-          placeholder="Search songs, artists, albums or playlists…"
-          aria-label="Search music"
-          className="h-full min-w-0 flex-1 bg-transparent text-sm text-[var(--c-text,#ecedef)] outline-none placeholder:text-[var(--c-faint,#5d616a)]"
-        />
-        {value && (
-          <button
-            type="button"
-            onClick={() => onChange('')}
-            aria-label="Clear search"
-            className="grid size-7 shrink-0 place-items-center rounded-full text-[var(--c-faint,#5d616a)] hover:bg-white/[0.07] hover:text-white"
-          >
-            <X size={15} />
-          </button>
-        )}
-      </div>
-      <UiButton
-        type="submit"
-        variant="primary"
-        icon={<SearchIcon size={16} />}
-        disabled={!value.trim()}
-        className={compact ? '!h-11' : '!h-13 !px-5'}
-      >
-        Search
-      </UiButton>
-    </form>
-  );
-}
-
 /**
  * Official Downtify `views/SearchView.vue` parity page with `PageHeader`, `UiChips`,
  * `UiSkeletonRows`, `TrackRow`, and `MediaTile` (via `CatalogueArtworkCard`).
@@ -108,7 +57,6 @@ export default function SearchPage() {
   const { query = '' } = useParams();
   const navigate = useNavigate();
   const { playSong } = usePlayback();
-  const [term, setTerm] = useState(query);
   const [filter, setFilter] = useState<Filter>('all');
   const [recent, setRecent] = useState<string[]>(readRecent);
   const [results, setResults] = useState<SearchPayload | null>(null);
@@ -126,7 +74,18 @@ export default function SearchPage() {
   const [retryToken, setRetryToken] = useState(0);
 
   useEffect(() => {
-    setTerm(query);
+    if (query.trim()) {
+      const value = query.trim();
+      setRecent((current) => {
+        const next = [value, ...current.filter((item) => item.toLowerCase() !== value.toLowerCase())].slice(0, 10);
+        try {
+          window.localStorage.setItem('yimzo_search_recent', JSON.stringify(next));
+        } catch {
+          /* Recent searches are optional. */
+        }
+        return next;
+      });
+    }
     setFilter('all');
     setShowAllSongs(false);
     setShowAllAlbums(false);
@@ -165,36 +124,6 @@ export default function SearchPage() {
       window.clearTimeout(timer);
     };
   }, [query, retryToken]);
-
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    const classified = classifySearchInput(term);
-    if (classified.type === 'empty') {
-      setError('');
-      navigate('/search');
-      return;
-    }
-    if (classified.type === 'link') {
-      setError('');
-      navigate('/link?url=' + encodeURIComponent(classified.url));
-      return;
-    }
-    if (classified.type === 'unsupported') {
-      setError('This link type is not supported. Paste a Spotify, YouTube Music, YouTube, Deezer or SoundCloud link.');
-      return;
-    }
-    const value = classified.query;
-    const next = [value, ...recent.filter((item) => item.toLowerCase() !== value.toLowerCase())].slice(0, 10);
-    setRecent(next);
-    try {
-      window.localStorage.setItem('yimzo_search_recent', JSON.stringify(next));
-    } catch {
-      /* storage optional */
-    }
-    setError('');
-    setFilter('all');
-    navigate('/search/' + encodeURIComponent(value));
-  };
 
   const openItem = useCallback(
     (item: DiscoveryItemDto) => {
@@ -405,8 +334,6 @@ export default function SearchPage() {
             title="Search"
             subtitle="Search the discovery catalogue and your Yimzo library"
           />
-          <SearchBox value={term} onChange={(value) => { setTerm(value); setError(''); }} onSubmit={submit} />
-          {error && <p role="alert" className="text-xs text-rose-200">{error}</p>}
           <div className="grid gap-4 md:grid-cols-3" aria-label="Search tips">
             {tips.map((tip) => {
               const Icon = tip.icon;
