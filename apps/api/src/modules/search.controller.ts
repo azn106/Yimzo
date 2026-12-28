@@ -97,6 +97,33 @@ export class SearchController {
       throw new ServiceUnavailableException('YouTube Music radio is unavailable');
     }
   }
+  /**
+   * Downtify Finder's Deezer-backed cross-entity search. Unlike the
+   * catalogue search endpoint this returns one grouped payload containing
+   * songs, albums and artists, with the provider IDs needed by Finder detail
+   * routes.
+   */
+  @Get('finder/search')
+  async searchFinder(
+    @Req() req: Request,
+    @Query('query') rawQuery?: string,
+    @Query('limit') rawLimit?: string,
+  ) {
+    this.assertYimzoHost(req);
+    await requireUser(this.ctx, req);
+    const query = typeof rawQuery === 'string' ? rawQuery.trim() : '';
+    if (query.length > 200) throw new BadRequestException('query must be 200 characters or fewer');
+    const limit = rawLimit === undefined ? 25 : Number(rawLimit);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 50) {
+      throw new BadRequestException('limit must be an integer between 1 and 50');
+    }
+    try {
+      return await this.ctx.discoveryService.searchFinder(query, limit);
+    } catch {
+      throw new ServiceUnavailableException('Deezer Finder search is unavailable');
+    }
+  }
+
   @Get('artists/search')
   async searchArtists(@Req() req: Request, @Query('query') rawQuery?: string) {
     this.assertYimzoHost(req);
