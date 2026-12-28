@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { getYouTubeMusicSearchParams } from '../../packages/domain/src/youtube-music-client';
+import { describe, expect, it, vi } from 'vitest';
+import { YouTubeMusicClient, getYouTubeMusicSearchParams } from '../../packages/domain/src/youtube-music-client';
 
 describe('getYouTubeMusicSearchParams (Downtify ytmusicapi 1.12.4 parity)', () => {
   it('uses the unfiltered WEB_REMIX search when spelling correction is enabled', () => {
@@ -41,4 +41,36 @@ describe('getYouTubeMusicSearchParams (Downtify ytmusicapi 1.12.4 parity)', () =
       'EhGKAQ4IARABGAEgASgAOAFAAUICCAE%3D',
     );
   });
+  it('uses Downtify WEB_REMIX context, visitor ID, and the alt=json endpoint', async () => {
+    const fetcher = vi.fn<typeof fetch>(async (input) => {
+      if (String(input) === 'https://music.youtube.com') {
+        return new Response('ytcfg.set({"VISITOR_DATA":"visitor-token"});', { status: 200 });
+      }
+      return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } });
+    });
+    const client = new YouTubeMusicClient({
+      fetcher,
+      clientVersionDate: () => '20261228',
+    });
+
+    await client.search('Wonderwall', { filter: 'songs' });
+
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    const [requestUrl, requestInit] = fetcher.mock.calls[1];
+    expect(String(requestUrl)).toBe('https://music.youtube.com/youtubei/v1/search?alt=json');
+    expect(requestInit?.method).toBe('POST');
+    expect(requestInit?.headers).toMatchObject({ 'x-goog-visitor-id': 'visitor-token' });
+    expect(JSON.parse(String(requestInit?.body))).toMatchObject({
+      query: 'Wonderwall',
+      params: 'EgWKAQIIAWoMEA4QChADEAQQCRAF',
+      context: {
+        client: {
+          clientName: 'WEB_REMIX',
+          clientVersion: '1.20261228.01.00',
+        },
+        user: {},
+      },
+    });
+  });
+
 });
