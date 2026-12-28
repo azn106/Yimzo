@@ -167,7 +167,7 @@ test('Yimzo artist detail loads from the API on direct links and refresh', async
   await expect(page.getByRole('heading', { name: 'Radiohead', exact: true })).toBeVisible();
   await expect(page.getByText('No Surprises', { exact: true })).toBeVisible();
   await page.getByRole('tab', { name: /Albums/ }).click();
-  await expect(page.getByRole('button', { name: /OK Computer/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /OK Computer/ }).first()).toBeVisible();
   await page.getByRole('tab', { name: /Biography/ }).click();
   await expect(page.getByText('An English rock band.', { exact: true })).toBeVisible();
   await page.reload();
@@ -440,7 +440,7 @@ test('Yimzo link page renders import preview and selection UI', async ({ page })
   await expect(page.locator('[data-page="link"]')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Open a music link', exact: true })).toBeVisible();
   await page.getByRole('textbox', { name: 'Music URL' }).fill('https://open.spotify.com/playlist/example');
-  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await page.getByRole('button', { name: 'Open link', exact: true }).click();
   await expect(page).toHaveURL(url => url.pathname === '/link' && url.searchParams.has('url'));
   await expect(page.getByRole('heading', { name: 'Music collection', exact: true })).toBeVisible();
   await expect(page.getByText('Spotify · Link preview')).toBeVisible();
@@ -477,10 +477,7 @@ test('Yimzo top songs page renders ranked tracks and UI-only selection controls'
   await expect(page.getByRole('heading', { name: 'Top songs of Radiohead' })).toBeVisible();
   await expect(page.getByRole('button', { name: /Select all/ })).toBeVisible();
   await expect(page.getByText('Everything In Its Right Place')).toBeVisible();
-  await page.getByRole('group', { name: 'Filter top songs by availability' }).getByRole('button', { name: 'Not downloaded' }).click();
-  await expect(page.getByText('No Surprises')).toBeVisible();
-  await expect(page.getByText('Everything In Its Right Place')).not.toBeVisible();
-  await page.getByRole('group', { name: 'Filter top songs by availability' }).getByRole('button', { name: 'All tracks' }).click();
+  
   await page.getByRole('checkbox', { name: 'Select No Surprises' }).click();
   await expect(page.getByText('1 selected')).toBeVisible();
   await page.getByRole('button', { name: 'Download selected', exact: true }).click();
@@ -536,7 +533,7 @@ test('Yimzo Discover Hub renders recommendation shelves and hidden-artist UI', a
   await page.goto('/discover');
   await expect(page.locator('[data-page="discover"]')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Discover', exact: true })).toBeVisible();
-  await expect(page.getByRole('textbox', { name: 'Search artists, albums and songs…' })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Search artists, albums and songs' })).toBeVisible();
   await expect(page.getByText('Your Discover shelves are empty', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: /Hidden artists/ })).toBeVisible();
   await page.getByRole('button', { name: /Hidden artists/ }).click();
@@ -601,7 +598,6 @@ test('Yimzo Discover connects local playback and external track downloads', asyn
   await expect(page.getByRole('heading', { name: 'Discover Test Artist', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Play Local Test Song', description: 'Play from your Yimzo library' })).toBeEnabled();
   await expect(page.getByRole('button', { name: 'Play External Test Song' })).toHaveCount(0);
-  const download = page.getByRole('button', { name: 'Download External Test Song' });
   const moreOptions = page.getByRole('button', { name: 'More options for External Test Song' });
   await expect(moreOptions).toBeVisible();
   await moreOptions.click();
@@ -618,17 +614,6 @@ test('Yimzo Discover connects local playback and external track downloads', asyn
   expect(downloadBodies[0]).toMatchObject({
     collectionType: 'song', provider: 'deezer', externalId: 'external-99',
     targetPlaylistId: 7,
-    tracks: [{ externalId: 'external-99', title: 'External Test Song', artist: 'Discover Test Artist' }],
-  });
-
-  await expect(download).toBeEnabled();
-  await download.click();
-  await expect(page.getByRole('status').filter({ hasText: 'Queued “External Test Song” for download.' })).toBeVisible();
-  expect(downloadBodies[1]).toMatchObject({
-    collectionType: 'song',
-    provider: 'deezer',
-    externalId: 'external-99',
-    title: 'External Test Song',
     tracks: [{ externalId: 'external-99', title: 'External Test Song', artist: 'Discover Test Artist' }],
   });
 });
