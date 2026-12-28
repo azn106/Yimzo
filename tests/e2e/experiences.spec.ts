@@ -320,14 +320,26 @@ test('Yimzo Search uses the global search and loads unified catalogue results', 
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ favorites: [], ok: true }) });
   });
   let playlistDownload: Record<string, unknown> | null = null;
+  let songDownloadPayload: Record<string, unknown> | null = null;
+  let albumDownloadPayload: Record<string, unknown> | null = null;
   let removedLibraryEntry = false;
   await page.route('**/api/library/entries/99', async route => {
     if (route.request().method() === 'DELETE') removedLibraryEntry = true;
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, id: 99 }) });
   });
   await page.route('**/api/library/download-collection', async route => {
-    playlistDownload = route.request().postDataJSON() as Record<string, unknown>;
+    const payload = route.request().postDataJSON() as Record<string, unknown>;
+    if (payload.collectionType === 'album') albumDownloadPayload = payload;
+    else if (typeof payload.targetPlaylistId === 'number') playlistDownload = payload;
+    else songDownloadPayload = payload;
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ queuedCount: 1, tracks: [] }) });
+  });
+  await page.route('**/api/discovery/albums/deezer/ok-computer', async route => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      entity: { id: 'deezer:album:ok-computer', type: 'album', provider: 'deezer', externalId: 'ok-computer', title: 'OK Computer', artist: 'Radiohead' },
+      tracks: [{ id: 'deezer:song:airbag', type: 'song', provider: 'deezer', externalId: 'airbag', title: 'Airbag', artist: 'Radiohead', album: 'OK Computer', duration: 284 }],
+      providerWarnings: [],
+    }) });
   });
   let searchRequests = 0;
   await page.route('**/api/music-video/search?**', async route => {
@@ -358,8 +370,14 @@ test('Yimzo Search uses the global search and loads unified catalogue results', 
   await expect(page.getByRole('heading', { name: 'Results for “Radiohead”' })).toBeVisible();
   await expect(page.getByText('No Surprises', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Download No Surprises' })).toBeVisible();
+  await page.getByRole('button', { name: 'Download No Surprises' }).click();
+  await expect.poll(() => songDownloadPayload).not.toBeNull();
+  expect(songDownloadPayload).toMatchObject({ collectionType: 'song', provider: 'deezer', externalId: 'radiohead-1', sourceApp: 'yimzo' });
   await page.getByRole('group', { name: 'Filter results' }).getByRole('button', { name: 'Albums', exact: true }).click();
   await expect(page.getByText('OK Computer', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Download OK Computer' }).click();
+  await expect.poll(() => albumDownloadPayload).not.toBeNull();
+  expect(albumDownloadPayload).toMatchObject({ collectionType: 'album', provider: 'deezer', externalId: 'ok-computer', sourceApp: 'yimzo' });
   await expect(page.getByText('No Surprises', { exact: true })).not.toBeVisible();
   await page.getByRole('group', { name: 'Filter results' }).getByRole('button', { name: 'Songs', exact: true }).click();
   await expect(page.getByText('No Surprises', { exact: true })).toBeVisible();
