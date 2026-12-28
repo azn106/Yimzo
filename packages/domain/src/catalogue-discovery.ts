@@ -1252,8 +1252,8 @@ export class CatalogueDiscoveryService {
       const shouldFetchVideos = !typeFilter;
       const [songRes, albumRes, artistRes, videoRes, playlistRes] = await Promise.allSettled([
         shouldFetch('song') ? this.youtubeMusic.search(trimmed, { filter: 'songs', limit: 20 }) : Promise.resolve(null),
-        shouldFetch('album') ? this.youtubeMusic.search(trimmed, { filter: 'albums', limit: 12 }) : Promise.resolve(null),
-        shouldFetch('artist') ? this.youtubeMusic.search(trimmed, { filter: 'artists', limit: 12 }) : Promise.resolve(null),
+        shouldFetch('album') ? this.youtubeMusic.search(trimmed, { filter: 'albums', limit: 10 }) : Promise.resolve(null),
+        shouldFetch('artist') ? this.youtubeMusic.search(trimmed, { filter: 'artists', limit: 10 }) : Promise.resolve(null),
         shouldFetchVideos ? this.youtubeMusic.search(trimmed, { filter: 'videos', limit: 20 }) : Promise.resolve(null),
         shouldFetch('playlist')
           ? this.fetchJson(`https://api.deezer.com/search/playlist?q=${encodeURIComponent(trimmed)}&limit=10`)
