@@ -2118,11 +2118,16 @@ export class CatalogueDiscoveryService {
         spotifyUrl: track.spotifyUrl ?? undefined,
         youtubeUrl: track.youtubeUrl ?? undefined,
         provenance: track.provider ?? input.provider,
-        metadata: input.targetPlaylistId
+        metadata: input.targetPlaylistId || input.sourceApp
           ? {
-              targetPlaylistId: input.targetPlaylistId,
-              externalProvider: track.provider ?? input.provider,
-              externalId: track.externalId ?? null,
+              ...(input.sourceApp ? { sourceApp: input.sourceApp } : {}),
+              ...(input.targetPlaylistId
+                ? {
+                    targetPlaylistId: input.targetPlaylistId,
+                    externalProvider: track.provider ?? input.provider,
+                    externalId: track.externalId ?? null,
+                  }
+                : {}),
             }
           : undefined,
       });
