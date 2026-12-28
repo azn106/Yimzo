@@ -212,18 +212,31 @@ export class SearchController {
     }
   }
 
-  @Get('song/url')
-  async resolveSongUrl(@Req() req: Request, @Query('url') rawUrl?: string) {
+  private async resolveUrlDetailsPayload(req: Request, rawUrl?: string): Promise<unknown> {
     this.assertYimzoHost(req);
     await requireUser(this.ctx, req);
     const url = typeof rawUrl === 'string' ? rawUrl.trim() : '';
     if (!url || url.length > 2048) throw new BadRequestException('url is required and must be at most 2048 characters');
-    try { return await this.ctx.discoveryService.resolveFinderUrl(url); }
-    catch (error) {
+    try {
+      return await this.ctx.discoveryService.resolveFinderUrl(url);
+    } catch (error) {
       const message = error instanceof Error ? error.message : 'URL resolution failed';
       if (message === 'Invalid URL') throw new BadRequestException(message);
       throw new ServiceUnavailableException(message);
     }
+  }
+
+  @Get('song/url')
+  async resolveSongUrl(@Req() req: Request, @Query('url') rawUrl?: string) {
+    const details = await this.resolveUrlDetailsPayload(req, rawUrl);
+    // Downtify's legacy endpoint returns the resolved entity's rows directly:
+    // one song object, a track array for collections, or release summaries for artists.
+    if (!details || typeof details !== 'object') return details;
+    const resolved = details as { kind?: string; tracks?: unknown[]; albums?: unknown[] };
+    if (resolved.kind === 'track') return resolved.tracks?.[0] ?? null;
+    if (resolved.kind === 'album' || resolved.kind === 'playlist') return resolved.tracks ?? [];
+    if (resolved.kind === 'artist') return resolved.albums ?? [];
+    return details;
   }
 
   @Get('url')
@@ -233,7 +246,7 @@ export class SearchController {
 
   @Get('url/resolve')
   async resolveUrlDetails(@Req() req: Request, @Query('url') rawUrl?: string) {
-    return this.resolveSongUrl(req, rawUrl);
+    return this.resolveUrlDetailsPayload(req, rawUrl);
   }
 
   @Get('buy')
