@@ -122,6 +122,9 @@ export class YimzoMusicVideoController {
       this.ctx.discoveryService.searchCatalogue(user.sub, query, 'video', { blockedArtists }),
       this.ctx.catalogService.querySongs(SongFilterQuerySchema.parse({ query }), user.sub),
     ]);
+    if (catalogue.providerWarnings.includes('YouTube Music video search unavailable.')) {
+      throw new ServiceUnavailableException('YouTube Music video search unavailable.');
+    }
     const songs = (localPage.items ?? []).map((song) => ({
       id: song.id, title: song.title, artist: song.artist, duration: song.duration,
     }));
