@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Clock3, Disc3, Film, Music2, Play, RefreshCw, Search as SearchIcon, Users, X } from 'lucide-react';
+import { Check, Clock3, Disc3, Download, Film, Loader2, Music2, Play, RefreshCw, Search as SearchIcon, Users, X } from 'lucide-react';
 import {
   CatalogueArtworkCard,
   CatalogueTrackRows,
@@ -87,6 +87,7 @@ export default function SearchPage() {
   const [previewingVideo, setPreviewingVideo] = useState<SearchVideo | null>(null);
   const [videoPreviewStatus, setVideoPreviewStatus] = useState<'idle' | 'loading' | 'ready' | 'failed'>('idle');
   const [savingVideo, setSavingVideo] = useState(false);
+  const [savingVideoId, setSavingVideoId] = useState<string | null>(null);
   const [videoSaveStatus, setVideoSaveStatus] = useState<'idle' | 'queued' | 'saving' | 'saved' | 'failed'>('idle');
   const [retryToken, setRetryToken] = useState(0);
 
@@ -230,6 +231,47 @@ export default function SearchPage() {
       if (timer !== undefined) window.clearTimeout(timer);
     };
   }, [previewingVideo?.id]);
+
+  const saveVideo = useCallback(async (video: SearchVideo) => {
+    if (!video.matchedSong || !results?.canSaveVideo || savingVideo) return;
+    const songId = video.matchedSong.id;
+    setSavingVideo(true);
+    setSavingVideoId(video.id);
+    setVideoSaveStatus('queued');
+    setActionError('');
+    try {
+      await postJson<{ jobId: string }>(
+        '/api/music-video/songs/' + songId + '/save',
+        { videoId: video.id },
+      );
+      for (let attempt = 0; attempt < 150; attempt += 1) {
+        const status = await getJson<{ status: string; error?: string }>(
+          '/api/music-video/songs/' + songId + '/save-status',
+        );
+        if (status.status === 'completed') {
+          setResults((current) => current ? {
+            ...current,
+            catalogueVideos: (current.catalogueVideos ?? []).map((item) =>
+              item.id === video.id ? { ...item, saved: true } : item,
+            ),
+          } : current);
+          setPreviewingVideo((current) => current?.id === video.id ? { ...current, saved: true } : current);
+          setVideoSaveStatus('saved');
+          return;
+        }
+        if (status.status === 'failed') throw new Error(status.error || 'Music video download failed.');
+        setVideoSaveStatus('saving');
+        await new Promise((resolve) => window.setTimeout(resolve, 1200));
+      }
+      throw new Error('Music video is still processing. Check again shortly.');
+    } catch (cause) {
+      setVideoSaveStatus('failed');
+      setActionError(cause instanceof Error ? cause.message : 'Could not save music video.');
+    } finally {
+      setSavingVideo(false);
+      setSavingVideoId(null);
+    }
+  }, [results?.canSaveVideo, savingVideo]);
 
   const openItem = useCallback(
     (item: DiscoveryItemDto) => {
@@ -623,9 +665,29 @@ export default function SearchPage() {
                           {video.duration != null && <span className="absolute bottom-2 right-2 rounded-md bg-black/70 px-1.5 py-0.5 text-[11px] font-semibold text-white">{formatVideoDuration(video.duration)}</span>}
                           <span aria-hidden="true" className="absolute inset-0 flex items-center justify-center bg-black/0 transition-colors group-hover:bg-black/20"><span className="flex size-12 items-center justify-center rounded-full bg-black/60 text-white opacity-90 backdrop-blur"><Play size={20} fill="currentColor" /></span></span>
                         </button>
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-semibold text-[var(--c-text,#ecedef)]">{video.title}</p>
-                          <p className="truncate text-[13px] text-[var(--c-muted,#8b8f98)]">{(video.artists ?? (video.artist ? [video.artist] : [])).join(', ')}</p>
+                        <div className="flex min-w-0 items-start gap-2">
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-sm font-semibold text-[var(--c-text,#ecedef)]">{video.title}</p>
+                            <p className="truncate text-[13px] text-[var(--c-muted,#8b8f98)]">{(video.artists ?? (video.artist ? [video.artist] : [])).join(', ')}</p>
+                            {video.matchedSong && (
+                              <p className={`mt-1 flex items-center gap-1 text-[11px] ${video.saved ? 'text-[var(--yimzo-accent,#F472B6)]' : 'text-[var(--c-faint,#8b8f98)]'}`}>
+                                {video.saved ? <Check size={12} /> : <Disc3 size={12} />}
+                                <span className="truncate">{video.saved ? 'Saved to library song' : `Matched: ${video.matchedSong.title}`}</span>
+                              </p>
+                            )}
+                          </div>
+                          {video.matchedSong && results?.canSaveVideo && (
+                            <button
+                              type="button"
+                              disabled={savingVideo}
+                              onClick={() => { void saveVideo(video); }}
+                              title={video.saved ? 'Replace saved music video' : 'Save video to matched song'}
+                              aria-label={video.saved ? `Replace video for ${video.matchedSong.title}` : `Save video for ${video.matchedSong.title}`}
+                              className="mt-0.5 inline-flex size-9 shrink-0 items-center justify-center rounded-full text-[var(--c-muted,#8b8f98)] transition hover:bg-[var(--c-surface-2,#1a1b1f)] hover:text-[var(--c-text,#ecedef)] disabled:opacity-40"
+                            >
+                              {savingVideoId === video.id ? <Loader2 size={17} className="animate-spin" /> : video.saved ? <Check size={17} /> : <Download size={17} />}
+                            </button>
+                          )}
                         </div>
                       </article>
                     ))}
@@ -681,34 +743,7 @@ export default function SearchPage() {
                 <button
                   type="button"
                   disabled={savingVideo}
-                  onClick={() => {
-                    setSavingVideo(true);
-                    setVideoSaveStatus('queued');
-                    setActionError('');
-                    const songId = previewingVideo.matchedSong!.id;
-                    void postJson<{ jobId: string }>('/api/music-video/songs/' + songId + '/save', { videoId: previewingVideo.id })
-                      .then(async () => {
-                        for (let attempt = 0; attempt < 150; attempt += 1) {
-                          const status = await getJson<{ status: string; error?: string }>(
-                            '/api/music-video/songs/' + songId + '/save-status',
-                          );
-                          if (status.status === 'completed') {
-                            setPreviewingVideo((current) => current?.id === previewingVideo.id ? { ...current, saved: true } : current);
-                            setVideoSaveStatus('saved');
-                            return;
-                          }
-                          if (status.status === 'failed') throw new Error(status.error || 'Music video download failed.');
-                          setVideoSaveStatus('saving');
-                          await new Promise((resolve) => window.setTimeout(resolve, 1200));
-                        }
-                        throw new Error('Music video is still processing. Check again shortly.');
-                      })
-                      .catch((cause) => {
-                        setVideoSaveStatus('failed');
-                        setActionError(cause instanceof Error ? cause.message : 'Could not save music video.');
-                      })
-                      .finally(() => setSavingVideo(false));
-                  }}
+                  onClick={() => { void saveVideo(previewingVideo); }}
                   className="shrink-0 rounded-full bg-[var(--yimzo-accent,#F472B6)] px-4 py-2 text-xs font-semibold text-black disabled:opacity-50"
                 >
                   {savingVideo ? 'Saving…' : videoSaveStatus === 'failed' ? 'Retry save' : previewingVideo.saved || videoSaveStatus === 'saved' ? 'Replace video' : 'Save to song'}
