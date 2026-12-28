@@ -58,8 +58,13 @@ export function CatalogueArtworkCard({
   const isLocal = item.state === 'ready_for_playback' || item.state === 'available_locally';
 
   const badge =
-    rank != null || isBusy || isLocal ? (
+    rank != null || isBusy || isLocal || (type === 'album' && Boolean(item.releaseType)) ? (
       <>
+        {type === 'album' && item.releaseType && (
+          <span className="absolute left-2.5 top-2.5 rounded-full bg-black/55 px-2 py-0.5 text-[11px] font-semibold text-white backdrop-blur">
+            {item.releaseType}
+          </span>
+        )}
         {rank != null && (
           <span className="tabular-nums absolute left-2.5 top-2.5 rounded-full bg-black/65 px-2 py-0.5 text-[11px] font-bold text-white backdrop-blur">
             #{rank}
