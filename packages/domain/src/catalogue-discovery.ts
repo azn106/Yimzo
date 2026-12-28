@@ -1,5 +1,5 @@
 import { YouTubeMusicClient } from './youtube-music-client.js';
-import { parseYouTubeMusicAlbumBrowseResponse, parseYouTubeMusicArtistBrowseResponse, parseYouTubeMusicSearchResponse } from './youtube-music-search-parser.js';
+import { parseYouTubeMusicAlbumBrowseResponse, parseYouTubeMusicArtistAlbumsBrowseResponse, parseYouTubeMusicArtistBrowseResponse, parseYouTubeMusicSearchResponse } from './youtube-music-search-parser.js';
 import type {
   CatalogueItemState,
   DiscoveryEntityType,
@@ -1633,6 +1633,21 @@ export class CatalogueDiscoveryService {
         const browse = await this.youtubeMusic.browse(channelId);
         const parsed = parseYouTubeMusicArtistBrowseResponse(browse);
         if (!parsed) return null;
+        let artistAlbumRows = parsed.albums;
+        let discographyUnavailable = false;
+        if (parsed.albumParams) {
+          try {
+            const albumBrowse = await this.youtubeMusic.browseWithContinuations(channelId, {
+              params: parsed.albumParams,
+              limit: 100,
+            });
+            const completeAlbums = parseYouTubeMusicArtistAlbumsBrowseResponse(albumBrowse, parsed.name);
+            if (completeAlbums.length) artistAlbumRows = completeAlbums;
+            else discographyUnavailable = true;
+          } catch {
+            discographyUnavailable = true;
+          }
+        }
         const artistUrl = `https://music.youtube.com/channel/${parsed.channelId || channelId}`;
         const artistArtwork = sanitizeHttpsArtworkUrl(parsed.thumbnails.at(-1)?.url);
         const entity: DiscoveryItemDto = {
@@ -1655,7 +1670,7 @@ export class CatalogueDiscoveryService {
             ...track,
             artworkUrl: track.artworkUrl ?? artistArtwork,
           }));
-        const albums: DiscoveryItemDto[] = parsed.albums.map((album) => ({
+        const albums: DiscoveryItemDto[] = artistAlbumRows.map((album) => ({
           id: `youtube:album:${album.id}`,
           type: 'album',
           provider: 'youtube',
@@ -1699,7 +1714,7 @@ export class CatalogueDiscoveryService {
           tracks,
           albums,
           relatedArtists,
-          providerWarnings: [],
+          providerWarnings: discographyUnavailable ? ['YouTube Music artist discography could not be loaded.'] : [],
         };
         this.setCached(cacheKey, cached);
         this.setCached(`discovery:artist:youtube:${channelId}`, cached);
