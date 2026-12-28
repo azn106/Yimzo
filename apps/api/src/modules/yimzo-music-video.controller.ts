@@ -102,7 +102,7 @@ export class YimzoMusicVideoController {
     this.assertYimzoHost(req);
     const user = await requireUser(this.ctx, req);
     const query = typeof rawQuery === 'string' ? rawQuery.trim() : '';
-    if (query.length < 2 || query.length > 200) throw new BadRequestException('q must contain between 2 and 200 characters');
+    if (query.length < 1 || query.length > 200) throw new BadRequestException('q must contain between 1 and 200 characters');
     const limit = rawLimit === undefined ? 12 : Number(rawLimit);
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 30) throw new BadRequestException('limit must be between 1 and 30');
 
