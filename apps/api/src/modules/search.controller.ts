@@ -236,6 +236,29 @@ export class SearchController {
     return this.resolveSongUrl(req, rawUrl);
   }
 
+  @Get('buy')
+  async buyLinks(
+    @Query('artist') rawArtist = '',
+    @Query('title') rawTitle = '',
+    @Query('album') rawAlbum = '',
+    @Query('country') rawCountry = 'US',
+  ) {
+    const artist = rawArtist.trim();
+    const title = rawTitle.trim();
+    const album = rawAlbum.trim();
+    if (!artist) throw new BadRequestException('artist is required');
+    if (artist.length > 200 || title.length > 300 || album.length > 300) {
+      throw new BadRequestException('artist, title or album exceeds the maximum length');
+    }
+    try {
+      return await this.ctx.discoveryService.findFinderBuyLinks(artist, title, album, rawCountry);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Buy link lookup failed';
+      if (message === 'artist is required') throw new BadRequestException(message);
+      throw new ServiceUnavailableException(message);
+    }
+  }
+
   @Get('artists/search')
   async searchArtists(@Req() req: Request, @Query('query') rawQuery?: string) {
     this.assertYimzoHost(req);
