@@ -37,6 +37,8 @@ export function CatalogueArtworkCard({
   onPlay,
   playing = false,
   rank,
+  onDownload,
+  downloading = false,
 }: {
   item: DiscoveryItemDto;
   kind?: 'artist' | 'album' | 'playlist';
@@ -44,6 +46,8 @@ export function CatalogueArtworkCard({
   onPlay?: () => void;
   playing?: boolean;
   rank?: number;
+  onDownload?: () => void;
+  downloading?: boolean;
 }) {
   const type = kind ?? (item.type === 'song' ? 'album' : item.type);
   const subtitle = item.subtitle || item.artist || (type === 'artist' ? 'Artist' : '');
@@ -79,19 +83,33 @@ export function CatalogueArtworkCard({
     ) : undefined;
 
   return (
-    <MediaTile
-      onOpen={onOpen}
-      title={item.title}
-      subtitle={subtitle}
-      name={item.title}
-      cover={item.artworkUrl}
-      kind={type}
-      round={type === 'artist'}
-      playing={playing}
-      playable={Boolean(onPlay)}
-      onPlay={onPlay}
-      badge={badge}
-    />
+    <div className="group relative min-w-0">
+      <MediaTile
+        onOpen={onOpen}
+        title={item.title}
+        subtitle={subtitle}
+        name={item.title}
+        cover={item.artworkUrl}
+        kind={type}
+        round={type === 'artist'}
+        playing={playing}
+        playable={Boolean(onPlay)}
+        onPlay={onPlay}
+        badge={badge}
+      />
+      {type === 'album' && onDownload && (
+        <button
+          type="button"
+          disabled={downloading}
+          onClick={(event) => { event.stopPropagation(); onDownload(); }}
+          title={downloading ? 'Queueing album download' : 'Download album'}
+          aria-label={downloading ? `Queueing ${item.title}` : `Download ${item.title}`}
+          className="absolute right-3 bottom-[4.25rem] z-10 inline-flex size-10 items-center justify-center rounded-full bg-[var(--yimzo-accent,#F472B6)] text-[#180d14] shadow-lg transition hover:scale-105 disabled:opacity-60"
+        >
+          {downloading ? <Loader2 size={17} className="animate-spin" /> : <Download size={17} />}
+        </button>
+      )}
+    </div>
   );
 }
 
