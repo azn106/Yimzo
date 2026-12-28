@@ -203,7 +203,8 @@ def create_app():
     try:
         from fastapi import FastAPI, BackgroundTasks, HTTPException, Query
         from fastapi.responses import FileResponse, JSONResponse
-        from stream_service import clean_video_id, get_cached_audio, media_type, resolve_audio\n        from similar_service import similar_tracks
+        from stream_service import clean_video_id, get_cached_audio, media_type, resolve_audio
+        from similar_service import similar_tracks
         from pydantic import BaseModel
 
         app = FastAPI(title="Yimsta Audio Engine", version="1.0.0")
