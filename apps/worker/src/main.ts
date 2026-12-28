@@ -560,8 +560,7 @@ async function bootstrap(): Promise<void> {
         !downloadWorker?.isRunning() ||
         !separationWorker?.isRunning() ||
         !scanWorker?.isRunning() ||
-        !recommendationWorker?.isRunning() ||
-        !musicVideoWorker?.isRunning()
+        !recommendationWorker?.isRunning()
       ) {
         return false;
       }
@@ -898,19 +897,28 @@ async function bootstrap(): Promise<void> {
     const startupJobRecon = await trackProcessor.reconcileInterruptedJobsOnStartup();
     logger.info({ startupJobRecon }, 'Interrupted download/replacement job reconciliation complete');
 
-    musicVideoQueue = new Queue(YIMZO_MUSIC_VIDEO_QUEUE, { connection: redis });
-    musicVideoQueue.on('error', (err) => {
-      logger.warn({ err }, 'Yimzo music video queue error');
-    });
-    musicVideoWorker = createYimzoMusicVideoWorker({
-      connection: redis,
-      ytdlpPath: config.storage.ytdlpBinPath,
-      cookiesFile: process.env.YOUTUBE_COOKIES_FILE ?? '/run/yimzo-secrets/youtube/cookies.txt',
-      cacheDir: config.storage.cacheDir,
-      catalogRepo,
-      logger,
-      concurrency: 1,
-    });
+    // Yimzo music-video processing is an optional capability in the shared worker
+    // service. Its startup failure must not prevent Yimsta downloads or karaoke
+    // processing from becoming healthy.
+    try {
+      musicVideoQueue = new Queue(YIMZO_MUSIC_VIDEO_QUEUE, { connection: redis });
+      musicVideoQueue.on('error', (err) => {
+        logger.warn({ err }, 'Yimzo music video queue error');
+      });
+      musicVideoWorker = createYimzoMusicVideoWorker({
+        connection: redis,
+        ytdlpPath: config.storage.ytdlpBinPath,
+        cookiesFile: process.env.YOUTUBE_COOKIES_FILE ?? '/run/yimzo-secrets/youtube/cookies.txt',
+        cacheDir: config.storage.cacheDir,
+        catalogRepo,
+        logger,
+        concurrency: 1,
+      });
+    } catch (err) {
+      logger.warn({ err }, 'Yimzo music video worker could not start; continuing with core worker services');
+      musicVideoWorker = null;
+      musicVideoQueue = null;
+    }
 
     downloadQueue = new Queue('yimsta-download', { connection: redis });
     downloadQueue.on('error', (err) => {
@@ -920,12 +928,25 @@ async function bootstrap(): Promise<void> {
       (async () => {
         await downloadQueue!.waitUntilReady();
         await downloadQueue!.setGlobalConcurrency(config.downloadWorkerConcurrency);
-        await musicVideoQueue!.waitUntilReady();
-        await musicVideoQueue!.setGlobalConcurrency(1);
       })(),
       redisStartupTimeoutMs,
       'Download queue initialization',
     );
+    if (musicVideoQueue && musicVideoWorker) {
+      try {
+        await runWithTimeout(
+          (async () => {
+            await musicVideoQueue!.waitUntilReady();
+            await musicVideoQueue!.setGlobalConcurrency(1);
+            await musicVideoWorker!.waitUntilReady();
+          })(),
+          redisStartupTimeoutMs,
+          'Yimzo music video worker initialization',
+        );
+      } catch (err) {
+        logger.warn({ err }, 'Yimzo music video worker is unavailable; core worker services will continue');
+      }
+    }
     await syncDownloadQueuePauseState({ pipelineRepo, downloadQueue, logger });
     await reEnqueueQueuedJobs({ pipelineRepo, downloadQueue, logger });
     await reEnqueuePendingSeparations({
@@ -1058,7 +1079,6 @@ async function bootstrap(): Promise<void> {
         separationWorker.waitUntilReady(),
         scanWorker.waitUntilReady(),
         recommendationWorker.waitUntilReady(),
-        musicVideoWorker.waitUntilReady(),
       ]),
       redisStartupTimeoutMs,
       'BullMQ workers initialization',
