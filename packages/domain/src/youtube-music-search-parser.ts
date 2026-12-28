@@ -493,3 +493,37 @@ export function parseYouTubeMusicArtistAlbumsBrowseResponse(
       : null)
     .filter((item: any): item is NonNullable<typeof item> => Boolean(item));
 }
+
+
+export interface YouTubeMusicRadioTrack {
+  song_id: string; name: string; artists: string[]; album_name: string;
+  cover_url: string; duration: number | null; url: string; explicit: boolean;
+  source: 'youtube'; match: number;
+}
+
+/** Convert ytmusicapi get_watch_playlist tracks to Downtify's radio row contract. */
+export function parseYouTubeMusicRadioResponse(response: unknown, seedVideoId: string, limit = 20): YouTubeMusicRadioTrack[] {
+  if (!response || typeof response !== 'object') return [];
+  const rawTracks = Array.isArray((response as JsonObject).tracks) ? (response as JsonObject).tracks : [];
+  const candidates = rawTracks.filter((entry: any) =>
+    typeof entry?.videoId === 'string' && entry.videoId && entry.videoId !== seedVideoId &&
+    typeof entry?.title === 'string' && entry.title.trim() &&
+    Array.isArray(entry?.artists) && entry.artists.some((artist: any) => typeof artist?.name === 'string' && artist.name.trim()),
+  );
+  const total = Math.max(candidates.length, 1);
+  return candidates.slice(0, Math.max(1, Math.min(50, Math.floor(limit)))).map((entry: any, index: number) => {
+    const thumbs = Array.isArray(entry.thumbnail) ? entry.thumbnail : [];
+    const cover = thumbs.length && typeof thumbs[thumbs.length - 1]?.url === 'string'
+      ? String(thumbs[thumbs.length - 1].url).replace(/=w\\d+-h\\d+/, '=w600-h600') : '';
+    const duration = durationSeconds(typeof entry.length === 'string' ? entry.length : '');
+    return {
+      song_id: String(entry.videoId), name: String(entry.title).trim(),
+      artists: entry.artists.map((artist: any) => String(artist.name).trim()).filter(Boolean),
+      album_name: typeof entry.album?.name === 'string' ? entry.album.name : '',
+      cover_url: cover, duration,
+      url: 'https://music.youtube.com/watch?v=' + encodeURIComponent(String(entry.videoId)),
+      explicit: Boolean(entry.isExplicit), source: 'youtube' as const,
+      match: Number(Math.max(0, 1 - index / total).toFixed(4)),
+    };
+  });
+}
