@@ -12,6 +12,7 @@
         .map((artist) => [artist.name, `https://music.youtube.com/channel/${artist.id}`])),
       album: item.album?.name ?? null,
       albumUrl: item.album?.id ? `https://music.youtube.com/browse/${item.album.id}` : null,
+      releaseType: resultType === 'album' ? item.type ?? null : null,
       artworkUrl,
       duration: item.durationSeconds ?? 0,
       releaseYear: parseReleaseYear(item.year),
