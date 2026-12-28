@@ -409,19 +409,31 @@ export default function LinkPage() {
     }
     // Downtify treats YouTube Music channel/handle and album URLs as
     // first-class detail pages, not generic collection/link previews.
-    const ytmAlbum = activeUrl.match(/^https?:\\/\\/music\\.youtube\\.com\\/browse\\/(MPRE[A-Za-z0-9_-]+)/i)
-      ?? activeUrl.match(/^https?:\\/\\/music\\.youtube\\.com\\/playlist\\?list=(OLAK5uy_[A-Za-z0-9_-]+)/i);
-    if (ytmAlbum) {
-      navigate(`/album/youtube/${encodeURIComponent(ytmAlbum[1])}`);
-      setLoading(false);
-      return;
+    let youtubeMusicUrl: URL | null = null;
+    try {
+      youtubeMusicUrl = new URL(activeUrl);
+    } catch {
+      youtubeMusicUrl = null;
     }
-    const ytmArtist = activeUrl.match(/^https?:\\/\\/music\\.youtube\\.com\\/(?:channel\\/([^/?#]+)|(@[^/?#]+))/i);
-    if (ytmArtist) {
-      const artistId = ytmArtist[1] ?? ytmArtist[2];
-      navigate(`/artist/youtube/${encodeURIComponent(artistId)}`);
-      setLoading(false);
-      return;
+    if (youtubeMusicUrl?.hostname.toLowerCase() === 'music.youtube.com') {
+      const browseAlbumId = youtubeMusicUrl.pathname.match(/^\/browse\/(MPRE[A-Za-z0-9_-]+)/i)?.[1];
+      const playlistAlbumId = youtubeMusicUrl.pathname === '/playlist'
+        ? youtubeMusicUrl.searchParams.get('list')?.match(/^(OLAK5uy_[A-Za-z0-9_-]+)/i)?.[1]
+        : undefined;
+      const albumId = browseAlbumId ?? playlistAlbumId;
+      if (albumId) {
+        navigate(\`/album/youtube/\${encodeURIComponent(albumId)}\`);
+        setLoading(false);
+        return;
+      }
+      const channelMatch = youtubeMusicUrl.pathname.match(/^\/channel\/([^/?#]+)/i);
+      const handleMatch = youtubeMusicUrl.pathname.match(/^\/(@[^/?#]+)/i);
+      const artistId = channelMatch?.[1] ?? handleMatch?.[1];
+      if (artistId) {
+        navigate(\`/artist/youtube/\${encodeURIComponent(artistId)}\`);
+        setLoading(false);
+        return;
+      }
     }
     const seq = ++requestSeqRef.current;
     setLoading(true);
