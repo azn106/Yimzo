@@ -148,8 +148,9 @@ export default function SearchPage() {
     setLoading(true);
     setError('');
     const timer = window.setTimeout(() => {
+      // Match Downtify: fetch the complete category payload once, then switch
+      // categories locally. Changing a filter must never trigger another search.
       const params = new URLSearchParams({ q: value });
-      if (filter !== 'all' && filter !== 'video') params.set('type', filter);
       void getJson<SearchPayload>('/api/discovery/search?' + params.toString(), controller.signal)
         .then((data) => setResults(data))
         .catch((cause) => {
@@ -163,7 +164,7 @@ export default function SearchPage() {
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [query, filter, retryToken]);
+  }, [query, retryToken]);
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
