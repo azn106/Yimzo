@@ -24,13 +24,14 @@ type MusicVideoJobData =
 export interface YimzoMusicVideoWorkerOptions {
   connection: Redis;
   ytdlpPath: string;
+  cookiesFile?: string;
   cacheDir: string;
   catalogRepo: CatalogRepositoryPort;
   logger: { warn: (obj: unknown, msg: string) => void; info?: (obj: unknown, msg: string) => void };
   concurrency?: number;
 }
 
-function validVideoId(value: unknown): value is string {
+export function validYimzoMusicVideoId(value: unknown): value is string {
   return typeof value === 'string' && VIDEO_ID_RE.test(value);
 }
 
@@ -100,7 +101,7 @@ function normalized(value: unknown): string {
     .toLocaleLowerCase('en').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/\s+/g, ' ');
 }
 
-function chooseOfficialVideo(
+export function chooseOfficialVideo(
   candidates: ReturnType<typeof parseYouTubeMusicSearchResponse>,
   title: string,
   artist: string,
@@ -110,7 +111,7 @@ function chooseOfficialVideo(
   const wantedArtist = normalized(artist);
   const excluded = /\b(live|lyrics?|letra|cover|karaoke|reaction|remix|instrumental|slowed|sped[ -]?up|nightcore|audio|visuali[sz]er|tutorial|teaser|trailer|shorts?|acoustic|performance|session)\b/i;
   const ranked = candidates.flatMap((candidate) => {
-    if (!validVideoId(candidate.videoId)) return [];
+    if (!validYimzoMusicVideoId(candidate.videoId)) return [];
     const candidateTitle = normalized(candidate.title);
     const candidateArtists = (candidate.artists ?? []).map((item) => normalized(item.name));
     if (!candidateTitle || !candidateArtists.some((name) => name === wantedArtist || name.includes(wantedArtist) || wantedArtist.includes(name))) return [];
@@ -142,7 +143,11 @@ export function createYimzoMusicVideoWorker(options: YimzoMusicVideoWorkerOption
     const stem = path.basename(audio, path.extname(audio));
     const target = path.join(directory, stem + '-video.mp4');
     const temporaryBase = path.join(directory, `.yimzo-video-${randomUUID()}.%(ext)s`);
+    const cookieArgs = options.cookiesFile && await fs.access(options.cookiesFile).then(() => true).catch(() => false)
+      ? ['--cookies', options.cookiesFile]
+      : [];
     await runYtDlp(options.ytdlpPath, [
+      ...cookieArgs,
       '--no-warnings', '--no-playlist', '--no-progress',
       '--format', SAVED_FORMAT, '--merge-output-format', 'mp4',
       '--output', temporaryBase,
@@ -171,8 +176,12 @@ export function createYimzoMusicVideoWorker(options: YimzoMusicVideoWorkerOption
       const target = path.join(previewDirectory, data.videoId + '.mp4');
       if ((await fs.stat(target).catch(() => null))?.size) return { file: target, cached: true };
       const temporaryBase = path.join(previewDirectory, `.preview-${data.videoId}-${randomUUID()}.%(ext)s`);
+      const cookieArgs = options.cookiesFile && await fs.access(options.cookiesFile).then(() => true).catch(() => false)
+        ? ['--cookies', options.cookiesFile]
+        : [];
       await runYtDlp(options.ytdlpPath, [
-        '--no-warnings', '--no-playlist', '--no-progress',
+        ...cookieArgs,
+        '--no-warnings', '--no-playlist', '--no-progress,
         '--download-sections', '*0-30', '--force-keyframes-at-cuts',
         '--format', PREVIEW_FORMAT, '--merge-output-format', 'mp4',
         '--output', temporaryBase,
