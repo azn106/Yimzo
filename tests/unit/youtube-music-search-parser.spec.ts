@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseYouTubeMusicSearchResponse } from '../../packages/domain/src/youtube-music-search-parser';
+import { parseYouTubeMusicRadioResponse, parseYouTubeMusicSearchResponse } from '../../packages/domain/src/youtube-music-search-parser';
 
 function responseForRow(row: Record<string, unknown>) {
   return {
@@ -99,4 +99,20 @@ describe('parseYouTubeMusicSearchResponse', () => {
       videoType: 'MUSIC_VIDEO_TYPE_OMV',
     }]);
   });
+
+
+  it('maps radio queue entries to Downtify rows, excludes the seed, and assigns ranked match values', () => {
+    const response = {
+      tracks: [
+        { videoId: 'seed', title: 'Seed', artists: [{ name: 'Artist' }] },
+        { videoId: 'next-1', title: 'Related One', artists: [{ name: 'Artist Two' }], album: { name: 'Album' }, length: '3:30', thumbnail: [{ url: 'https://img.example/cover=w120-h120' }] },
+        { videoId: 'next-2', title: 'Related Two', artists: [{ name: 'Artist Three' }], length: '4:05', thumbnail: [] },
+      ],
+    };
+    expect(parseYouTubeMusicRadioResponse(response, 'seed', 20)).toMatchObject([
+      { song_id: 'next-1', name: 'Related One', artists: ['Artist Two'], album_name: 'Album', duration: 210, source: 'youtube', match: 1 },
+      { song_id: 'next-2', name: 'Related Two', duration: 245, source: 'youtube', match: 0.5 },
+    ]);
+  });
+
 });
