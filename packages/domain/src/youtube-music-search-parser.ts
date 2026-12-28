@@ -384,6 +384,7 @@ export function parseYouTubeMusicArtistBrowseResponse(response: unknown): {
   thumbnails: Array<{ url: string; width?: number; height?: number }>;
   description: string | null;
   subscribers: string | null;
+  albumParams: string | null;
   tracks: YouTubeMusicSearchResult[];
   albums: Array<{
     id: string; title: string; artist: string; artists: string[];
@@ -417,10 +418,17 @@ export function parseYouTubeMusicArtistBrowseResponse(response: unknown): {
     isExplicit: boolean;
   }> = [];
   const relatedArtists: Array<{ id: string; title: string; thumbnails: Array<{ url: string; width?: number; height?: number }> }> = [];
+  let albumParams: string | null = null;
   for (const carousel of findAllByKey(sections, 'musicCarouselShelfRenderer')) {
     const label = (firstText(at(carousel, ['header', 'musicCarouselShelfBasicHeaderRenderer', 'title'])) ?? '').toLowerCase();
     const items = Array.isArray(carousel.contents) ? carousel.contents : [];
     if (label.includes('album') || label.includes('single') || label.includes('ep')) {
+      if (label.includes('album')) {
+        albumParams = textAt(carousel, [
+          'header', 'musicCarouselShelfBasicHeaderRenderer', 'title', 'runs', 0,
+          'navigationEndpoint', 'browseEndpoint', 'params',
+        ]) ?? null;
+      }
       const releaseType = label.includes('single') || label.includes('ep') ? 'Single' : 'Album';
       for (const entry of items) {
         const item = entry?.musicTwoRowItemRenderer;
@@ -449,6 +457,7 @@ export function parseYouTubeMusicArtistBrowseResponse(response: unknown): {
     thumbnails: browseThumbnails(header),
     description,
     subscribers: subscriberText,
+    albumParams,
     tracks,
     albums: [...new Map(albums.map((album) => [album.id, album])).values()],
     relatedArtists: [...new Map(relatedArtists.map((artist) => [artist.id, artist])).values()],
@@ -462,4 +471,25 @@ export function parseYouTubeMusicTrackRow(value: unknown): YouTubeMusicSearchRes
   const row = wrapper.musicResponsiveListItemRenderer ?? wrapper;
   if (!row || typeof row !== 'object') return null;
   return parseRow(row, 'song');
+}
+
+
+/** Parse the paged grid returned by browse(channelId, { params: artistAlbumsParams }). */
+export function parseYouTubeMusicArtistAlbumsBrowseResponse(
+  response: unknown,
+  artistName: string,
+): Array<{
+  id: string; title: string; artist: string; artists: string[];
+  year: string | null; releaseType: string | null;
+  thumbnails: Array<{ url: string; width?: number; height?: number }>;
+  isExplicit: boolean;
+}> {
+  if (!response || typeof response !== 'object') return [];
+  const grid = findAllByKey(response, 'gridRenderer')[0];
+  const items = Array.isArray(grid?.items) ? grid.items : [];
+  return items
+    .map((entry: any) => entry?.musicTwoRowItemRenderer
+      ? parseBrowseEntity(entry.musicTwoRowItemRenderer, 'album', artistName)
+      : null)
+    .filter((item: any): item is NonNullable<typeof item> => Boolean(item));
 }
