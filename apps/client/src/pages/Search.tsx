@@ -681,11 +681,7 @@ export default function SearchPage() {
                       />
                     ))}
                   </div>
-                  {filter === 'all' && albums.length > visibleAlbums.length && (
-                    <button type="button" onClick={() => setFilter('album')} className="self-start text-[13px] font-semibold text-[var(--c-muted,#8b8f98)] hover:text-[var(--c-text,#ecedef)]">
-                      Show all {albums.length} albums
-                    </button>
-                  )}
+
                 </section>
               )}
 
@@ -701,11 +697,7 @@ export default function SearchPage() {
                       <CatalogueArtworkCard key={item.id} item={item} kind="artist" onOpen={() => openItem(item)} />
                     ))}
                   </div>
-                  {filter === 'all' && artists.length > visibleArtists.length && (
-                    <button type="button" onClick={() => setFilter('artist')} className="self-start text-[13px] font-semibold text-[var(--c-muted,#8b8f98)] hover:text-[var(--c-text,#ecedef)]">
-                      Show all {artists.length} artists
-                    </button>
-                  )}
+
                 </section>
               )}
 
@@ -750,7 +742,7 @@ export default function SearchPage() {
                   </div>
                   {filter === 'all' && videos.length > visibleVideos.length && (
                     <button type="button" onClick={() => setFilter('video')} className="self-start text-[13px] font-semibold text-[var(--c-muted,#8b8f98)] hover:text-[var(--c-text,#ecedef)]">
-                      Show all {videos.length} music videos
+                      Show all {videos.length} videos
                     </button>
                   )}
                 </section>
