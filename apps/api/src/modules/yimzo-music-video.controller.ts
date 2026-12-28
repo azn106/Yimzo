@@ -98,11 +98,12 @@ export class YimzoMusicVideoController {
   }
 
   @Get('search')
-  async search(@Req() req: Request, @Query('q') rawQuery?: string, @Query('limit') rawLimit?: string) {
+  async search(@Req() req: Request, @Query('q') rawQuery?: string, @Query('query') downtifyQuery?: string, @Query('limit') rawLimit?: string) {
     this.assertYimzoHost(req);
     const user = await requireUser(this.ctx, req);
-    const query = typeof rawQuery === 'string' ? rawQuery.trim() : '';
-    if (query.length < 1 || query.length > 200) throw new BadRequestException('q must contain between 1 and 200 characters');
+    const rawSearch = rawQuery ?? downtifyQuery;
+    const query = typeof rawSearch === 'string' ? rawSearch.trim() : '';
+    if (query.length < 1 || query.length > 200) throw new BadRequestException('query must contain between 1 and 200 characters');
     const limit = rawLimit === undefined ? 12 : Number(rawLimit);
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 30) throw new BadRequestException('limit must be between 1 and 30');
 
@@ -137,12 +138,16 @@ export class YimzoMusicVideoController {
         saved: matchedSong ? await this.isVideoSaved(matchedSong.id) : false,
       };
     }));
+    const videoResults = videos.filter((video): video is NonNullable<typeof video> => Boolean(video));
+    // Downtify expects the response body itself to be the video array.
+    // Preserve the existing q-based Yimzo response for current clients.
+    if (downtifyQuery !== undefined) return videoResults;
     return {
       ...catalogue,
       query,
       provider: 'youtube_music',
       canSave: user.role === 'admin',
-      videos: videos.filter((video): video is NonNullable<typeof video> => Boolean(video)),
+      videos: videoResults,
     };
   }
 
