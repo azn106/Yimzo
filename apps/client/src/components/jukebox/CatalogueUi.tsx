@@ -1,4 +1,4 @@
-import { ArrowUpRight, CheckCircle2, Disc3, Download, Heart, Loader2, MoreHorizontal, Music2, Play, Trash2 } from 'lucide-react';
+import { ArrowUpRight, CheckCircle2, Disc3, Download, Heart, Loader2, MoreHorizontal, Music2, Play, Sparkles, Trash2 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { DiscoveryItemDto } from '../../types/catalogue';
 import { MediaTile, TrackRow, UiEmpty } from '../downtify';
@@ -165,7 +165,9 @@ export function CatalogueTrackRows({
   showCover = true,
   showAlbum = true,
   currentSongId,
+  currentExternalVideoId,
   isPlaying = false,
+  searchParity = false,
 }: {
   tracks: CatalogueTrack[];
   onOpen?: (track: CatalogueTrack) => void;
@@ -179,7 +181,10 @@ export function CatalogueTrackRows({
   showCover?: boolean;
   showAlbum?: boolean;
   currentSongId?: number | null;
+  currentExternalVideoId?: string;
   isPlaying?: boolean;
+  searchParity?: boolean;
+  onSimilar?: (track: CatalogueTrack) => void;
 }) {
   if (!tracks.length) {
     return <p className="py-6 text-sm text-[var(--c-muted,#8b8f98)]">No tracks found.</p>;
@@ -277,7 +282,41 @@ export function CatalogueTrackRows({
             onPlay={isPlayableLocal ? () => onPlay?.(track) : undefined}
             onOpenDetail={onOpen ? () => onOpen(track) : undefined}
             actionsWidthClass="w-auto"
-            actions={
+            actions={searchParity ? (
+              <div className="flex items-center gap-1.5">
+                {onSimilar && (
+                  <button
+                    type="button"
+                    onClick={() => onSimilar(track)}
+                    title={`Find tracks similar to ${track.title}`}
+                    aria-label={`Find tracks similar to ${track.title}`}
+                    className="grid size-8 shrink-0 place-items-center rounded-full text-[var(--c-faint,#8b8f98)] transition hover:bg-white/[0.07] hover:text-[var(--c-text,#ecedef)]"
+                  >
+                    <Sparkles size={16} />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={!onDownload || isQueuedOrBusy}
+                  onClick={() => onDownload?.(track)}
+                  title={downloadingTrackId === track.id ? 'Adding to download queue' : 'Download to your server'}
+                  aria-label={`Download ${track.title}`}
+                  className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-solid border-[var(--yimzo-accent-border)] px-3 text-xs font-semibold text-[var(--yimzo-accent,#F472B6)] transition hover:bg-[var(--yimzo-accent,#F472B6)]/10 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  {downloadingTrackId === track.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> :
+                    track.localSongId || track.state === 'available_locally' || track.state === 'ready_for_playback' ? <CheckCircle2 size={14} /> :
+                    track.state === 'downloading' || track.state === 'processing' || track.state === 'download_queued' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> :
+                    <Download size={14} />}
+                  <span className="max-sm:hidden">
+                    {downloadingTrackId === track.id ? 'Queueing' :
+                      track.localSongId || track.state === 'available_locally' || track.state === 'ready_for_playback' ? 'In library' :
+                      track.state === 'downloading' ? 'Downloading' :
+                      track.state === 'processing' ? 'Processing' :
+                      track.state === 'download_queued' ? 'Queued' : 'Download'}
+                  </span>
+                </button>
+              </div>
+            ) : (
               <div className="flex items-center gap-1.5">
                 {track.localSongId ? (
                   <button
@@ -397,6 +436,7 @@ export function CatalogueTrackRows({
                 </details>
               </div>
             }
+            )}
           />
         );
       })}
