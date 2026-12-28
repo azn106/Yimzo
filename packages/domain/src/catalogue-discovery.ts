@@ -1,3 +1,5 @@
+import { YouTubeMusicClient } from './youtube-music-client.js';
+import { parseYouTubeMusicSearchResponse } from './youtube-music-search-parser.js';
 import type {
   CatalogueItemState,
   DiscoveryEntityType,
@@ -137,6 +139,7 @@ export interface CatalogueDiscoveryOptions {
   providerResponseStaleTtlMs?: number;
   providerCache?: ProviderResponseCachePort;
   fetcher?: (url: string) => Promise<any>;
+  youtubeMusicFetcher?: typeof fetch;
 }
 
 type ProviderResponseCacheEntry = {
@@ -159,6 +162,7 @@ export class CatalogueDiscoveryService {
   private readonly providerResponseStaleTtlMs: number;
   private readonly providerCache?: ProviderResponseCachePort;
   private readonly fetchJson: (url: string) => Promise<any>;
+  private readonly youtubeMusic: YouTubeMusicClient;
 
   constructor(
     private readonly catalogRepo: CatalogRepositoryPort,
@@ -171,6 +175,7 @@ export class CatalogueDiscoveryService {
     this.providerResponseCacheTtlMs = options.providerResponseCacheTtlMs ?? PROVIDER_RESPONSE_CACHE_TTL_MS;
     this.providerResponseStaleTtlMs = options.providerResponseStaleTtlMs ?? PROVIDER_RESPONSE_STALE_TTL_MS;
     this.providerCache = options.providerCache;
+    this.youtubeMusic = new YouTubeMusicClient({ fetcher: options.youtubeMusicFetcher });
     const fetcher = options.fetcher ?? ((url: string) => fetchProviderJson(url));
     this.fetchJson = (url: string) => this.fetchProviderJsonCached(url, fetcher);
   }
@@ -1117,6 +1122,80 @@ export class CatalogueDiscoveryService {
     };
   }
 
+  private mapYouTubeMusicItem(item: ReturnType<typeof parseYouTubeMusicSearchResponse>[number]): DiscoveryItemDto | null {
+    const resultType = item.resultType;
+    const externalId = resultType === 'song' || resultType === 'video'
+      ? item.videoId
+      : item.browseId;
+    if (!externalId || !item.title) return null;
+
+    const artistNames = (item.artists ?? []).map((artist) => artist.name).filter(Boolean);
+    const artist = artistNames.join(', ');
+    const artworkUrl = sanitizeHttpsArtworkUrl(item.thumbnails.at(-1)?.url);
+    const type: DiscoveryEntityType = resultType === 'artist'
+      ? 'artist'
+      : resultType === 'album'
+        ? 'album'
+        : resultType === 'playlist'
+          ? 'playlist'
+          : 'song';
+    const externalUrl = resultType === 'artist'
+      ? `https://music.youtube.com/channel/${externalId}`
+      : resultType === 'album'
+        ? `https://music.youtube.com/browse/${externalId}`
+        : resultType === 'playlist'
+          ? `https://music.youtube.com/browse/${externalId}`
+          : `https://music.youtube.com/watch?v=${externalId}`;
+
+    return {
+      id: `youtube:${type}:${externalId}`,
+      type,
+      provider: 'youtube',
+      externalId,
+      title: item.title,
+      subtitle: artist || item.author || item.type || '',
+      artist: artist || undefined,
+      artists: artistNames.length ? artistNames : undefined,
+      album: item.album?.name ?? null,
+      artworkUrl,
+      duration: item.durationSeconds ?? 0,
+      releaseYear: parseReleaseYear(item.year),
+      isrc: null,
+      versionTag: null,
+      externalUrl,
+      previewUrl: null,
+      trackCount: item.itemCount ?? undefined,
+      state: 'catalogue_only',
+      inLibrary: false,
+    };
+  }
+
+  private mapYouTubeMusicVideo(item: ReturnType<typeof parseYouTubeMusicSearchResponse>[number]): {
+    id: string;
+    title: string;
+    artist: string | null;
+    artists: string[];
+    artworkUrl: string | null;
+    previewUrl: null;
+    externalUrl: string;
+    duration: number | null;
+    official: boolean;
+  } | null {
+    if (!item.videoId || !item.title) return null;
+    const artists = (item.artists ?? []).map((artist) => artist.name).filter(Boolean);
+    return {
+      id: `youtube:video:${item.videoId}`,
+      title: item.title,
+      artist: artists.join(', ') || null,
+      artists,
+      artworkUrl: sanitizeHttpsArtworkUrl(item.thumbnails.at(-1)?.url),
+      previewUrl: null,
+      externalUrl: `https://music.youtube.com/watch?v=${item.videoId}`,
+      duration: item.durationSeconds ?? null,
+      official: false,
+    };
+  }
+
   async searchCatalogue(
     userId: number,
     query: string,
@@ -1130,6 +1209,11 @@ export class CatalogueDiscoveryService {
     catalogueAlbums: DiscoveryItemDto[];
     catalogueArtists: DiscoveryItemDto[];
     cataloguePlaylists: DiscoveryItemDto[];
+    catalogueVideos: Array<{
+      id: string; title: string; artist: string | null; artists: string[];
+      artworkUrl: string | null; previewUrl: null; externalUrl: string;
+      duration: number | null; official: boolean;
+    }>;
     providerWarnings: string[];
   }> {
     const trimmed = query.trim();
@@ -1142,94 +1226,81 @@ export class CatalogueDiscoveryService {
         catalogueAlbums: [],
         catalogueArtists: [],
         cataloguePlaylists: [],
+        catalogueVideos: [],
         providerWarnings: [],
       };
     }
 
     const overlayPromise = this.getUserOverlayData(userId);
-    const cacheKey = `discovery:search:${typeFilter ?? 'all'}:${trimmed.toLowerCase()}`;
+    const cacheKey = `discovery:search:v2:${typeFilter ?? 'all'}:${trimmed.toLowerCase()}`;
     let cachedExt = this.getCached<{
       songs: DiscoveryTrackRow[];
       albums: DiscoveryItemDto[];
       artists: DiscoveryItemDto[];
       playlists: DiscoveryItemDto[];
+      videos: Array<{
+        id: string; title: string; artist: string | null; artists: string[];
+        artworkUrl: string | null; previewUrl: null; externalUrl: string;
+        duration: number | null; official: boolean;
+      }>;
       providerWarnings: string[];
     }>(cacheKey);
 
     if (!cachedExt) {
-      const enc = encodeURIComponent(trimmed);
       const providerWarnings: string[] = [];
-      let songs: DiscoveryTrackRow[] = [];
-      let albums: DiscoveryItemDto[] = [];
-      let artists: DiscoveryItemDto[] = [];
-      let playlists: DiscoveryItemDto[] = [];
-
       const shouldFetch = (kind: DiscoveryEntityType) => !typeFilter || typeFilter === kind;
-      const [trackRes, albumRes, artistRes, playlistRes] = await Promise.allSettled([
-        shouldFetch('song') ? this.fetchJson(`https://api.deezer.com/search/track?q=${enc}&limit=20`) : Promise.resolve(null),
-        shouldFetch('album') ? this.fetchJson(`https://api.deezer.com/search/album?q=${enc}&limit=12`) : Promise.resolve(null),
-        shouldFetch('artist') ? this.fetchJson(`https://api.deezer.com/search/artist?q=${enc}&limit=12`) : Promise.resolve(null),
-        shouldFetch('playlist') ? this.fetchJson(`https://api.deezer.com/search/playlist?q=${enc}&limit=10`) : Promise.resolve(null),
+      const shouldFetchVideos = !typeFilter;
+      const [songRes, albumRes, artistRes, videoRes, playlistRes] = await Promise.allSettled([
+        shouldFetch('song') ? this.youtubeMusic.search(trimmed, { filter: 'songs', limit: 20 }) : Promise.resolve(null),
+        shouldFetch('album') ? this.youtubeMusic.search(trimmed, { filter: 'albums', limit: 12 }) : Promise.resolve(null),
+        shouldFetch('artist') ? this.youtubeMusic.search(trimmed, { filter: 'artists', limit: 12 }) : Promise.resolve(null),
+        shouldFetchVideos ? this.youtubeMusic.search(trimmed, { filter: 'videos', limit: 20 }) : Promise.resolve(null),
+        shouldFetch('playlist')
+          ? this.fetchJson(`https://api.deezer.com/search/playlist?q=${encodeURIComponent(trimmed)}&limit=10`)
+          : Promise.resolve(null),
       ]);
 
-      if (trackRes.status === 'fulfilled' && Array.isArray(trackRes.value?.data)) {
-        songs = trackRes.value.data
-          .map((item: any) => this.mapDeezerTrack(item))
-          .filter((item: DiscoveryTrackRow | null): item is DiscoveryTrackRow => Boolean(item));
-      } else if (shouldFetch('song')) {
-        providerWarnings.push('Deezer track search unavailable; falling back to Apple/iTunes & YouTube.');
-        try {
-          const itunes = await this.fetchJson(`https://itunes.apple.com/search?term=${enc}&entity=song&limit=15`);
-          if (Array.isArray(itunes?.results)) {
-            songs = itunes.results
-              .filter((r: any) => r?.trackId && r?.trackName && r?.artistName)
-              .map((r: any): DiscoveryTrackRow => ({
-                id: `itunes:song:${r.trackId}`,
-                type: 'song',
-                provider: 'itunes',
-                externalId: String(r.trackId),
-                title: String(r.trackName),
-                subtitle: String(r.artistName),
-                artist: String(r.artistName),
-                album: r.collectionName ? String(r.collectionName) : null,
-                artworkUrl: upgradeItunesArtwork(r.artworkUrl100),
-                duration: typeof r.trackTimeMillis === 'number' ? Math.round(r.trackTimeMillis / 1000) : 0,
-                releaseYear: parseReleaseYear(r.releaseDate),
-                versionTag: extractVersionSignature(String(r.trackName)).tag,
-                externalUrl: typeof r.trackViewUrl === 'string' ? r.trackViewUrl : null,
-                previewUrl: typeof r.previewUrl === 'string' && r.previewUrl.startsWith('https://') ? r.previewUrl : null,
-                state: 'catalogue_only',
-                inLibrary: false,
-              }));
-          }
-        } catch {
-          // Fall through gracefully
+      const mapYtm = (
+        response: PromiseSettledResult<any>,
+        filter: 'songs' | 'albums' | 'artists',
+        label: string,
+      ): DiscoveryItemDto[] => {
+        if (response.status !== 'fulfilled' || !response.value) {
+          if (response.status === 'rejected') providerWarnings.push(`YouTube Music ${label} search unavailable.`);
+          return [];
         }
-      }
+        return parseYouTubeMusicSearchResponse(response.value, filter)
+          .map((item) => this.mapYouTubeMusicItem(item))
+          .filter((item): item is DiscoveryItemDto => Boolean(item));
+      };
 
-      if (albumRes.status === 'fulfilled' && Array.isArray(albumRes.value?.data)) {
-        albums = albumRes.value.data
-          .map((item: any) => this.mapDeezerAlbum(item))
-          .filter((item: DiscoveryItemDto | null): item is DiscoveryItemDto => Boolean(item));
-      }
-      if (artistRes.status === 'fulfilled' && Array.isArray(artistRes.value?.data)) {
-        artists = artistRes.value.data
-          .map((item: any) => this.mapDeezerArtist(item))
-          .filter((item: DiscoveryItemDto | null): item is DiscoveryItemDto => Boolean(item));
-      }
+      const songs = mapYtm(songRes, 'songs', 'song');
+      const albums = mapYtm(albumRes, 'albums', 'album');
+      const artists = mapYtm(artistRes, 'artists', 'artist');
+      const videos = videoRes.status === 'fulfilled' && videoRes.value
+        ? parseYouTubeMusicSearchResponse(videoRes.value, 'videos')
+            .map((item) => this.mapYouTubeMusicVideo(item))
+            .filter((item): item is NonNullable<ReturnType<CatalogueDiscoveryService['mapYouTubeMusicVideo']>> => Boolean(item))
+        : [];
+      if (videoRes.status === 'rejected') providerWarnings.push('YouTube Music video search unavailable.');
+
+      let playlists: DiscoveryItemDto[] = [];
       if (playlistRes.status === 'fulfilled' && Array.isArray(playlistRes.value?.data)) {
         playlists = playlistRes.value.data
           .map((item: any) => this.mapDeezerPlaylist(item))
           .filter((item: DiscoveryItemDto | null): item is DiscoveryItemDto => Boolean(item));
+      } else if (playlistRes.status === 'rejected') {
+        providerWarnings.push('Playlist search unavailable.');
       }
 
-      cachedExt = { songs, albums, artists, playlists, providerWarnings };
+      cachedExt = { songs: songs as DiscoveryTrackRow[], albums, artists, playlists, videos, providerWarnings };
       this.setCached(cacheKey, cachedExt, SEARCH_CACHE_TTL_MS);
     }
 
     const overlay = await overlayPromise;
+    const videos = cachedExt.videos ?? [];
     return {
-      // Search is an external catalogue experience; local media is managed separately.
+      // Search remains an external catalogue experience; the local library is managed separately.
       localSongs: [],
       localArtists: [],
       localAlbums: [],
@@ -1244,6 +1315,9 @@ export class CatalogueDiscoveryService {
       ),
       cataloguePlaylists: this.filterBlockedEntities(cachedExt.playlists, options?.blockedArtists).map((item) =>
         this.annotateEntityItem(item, overlay),
+      ),
+      catalogueVideos: videos.filter((video) =>
+        !(options?.blockedArtists?.has(normalizeSearchText(video.artist ?? '')) ?? false),
       ),
       providerWarnings: cachedExt.providerWarnings,
     };
