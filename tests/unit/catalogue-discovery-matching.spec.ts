@@ -313,6 +313,14 @@ describe('CatalogueDiscoveryService provider integration, caching, match overrid
             thumbnailRenderer: { musicThumbnailRenderer: { thumbnail: { thumbnails: [{ url: 'https://img.example/ok-computer.jpg' }] } } },
           } }],
         } },
+        { musicCarouselShelfRenderer: {
+          header: { musicCarouselShelfBasicHeaderRenderer: { title: { runs: [{ text: 'Singles & EPs' }] } } },
+          contents: [{ musicTwoRowItemRenderer: {
+            title: { runs: [{ text: 'My Iron Lung', navigationEndpoint: { browseEndpoint: { browseId: 'MPREb_my_iron_lung' } } }] },
+            subtitle: { runs: [{ text: 'Single' }, { text: ' • ' }, { text: '1995' }] },
+            thumbnailRenderer: { musicThumbnailRenderer: { thumbnail: { thumbnails: [{ url: 'https://img.example/my-iron-lung.jpg' }] } } },
+          } }],
+        } },
         { musicDescriptionShelfRenderer: { description: { runs: [{ text: 'An English rock band.' }] } } },
       ] } } } }] } },
     };
@@ -378,6 +386,7 @@ describe('CatalogueDiscoveryService provider integration, caching, match overrid
     expect(artist?.albums).toMatchObject([
       { title: 'OK Computer', externalId: albumId },
       { title: 'Kid A', externalId: 'MPREb_kid_a' },
+      { title: 'My Iron Lung', externalId: 'MPREb_my_iron_lung', releaseType: 'Single' },
     ]);
     expect(youtubeMusicFetcher).toHaveBeenCalled();
     expect(providerFetcher).not.toHaveBeenCalled();
