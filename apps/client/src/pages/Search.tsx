@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Clock3, Disc3, Film, Music2, Play, RefreshCw, Search as SearchIcon, Users } from 'lucide-react';
+import { Clock3, Disc3, Film, Music2, Play, RefreshCw, Search as SearchIcon, Users, X } from 'lucide-react';
 import {
   CatalogueArtworkCard,
   CatalogueTrackRows,
