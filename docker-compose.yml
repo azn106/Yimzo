@@ -49,6 +49,9 @@ services:
       context: .
       dockerfile: infrastructure/docker/audio-engine.Dockerfile
     restart: unless-stopped
+    depends_on:
+      bgutil-pot-provider:
+        condition: service_healthy
     environment:
       AUDIO_ENGINE_PORT: "8000"
       REQUIRE_CUDA: ${REQUIRE_CUDA:-true}
