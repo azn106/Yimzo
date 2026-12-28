@@ -183,6 +183,15 @@ function parseRow(
       ...(flexColumn(item, 2)?.text?.runs ? [{ text: '' }, ...flexColumn(item, 2)!.text.runs] : []),
     ];
     Object.assign(result, parseSongRuns(runs, true));
+    const fixedDuration = textAt(item, [
+      'fixedColumns', 0, 'musicResponsiveListItemFixedColumnRenderer', 'text', 'simpleText',
+    ]) ?? textAt(item, [
+      'fixedColumns', 0, 'musicResponsiveListItemFixedColumnRenderer', 'text', 'runs', 0, 'text',
+    ]);
+    if (!result.duration && fixedDuration) {
+      result.duration = fixedDuration;
+      result.durationSeconds = durationSeconds(fixedDuration);
+    }
     result.videoType = resultVideoType(item);
     const explicitLabel = textAt(item, [
       'badges', 0, 'musicInlineBadgeRenderer', 'accessibilityData', 'accessibilityData', 'label',
