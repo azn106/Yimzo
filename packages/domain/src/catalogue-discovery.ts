@@ -1682,8 +1682,12 @@ export class CatalogueDiscoveryService {
           inLibrary: false,
         }));
         const subscriberMatch = parsed.subscribers?.replace(/,/g, '').match(/([\\d.]+)\\s*([KMB])?/i);
+        const subscriberSuffix = String(subscriberMatch?.[2] ?? '').toUpperCase();
+        const subscriberMultiplier = subscriberSuffix === 'K' ? 1_000
+          : subscriberSuffix === 'M' ? 1_000_000
+            : subscriberSuffix === 'B' ? 1_000_000_000 : 1;
         const fans = subscriberMatch
-          ? Math.round(Number(subscriberMatch[1]) * ({ K: 1_000, M: 1_000_000, B: 1_000_000_000 }[String(subscriberMatch[2] ?? '').toUpperCase()] ?? 1))
+          ? Math.round(Number(subscriberMatch[1]) * subscriberMultiplier)
           : null;
         cached = {
           entity,
@@ -1694,6 +1698,7 @@ export class CatalogueDiscoveryService {
           relatedArtists,
           providerWarnings: [],
         };
+        this.setCached(cacheKey, cached);
         this.setCached(`discovery:artist:youtube:${channelId}`, cached);
       } else {
         return null;
@@ -1800,6 +1805,61 @@ export class CatalogueDiscoveryService {
           providerWarnings: [],
         };
         this.setCached(cacheKey, cached);
+      } else if (provider === 'youtube') {
+        let browseId = externalId;
+        if (browseId.startsWith('OLAK5uy_')) {
+          const resolved = await this.youtubeMusic.resolveUrl(`https://music.youtube.com/playlist?list=${encodeURIComponent(browseId)}`);
+          browseId = String((resolved as any)?.endpoint?.browseEndpoint?.browseId ?? '');
+        }
+        if (!browseId.startsWith('MPRE')) return null;
+        const browse = await this.youtubeMusic.browse(browseId);
+        const parsed = parseYouTubeMusicAlbumBrowseResponse(browse);
+        if (!parsed) return null;
+        const artworkUrl = sanitizeHttpsArtworkUrl(parsed.thumbnails.at(-1)?.url);
+        const artistNames = parsed.artists.map((artist) => artist.name).filter(Boolean);
+        const artistUrls = Object.fromEntries(parsed.artists
+          .filter((artist) => artist.id)
+          .map((artist) => [artist.name, `https://music.youtube.com/channel/${artist.id}`]));
+        const albumUrl = `https://music.youtube.com/browse/${browseId}`;
+        const entity: DiscoveryItemDto = {
+          id: `youtube:album:${browseId}`,
+          type: 'album',
+          provider: 'youtube',
+          externalId: browseId,
+          title: parsed.title,
+          subtitle: parsed.artist || artistNames.join(', '),
+          artist: parsed.artist || artistNames.join(', '),
+          artists: artistNames,
+          artistUrls,
+          artworkUrl,
+          externalUrl: albumUrl,
+          releaseYear: parseReleaseYear(parsed.year),
+          releaseType: parsed.releaseType,
+          trackCount: parsed.trackCount ?? undefined,
+          isExplicit: parsed.isExplicit,
+          state: 'catalogue_only',
+          inLibrary: false,
+        };
+        const tracks: DiscoveryTrackRow[] = parsed.tracks
+          .map((item) => this.mapYouTubeMusicItem(item) as DiscoveryTrackRow | null)
+          .filter((item): item is DiscoveryTrackRow => Boolean(item))
+          .map((track, index) => ({
+            ...track,
+            artist: track.artist || parsed.artist,
+            subtitle: track.subtitle || parsed.artist,
+            album: parsed.title,
+            albumUrl,
+            artworkUrl: track.artworkUrl ?? artworkUrl,
+            releaseYear: track.releaseYear ?? parseReleaseYear(parsed.year),
+            trackNumber: track.trackNumber ?? index + 1,
+          }));
+        cached = {
+          entity,
+          tracks,
+          providerWarnings: [],
+        };
+        this.setCached(cacheKey, cached);
+        if (browseId !== externalId) this.setCached(`discovery:album:youtube:${browseId}`, cached);
       } else {
         return null;
       }
