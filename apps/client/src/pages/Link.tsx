@@ -407,6 +407,15 @@ export default function LinkPage() {
       setLoading(false);
       return;
     }
+    // Downtify treats YouTube Music channel/handle URLs as artist pages,
+    // not as generic collection/link previews.
+    const ytmArtist = activeUrl.match(/^https?:\\/\\/music\\.youtube\\.com\\/(?:channel\\/([^/?#]+)|(@[^/?#]+))/i);
+    if (ytmArtist) {
+      const artistId = ytmArtist[1] ?? ytmArtist[2];
+      navigate(`/artist/youtube/${encodeURIComponent(artistId)}`);
+      setLoading(false);
+      return;
+    }
     const seq = ++requestSeqRef.current;
     setLoading(true);
     setError('');
@@ -446,7 +455,7 @@ export default function LinkPage() {
         setLoading(false);
       }
     }
-  }, [activeUrl, lookupSavedEntry, refreshQueueAndLibrary]);
+  }, [activeUrl, lookupSavedEntry, navigate, refreshQueueAndLibrary]);
 
   useEffect(() => {
     void resolveLink();
