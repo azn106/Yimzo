@@ -1683,7 +1683,7 @@ export class CatalogueDiscoveryService {
           state: 'catalogue_only',
           inLibrary: false,
         }));
-        const subscriberMatch = parsed.subscribers?.replace(/,/g, '').match(/([\\d.]+)\\s*([KMB])?/i);
+        const subscriberMatch = parsed.subscribers?.replace(/,/g, '').match(/([\d.]+)\s*([KMB])?/i);
         const subscriberSuffix = String(subscriberMatch?.[2] ?? '').toUpperCase();
         const subscriberMultiplier = subscriberSuffix === 'K' ? 1_000
           : subscriberSuffix === 'M' ? 1_000_000
