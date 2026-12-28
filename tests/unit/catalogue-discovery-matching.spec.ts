@@ -249,6 +249,32 @@ describe('CatalogueDiscoveryService provider integration, caching, match overrid
     ]);
   });
 
+  it('does not treat partial artist or title matches as a purchased-item match', async () => {
+    const providerFetcher = vi.fn(async (url: string) => {
+      if (url.startsWith('https://itunes.apple.com/search?')) {
+        return { results: [{
+          wrapperType: 'track',
+          kind: 'song',
+          artistName: 'Example Artist featuring Someone Else',
+          trackName: 'Example Song (Live)',
+          trackViewUrl: 'https://music.apple.com/us/album/example-song-live/123?i=456',
+          trackPrice: 1.29,
+          currency: 'USD',
+        }] };
+      }
+      throw new Error('Unexpected provider request: ' + url);
+    });
+    const fx = createHarness(providerFetcher);
+    const result = await fx.discovery.findFinderBuyLinks('Example Artist', 'Example Song', '', 'US');
+    expect(result.links[0]).toMatchObject({
+      store: 'itunes',
+      match: false,
+      price: null,
+      currency: '',
+      url: 'https://music.apple.com/us/search?term=Example+Artist+Example+Song',
+    });
+  });
+
   it('resolves Deezer track, album, playlist, and artist URLs into Downtify detail payloads', async () => {
     const providerFetcher = vi.fn(async (url: string) => {
       if (url.endsWith('/track/111')) return {
