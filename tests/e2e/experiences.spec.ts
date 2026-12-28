@@ -406,6 +406,7 @@ test('Yimzo Search matches Downtify song actions, external streaming and similar
   );
   await expect(page.getByRole('button', { name: 'Download No Surprises' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Play Local Song' }).first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'In library Local Song' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Download Local Song' })).not.toBeVisible();
   await page.getByRole('button', { name: 'Download No Surprises' }).click();
   await expect.poll(() => songDownloadPayload).not.toBeNull();
