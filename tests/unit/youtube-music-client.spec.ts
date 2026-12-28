@@ -176,4 +176,21 @@ describe('getYouTubeMusicSearchParams (Downtify ytmusicapi 1.12.4 parity)', () =
     expect(fetcher).toHaveBeenCalledTimes(3);
   });
 
+
+  it('requests a YouTube Music radio playlist using Downtify next endpoint parameters', async () => {
+    const fetcher = vi.fn<typeof fetch>(async (input) => {
+      if (String(input) === 'https://music.youtube.com') return new Response('ytcfg.set({"VISITOR_DATA":"visitor-token"});', { status: 200 });
+      return new Response(JSON.stringify({ tracks: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    });
+    const client = new YouTubeMusicClient({ fetcher });
+    await client.getWatchPlaylist('seed-video', { limit: 21, radio: true });
+    const [url, init] = fetcher.mock.calls[1];
+    expect(String(url)).toBe('https://music.youtube.com/youtubei/v1/next?alt=json');
+    expect(JSON.parse(String(init?.body))).toMatchObject({
+      videoId: 'seed-video', playlistId: 'RDAMVMseed-video', params: 'wAEB',
+      enablePersistentPlaylistPanel: true, isAudioOnly: true,
+      tunerSettingValue: 'AUTOMIX_SETTING_NORMAL',
+    });
+  });
+
 });
