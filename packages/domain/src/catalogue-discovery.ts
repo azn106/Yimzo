@@ -1642,8 +1642,10 @@ export class CatalogueDiscoveryService {
               limit: 100,
             });
             const completeAlbums = parseYouTubeMusicArtistAlbumsBrowseResponse(albumBrowse, parsed.name);
-            if (completeAlbums.length) artistAlbumRows = completeAlbums;
-            else discographyUnavailable = true;
+            if (completeAlbums.length) {
+              const singlesAndEps = parsed.albums.filter((album) => /single|ep/i.test(album.releaseType ?? ''));
+              artistAlbumRows = [...new Map([...completeAlbums, ...singlesAndEps].map((album) => [album.id, album])).values()];
+            } else discographyUnavailable = true;
           } catch {
             discographyUnavailable = true;
           }
