@@ -33,6 +33,9 @@ describe('classifySearchInput', () => {
     expect(classifySearchInput('https://www.youtube.com/browse/VL123')).toMatchObject({
       type: 'link', source: 'youtube', kind: 'playlist',
     });
+    expect(classifySearchInput('https://m.youtube.com/playlist?list=PL123')).toMatchObject({
+      type: 'link', source: 'youtube', kind: 'playlist',
+    });
     expect(classifySearchInput('https://music.youtube.com/playlist?list=RD123')).toMatchObject({
       type: 'unsupported', source: 'web', kind: null,
     });
