@@ -393,7 +393,7 @@ test('Yimzo Search uses the global search and loads unified catalogue results', 
   await expect(page.getByRole('heading', { name: 'Results for “Radiohead”' })).toBeVisible();
   await expect(page.getByText('No Surprises', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Download No Surprises' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Play Local Song' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Play Local Song', description: 'Play from your Yimzo library' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Download Local Song' })).not.toBeVisible();
   await page.getByRole('button', { name: 'Download No Surprises' }).click();
   await expect.poll(() => songDownloadPayload).not.toBeNull();
