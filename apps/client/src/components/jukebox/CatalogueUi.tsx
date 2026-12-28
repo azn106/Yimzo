@@ -435,7 +435,6 @@ export function CatalogueTrackRows({
                   </div>
                 </details>
               </div>
-            }
             )}
           />
         );
