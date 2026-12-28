@@ -1335,9 +1335,9 @@ export class CatalogueDiscoveryService {
   private parseDeezerUrl(url: string): { kind: 'track' | 'album' | 'artist' | 'playlist'; id: string } | null {
     let parsed: URL;
     try { parsed = new URL(url); } catch { return null; }
-    const host = parsed.hostname.toLowerCase().replace(/^www\\./, '');
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
     if (!['deezer.com', 'deezer.page.link', 'link.deezer.com'].includes(host)) return null;
-    const match = parsed.pathname.match(/^\\/(track|album|artist|playlist)\\/(\\d+)/i);
+    const match = parsed.pathname.match(/^\\/(track|album|artist|playlist)\\/(\d+)/i);
     return match ? { kind: match[1].toLowerCase() as 'track' | 'album' | 'artist' | 'playlist', id: match[2] } : null;
   }
 
@@ -1378,7 +1378,7 @@ export class CatalogueDiscoveryService {
     try { parsed = new URL(rawUrl); } catch { throw new Error('Invalid URL'); }
     if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('Invalid URL');
 
-    if (/^(?:open\\.)?spotify\\.com$/i.test(parsed.hostname) || parsed.hostname.toLowerCase() === 'spotify.link') {
+    if (/^(?:open\.)?spotify\.com$/i.test(parsed.hostname) || parsed.hostname.toLowerCase() === 'spotify.link') {
       const entity = await resolveSpotifyEntity(rawUrl);
       const tracks: DiscoveryTrackRow[] = entity.tracks.map((track, index) => ({
         id: `spotify:song:${track.spotifyId ?? index}`,
@@ -1434,7 +1434,7 @@ export class CatalogueDiscoveryService {
       return this.finderCollectionDetails('playlist', tracks, String(raw?.title ?? ''), sanitizeHttpsArtworkUrl(raw?.picture_big) ?? '');
     }
 
-    if (/^(?:music\\.)?youtube\\.com$/i.test(parsed.hostname) || parsed.hostname.toLowerCase() === 'youtu.be') {
+    if (/^(?:music\.)?youtube\.com$/i.test(parsed.hostname) || parsed.hostname.toLowerCase() === 'youtu.be') {
       const response = await this.youtubeMusic.resolveUrl(rawUrl);
       return response;
     }
