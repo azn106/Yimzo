@@ -13,10 +13,12 @@ from pathlib import Path
 from typing import Any
 
 import yt_dlp
+from mutagen import File as MutagenFile
 
 _VIDEO_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
 _LOCKS: dict[str, threading.Lock] = {}
 _LOCKS_GUARD = threading.Lock()
+_DOWNLOAD_SLOTS = threading.Semaphore(max(1, int(os.environ.get('YIMZO_STREAM_CONCURRENCY', '2'))))
 _FORMAT = "bestaudio[ext=m4a]/bestaudio/best"
 
 
@@ -70,23 +72,63 @@ def resolve_audio(video_id: str) -> dict[str, str]:
     return {"url": str(info["url"]), "ext": str(info.get("ext") or "")}
 
 
-def cached_audio(video_id: str) -> Path:
+def _duration_seconds(path: Path) -> float:
+    try:
+        audio = MutagenFile(path)
+        if audio is not None and audio.info is not None:
+            return float(getattr(audio.info, "length", 0) or 0)
+    except Exception:
+        return 0.0
+    return 0.0
+
+
+def _prune_cache(folder: Path) -> None:
+    maximum = max(0, int(os.environ.get("YIMZO_STREAM_CACHE_MB", "1024"))) * 1024 * 1024
+    files = [path for path in folder.iterdir() if path.is_file() and not path.name.endswith(".part")]
+    total = sum(path.stat().st_size for path in files)
+    for path in sorted(files, key=lambda item: item.stat().st_mtime):
+        if total <= maximum:
+            break
+        try:
+            size = path.stat().st_size
+            path.unlink()
+            total -= size
+        except OSError:
+            continue
+
+
+def cached_audio(video_id: str, max_seconds: int = 600) -> Path:
     vid = clean_video_id(video_id)
     folder = cache_dir()
-    for path in folder.glob(f"{vid}.*"):
-        if path.is_file() and path.suffix != ".part" and path.stat().st_size > 0:
-            return path
-    with _lock_for(vid):
-        for path in folder.glob(f"{vid}.*"):
-            if path.is_file() and path.suffix != ".part" and path.stat().st_size > 0:
-                return path
+
+    def find_cached() -> Path | None:
+        for candidate in folder.glob(f"{vid}.*"):
+            if candidate.is_file() and candidate.suffix != ".part" and candidate.stat().st_size > 0:
+                if max_seconds and _duration_seconds(candidate) > max_seconds:
+                    candidate.unlink(missing_ok=True)
+                    raise ValueError(f"This track runs over {max_seconds // 60} minutes; tracks over this length are not streamed")
+                return candidate
+        return None
+
+    cached = find_cached()
+    if cached is not None:
+        return cached
+    with _DOWNLOAD_SLOTS, _lock_for(vid):
+        cached = find_cached()
+        if cached is not None:
+            os.utime(cached, None)
+            return cached
         template = str(folder / f"{vid}.%(ext)s")
         with yt_dlp.YoutubeDL(_options(vid, template)) as ydl:
             ydl.extract_info(f"https://www.youtube.com/watch?v={vid}", download=True)
-        for path in folder.glob(f"{vid}.*"):
-            if path.is_file() and path.suffix != ".part" and path.stat().st_size > 0:
-                return path
-    raise RuntimeError("Audio download completed without a cached file")
+        cached = find_cached()
+        if cached is None:
+            raise RuntimeError("Audio download completed without a cached file")
+        if max_seconds and _duration_seconds(cached) > max_seconds:
+            cached.unlink(missing_ok=True)
+            raise ValueError(f"This track runs over {max_seconds // 60} minutes; tracks over this length are not streamed")
+        _prune_cache(folder)
+        return cached
 
 
 def media_type(path: Path) -> str:
@@ -101,5 +143,5 @@ def media_type(path: Path) -> str:
     }.get(path.suffix.lower(), "application/octet-stream")
 
 
-async def get_cached_audio(video_id: str) -> Path:
-    return await asyncio.to_thread(cached_audio, clean_video_id(video_id))
+async def get_cached_audio(video_id: str, max_seconds: int = 600) -> Path:
+    return await asyncio.to_thread(cached_audio, clean_video_id(video_id), max_seconds)
