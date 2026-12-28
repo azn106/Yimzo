@@ -212,6 +212,30 @@ export class SearchController {
     }
   }
 
+  @Get('song/url')
+  async resolveSongUrl(@Req() req: Request, @Query('url') rawUrl?: string) {
+    this.assertYimzoHost(req);
+    await requireUser(this.ctx, req);
+    const url = typeof rawUrl === 'string' ? rawUrl.trim() : '';
+    if (!url || url.length > 2048) throw new BadRequestException('url is required and must be at most 2048 characters');
+    try { return await this.ctx.discoveryService.resolveFinderUrl(url); }
+    catch (error) {
+      const message = error instanceof Error ? error.message : 'URL resolution failed';
+      if (message === 'Invalid URL') throw new BadRequestException(message);
+      throw new ServiceUnavailableException(message);
+    }
+  }
+
+  @Get('url')
+  async resolveUrlAlias(@Req() req: Request, @Query('url') rawUrl?: string) {
+    return this.resolveSongUrl(req, rawUrl);
+  }
+
+  @Get('url/resolve')
+  async resolveUrlDetails(@Req() req: Request, @Query('url') rawUrl?: string) {
+    return this.resolveSongUrl(req, rawUrl);
+  }
+
   @Get('artists/search')
   async searchArtists(@Req() req: Request, @Query('query') rawQuery?: string) {
     this.assertYimzoHost(req);
