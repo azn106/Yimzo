@@ -305,6 +305,7 @@ export const DownloadCollectionTrackSchema = z.object({
 });
 
 export const DownloadCollectionSchema = z.object({
+  sourceApp: z.enum(['yimzo']).optional(),
   collectionType: z.enum(['album', 'playlist', 'artist', 'song']),
   provider: DiscoveryProviderSchema,
   externalId: z.string().trim().min(1).max(255),
