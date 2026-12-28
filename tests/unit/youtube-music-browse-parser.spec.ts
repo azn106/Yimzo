@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   parseYouTubeMusicAlbumBrowseResponse,
   parseYouTubeMusicArtistBrowseResponse,
+  parseYouTubeMusicSearchResponse,
 } from '../../packages/domain/src/youtube-music-search-parser';
 
 const channelId = 'UCmMUZbaYdNH0bEd1PAlAqsA';
@@ -58,6 +59,41 @@ function albumItem() {
 }
 
 describe('YouTube Music browse response parsing', () => {
+  it('keeps music-video view counts separate from artist names', () => {
+    const response = {
+      contents: { tabbedSearchResultsRenderer: { tabs: [{
+        tabRenderer: { content: { sectionListRenderer: { contents: [{
+          musicShelfRenderer: { contents: [{
+            musicResponsiveListItemRenderer: {
+              flexColumns: [
+                { musicResponsiveListItemFlexColumnRenderer: { text: { runs: [{ text: 'Wonderwall' }] } } },
+                { musicResponsiveListItemFlexColumnRenderer: { text: { runs: [{
+                  text: 'Oasis', navigationEndpoint: { browseEndpoint: { browseId: channelId } },
+                }] } } },
+                { musicResponsiveListItemFlexColumnRenderer: { text: { runs: [
+                  { text: '1.2M views' }, { text: ' • ' }, { text: '4:18' },
+                ] } } },
+              ],
+              overlay: { musicItemThumbnailOverlayRenderer: { content: {
+                musicPlayButtonRenderer: { playNavigationEndpoint: { watchEndpoint: { videoId: 'wonderwall-video' } } },
+              } } },
+            },
+          }] },
+        }] } } },
+      }] } },
+    };
+
+    const parsed = parseYouTubeMusicSearchResponse(response, 'videos');
+    expect(parsed).toMatchObject([{
+      title: 'Wonderwall',
+      videoId: 'wonderwall-video',
+      artists: [{ name: 'Oasis', id: channelId }],
+      views: '1.2M',
+      duration: '4:18',
+      durationSeconds: 258,
+    }]);
+  });
+
   it('parses album metadata and ordered tracks from a browse response', () => {
     const response = {
       contents: {
