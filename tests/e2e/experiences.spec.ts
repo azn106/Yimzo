@@ -436,24 +436,67 @@ test('Yimzo Search uses Downtify category endpoints and keeps local playback/dow
 
 test('Yimzo link page renders import preview and selection UI', async ({ page }) => {
   await mockCore(page, 'yimzo');
+  let linkDownloadPayload: Record<string, unknown> | null = null;
+  await page.route('**/api/downloader/resolve', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      id: 'spotify:playlist:example',
+      type: 'playlist',
+      provider: 'spotify',
+      sourceType: 'spotify',
+      externalId: 'example',
+      title: 'Example Playlist',
+      artist: 'Various artists',
+      artworkUrl: null,
+      totalTracks: 1,
+      hasMore: false,
+      nextOffset: 0,
+      tracks: [{
+        id: 'spotify:track:placeholder-1',
+        title: 'Placeholder track 1',
+        artist: 'Example Artist',
+        artists: ['Example Artist'],
+        album: 'Example Album',
+        duration: 180,
+        source: 'spotify',
+        sourceProvider: 'spotify',
+        externalId: 'placeholder-1',
+        spotifyUrl: 'https://open.spotify.com/track/placeholder-1',
+      }],
+    }) });
+  });
+  await page.route('**/api/downloader/jobs', async (route) => {
+    if (route.request().method() === 'POST') linkDownloadPayload = route.request().postDataJSON() as Record<string, unknown>;
+    await route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify({ tracks: [{}] }) });
+  });
   await page.goto('/link');
   await expect(page.locator('[data-page="link"]')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Open a music link', exact: true })).toBeVisible();
   await page.getByRole('textbox', { name: 'Music URL' }).fill('https://open.spotify.com/playlist/example');
   await page.getByRole('button', { name: 'Open link', exact: true }).click();
   await expect(page).toHaveURL(url => url.pathname === '/link' && url.searchParams.has('url'));
-  await expect(page.getByRole('heading', { name: 'Music collection', exact: true })).toBeVisible();
-  await expect(page.getByText('Spotify · Link preview')).toBeVisible();
+  await expect(page.getByText('Example Playlist', { exact: true })).toBeVisible();
+  await expect(page.getByText('Spotify · Playlist')).toBeVisible();
   await page.getByRole('group', { name: 'Filter link tracks' }).getByRole('button', { name: 'New' }).click();
   await expect(page.getByRole('group', { name: 'Filter link tracks' }).getByRole('button', { name: 'New' })).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('checkbox', { name: 'Select placeholder track 1' }).click();
   await expect(page.getByText('1 selected')).toBeVisible();
-  await page.getByRole('button', { name: 'Download new' }).click();
-  await expect(page.getByRole('status')).toContainText('will be connected during the backend phase');
+  await page.getByRole('button', { name: /Download new/ }).click();
+  await expect.poll(() => linkDownloadPayload).not.toBeNull();
+  expect(linkDownloadPayload).toMatchObject({ tracks: [expect.objectContaining({ title: 'Placeholder track 1' })] });
 });
 
-test('Yimzo top songs page renders ranked tracks and UI-only selection controls', async ({ page }) => {
+test('Yimzo top songs page renders ranked tracks and selection controls', async ({ page }) => {
   await mockCore(page, 'yimzo');
+  let topSongsDownloadPayload: Record<string, unknown> | null = null;
+  await page.route('**/api/downloader/jobs', async (route) => {
+    if (route.request().method() === 'POST') topSongsDownloadPayload = route.request().postDataJSON() as Record<string, unknown>;
+    await route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify({ tracks: [{}] }) });
+  });
+  await page.route('**/api/library/download-collection', async (route) => {
+    if (route.request().method() === 'POST') topSongsDownloadPayload = route.request().postDataJSON() as Record<string, unknown>;
+    await route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify({ queuedCount: 1, tracks: [{}] }) });
+  });
   await page.route('**/api/downloader/resolve', async (route) => {
     if (route.request().method() !== 'POST') return route.continue();
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
@@ -481,7 +524,8 @@ test('Yimzo top songs page renders ranked tracks and UI-only selection controls'
   await page.getByRole('checkbox', { name: 'Select No Surprises' }).click();
   await expect(page.getByText('1 selected')).toBeVisible();
   await page.getByRole('button', { name: 'Download selected', exact: true }).click();
-  await expect(page.getByRole('status')).toContainText('will be connected during the backend phase');
+  await expect.poll(() => topSongsDownloadPayload).not.toBeNull();
+  expect(topSongsDownloadPayload).toMatchObject({ tracks: [expect.objectContaining({ title: 'No Surprises' })] });
 });
 
 
@@ -533,7 +577,7 @@ test('Yimzo Discover Hub renders recommendation shelves and hidden-artist UI', a
   await page.goto('/discover');
   await expect(page.locator('[data-page="discover"]')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Discover', exact: true })).toBeVisible();
-  await expect(page.getByRole('textbox', { name: 'Search artists, albums and songs' })).toBeVisible();
+  await expect(page.getByRole('searchbox', { name: 'Search artists, albums and songs' })).toBeVisible();
   await expect(page.getByText('Your Discover shelves are empty', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: /Hidden artists/ })).toBeVisible();
   await page.getByRole('button', { name: /Hidden artists/ }).click();
