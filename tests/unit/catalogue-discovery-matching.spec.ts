@@ -215,6 +215,51 @@ describe('CatalogueDiscoveryService provider integration, caching, match overrid
     expect(calls.some((url) => url.includes('/artist/42/related'))).toBe(true);
   });
 
+  it('resolves Deezer track, album, playlist, and artist URLs into Downtify detail payloads', async () => {
+    const providerFetcher = vi.fn(async (url: string) => {
+      if (url.endsWith('/track/111')) return {
+        id: 111, title: 'Harbor Lights', artist: { id: 42, name: 'Kenji Aoki' },
+        album: { title: 'Glass Harbor', cover_big: 'https://img.example/cover.jpg' },
+        duration: 210, link: 'https://www.deezer.com/track/111',
+      };
+      if (url.endsWith('/album/222')) return {
+        id: 222, title: 'Glass Harbor', artist: { id: 42, name: 'Kenji Aoki' },
+        cover_big: 'https://img.example/cover.jpg',
+        tracks: { data: [{ id: 111, title: 'Harbor Lights', artist: { id: 42, name: 'Kenji Aoki' }, duration: 210 }] },
+      };
+      if (url.endsWith('/playlist/333')) return {
+        id: 333, title: 'Weekend Coastline', picture_big: 'https://img.example/playlist.jpg',
+        tracks: { data: [{ id: 111, title: 'Harbor Lights', artist: { id: 42, name: 'Kenji Aoki' }, duration: 210 }] },
+      };
+      if (url.endsWith('/artist/444')) return {
+        id: 444, name: 'Kenji Aoki', nb_fan: 100, nb_album: 1,
+        picture_big: 'https://img.example/artist.jpg',
+      };
+      if (url.includes('/artist/444/albums')) return { data: [
+        { id: 222, title: 'Glass Harbor', artist: { name: 'Kenji Aoki' }, cover_big: 'https://img.example/cover.jpg' },
+      ] };
+      if (url.includes('/artist/444/related')) return { data: [] };
+      throw new Error('Unexpected URL ' + url);
+    });
+    const fx = createHarness(providerFetcher);
+    const track = await fx.discovery.resolveFinderUrl('https://www.deezer.com/track/111') as any;
+    expect(track).toMatchObject({ kind: 'track', name: 'Harbor Lights' });
+    expect(track.tracks).toHaveLength(1);
+
+    const album = await fx.discovery.resolveFinderUrl('https://www.deezer.com/album/222') as any;
+    expect(album).toMatchObject({ kind: 'album', name: 'Glass Harbor' });
+    expect(album.tracks).toHaveLength(1);
+
+    const playlist = await fx.discovery.resolveFinderUrl('https://www.deezer.com/playlist/333') as any;
+    expect(playlist).toMatchObject({ kind: 'playlist', name: 'Weekend Coastline', cover_url: 'https://img.example/playlist.jpg' });
+
+    const artist = await fx.discovery.resolveFinderUrl('https://www.deezer.com/artist/444') as any;
+    expect(artist).toMatchObject({ kind: 'artist', name: 'Kenji Aoki' });
+    expect(artist.albums).toHaveLength(1);
+
+    await expect(fx.discovery.resolveFinderUrl('https://example.com/not-music')).rejects.toThrow('Invalid URL');
+  });
+
   it('runs a video-only YouTube Music search without requesting songs, albums, artists, or Deezer playlists', async () => {
     const providerFetcher = vi.fn(async () => {
       throw new Error('No Deezer provider request is expected for video-only search');
