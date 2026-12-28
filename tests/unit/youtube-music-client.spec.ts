@@ -13,7 +13,7 @@ describe('getYouTubeMusicSearchParams (Downtify ytmusicapi 1.12.4 parity)', () =
     ['artists', 'EgWKAQIgAWoMEA4QChADEAQQCRAF'],
     ['profiles', 'EgWKAQJYAWoMEA4QChADEAQQCRAF'],
     ['podcasts', 'EgWKAQJQAWoMEA4QChADEAQQCRAF'],
-    ['episodes', 'EgWKAQJI AWoMEA4QChADEAQQCRAF'.replace(' ', '')],
+    ['episodes', 'EgWKAQJIAWoMEA4QChADEAQQCRAF'],
   ] as const)('builds Downtify %s filter parameters', (filter, expected) => {
     expect(getYouTubeMusicSearchParams(filter)).toBe(expected);
   });
@@ -29,7 +29,7 @@ describe('getYouTubeMusicSearchParams (Downtify ytmusicapi 1.12.4 parity)', () =
       'EgeKAQQoADgBagwQDhAKEAMQBBAJEAU%3D',
     );
     expect(getYouTubeMusicSearchParams('community_playlists')).toBe(
-      'EgeKAQQoAEA BagwQDhAKEAMQBBAJEAU%3D'.replace(' ', ''),
+      'EgeKAQQoAEABagwQDhAKEAMQBBAJEAU%3D',
     );
   });
 
