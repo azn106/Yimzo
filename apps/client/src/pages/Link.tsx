@@ -422,7 +422,7 @@ export default function LinkPage() {
         : undefined;
       const albumId = browseAlbumId ?? playlistAlbumId;
       if (albumId) {
-        navigate(\`/album/youtube/\${encodeURIComponent(albumId)}\`);
+        navigate(`/album/youtube/${encodeURIComponent(albumId)}`);
         setLoading(false);
         return;
       }
@@ -430,7 +430,7 @@ export default function LinkPage() {
       const handleMatch = youtubeMusicUrl.pathname.match(/^\/(@[^/?#]+)/i);
       const artistId = channelMatch?.[1] ?? handleMatch?.[1];
       if (artistId) {
-        navigate(\`/artist/youtube/\${encodeURIComponent(artistId)}\`);
+        navigate(`/artist/youtube/${encodeURIComponent(artistId)}`);
         setLoading(false);
         return;
       }
