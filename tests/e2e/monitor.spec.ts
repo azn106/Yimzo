@@ -16,6 +16,15 @@ async function openMonitor(page: import('@playwright/test').Page, path = '/monit
 
 test('Yimzo monitor playlist UI renders Downtify-style overview and controls', async ({ page }) => {
   await openMonitor(page);
+  let watchPayload: Record<string, unknown> | null = null;
+  const validPlaylistUrl = 'https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M';
+  await page.route('**/api/monitor/playlists', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    watchPayload = route.request().postDataJSON() as Record<string, unknown>;
+    await route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({
+      id: 77, name: 'Example Playlist', url: validPlaylistUrl, kind: 'playlist', provider: 'spotify', enabled: true,
+    }) });
+  });
   await expect(page.getByRole('heading', { name: 'Monitor', exact: true })).toBeVisible();
   await expect(page.getByRole('tablist', { name: 'Monitor categories' })).toBeVisible();
   await expect(page.getByRole('tab', { name: /Playlists/ })).toHaveAttribute('aria-selected', 'true');
@@ -27,9 +36,10 @@ test('Yimzo monitor playlist UI renders Downtify-style overview and controls', a
   await page.getByRole('radio', { name: '90 days' }).click();
   await expect(page.getByRole('radio', { name: '90 days' })).toHaveAttribute('aria-checked', 'true');
 
-  await page.getByRole('textbox', { name: 'Paste a playlist URL' }).fill('https://open.spotify.com/playlist/example');
+  await page.getByRole('textbox', { name: 'Paste a playlist URL' }).fill(validPlaylistUrl);
   await page.getByRole('button', { name: 'Watch playlist' }).click();
-  await expect(page.getByRole('status')).toContainText('Watching link.');
+  await expect.poll(() => watchPayload).not.toBeNull();
+  expect(watchPayload).toMatchObject({ url: validPlaylistUrl });
 
   await page.getByRole('button', { name: 'Select', exact: true }).click();
   await expect(page.getByRole('toolbar', { name: 'Monitor bulk actions' })).toBeVisible();
@@ -39,7 +49,7 @@ test('Yimzo monitor playlist UI renders Downtify-style overview and controls', a
   await page.getByRole('group', { name: 'Monitor status filters' }).getByRole('button', { name: 'Paused' }).click();
   await expect(page.getByRole('heading', { name: 'No matching monitored items' })).toBeVisible();
   await page.getByRole('button', { name: 'Clear filters' }).click();
-  await expect(page.getByRole('heading', { name: 'No monitored playlists yet' })).toBeVisible();
+  await expect(page.getByText('Example Playlist', { exact: true })).toBeVisible();
 });
 
 test('Yimzo monitor artist and wanted tabs render their UI-only controls', async ({ page }) => {
@@ -53,10 +63,12 @@ test('Yimzo monitor artist and wanted tabs render their UI-only controls', async
 
   await page.goto('/monitor/wanted');
   await expect(page).toHaveURL(/\/monitor\/wanted$/);
-  await expect(page.getByRole('heading', { name: /Wanted releases/ })).toBeVisible();
-  await expect(page.getByRole('textbox', { name: 'Filter wanted releases' })).toBeVisible();
-  await page.getByRole('textbox', { name: 'Filter wanted releases' }).fill('Radiohead');
-  await expect(page.getByRole('heading', { name: 'No matching wanted releases' })).toBeVisible();
+  await expect(page.locator('main[data-page="monitor"]')).toBeVisible();
+  await expect(page.getByRole('tab', { name: /Wanted/ })).toHaveAttribute('aria-selected', 'true');
+  const wantedFilter = page.getByRole('searchbox', { name: 'Filter wanted releases' });
+  await expect(wantedFilter).toBeVisible();
+  await wantedFilter.fill('Radiohead');
+  await expect(page.getByText('No matching wanted releases', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Clear search' }).click();
-  await expect(page.getByRole('heading', { name: 'No wanted releases' })).toBeVisible();
+  await expect(page.getByText('No wanted releases', { exact: true })).toBeVisible();
 });
