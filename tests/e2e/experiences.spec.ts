@@ -362,7 +362,7 @@ test('Yimzo Search uses Downtify category endpoints and keeps local playback/dow
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([{
       id: 'youtube:song:radiohead-1', type: 'song', provider: 'youtube', externalId: 'no-surprises-video',
       title: 'No Surprises', subtitle: 'Radiohead', artist: 'Radiohead', album: 'OK Computer',
-      artworkUrl: null, duration: 229, artists: ['Radiohead'], artistUrls: { Radiohead: 'https://music.youtube.com/channel/UCCL-yoaPLR-7bxZM1xlcQcQ' }, albumUrl: 'https://music.youtube.com/browse/MPRE_ok_computer', state: 'added_to_library', inLibrary: true,
+      artworkUrl: null, duration: 229, artists: ['Radiohead'], isExplicit: true, externalUrl: 'https://music.youtube.com/watch?v=no-surprises-video', artistUrls: { Radiohead: 'https://music.youtube.com/channel/UCCL-yoaPLR-7bxZM1xlcQcQ' }, albumUrl: 'https://music.youtube.com/browse/MPRE_ok_computer', state: 'added_to_library', inLibrary: true,
     }, {
       id: 'youtube:song:local-321', type: 'song', provider: 'youtube', externalId: 'local-321',
       title: 'Local Song', subtitle: 'Local Artist', artist: 'Local Artist', album: 'Local Album',
@@ -392,6 +392,11 @@ test('Yimzo Search uses Downtify category endpoints and keeps local playback/dow
   await expect(page.locator('[data-page="search"]')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Results for “Radiohead”' })).toBeVisible();
   await expect(page.getByText('No Surprises', { exact: true })).toBeVisible();
+  await expect(page.getByTitle('Explicit')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Open source for No Surprises' })).toHaveAttribute(
+    'href',
+    'https://music.youtube.com/watch?v=no-surprises-video',
+  );
   await expect(page.getByRole('link', { name: 'Radiohead' })).toHaveAttribute(
     'href',
     '/link?url=' + encodeURIComponent('https://music.youtube.com/channel/UCCL-yoaPLR-7bxZM1xlcQcQ'),
