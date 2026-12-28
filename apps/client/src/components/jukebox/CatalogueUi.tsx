@@ -196,10 +196,55 @@ export function CatalogueTrackRows({
             key={track.id}
             index={track.trackNumber ? track.trackNumber - 1 : index}
             title={track.title}
-            subtitle={track.artist || track.subtitle || ''}
+            subtitle={
+              <>
+                {(track.artists?.length ? track.artists : [track.artist || track.subtitle || ''].filter(Boolean))
+                  .map((artist, artistIndex) => (
+                    <span key={`${track.id}-artist-${artistIndex}`}>
+                      {artistIndex > 0 ? ', ' : ''}
+                      {track.artistUrls?.[artist] ? (
+                        <a
+                          href={`/link?url=${encodeURIComponent(track.artistUrls[artist])}`}
+                          onClick={(event) => event.stopPropagation()}
+                          onDoubleClick={(event) => event.stopPropagation()}
+                          className="hover:text-[var(--c-text,#ecedef)] hover:underline"
+                        >
+                          {artist}
+                        </a>
+                      ) : artist}
+                    </span>
+                  ))}
+                {showAlbum && track.album && (
+                  <span className="lg:hidden">
+                    {' · '}
+                    {track.albumUrl ? (
+                      <a
+                        href={`/link?url=${encodeURIComponent(track.albumUrl)}`}
+                        onClick={(event) => event.stopPropagation()}
+                        onDoubleClick={(event) => event.stopPropagation()}
+                        className="hover:text-[var(--c-text,#ecedef)] hover:underline"
+                      >
+                        {track.album}
+                      </a>
+                    ) : track.album}
+                  </span>
+                )}
+              </>
+            }
             cover={track.artworkUrl}
             showCover={showCover}
-            album={showAlbum ? track.album || undefined : undefined}
+            album={showAlbum && track.album ? (
+              track.albumUrl ? (
+                <a
+                  href={`/link?url=${encodeURIComponent(track.albumUrl)}`}
+                  onClick={(event) => event.stopPropagation()}
+                  onDoubleClick={(event) => event.stopPropagation()}
+                  className="hover:text-[var(--c-text,#ecedef)] hover:underline"
+                >
+                  {track.album}
+                </a>
+              ) : track.album
+            ) : undefined}
             duration={formatTrackDuration(track.duration)}
             playable={isPlayableLocal}
             isCurrent={isCurrent}
@@ -358,11 +403,3 @@ export function CatalogueSection({
         </div>
         {action}
       </div>
-      {children}
-    </section>
-  );
-}
-
-export function CatalogueEmpty({ title, body }: { title: string; body?: string }) {
-  return <UiEmpty icon={<Music2 size={24} />} title={title} body={body} />;
-}
