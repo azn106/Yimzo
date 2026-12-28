@@ -372,7 +372,7 @@ test('Yimzo Search uses Downtify category endpoints and keeps local playback/dow
   await page.route('**/api/albums/search?**', async route => {
     searchRequests.albums += 1;
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([{
-      id: 'deezer:album:ok-computer', type: 'album', provider: 'deezer', externalId: 'ok-computer',
+      id: 'youtube:album:MPRE_ok_computer', type: 'album', provider: 'youtube', externalId: 'MPRE_ok_computer',
       title: 'OK Computer', subtitle: 'Radiohead', artist: 'Radiohead', artworkUrl: null,
       state: 'catalogue_only', inLibrary: false,
     }]) });
