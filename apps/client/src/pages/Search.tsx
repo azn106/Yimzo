@@ -163,6 +163,7 @@ export default function SearchPage() {
           // independently of the search response.
           canSaveVideo: capabilityResult.status === 'fulfilled' && capabilityResult.value.canSave === true,
         });
+        setLoading(false);
         if (songResult.status === 'rejected') {
           const reason = songResult.reason as { response?: { data?: { detail?: string; message?: string } }; message?: string };
           setError(reason.response?.data?.detail || reason.response?.data?.message || reason.message || 'Search failed.');
