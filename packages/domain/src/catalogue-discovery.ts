@@ -1111,18 +1111,7 @@ export class CatalogueDiscoveryService {
         this.annotateEntityItem(item, overlay),
       ),
       featuredArtists: this.filterBlockedEntities(rawHome.featuredArtists, options?.blockedArtists).map((item) =>
-        this.annotateEntityItem(item, overlay),
-      ),
-      curatedPlaylists: this.filterBlockedEntities(rawHome.curatedPlaylists, options?.blockedArtists).map((item) =>
-        this.annotateEntityItem(item, overlay),
-      ),
-      recentlyAdded,
-      providerWarnings: rawHome.providerWarnings,
-      cachedAt: rawHome.cachedAt,
-    };
-  }
-
-  private mapYouTubeMusicItem(item: ReturnType<typeof parseYouTubeMusicSearchResponse>[number]): DiscoveryItemDto | null {
+        this.annot  private mapYouTubeMusicItem(item: ReturnType<typeof parseYouTubeMusicSearchResponse>[number]): DiscoveryItemDto | null {
     const resultType = item.resultType;
     const externalId = resultType === 'song' || resultType === 'video'
       ? item.videoId
@@ -1505,6 +1494,22 @@ export class CatalogueDiscoveryService {
     };
   }
 
+al,
+        });
+      }
+    }
+
+    const filtered = this.filterBlockedSongs(rawTracks, options?.blockedArtists)
+      .slice(0, limit)
+      .map((item) => this.annotateSongItem(item, overlay));
+
+    return {
+      seed: { artist: params.artist, title: params.title },
+      tracks: filtered,
+      providerWarnings,
+    };
+  }
+
   async getExternalArtistDetail(
     userId: number,
     provider: DiscoveryProvider,
@@ -1598,3 +1603,590 @@ export class CatalogueDiscoveryService {
             id: `itunes:artist:${externalId}`,
             type: 'artist',
             provider: 'itunes',
+            externalId,
+            title: String(artistRow.artistName),
+            subtitle: String(artistRow.primaryGenreName ?? 'Artist'),
+            artist: String(artistRow.artistName),
+            artworkUrl: tracks[0]?.artworkUrl ?? albums[0]?.artworkUrl ?? null,
+            externalUrl: artistRow.artistLinkUrl ?? null,
+            state: 'catalogue_only',
+            inLibrary: false,
+          },
+          tracks,
+          albums,
+          relatedArtists: [],
+          providerWarnings: ['Apple/iTunes provides album & track artwork rather than standalone artist portraits.'],
+        };
+        this.setCached(cacheKey, cached);
+      } else {
+        return null;
+      }
+    }
+
+    const overlay = await overlayPromise;
+    return {
+      ...cached,
+      entity: this.annotateEntityItem(cached.entity, overlay),
+      tracks: cached.tracks.map((track) => this.annotateSongItem(track, overlay)),
+      albums: (cached.albums ?? []).map((album) => this.annotateEntityItem(album, overlay)),
+      relatedArtists: (cached.relatedArtists ?? []).map((artist) => this.annotateEntityItem(artist, overlay)),
+    };
+  }
+
+  async getExternalAlbumDetail(
+    userId: number,
+    provider: DiscoveryProvider,
+    externalId: string,
+  ): Promise<DiscoveryDetailPayload | null> {
+    const overlayPromise = this.getUserOverlayData(userId);
+    const cacheKey = `discovery:album:${provider}:${externalId}`;
+    let cached = this.getCached<DiscoveryDetailPayload>(cacheKey);
+
+    if (!cached) {
+      if (provider === 'deezer') {
+        const albumRaw = await this.fetchJson(`https://api.deezer.com/album/${encodeURIComponent(externalId)}`);
+        const entity = this.mapDeezerAlbum(albumRaw);
+        if (!entity) return null;
+        const tracks: DiscoveryTrackRow[] = Array.isArray(albumRaw?.tracks?.data)
+          ? albumRaw.tracks.data
+              .map((t: any, idx: number) =>
+                this.mapDeezerTrack({
+                  ...t,
+                  album: t.album ?? {
+                    id: albumRaw.id,
+                    title: albumRaw.title,
+                    cover_xl: albumRaw.cover_xl,
+                    cover_big: albumRaw.cover_big,
+                    cover_medium: albumRaw.cover_medium,
+                    release_date: albumRaw.release_date,
+                  },
+                  track_position: t.track_position ?? idx + 1,
+                }),
+              )
+              .filter((t: DiscoveryTrackRow | null): t is DiscoveryTrackRow => Boolean(t))
+          : [];
+        cached = {
+          entity: {
+            ...entity,
+            trackCount: tracks.length || entity.trackCount,
+          },
+          tracks,
+          providerWarnings: [],
+        };
+        this.setCached(cacheKey, cached);
+      } else if (provider === 'itunes') {
+        const lookup = await this.fetchJson(
+          `https://itunes.apple.com/lookup?id=${encodeURIComponent(externalId)}&entity=song`,
+        );
+        const rows = Array.isArray(lookup?.results) ? lookup.results : [];
+        const collection = rows.find((r: any) => r.wrapperType === 'collection');
+        if (!collection) return null;
+        const tracks: DiscoveryTrackRow[] = rows
+          .filter((r: any) => r.wrapperType === 'track')
+          .map((r: any): DiscoveryTrackRow => ({
+            id: `itunes:song:${r.trackId}`,
+            type: 'song',
+            provider: 'itunes',
+            externalId: String(r.trackId),
+            title: String(r.trackName),
+            subtitle: String(r.artistName),
+            artist: String(r.artistName),
+            album: String(collection.collectionName),
+            artworkUrl: upgradeItunesArtwork(r.artworkUrl100 ?? collection.artworkUrl100),
+            duration: typeof r.trackTimeMillis === 'number' ? Math.round(r.trackTimeMillis / 1000) : 0,
+            releaseYear: parseReleaseYear(r.releaseDate ?? collection.releaseDate),
+            trackNumber: typeof r.trackNumber === 'number' ? r.trackNumber : null,
+            discNumber: typeof r.discNumber === 'number' ? r.discNumber : null,
+            versionTag: extractVersionSignature(String(r.trackName)).tag,
+            externalUrl: r.trackViewUrl ?? null,
+            previewUrl: typeof r.previewUrl === 'string' && r.previewUrl.startsWith('https://') ? r.previewUrl : null,
+            state: 'catalogue_only',
+            inLibrary: false,
+          }));
+        cached = {
+          entity: {
+            id: `itunes:album:${externalId}`,
+            type: 'album',
+            provider: 'itunes',
+            externalId,
+            title: String(collection.collectionName),
+            subtitle: String(collection.artistName),
+            artist: String(collection.artistName),
+            artworkUrl: upgradeItunesArtwork(collection.artworkUrl100),
+            releaseYear: parseReleaseYear(collection.releaseDate),
+            trackCount: tracks.length,
+            externalUrl: collection.collectionViewUrl ?? null,
+            state: 'catalogue_only',
+            inLibrary: false,
+          },
+          tracks,
+          providerWarnings: [],
+        };
+        this.setCached(cacheKey, cached);
+      } else {
+        return null;
+      }
+    }
+
+    const overlay = await overlayPromise;
+    return {
+      ...cached,
+      entity: this.annotateEntityItem(cached.entity, overlay),
+      tracks: cached.tracks.map((track) => this.annotateSongItem(track, overlay)),
+    };
+  }
+
+  async getExternalPlaylistDetail(
+    userId: number,
+    provider: DiscoveryProvider,
+    externalId: string,
+  ): Promise<DiscoveryDetailPayload | null> {
+    const overlayPromise = this.getUserOverlayData(userId);
+    const cacheKey = `discovery:playlist:${provider}:${externalId}`;
+    let cached = this.getCached<DiscoveryDetailPayload>(cacheKey);
+
+    if (!cached) {
+      if (provider === 'deezer') {
+        const plRaw = await this.fetchJson(`https://api.deezer.com/playlist/${encodeURIComponent(externalId)}`);
+        const entity = this.mapDeezerPlaylist(plRaw);
+        if (!entity) return null;
+        const tracks: DiscoveryTrackRow[] = Array.isArray(plRaw?.tracks?.data)
+          ? plRaw.tracks.data
+              .map((t: any, idx: number) =>
+                this.mapDeezerTrack({ ...t, track_position: idx + 1 }),
+              )
+              .filter((t: DiscoveryTrackRow | null): t is DiscoveryTrackRow => Boolean(t))
+          : [];
+        cached = {
+          entity: {
+            ...entity,
+            trackCount: tracks.length || entity.trackCount,
+          },
+          bio: typeof plRaw?.description === 'string' ? plRaw.description : null,
+          fans: typeof plRaw?.fans === 'number' ? plRaw.fans : null,
+          tracks,
+          providerWarnings: [],
+        };
+        this.setCached(cacheKey, cached);
+      } else {
+        return null;
+      }
+    }
+
+    const overlay = await overlayPromise;
+    return {
+      ...cached,
+      entity: this.annotateEntityItem(cached.entity, overlay),
+      tracks: cached.tracks.map((track) => this.annotateSongItem(track, overlay)),
+    };
+  }
+
+  async getExternalSongDetail(
+    userId: number,
+    provider: DiscoveryProvider,
+    externalId: string,
+  ): Promise<DiscoveryDetailPayload | null> {
+    const overlayPromise = this.getUserOverlayData(userId);
+    let overlay: UserOverlayData | null = null;
+    let track: DiscoveryTrackRow | null = null;
+
+    if (provider === 'deezer') {
+      const cacheKey = `discovery:song:deezer:${externalId}`;
+      track = this.getCached<DiscoveryTrackRow>(cacheKey);
+      if (!track) {
+        const raw = await this.fetchJson(`https://api.deezer.com/track/${encodeURIComponent(externalId)}`);
+        track = this.mapDeezerTrack(raw);
+        if (track) this.setCached(cacheKey, track);
+      }
+    } else if (provider === 'itunes') {
+      const cacheKey = `discovery:song:itunes:${externalId}`;
+      track = this.getCached<DiscoveryTrackRow>(cacheKey);
+      if (!track) {
+        const lookup = await this.fetchJson(`https://itunes.apple.com/lookup?id=${encodeURIComponent(externalId)}`);
+        const r = Array.isArray(lookup?.results) ? lookup.results[0] : null;
+        if (r?.trackId && r?.trackName) {
+          track = {
+            id: `itunes:song:${r.trackId}`,
+            type: 'song',
+            provider: 'itunes',
+            externalId: String(r.trackId),
+            title: String(r.trackName),
+            subtitle: String(r.artistName),
+            artist: String(r.artistName),
+            album: r.collectionName ? String(r.collectionName) : null,
+            artworkUrl: upgradeItunesArtwork(r.artworkUrl100),
+            duration: typeof r.trackTimeMillis === 'number' ? Math.round(r.trackTimeMillis / 1000) : 0,
+            releaseYear: parseReleaseYear(r.releaseDate),
+            versionTag: extractVersionSignature(String(r.trackName)).tag,
+            externalUrl: r.trackViewUrl ?? null,
+            previewUrl: typeof r.previewUrl === 'string' && r.previewUrl.startsWith('https://') ? r.previewUrl : null,
+            state: 'catalogue_only',
+            inLibrary: false,
+          };
+          this.setCached(cacheKey, track);
+        }
+      }
+    } else if (provider === 'local') {
+      overlay = await overlayPromise;
+      const songId = Number.parseInt(externalId, 10);
+      const song = Number.isInteger(songId) ? overlay.localSongs.find((s) => s.id === songId) : null;
+      if (!song) return null;
+      track = {
+        id: `local:song:${song.id}`,
+        type: 'song',
+        provider: 'local',
+        externalId: String(song.id),
+        title: song.title,
+        subtitle: song.artist,
+        artist: song.artist,
+        artists: song.artists.map((a) => a.name),
+        album: song.album,
+        artworkUrl: song.artworkUrl,
+        duration: song.duration,
+        releaseYear: song.year ?? null,
+        isrc: song.isrc ?? null,
+        versionTag: extractVersionSignature(song.title).tag,
+        state: resolveCatalogueItemState({ localSong: song }),
+        inLibrary: true,
+        localSongId: song.id,
+        localArtistId: song.artistId,
+        localAlbumId: song.albumId,
+        hasOriginal: song.hasOriginal,
+        hasInstrumental: song.hasInstrumental,
+        hasVocal: song.hasVocal,
+      };
+    }
+
+    if (!track) return null;
+    const resolvedOverlay = overlay ?? await overlayPromise;
+    const annotated = this.annotateSongItem(track, resolvedOverlay);
+    const candidateMatches = rankLocalSongCandidates(
+      {
+        title: annotated.title,
+        artist: annotated.artist ?? annotated.subtitle,
+        artists: annotated.artists,
+        album: annotated.album,
+        duration: annotated.duration,
+        isrc: annotated.isrc,
+        versionTag: annotated.versionTag,
+      },
+      resolvedOverlay.localSongs,
+      12,
+    );
+
+    return {
+      entity: annotated,
+      tracks: [annotated],
+      candidateMatches,
+      providerWarnings: [],
+    };
+  }
+
+  async listLibraryEntriesWithState(userId: number): Promise<LibraryEntryDto[]> {
+    if (!this.catalogRepo.listLibraryEntries) return [];
+    const overlay = await this.getUserOverlayData(userId);
+    const songById = new Map(overlay.localSongs.map((s) => [s.id, s]));
+
+    return overlay.entries.map((entry) => {
+      let localSong: SongDto | null = null;
+      if (entry.manualOverrideSongId) {
+        localSong = songById.get(entry.manualOverrideSongId) ?? null;
+      } else if (entry.songId) {
+        localSong = songById.get(entry.songId) ?? null;
+      } else if (entry.entryType === 'song') {
+        const match = findBestCanonicalSongMatch(
+          {
+            title: entry.title,
+            artist: entry.artist,
+            album: entry.album,
+            duration: entry.duration,
+            isrc: entry.isrc,
+            versionTag: entry.versionTag,
+          },
+          overlay.localSongs,
+        );
+        if (match) localSong = songById.get(match.songId) ?? null;
+      }
+
+      const downloadTrack = this.findMatchingDownloadTrack(
+        {
+          title: entry.title,
+          artist: entry.artist,
+          album: entry.album,
+          duration: entry.duration,
+          isrc: entry.isrc,
+          versionTag: entry.versionTag,
+        },
+        entry.provider as DiscoveryProvider,
+        entry.externalId,
+        overlay.latestTrackJobs,
+        overlay.downloadJobsByIdentity,
+        overlay.downloadJobsByTitle,
+      );
+
+      let state = resolveCatalogueItemState({
+        localSong,
+        downloadTrack,
+        libraryEntry: entry,
+      });
+
+      if (entry.entryType === 'artist' && !localSong) {
+        const localArtist = overlay.localArtists.find(
+          (a) => normalizeSearchText(a.name) === normalizeSearchText(entry.title),
+        );
+        if (localArtist && localArtist.songCount > 0) state = 'ready_for_playback';
+      } else if (entry.entryType === 'album' && !localSong) {
+        const localAlbum = overlay.localAlbums.find(
+          (alb) =>
+            normalizeSearchText(alb.title) === normalizeSearchText(entry.title) &&
+            normalizeSearchText(alb.artistName) === normalizeSearchText(entry.artist),
+        );
+        if (localAlbum && localAlbum.songCount > 0) state = 'ready_for_playback';
+      }
+
+      return {
+        id: entry.id,
+        userId: entry.userId,
+        entryType: entry.entryType,
+        provider: entry.provider as DiscoveryProvider,
+        externalId: entry.externalId,
+        songId: localSong?.id ?? entry.songId,
+        manualOverrideSongId: entry.manualOverrideSongId,
+        downloadJobId: downloadTrack?.downloadJobId ?? entry.downloadJobId,
+        title: entry.title,
+        artist: entry.artist,
+        album: entry.album,
+        artworkUrl: entry.artworkUrl,
+        duration: entry.duration,
+        isrc: entry.isrc,
+        versionTag: entry.versionTag,
+        releaseYear: entry.releaseYear,
+        matchConfidence: entry.matchConfidence,
+        state,
+        localSong,
+        createdAt: entry.createdAt.toISOString(),
+        updatedAt: entry.updatedAt.toISOString(),
+      };
+    });
+  }
+
+  async downloadMissingCollectionTracks(params: {
+    userId: number;
+    defaultLibraryId: number;
+    input: DownloadCollectionRequest;
+  }): Promise<{
+    queuedCount: number;
+    reusedLocalSongIds: number[];
+    jobId: string | null;
+    localPlaylistId: number | null;
+    tracks: Array<{
+      title: string;
+      artist: string;
+      action: 'reused_local' | 'already_queued' | 'queued';
+      localSongId?: number;
+    }>;
+  }> {
+    const overlay = await this.getUserOverlayData(params.userId);
+    const { input } = params;
+
+    if (input.targetPlaylistId) {
+      const target = await this.catalogRepo.getPlaylistWithSongs(input.targetPlaylistId, params.userId);
+      if (!target) throw new Error('Target playlist not found or access denied');
+    }
+
+    if (input.saveCollectionToLibrary && this.catalogRepo.upsertLibraryEntry) {
+      await this.catalogRepo.upsertLibraryEntry({
+        userId: params.userId,
+        entryType: input.collectionType,
+        provider: input.provider,
+        externalId: input.externalId,
+        title: input.title,
+        artist: input.artist,
+        artworkUrl: sanitizeHttpsArtworkUrl(input.artworkUrl),
+        metadataJson: { totalTracks: input.tracks.length },
+      });
+    }
+
+    const reusedLocalSongIds: number[] = [];
+    const trackActions: Array<{
+      title: string;
+      artist: string;
+      action: 'reused_local' | 'already_queued' | 'queued';
+      localSongId?: number;
+    }> = [];
+    const tracksToQueue: Array<{
+      title: string;
+      artist: string;
+      artists?: string[];
+      album?: string;
+      duration?: number;
+      artworkUrl?: string;
+      trackNumber?: number;
+      discNumber?: number;
+      releaseYear?: number;
+      isrc?: string;
+      spotifyUrl?: string;
+      youtubeUrl?: string;
+      provenance?: string;
+      metadata?: Record<string, unknown>;
+    }> = [];
+
+    for (const track of input.tracks) {
+      const candidate: MatchCandidateInput = {
+        title: track.title,
+        artist: track.artist,
+        artists: track.artists,
+        album: track.album ?? (input.collectionType === 'album' ? input.title : undefined),
+        duration: track.duration,
+        isrc: track.isrc,
+        versionTag: track.versionTag,
+      };
+      const match = findBestCanonicalSongMatch(candidate, overlay.localSongs);
+      if (match) {
+        const localSong = overlay.localSongs.find((s) => s.id === match.songId);
+        if (localSong && (localSong.hasOriginal || localSong.hasInstrumental || localSong.hasVocal)) {
+          reusedLocalSongIds.push(localSong.id);
+          trackActions.push({
+            title: track.title,
+            artist: track.artist,
+            action: 'reused_local',
+            localSongId: localSong.id,
+          });
+          if (track.externalId && this.catalogRepo.upsertLibraryEntry) {
+            await this.catalogRepo.upsertLibraryEntry({
+              userId: params.userId,
+              entryType: 'song',
+              provider: track.provider ?? input.provider,
+              externalId: track.externalId,
+              songId: localSong.id,
+              title: track.title,
+              artist: track.artist,
+              album: track.album ?? null,
+              artworkUrl: sanitizeHttpsArtworkUrl(track.artworkUrl ?? input.artworkUrl),
+              duration: track.duration ?? 0,
+              isrc: track.isrc ?? null,
+              versionTag: track.versionTag ?? extractVersionSignature(track.title).tag,
+              releaseYear: track.releaseYear ?? null,
+              matchConfidence: match.confidence,
+            });
+          }
+          continue;
+        }
+      }
+
+      const activeDownload = this.findMatchingDownloadTrack(
+        candidate,
+        track.provider ?? input.provider,
+        track.externalId ?? `${track.title}:${track.artist}`,
+        overlay.latestTrackJobs,
+        overlay.downloadJobsByIdentity,
+        overlay.downloadJobsByTitle,
+      );
+      if (activeDownload && ['queued', 'downloading', 'processing'].includes(activeDownload.status)) {
+        if (input.targetPlaylistId && this.pipelineRepo.updateDownloadTrackMetadata) {
+          const updatedTrack = await this.pipelineRepo.updateDownloadTrackMetadata(activeDownload.id, {
+            targetPlaylistId: input.targetPlaylistId,
+            externalProvider: track.provider ?? input.provider,
+            externalId: track.externalId ?? null,
+          });
+          // If completion raced with this request, the persisted song can be
+          // attached immediately; otherwise the worker attaches it at ready.
+          if (updatedTrack?.status === 'ready' && updatedTrack.songId) {
+            await this.catalogRepo.addSongsToPlaylist(input.targetPlaylistId, params.userId, [updatedTrack.songId]);
+          }
+        }
+        trackActions.push({
+          title: track.title,
+          artist: track.artist,
+          action: 'already_queued',
+        });
+        continue;
+      }
+
+      tracksToQueue.push({
+        title: track.title,
+        artist: track.artist,
+        artists: track.artists,
+        album: track.album ?? (input.collectionType === 'album' ? input.title : undefined),
+        duration: track.duration,
+        artworkUrl: sanitizeHttpsArtworkUrl(track.artworkUrl ?? input.artworkUrl) ?? undefined,
+        trackNumber: track.trackNumber ?? undefined,
+        discNumber: track.discNumber ?? undefined,
+        releaseYear: track.releaseYear ?? undefined,
+        isrc: track.isrc ?? undefined,
+        spotifyUrl: track.spotifyUrl ?? undefined,
+        youtubeUrl: track.youtubeUrl ?? undefined,
+        provenance: track.provider ?? input.provider,
+        metadata: input.targetPlaylistId
+          ? {
+              targetPlaylistId: input.targetPlaylistId,
+              externalProvider: track.provider ?? input.provider,
+              externalId: track.externalId ?? null,
+            }
+          : undefined,
+      });
+      trackActions.push({
+        title: track.title,
+        artist: track.artist,
+        action: 'queued',
+      });
+    }
+
+    if (input.targetPlaylistId && reusedLocalSongIds.length > 0) {
+      await this.catalogRepo.addSongsToPlaylist(
+        input.targetPlaylistId,
+        params.userId,
+        [...new Set(reusedLocalSongIds)],
+      );
+    }
+
+    let localPlaylistId: number | null = null;
+    if (input.createLocalPlaylist) {
+      const playlist = await this.catalogRepo.createPlaylist(
+        params.userId,
+        input.title,
+        input.artist ? `By ${input.artist}` : null,
+        false,
+      );
+      localPlaylistId = playlist.id;
+      if (reusedLocalSongIds.length > 0) {
+        await this.catalogRepo.addSongsToPlaylist(playlist.id, params.userId, [...new Set(reusedLocalSongIds)]);
+      }
+    }
+
+    let jobId: string | null = null;
+    if (tracksToQueue.length > 0) {
+      const created = await this.pipelineService.createDownloadJob({
+        userId: params.userId,
+        defaultLibraryId: params.defaultLibraryId,
+        request: {
+          urlOrQuery: `${input.title}${input.artist ? ` - ${input.artist}` : ''}`,
+          libraryId: params.defaultLibraryId,
+          tracks: tracksToQueue,
+        },
+      });
+      jobId = created.job.id;
+
+      if (input.saveCollectionToLibrary && this.catalogRepo.upsertLibraryEntry) {
+        await this.catalogRepo.upsertLibraryEntry({
+          userId: params.userId,
+          entryType: input.collectionType,
+          provider: input.provider,
+          externalId: input.externalId,
+          downloadJobId: jobId,
+          title: input.title,
+          artist: input.artist,
+          artworkUrl: sanitizeHttpsArtworkUrl(input.artworkUrl),
+        });
+      }
+    }
+
+    return {
+      queuedCount: tracksToQueue.length,
+      reusedLocalSongIds: [...new Set(reusedLocalSongIds)],
+      jobId,
+      localPlaylistId,
+      tracks: trackActions,
+    };
+  }
+}
