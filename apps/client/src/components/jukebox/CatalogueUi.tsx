@@ -268,6 +268,7 @@ export function CatalogueTrackRows({
               </a>
             ) : undefined}
             playable={isPlayableLocal}
+            unavailable={track.isAvailable === false && !isPlayableLocal}
             isCurrent={isCurrent}
             isPlaying={isCurrent && isPlaying}
             onPlay={isPlayableLocal ? () => onPlay?.(track) : undefined}
