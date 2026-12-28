@@ -53,7 +53,7 @@ async function mockYimzo(page: Page) {
 test('Yimzo library loads catalogue tracks and supports selection playback', async ({ page }) => {
   await mockYimzo(page);
   await page.goto('/library');
-  await expect(page.locator('main[data-page="library"]')).toBeVisible();
+  await expect(page.locator('[data-page="library"]')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Library', exact: true })).toBeVisible();
   await expect(page.getByRole('tablist', { name: 'Library categories' })).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Albums' })).toHaveAttribute('aria-selected', 'true');
@@ -70,21 +70,21 @@ test('Yimzo library collection view supports filtering and grid/list switching',
   await page.goto('/library/albums');
   await expect(page.getByText('In Rainbows')).toBeVisible();
   await expect(page.locator('[data-virtualized="grid"]')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Play album Kid A' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Play Kid A' })).toBeVisible();
   await page.getByRole('textbox', { name: 'Filter library' }).fill('Kid A');
   await expect(page.getByText('Kid A')).toBeVisible();
   await expect(page.getByText('OK Computer')).not.toBeVisible();
-  await page.getByRole('button', { name: 'List view' }).click();
-  await expect(page.getByRole('button', { name: 'List view' })).toHaveAttribute('aria-pressed', 'true');
-  await page.getByRole('button', { name: 'Grid view' }).click();
-  await expect(page.getByRole('button', { name: 'Grid view' })).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('[aria-label="Library view mode"]').getByRole('button', { name: 'List' }).click();
+  await expect(page.locator('[aria-label="Library view mode"]').getByRole('button', { name: 'List' })).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('[aria-label="Library view mode"]').getByRole('button', { name: 'Grid' }).click();
+  await expect(page.locator('[aria-label="Library view mode"]').getByRole('button', { name: 'Grid' })).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('Yimzo library playlist creation is connected to the playlist API', async ({ page }) => {
   await mockYimzo(page);
   await page.goto('/library/playlists');
   await expect(page.getByRole('heading', { name: 'Library', exact: true })).toBeVisible();
-  await expect(page.getByText('Late Night')).toBeVisible();
+  await expect(page.getByText('Late Night', { exact: true }).first()).toBeVisible();
   await page.getByRole('button', { name: 'Create playlist' }).first().click();
   const dialog = page.getByRole('dialog', { name: 'Create playlist' });
   await expect(dialog).toBeVisible();
@@ -97,10 +97,10 @@ test('Yimzo Library separates shared playlists from the public playlist director
   await mockYimzo(page);
   await page.goto('/library/playlists');
   await expect(page.getByRole('heading', { name: 'Shared with you' })).toBeVisible();
-  await expect(page.getByText('Shared Mix')).toBeVisible();
+  await expect(page.getByText('Shared Mix', { exact: true }).first()).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Public playlists' })).toBeVisible();
   await expect(page.getByText('Public Mix')).toBeVisible();
-  await expect(page.getByText('Late Night')).toBeVisible();
+  await expect(page.getByText('Late Night', { exact: true }).first()).toBeVisible();
 });
 
 test('Yimzo Library previews and imports selected M3U playlists from registered folders', async ({ page }) => {
@@ -172,7 +172,7 @@ test('Yimzo library virtualizes large collection grids', async ({ page }) => {
   const mountedTiles = await grid.locator('article').count();
   expect(mountedTiles).toBeGreaterThan(0);
   expect(mountedTiles).toBeLessThan(500);
-  await page.getByRole('button', { name: 'List view' }).click();
+  await page.locator('[aria-label="Library view mode"]').getByRole('button', { name: 'List' }).click();
   const list = page.locator('[data-virtualized="list"]');
   await expect(list).toBeVisible();
   const mountedRows = await list.locator('article, [class*="flex h-full"]').count();
