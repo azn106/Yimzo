@@ -18,7 +18,7 @@ import type { DiscoveryItemDto } from '../types/catalogue';
 import { usePlayback } from '../context/PlaybackContext.tsx';
 
 type SearchVideo = { id: string; title: string; artist?: string | null; artists?: string[]; artworkUrl?: string | null; previewUrl?: string | null; externalUrl?: string | null; duration?: number | null; official?: boolean; views?: number | null; matchedSong?: { id: number; title: string; artist: string; duration: number } | null; saved?: boolean };
-type Filter = 'all' | 'song' | 'album' | 'artist' | 'video' | 'playlist';
+type Filter = 'all' | 'song' | 'album' | 'artist' | 'video';
 type SearchPayload = {
   catalogueSongs: CatalogueTrack[];
   catalogueAlbums: DiscoveryItemDto[];
@@ -127,42 +127,57 @@ export default function SearchPage() {
     setLoading(true);
     setError('');
     const timer = window.setTimeout(() => {
-      // Match Downtify: fetch the complete category payload once, then switch
-      // categories locally. Changing a filter must never trigger another search.
-      const params = new URLSearchParams({ q: value });
-      void getJson<SearchPayload & {
-        canSave: boolean;
-        videos: Array<{
+      const params = new URLSearchParams({ query: value });
+      const request = (path: string) => getJson<unknown>(path + '?' + params.toString(), controller.signal);
+      void Promise.allSettled([
+        request('/api/songs/search'),
+        request('/api/albums/search'),
+        request('/api/artists/search'),
+        request('/api/music-video/search'),
+      ]).then(([songResult, albumResult, artistResult, videoResult]) => {
+        if (controller.signal.aborted) return;
+        const asArray = <T,>(result: PromiseSettledResult<unknown>): T[] =>
+          result.status === 'fulfilled' && Array.isArray(result.value) ? result.value as T[] : [];
+        const songRows = asArray<CatalogueTrack>(songResult);
+        const albumRows = asArray<DiscoveryItemDto>(albumResult);
+        const artistRows = asArray<DiscoveryItemDto>(artistResult);
+        const videoRows = asArray<{
           videoId: string;
           title: string;
-          artists: string[];
-          durationSeconds: number | null;
-          thumbnailUrl: string | null;
-          videoType: string | null;
-          matchedSong: SearchVideo['matchedSong'];
-          saved: boolean;
-        }>;
-      }>('/api/music-video/search?' + params.toString(), controller.signal)
-        .then((data) => setResults({
-          ...data,
-          canSaveVideo: data.canSave,
-          catalogueVideos: data.videos.map((video) => ({
+          artists?: string[];
+          durationSeconds?: number | null;
+          thumbnailUrl?: string | null;
+          videoType?: string | null;
+          matchedSong?: SearchVideo['matchedSong'];
+          saved?: boolean;
+        }>(videoResult);
+        setResults({
+          catalogueSongs: songRows,
+          catalogueAlbums: albumRows,
+          catalogueArtists: artistRows,
+          cataloguePlaylists: [],
+          catalogueVideos: videoRows.map((video) => ({
             id: video.videoId,
             title: video.title,
-            artists: video.artists,
-            artworkUrl: video.thumbnailUrl,
-            duration: video.durationSeconds,
+            artists: video.artists ?? [],
+            artworkUrl: video.thumbnailUrl ?? null,
+            duration: video.durationSeconds ?? null,
             official: video.videoType === 'MUSIC_VIDEO_TYPE_OMV',
-            matchedSong: video.matchedSong,
-            saved: video.saved,
+            matchedSong: video.matchedSong ?? null,
+            saved: Boolean(video.saved),
           })),
-        }))
-        .catch((cause) => {
-          if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Search failed.');
-        })
-        .finally(() => {
-          if (!controller.signal.aborted) setLoading(false);
+          // The category endpoints intentionally return Downtify's bare
+          // arrays. Video saving remains guarded until capability is exposed
+          // independently of the search response.
+          canSaveVideo: false,
         });
+        if (songResult.status === 'rejected') {
+          const reason = songResult.reason as { response?: { data?: { detail?: string; message?: string } }; message?: string };
+          setError(reason.response?.data?.detail || reason.response?.data?.message || reason.message || 'Search failed.');
+        } else {
+          setError('');
+        }
+      });
     }, 180);
     return () => {
       controller.abort();
@@ -478,9 +493,9 @@ export default function SearchPage() {
   const songs = results?.catalogueSongs ?? [];
   const albums = results?.catalogueAlbums ?? [];
   const artists = results?.catalogueArtists ?? [];
-  const playlists = results?.cataloguePlaylists ?? [];
+  const playlists: DiscoveryItemDto[] = [];
   const videos = results?.catalogueVideos ?? [];
-  const hasResults = songs.length + albums.length + artists.length + videos.length + playlists.length > 0;
+  const hasResults = songs.length + albums.length + artists.length + videos.length > 0;
   const visibleSongs = filter === 'all' && !showAllSongs ? songs.slice(0, 8) : songs;
   const visibleAlbums = filter === 'all' && !showAllAlbums ? albums.slice(0, 6) : albums;
   const visibleArtists = filter === 'all' && !showAllArtists ? artists.slice(0, 6) : artists;
@@ -493,7 +508,6 @@ export default function SearchPage() {
       { id: 'album' as const, label: 'Albums', count: albums.length },
       { id: 'artist' as const, label: 'Artists', count: artists.length },
       ...(videos.length ? [{ id: 'video' as const, label: 'Music Videos', count: videos.length }] : []),
-      ...(playlists.length ? [{ id: 'playlist' as const, label: 'Playlists', count: playlists.length }] : []),
     ],
     [songs.length, albums.length, artists.length, videos.length, playlists.length],
   );
@@ -752,7 +766,7 @@ export default function SearchPage() {
                 </section>
               )}
 
-              {(filter === 'all' || filter === 'playlist') && playlists.length > 0 && (
+              {false && (
                 <section className="flex flex-col gap-4">
                   {filter === 'all' && (
                     <h2 className="text-display text-xl font-semibold text-[var(--c-text,#ecedef)]">
