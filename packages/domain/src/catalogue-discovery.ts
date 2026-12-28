@@ -1186,6 +1186,7 @@ export class CatalogueDiscoveryService {
     externalUrl: string;
     duration: number | null;
     official: boolean;
+    views: string | null;
   } | null {
     if (!item.videoId || !item.title) return null;
     const artists = (item.artists ?? []).map((artist) => artist.name).filter(Boolean);
@@ -1199,6 +1200,7 @@ export class CatalogueDiscoveryService {
       externalUrl: `https://music.youtube.com/watch?v=${item.videoId}`,
       duration: item.durationSeconds ?? null,
       official: item.videoType === 'MUSIC_VIDEO_TYPE_OMV',
+      views: item.views ?? null,
     };
   }
 
@@ -1218,7 +1220,7 @@ export class CatalogueDiscoveryService {
     catalogueVideos: Array<{
       id: string; title: string; artist: string | null; artists: string[];
       artworkUrl: string | null; previewUrl: null; externalUrl: string;
-      duration: number | null; official: boolean;
+      duration: number | null; official: boolean; views: string | null;
     }>;
     providerWarnings: string[];
   }> {
