@@ -74,9 +74,9 @@ test('Yimzo library collection view supports filtering and grid/list switching',
   await page.getByRole('textbox', { name: 'Filter library' }).fill('Kid A');
   await expect(page.getByText('Kid A')).toBeVisible();
   await expect(page.getByText('OK Computer')).not.toBeVisible();
-  await page.locator('[aria-label="Library view mode"]').getByRole('button', { name: 'List' }).click();
+  await page.locator('[aria-label="Library view mode"]').getByRole('radio', { name: 'List' }).click();
   await expect(page.locator('[aria-label="Library view mode"]').getByRole('button', { name: 'List' })).toHaveAttribute('aria-pressed', 'true');
-  await page.locator('[aria-label="Library view mode"]').getByRole('button', { name: 'Grid' }).click();
+  await page.locator('[aria-label="Library view mode"]').getByRole('radio', { name: 'Grid' }).click();
   await expect(page.locator('[aria-label="Library view mode"]').getByRole('button', { name: 'Grid' })).toHaveAttribute('aria-pressed', 'true');
 });
 
@@ -99,7 +99,7 @@ test('Yimzo Library separates shared playlists from the public playlist director
   await expect(page.getByRole('heading', { name: 'Shared with you' })).toBeVisible();
   await expect(page.getByText('Shared Mix', { exact: true }).first()).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Public playlists' })).toBeVisible();
-  await expect(page.getByText('Public Mix')).toBeVisible();
+  await expect(page.getByText('Public Mix').first()).toBeVisible();
   await expect(page.getByText('Late Night', { exact: true }).first()).toBeVisible();
 });
 
