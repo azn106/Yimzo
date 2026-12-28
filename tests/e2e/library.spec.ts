@@ -175,7 +175,7 @@ test('Yimzo library virtualizes large collection grids', async ({ page }) => {
   await page.locator('[aria-label="Library view mode"]').getByRole('radio', { name: 'List' }).click();
   const list = page.locator('[data-virtualized="list"]');
   await expect(list).toBeVisible();
-  const mountedRows = await list.locator('article, [class*="flex h-full"]').count();
+  const mountedRows = await list.getByRole('button').count();
   expect(mountedRows).toBeGreaterThan(0);
   expect(mountedRows).toBeLessThan(500);
 });
