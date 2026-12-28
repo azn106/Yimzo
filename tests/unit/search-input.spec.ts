@@ -20,16 +20,27 @@ describe('classifySearchInput', () => {
     });
   });
 
-  it('recognises YouTube Music album and playlist URLs', () => {
+  it('matches Downtify playlist and album URL rules', () => {
     expect(classifySearchInput('https://music.youtube.com/browse/MPREb_123')).toMatchObject({
-      type: 'link',
-      source: 'youtube',
-      kind: 'album',
+      type: 'link', source: 'youtube', kind: 'album',
+    });
+    expect(classifySearchInput('https://music.youtube.com/playlist?list=OLAK5uy_album')).toMatchObject({
+      type: 'link', source: 'youtube', kind: 'album',
     });
     expect(classifySearchInput('https://music.youtube.com/playlist?list=PL123')).toMatchObject({
-      type: 'link',
-      source: 'youtube',
-      kind: 'playlist',
+      type: 'link', source: 'youtube', kind: 'playlist',
+    });
+    expect(classifySearchInput('https://www.youtube.com/browse/VL123')).toMatchObject({
+      type: 'link', source: 'youtube', kind: 'playlist',
+    });
+    expect(classifySearchInput('https://music.youtube.com/playlist?list=RD123')).toMatchObject({
+      type: 'unsupported', source: 'web', kind: null,
+    });
+    expect(classifySearchInput('https://music.youtube.com/playlist?list=RDCLAK5uy_123')).toMatchObject({
+      type: 'link', source: 'youtube', kind: 'playlist',
+    });
+    expect(classifySearchInput('https://music.youtube.com/watch?v=abc&list=PL123')).toMatchObject({
+      type: 'link', source: 'youtube', kind: 'track',
     });
   });
 
