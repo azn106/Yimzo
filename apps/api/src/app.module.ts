@@ -19,9 +19,9 @@ export class AppModule {
       controllers: [
         PlatformController,
         AuthController,
+        SearchController,
         CatalogController,
         DiscoveryController,
-        SearchController,
         LyricsController,
         PipelineController,
         RoomsController,
