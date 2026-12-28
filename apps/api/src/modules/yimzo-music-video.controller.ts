@@ -21,7 +21,6 @@ import path from 'node:path';
 import { Queue } from 'bullmq';
 import { SongFilterQuerySchema } from '@yimsta/contracts';
 import { normalizeSearchText } from '@yimsta/shared';
-import { YouTubeMusicClient, parseYouTubeMusicSearchResponse } from '@yimsta/domain';
 import { requireAdmin, requireUser } from '../runtime/auth-guards.js';
 import { parseLibraryVideoRange, resolveSongLibraryVideo } from './library-video-files.js';
 import { YIMSTA_CONTEXT, type YimstaContext } from '../runtime/yimsta-context.js';
@@ -74,7 +73,6 @@ function bestLocalSong(
 
 @Controller('api/music-video')
 export class YimzoMusicVideoController {
-  private readonly youtubeMusic = new YouTubeMusicClient();
   private readonly queue: Queue | null;
 
   constructor(@Inject(YIMSTA_CONTEXT) private readonly ctx: YimstaContext) {
