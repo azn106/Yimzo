@@ -55,6 +55,8 @@ services:
       FFMPEG_BIN: ffmpeg
       DEMUCS_MODEL: ${DEMUCS_MODEL:-htdemucs}
       DATA_DIR: /data
+      YOUTUBE_COOKIES_FILE: /run/yimzo-secrets/youtube/cookies.txt
+      YTDLP_POT_PROVIDER_URL: http://bgutil-pot-provider:4416
       TORCH_HOME: /data/cache/torch
       HF_HOME: /data/cache/huggingface
     volumes:
@@ -68,6 +70,7 @@ services:
         target: /media
         bind:
           create_host_path: true
+      - youtube_cookies:/run/yimzo-secrets/youtube
     deploy:
       resources:
         reservations:
