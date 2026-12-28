@@ -377,8 +377,8 @@ export default function SearchPage() {
       credentials: 'include',
       headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
       body: JSON.stringify({
+        sourceApp: 'yimzo',
         collectionType: 'song',
-        provider: track.provider,
         externalId: track.externalId,
         title: track.title,
         artist,
@@ -416,8 +416,8 @@ export default function SearchPage() {
       const payload = await postJson<{ queuedCount?: number }>(
         '/api/library/download-collection',
         {
+          sourceApp: 'yimzo',
           collectionType: 'album',
-          provider: album.provider,
           externalId: album.externalId,
           title: album.title,
           artist: albumArtist,
