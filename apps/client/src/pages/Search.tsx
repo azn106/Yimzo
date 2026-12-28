@@ -127,17 +127,23 @@ export default function SearchPage() {
       // Match Downtify: fetch the complete category payload once, then switch
       // categories locally. Changing a filter must never trigger another search.
       const params = new URLSearchParams({ q: value });
-      void Promise.all([
-        getJson<SearchPayload>('/api/discovery/search?' + params.toString(), controller.signal),
-        getJson<{ canSave: boolean; videos: Array<{ videoId: string; title: string; artists: string[]; durationSeconds: number | null; thumbnailUrl: string | null; videoType: string | null; matchedSong: SearchVideo['matchedSong']; saved: boolean }> }>(
-          '/api/music-video/search?' + params.toString(),
-          controller.signal,
-        ).catch(() => ({ videos: [] })),
-      ])
-        .then(([data, videoData]) => setResults({
+      void getJson<SearchPayload & {
+        canSave: boolean;
+        videos: Array<{
+          videoId: string;
+          title: string;
+          artists: string[];
+          durationSeconds: number | null;
+          thumbnailUrl: string | null;
+          videoType: string | null;
+          matchedSong: SearchVideo['matchedSong'];
+          saved: boolean;
+        }>;
+      }>('/api/music-video/search?' + params.toString(), controller.signal)
+        .then((data) => setResults({
           ...data,
-          canSaveVideo: videoData.canSave,
-          catalogueVideos: videoData.videos.map((video) => ({
+          canSaveVideo: data.canSave,
+          catalogueVideos: data.videos.map((video) => ({
             id: video.videoId,
             title: video.title,
             artists: video.artists,
