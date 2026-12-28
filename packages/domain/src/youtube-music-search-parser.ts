@@ -523,7 +523,7 @@ export function parseYouTubeMusicRadioResponse(response: unknown, seedVideoId: s
       cover_url: cover, duration,
       url: 'https://music.youtube.com/watch?v=' + encodeURIComponent(String(entry.videoId)),
       explicit: Boolean(entry.isExplicit), source: 'youtube' as const,
-      match: Number(Math.max(0, 1 - index / total).toFixed(4)),
+      match: Number(Math.max(0, 1 - index / Math.max(1, Math.floor(limit))).toFixed(4)),
     };
   });
 }
