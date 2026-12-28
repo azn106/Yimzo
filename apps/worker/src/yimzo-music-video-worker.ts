@@ -157,13 +157,22 @@ export function createYimzoMusicVideoWorker(options: YimzoMusicVideoWorkerOption
       `https://www.youtube.com/watch?v=${videoId}`,
     ]);
     const downloaded = await outputFileFor(temporaryBase);
-    const backup = target + '.yimzo-backup';
+    const previous: Array<{ original: string; backup: string }> = [];
     try {
-      await fs.rename(target, backup).catch(() => {});
+      for (const extension of ['.mp4', '.mkv', '.webm', '.mov']) {
+        const original = path.join(directory, stem + '-video' + extension);
+        if (!(await fs.stat(original).then((stat) => stat.isFile()).catch(() => false))) continue;
+        const backup = original + '.yimzo-backup-' + randomUUID();
+        await fs.rename(original, backup);
+        previous.push({ original, backup });
+      }
       await fs.rename(downloaded, target);
-      await fs.rm(backup, { force: true });
+      await Promise.all(previous.map(({ backup }) => fs.rm(backup, { force: true })));
     } catch (error) {
-      await fs.rename(backup, target).catch(() => {});
+      await fs.rm(target, { force: true }).catch(() => {});
+      for (const item of previous.reverse()) {
+        await fs.rename(item.backup, item.original).catch(() => {});
+      }
       throw error;
     } finally {
       await fs.rm(downloaded, { force: true }).catch(() => {});
@@ -204,8 +213,15 @@ export function createYimzoMusicVideoWorker(options: YimzoMusicVideoWorkerOption
     if (!song || song.isHidden || !song.mainAudioPath) return { skipped: true, reason: 'song-unavailable' };
     const library = await options.catalogRepo.findLibraryById(song.libraryId);
     if (!library) return { skipped: true, reason: 'library-unavailable' };
-    const existing = path.join(path.dirname(song.mainAudioPath), path.basename(song.mainAudioPath, path.extname(song.mainAudioPath)) + '-video.mp4');
-    if (await fs.stat(existing).then((stat) => stat.isFile()).catch(() => false)) return { skipped: true, reason: 'already-saved' };
+    const videoStem = path.join(path.dirname(song.mainAudioPath), path.basename(song.mainAudioPath, path.extname(song.mainAudioPath)) + '-video');
+    let hasExistingVideo = false;
+    for (const extension of ['.mp4', '.mkv', '.webm', '.mov']) {
+      if (await fs.stat(videoStem + extension).then((stat) => stat.isFile()).catch(() => false)) {
+        hasExistingVideo = true;
+        break;
+      }
+    }
+    if (hasExistingVideo) return { skipped: true, reason: 'already-saved' };
     const artistRows = await options.catalogRepo.getSongArtists(song.id);
     const primaryArtist = artistRows.find((artist) => artist.id === song.artistId) ?? artistRows[0];
     if (!primaryArtist?.name) return { skipped: true, reason: 'artist-unavailable' };
