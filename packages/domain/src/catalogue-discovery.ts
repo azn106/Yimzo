@@ -1156,6 +1156,7 @@ export class CatalogueDiscoveryService {
       subtitle: artist || item.author || item.type || '',
       artist: artist || undefined,
       artists: artistNames.length ? artistNames : undefined,
+      isExplicit: item.isExplicit ?? false,
       artistUrls: Object.fromEntries((item.artists ?? [])
         .filter((artist) => artist.id)
         .map((artist) => [artist.name, `https://music.youtube.com/channel/${artist.id}`])),
