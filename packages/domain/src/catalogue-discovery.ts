@@ -1741,6 +1741,36 @@ export class CatalogueDiscoveryService {
     return { previewUrl: null, provider: null, matchedTitle: null, matchedArtist: null, artworkUrl: null };
   }
 
+
+  /** Downtify radio-based Similar tracks, implemented natively in TypeScript. */
+  async getDowntifySimilarTracks(artist: string, track: string, limit = 20): Promise<{
+    artist: string; track: string; source: 'youtube'; tracks: ReturnType<typeof parseYouTubeMusicRadioResponse>;
+  }> {
+    const normalizedArtist = artist.trim();
+    const normalizedTrack = track.trim();
+    if (!normalizedArtist && !normalizedTrack) throw new Error('artist or track is required');
+    const safeLimit = Math.max(1, Math.min(50, Math.floor(limit || 20)));
+    const hitsResponse = await this.youtubeMusic.search([normalizedArtist, normalizedTrack].filter(Boolean).join(' '), { filter: 'songs', limit: 5 });
+    const hits = parseYouTubeMusicSearchResponse(hitsResponse, 'songs');
+    if (!hits.length) throw new Error('No match on YouTube Music for ' + [normalizedArtist, normalizedTrack].filter(Boolean).join(' - '));
+    let seed = hits[0];
+    if (normalizedArtist && normalizedTrack) {
+      const wanted = normalizeSearchText(normalizedArtist);
+      seed = hits.find((hit) => (hit.artists ?? []).some((candidate) => {
+        const name = normalizeSearchText(candidate.name);
+        return name === wanted || name.includes(wanted) || wanted.includes(name);
+      })) ?? seed;
+    }
+    if (!seed.videoId) throw new Error('No YouTube Music video match found');
+    const radio = await this.youtubeMusic.getWatchPlaylist(seed.videoId, { limit: safeLimit + 1, radio: true });
+    return {
+      artist: normalizedArtist || seed.artists?.[0]?.name || '',
+      track: normalizedTrack || seed.title,
+      source: 'youtube',
+      tracks: parseYouTubeMusicRadioResponse(radio, seed.videoId, safeLimit),
+    };
+  }
+
   async getSimilarTracks(
     userId: number,
     params: { artist: string; title: string; provider?: DiscoveryProvider; externalId?: string; limit?: number },
