@@ -1281,7 +1281,7 @@ test('Yimzo resolves matched YouTube Music artist and album links to local pages
   await expect(page).toHaveURL(new RegExp('/artist/64
   await expect(page.getByText('Airbag', { exact: true })).toBeVisible();
 
-  await page.goto(`/album/youtube/${albumId}`);
+  await page.goto('/link?url=' + encodeURIComponent(`https://music.youtube.com/browse/${albumId}`));
   await expect(page).toHaveURL(new RegExp('/album/321
   await expect(page.getByText('Airbag', { exact: true })).toBeVisible();
 });
