@@ -272,4 +272,51 @@ export class YouTubeMusicClient {
     if (options.params) body.params = options.params;
     return this.sendRequest('browse', body, { signal: options.signal });
   }
+
+  /** Fetches the complete grid for a browse endpoint, following continuation tokens up to limit. */
+  async browseWithContinuations(
+    browseId: string,
+    options: { params?: string; limit?: number; signal?: AbortSignal } = {},
+  ): Promise<YouTubeMusicResponse> {
+    const body: Record<string, unknown> = { browseId };
+    if (options.params) body.params = options.params;
+    const limit = Math.max(1, Math.min(500, Math.floor(options.limit ?? 100)));
+    const response = await this.sendRequest('browse', body, { signal: options.signal });
+    const findGrid = (value: any): any => {
+      if (!value || typeof value !== 'object') return null;
+      if (Array.isArray(value)) {
+        for (const child of value) {
+          const found = findGrid(child);
+          if (found) return found;
+        }
+        return null;
+      }
+      if (value.gridRenderer && typeof value.gridRenderer === 'object') return value.gridRenderer;
+      for (const child of Object.values(value)) {
+        const found = findGrid(child);
+        if (found) return found;
+      }
+      return null;
+    };
+    const grid = findGrid(response);
+    if (!grid) return response;
+    if (!Array.isArray(grid.items)) grid.items = [];
+    if (grid.items.length > limit) grid.items.splice(limit);
+    while (grid.items.length < limit && Array.isArray(grid.continuations) && grid.continuations.length > 0) {
+      const token = grid.continuations[0]?.nextContinuationData?.continuation;
+      if (typeof token !== 'string' || !token) break;
+      const encodedToken = encodeURIComponent(token);
+      const next = await this.sendRequest('browse', body, {
+        signal: options.signal,
+        additionalQuery: `&ctoken=${encodedToken}&continuation=${encodedToken}`,
+      });
+      const continuation = (next as any)?.continuationContents?.gridContinuation;
+      const incoming = continuation?.items;
+      if (!Array.isArray(incoming) || incoming.length === 0) break;
+      const accepted = incoming.slice(0, limit - grid.items.length);
+      grid.items.push(...accepted);
+      grid.continuations = continuation.continuations ?? [];
+    }
+    return response;
+  }
 }
