@@ -97,6 +97,13 @@ export class YimzoMusicVideoController {
     return Boolean(library && await resolveSongLibraryVideo(library.path, song.mainAudioPath));
   }
 
+  @Get('capabilities')
+  async capabilities(@Req() req: Request) {
+    this.assertYimzoHost(req);
+    const user = await requireUser(this.ctx, req);
+    return { canSave: user.role === 'admin' };
+  }
+
   @Get('search')
   async search(@Req() req: Request, @Query('q') rawQuery?: string, @Query('query') downtifyQuery?: string, @Query('limit') rawLimit?: string) {
     this.assertYimzoHost(req);
