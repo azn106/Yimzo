@@ -5,6 +5,7 @@ import {
   CatalogueArtworkCard,
   CatalogueTrackRows,
   type CatalogueTrack,
+  type CatalogueDetail,
 } from '../components/jukebox/CatalogueUi';
 import {
   PageHeader,
@@ -80,6 +81,7 @@ export default function SearchPage() {
   const [userPlaylists, setUserPlaylists] = useState<Array<{ id: number; name: string; canEdit?: boolean }>>([]);
   const [externalFavoriteKeys, setExternalFavoriteKeys] = useState<Set<string>>(() => new Set());
   const [downloadingTrackId, setDownloadingTrackId] = useState<string>();
+  const [downloadingAlbumId, setDownloadingAlbumId] = useState<string>();
   const [showAllSongs, setShowAllSongs] = useState(false);
   const [showAllAlbums, setShowAllAlbums] = useState(false);
   const [showAllArtists, setShowAllArtists] = useState(false);
@@ -402,6 +404,46 @@ export default function SearchPage() {
     if (!response.ok) throw new Error(payload?.message || payload?.error || `Download request failed (HTTP ${response.status})`);
   }, []);
 
+  const downloadAlbum = useCallback(async (album: DiscoveryItemDto) => {
+    setDownloadingAlbumId(album.id);
+    setActionError('');
+    try {
+      const detail = await getJson<CatalogueDetail>(
+        `/api/discovery/albums/${encodeURIComponent(album.provider)}/${encodeURIComponent(album.externalId)}`,
+      );
+      if (!detail.tracks.length) throw new Error('No downloadable tracks were returned for this album.');
+      const payload = await postJson<{ queuedCount?: number }>(
+        '/api/library/download-collection',
+        {
+          collectionType: 'album',
+          provider: album.provider,
+          externalId: album.externalId,
+          title: album.title,
+          artist: album.artist || album.subtitle || '',
+          artworkUrl: album.artworkUrl,
+          tracks: detail.tracks.map((track) => ({
+            provider: track.provider,
+            externalId: track.externalId,
+            title: track.title,
+            artist: track.artist || track.subtitle || album.artist || album.subtitle || '',
+            album: track.album || album.title,
+            artworkUrl: track.artworkUrl || album.artworkUrl,
+            duration: track.duration ?? 0,
+            trackNumber: track.trackNumber,
+            discNumber: track.discNumber,
+            isrc: track.isrc,
+            versionTag: track.versionTag,
+          })),
+        },
+      );
+      setActionError(payload.queuedCount ? `Queued ${payload.queuedCount} tracks from “${album.title}”.` : `Album download accepted for “${album.title}”.`);
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : 'Album download could not be queued.');
+    } finally {
+      setDownloadingAlbumId(undefined);
+    }
+  }, []);
+
   const removeFromLibrary = useCallback(async (track: CatalogueTrack) => {
     if (track.libraryEntryId == null) return;
     const response = await fetch(`/api/library/entries/${track.libraryEntryId}`, {
@@ -622,7 +664,14 @@ export default function SearchPage() {
                   )}
                   <div className="grid grid-cols-2 gap-x-5 gap-y-7 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 2xl:grid-cols-6">
                     {visibleAlbums.map((item) => (
-                      <CatalogueArtworkCard key={item.id} item={item} kind="album" onOpen={() => openItem(item)} />
+                      <CatalogueArtworkCard
+                        key={item.id}
+                        item={item}
+                        kind="album"
+                        onOpen={() => openItem(item)}
+                        onDownload={() => { void downloadAlbum(item); }}
+                        downloading={downloadingAlbumId === item.id}
+                      />
                     ))}
                   </div>
                   {filter === 'all' && albums.length > visibleAlbums.length && (
