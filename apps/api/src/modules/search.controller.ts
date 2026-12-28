@@ -73,29 +73,30 @@ export class SearchController {
     @Req() req: Request,
     @Query('artist') rawArtist?: string,
     @Query('track') rawTrack?: string,
+    @Query('limit') rawLimit?: string,
   ) {
     this.assertYimzoHost(req);
-    const user = await requireUser(this.ctx, req);
+    await requireUser(this.ctx, req);
     const artist = typeof rawArtist === 'string' ? rawArtist.trim() : '';
     const track = typeof rawTrack === 'string' ? rawTrack.trim() : '';
-    if (!artist && !track) {
-      throw new BadRequestException('artist or track is required');
+    if (!artist && !track) throw new BadRequestException('artist or track is required');
+    if (artist.length > 200 || track.length > 200) throw new BadRequestException('artist and track must be 200 characters or fewer');
+    const limit = rawLimit === undefined ? 20 : Number(rawLimit);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new BadRequestException('limit must be an integer between 1 and 50');
+    const base = String(process.env.AUDIO_ENGINE_URL ?? 'http://audio-engine:8000').replace(/\\/+$/, '');
+    const params = new URLSearchParams({ artist, track, limit: String(limit) });
+    try {
+      const upstream = await fetch(`${base}/similar/tracks?${params.toString()}`, { signal: AbortSignal.timeout(45000) });
+      if (!upstream.ok) {
+        const detail = await upstream.json().catch(() => null) as { detail?: string } | null;
+        throw new ServiceUnavailableException(detail?.detail || 'YouTube Music radio is unavailable');
+      }
+      return await upstream.json();
+    } catch (error) {
+      if (error instanceof ServiceUnavailableException) throw error;
+      throw new ServiceUnavailableException('YouTube Music radio is unavailable');
     }
-    if (artist.length > 200 || track.length > 200) {
-      throw new BadRequestException('artist and track must be 200 characters or fewer');
-    }
-    const query = [artist, track].filter(Boolean).join(' ');
-    const blockedArtists = await this.getBlockedArtists(user.sub);
-    const result = await this.ctx.discoveryService.searchCatalogue(
-      user.sub,
-      query,
-      'song',
-      { blockedArtists },
-    );
-    this.assertCategoryAvailable(result, 'song');
-    return { tracks: result.catalogueSongs };
   }
-
   @Get('artists/search')
   async searchArtists(@Req() req: Request, @Query('query') rawQuery?: string) {
     this.assertYimzoHost(req);
