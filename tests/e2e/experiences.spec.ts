@@ -124,7 +124,7 @@ test('Yimsta Start Session sends a create-session request', async ({ page }) => 
 test('Yimzo navigation exposes Home, Discover, Library, Charts, Downloads, Audio Studio and Users', async ({ page }) => {
   await mockCore(page, 'yimzo');
   await page.goto('/');
-  await expect(page.locator('main[data-page="home"]')).toBeVisible();
+  await expect(page.locator('[data-page="home"]')).toBeVisible();
   await expect(page.getByRole('heading', { name: /^Good (morning|afternoon|evening|night)\.$/ })).toBeVisible();
   await expect(page.getByRole('link', { name: /Discover/ }).first()).toBeVisible();
   await expect(page.getByRole('link', { name: /Library/ }).first()).toBeVisible();
@@ -146,7 +146,7 @@ test('Yimzo home search and provider-link entry route correctly', async ({ page 
 
   await page.goto('/');
   await entry.fill('https://open.spotify.com/track/example');
-  await page.getByRole('button', { name: 'Open link', exact: true }).click();
+  await page.getByRole('button', { name: 'Get it', exact: true }).click();
   await expect(page).toHaveURL(url => url.pathname === '/link' && url.searchParams.has('url'));
 });
 
@@ -163,7 +163,7 @@ test('Yimzo artist detail loads from the API on direct links and refresh', async
     }) });
   });
   await page.goto('/artist/deezer/radiohead');
-  await expect(page.locator('main[data-page="artist"]')).toBeVisible();
+  await expect(page.locator('[data-page="artist"]')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Radiohead', exact: true })).toBeVisible();
   await expect(page.getByText('No Surprises', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Albums', exact: true }).click();
@@ -396,10 +396,10 @@ test('Yimzo Search uses the global search and loads unified catalogue results', 
 });test('Yimzo link page renders import preview and selection UI', async ({ page }) => {
   await mockCore(page, 'yimzo');
   await page.goto('/link');
-  await expect(page.locator('main[data-page="link"]')).toBeVisible();
+  await expect(page.locator('[data-page="link"]')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Open a music link', exact: true })).toBeVisible();
   await page.getByRole('textbox', { name: 'Music URL' }).fill('https://open.spotify.com/playlist/example');
-  await page.getByRole('button', { name: 'Open link', exact: true }).click();
+  await page.getByRole('button', { name: 'Get it', exact: true }).click();
   await expect(page).toHaveURL(url => url.pathname === '/link' && url.searchParams.has('url'));
   await expect(page.getByRole('heading', { name: 'Music collection', exact: true })).toBeVisible();
   await expect(page.getByText('Spotify · Link preview')).toBeVisible();
@@ -414,7 +414,7 @@ test('Yimzo Search uses the global search and loads unified catalogue results', 
 test('Yimzo top songs page renders ranked tracks and UI-only selection controls', async ({ page }) => {
   await mockCore(page, 'yimzo');
   await page.goto('/link/top-songs?url=https%3A%2F%2Fopen.spotify.com%2Fartist%2Fradiohead');
-  await expect(page.locator('main[data-page="top-songs"]')).toBeVisible();
+  await expect(page.locator('[data-page="top-songs"]')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Top songs of Radiohead' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Popular tracks' })).toBeVisible();
   await expect(page.getByText('Everything In Its Right Place')).toBeVisible();
@@ -889,7 +889,7 @@ test('Yimzo album detail loads from the API on direct links and refresh', async 
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ queuedCount: 1, tracks: [] }) });
   });
   await page.goto('/album/deezer/album-1');
-  await expect(page.locator('main[data-page="album"]')).toBeVisible();
+  await expect(page.locator('[data-page="album"]')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'OK Computer', exact: true })).toBeVisible();
   await expect(page.getByText('Airbag', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Download Airbag' }).click();
@@ -938,7 +938,7 @@ test('Yimzo Songs page loads the external chart and wires download and favourite
   });
 
   await page.goto('/songs');
-  await expect(page.locator('main[data-page="songs"]')).toBeVisible();
+  await expect(page.locator('[data-page="songs"]')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Songs', exact: true })).toBeVisible();
   await expect(page.getByText('Demo Track', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Download Demo Track' })).toBeVisible();
