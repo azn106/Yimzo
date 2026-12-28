@@ -31,6 +31,7 @@ import { DownloadQueuePausedError, TrackPipelineProcessor, YtDlpTrackExecutor } 
 import { inspectYtDlpRuntime } from './ytdlp-diagnostics.js';
 import { GPU_SEPARATION_LOCK_KEY, withGlobalGpuLock } from './gpu-lock.js';
 import { LibraryWatcher } from './library-watcher.js';
+import { createYimzoMusicVideoWorker, YIMZO_MUSIC_VIDEO_QUEUE } from './yimzo-music-video-worker.js';
 import { BullMqSeparationQueue } from './separation-queue.js';
 import {
   DEFAULT_WORKER_REDIS_STARTUP_TIMEOUT_MS,
@@ -535,6 +536,8 @@ async function bootstrap(): Promise<void> {
   let redis: Redis | null = null;
   let artistArtworkQueue: Queue | null = null;
   let artistArtworkWorker: Worker | null = null;
+  let musicVideoQueue: Queue | null = null;
+  let musicVideoWorker: Worker | null = null;
   let separationQueue: Queue | null = null;
   let separationQueueEvents: QueueEvents | null = null;
   let downloadQueue: Queue | null = null;
@@ -625,6 +628,8 @@ async function bootstrap(): Promise<void> {
           scanWorker?.close(),
           recommendationWorker?.close(),
           artistArtworkWorker?.close(),
+          musicVideoWorker?.close(),
+          musicVideoQueue?.close(),
           artistArtworkQueue?.close(),
           separationQueueEvents?.close(),
           separationQueue?.close(),
@@ -892,6 +897,19 @@ async function bootstrap(): Promise<void> {
     const startupJobRecon = await trackProcessor.reconcileInterruptedJobsOnStartup();
     logger.info({ startupJobRecon }, 'Interrupted download/replacement job reconciliation complete');
 
+    musicVideoQueue = new Queue(YIMZO_MUSIC_VIDEO_QUEUE, { connection: redis });
+    musicVideoQueue.on('error', (err) => {
+      logger.warn({ err }, 'Yimzo music video queue error');
+    });
+    musicVideoWorker = createYimzoMusicVideoWorker({
+      connection: redis,
+      ytdlpPath: config.storage.ytdlpBinPath,
+      cacheDir: config.storage.cacheDir,
+      catalogRepo,
+      logger,
+      concurrency: 1,
+    });
+
     downloadQueue = new Queue('yimsta-download', { connection: redis });
     downloadQueue.on('error', (err) => {
       logger.warn({ err }, 'Download queue error');
@@ -900,6 +918,8 @@ async function bootstrap(): Promise<void> {
       (async () => {
         await downloadQueue!.waitUntilReady();
         await downloadQueue!.setGlobalConcurrency(config.downloadWorkerConcurrency);
+        await musicVideoQueue!.waitUntilReady();
+        await musicVideoQueue!.setGlobalConcurrency(1);
       })(),
       redisStartupTimeoutMs,
       'Download queue initialization',
@@ -964,6 +984,25 @@ async function bootstrap(): Promise<void> {
     downloadWorker.on('error', (err) => {
       logger.warn({ err }, 'Download worker error');
     });
+    downloadWorker.on('completed', (job) => {
+      const trackJobId = typeof job.data?.trackJobId === 'string' ? job.data.trackJobId : '';
+      if (!trackJobId || !musicVideoQueue) return;
+      void pipelineRepo.findDownloadTrackJob(trackJobId).then(async (found) => {
+        const songId = found?.track.songId;
+        if (!songId || !Number.isSafeInteger(songId) || songId <= 0) return;
+        await musicVideoQueue!.add(
+          'auto-match',
+          { kind: 'auto-match', songId },
+          {
+            jobId: `yimzo-auto-video-song-${songId}`,
+            attempts: 2,
+            backoff: { type: 'exponential', delay: 15_000 },
+            removeOnComplete: 500,
+            removeOnFail: 500,
+          },
+        );
+      }).catch((err) => logger.warn({ err, trackJobId }, 'Could not schedule automatic Yimzo music video match'));
+    });
 
     separationWorker = new Worker(
       'yimsta-separation',
@@ -1008,6 +1047,7 @@ async function bootstrap(): Promise<void> {
         separationWorker.waitUntilReady(),
         scanWorker.waitUntilReady(),
         recommendationWorker.waitUntilReady(),
+        musicVideoWorker.waitUntilReady(),
       ]),
       redisStartupTimeoutMs,
       'BullMQ workers initialization',
