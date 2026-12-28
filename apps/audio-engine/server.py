@@ -203,7 +203,7 @@ def create_app():
     try:
         from fastapi import FastAPI, BackgroundTasks, HTTPException, Query
         from fastapi.responses import FileResponse, JSONResponse
-        from stream_service import clean_video_id, get_cached_audio, media_type, resolve_audio
+        from stream_service import clean_video_id, get_cached_audio, media_type, resolve_audio\n        from similar_service import similar_tracks
         from pydantic import BaseModel
 
         app = FastAPI(title="Yimsta Audio Engine", version="1.0.0")
@@ -245,6 +245,19 @@ def create_app():
             operation_id: Optional[str] = None
             request_id: Optional[str] = None
             timeout_seconds: float = 5.0
+
+        @app.get("/similar/tracks")
+        async def similar(artist: str = "", track: str = "", limit: int = 20):
+            if len(artist) > 200 or len(track) > 200 or not (artist.strip() or track.strip()):
+                raise HTTPException(status_code=400, detail="artist or track is required")
+            try:
+                return await __import__("asyncio").to_thread(
+                    similar_tracks, artist, track, max(1, min(50, limit))
+                )
+            except ValueError as exc:
+                raise HTTPException(status_code=503, detail=str(exc)) from exc
+            except Exception as exc:
+                raise HTTPException(status_code=503, detail="YouTube Music radio is unavailable") from exc
 
         @app.get("/stream")
         def stream_url(video_id: str = Query(..., min_length=1, max_length=64)):
