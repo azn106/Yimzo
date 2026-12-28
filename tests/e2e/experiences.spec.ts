@@ -440,7 +440,7 @@ test('Yimzo link page renders import preview and selection UI', async ({ page })
   await expect(page.locator('[data-page="link"]')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Open a music link', exact: true })).toBeVisible();
   await page.getByRole('textbox', { name: 'Music URL' }).fill('https://open.spotify.com/playlist/example');
-  await page.getByRole('button', { name: 'Open link', exact: true }).click();
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
   await expect(page).toHaveURL(url => url.pathname === '/link' && url.searchParams.has('url'));
   await expect(page.getByRole('heading', { name: 'Music collection', exact: true })).toBeVisible();
   await expect(page.getByText('Spotify · Link preview')).toBeVisible();
@@ -1056,7 +1056,7 @@ test('Yimzo Playlists page shows server and curated playlists and opens a direct
   await expect(page.getByText('Road Trip', { exact: true }).first()).toBeVisible();
   await expect(page.getByText('External Mix', { exact: true })).toBeVisible();
 
-  await page.getByRole('button', { name: 'Open playlist Road Trip' }).click();
+  await page.getByText('Road Trip', { exact: true }).first().click();
   await expect(page).toHaveURL(/playlist.42$/);
   await expect(page.getByRole('heading', { name: 'Road Trip', exact: true })).toBeVisible();
   await expect(page.getByText('Drive', { exact: true })).toBeVisible();
