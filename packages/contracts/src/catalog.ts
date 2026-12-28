@@ -213,6 +213,7 @@ export const DiscoveryItemDtoSchema = z.object({
   artists: z.array(z.string()).optional(),
   artistUrls: z.record(z.string(), z.string().url()).optional(),
   albumUrl: z.string().url().nullable().optional(),
+  releaseType: z.string().nullable().optional(),
   album: z.string().nullable().optional(),
   artworkUrl: z.string().nullable(),
   duration: z.number().int().nonnegative().optional(),
