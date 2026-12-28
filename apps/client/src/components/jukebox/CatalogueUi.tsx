@@ -193,8 +193,11 @@ export function CatalogueTrackRows({
           ['ready_for_playback', 'available_locally', 'processing', 'download_queued', 'downloading'].includes(
             track.state,
           );
-        const isPlayableLocal = Boolean(track.localSongId && onPlay);
-        const isCurrent = Boolean(currentSongId && track.localSongId === currentSongId);
+        const externalVideoId = /^[A-Za-z0-9_-]{11}$/.test(track.externalId) ? track.externalId : '';
+        const isPlayableLocal = Boolean((track.localSongId || externalVideoId) && onPlay);
+        const isCurrent = externalVideoId
+          ? currentExternalVideoId === externalVideoId
+          : Boolean(currentSongId && track.localSongId === currentSongId);
 
         return (
           <TrackRow
