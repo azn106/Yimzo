@@ -4,6 +4,15 @@ import { normalizeSearchText } from '@yimsta/shared';
 import { requireUser } from '../runtime/auth-guards.js';
 import { YIMSTA_CONTEXT, type YimstaContext } from '../runtime/yimsta-context.js';
 
+export function toDowntifySongUrlPayload(details: unknown): unknown {
+  if (!details || typeof details !== 'object') return details;
+  const resolved = details as { kind?: string; tracks?: unknown[]; albums?: unknown[] };
+  if (resolved.kind === 'track') return resolved.tracks?.[0] ?? null;
+  if (resolved.kind === 'album' || resolved.kind === 'playlist') return resolved.tracks ?? [];
+  if (resolved.kind === 'artist') return resolved.albums ?? [];
+  return details;
+}
+
 /**
  * Downtify-compatible search endpoints.
  *
@@ -229,14 +238,8 @@ export class SearchController {
   @Get('song/url')
   async resolveSongUrl(@Req() req: Request, @Query('url') rawUrl?: string) {
     const details = await this.resolveUrlDetailsPayload(req, rawUrl);
-    // Downtify's legacy endpoint returns the resolved entity's rows directly:
-    // one song object, a track array for collections, or release summaries for artists.
-    if (!details || typeof details !== 'object') return details;
-    const resolved = details as { kind?: string; tracks?: unknown[]; albums?: unknown[] };
-    if (resolved.kind === 'track') return resolved.tracks?.[0] ?? null;
-    if (resolved.kind === 'album' || resolved.kind === 'playlist') return resolved.tracks ?? [];
-    if (resolved.kind === 'artist') return resolved.albums ?? [];
-    return details;
+    // Downtify's legacy endpoint returns a song, track rows, or release rows.
+    return toDowntifySongUrlPayload(details);
   }
 
   @Get('url')
