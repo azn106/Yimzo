@@ -145,6 +145,10 @@ export default function ArtistDetailPage() {
           `/api/discovery/artists/${encodeURIComponent(provider)}/${encodeURIComponent(externalId)}`,
           controller.signal,
         );
+        if (active && result.entity.localArtistId) {
+          navigate(`/artist/${result.entity.localArtistId}`, { replace: true });
+          return;
+        }
         if (active) setDetail(result);
       } catch (cause) {
         if (active && !controller.signal.aborted) {
