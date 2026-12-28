@@ -153,8 +153,8 @@ export class YimzoMusicVideoController {
     if (!VIDEO_ID_PATTERN.test(videoId)) throw new BadRequestException('Invalid YouTube video id');
     const file = path.join(this.ctx.config.storage.cacheDir, 'yimzo-music-video-preview', videoId + '.mp4');
     const stat = await fs.stat(file).catch(() => null);
-    if (stat?.isFile() && stat.size > 0) return { status: 'ready', videoId, url: \`/api/music-video/preview/\${videoId}\` };
-    const job = await this.queue?.getJob(\`preview-\${videoId}\`);
+    if (stat?.isFile() && stat.size > 0) return { status: 'ready', videoId, url: `/api/music-video/preview/${videoId}` };
+    const job = await this.queue?.getJob(`preview-${videoId}`);
     const state = job ? await job.getState().catch(() => 'unknown') : 'unknown';
     if (state === 'failed') return { status: 'failed', videoId, error: job?.failedReason ?? 'Preview could not be created' };
     return { status: state === 'active' ? 'processing' : 'queued', videoId };
@@ -177,7 +177,7 @@ export class YimzoMusicVideoController {
     const stat = await fs.stat(file).catch(() => null);
     if (!stat?.isFile() || stat.size <= 0) {
       if (!this.queue) throw new ServiceUnavailableException('Music video worker queue is unavailable');
-      const jobId = \`preview-\${videoId}\`;
+      const jobId = `preview-${videoId}`;
       const existing = await this.queue.getJob(jobId);
       const state = existing ? await existing.getState().catch(() => null) : null;
       if (!existing || ['failed', 'completed'].includes(String(state))) {
@@ -187,13 +187,13 @@ export class YimzoMusicVideoController {
           removeOnComplete: 1000, removeOnFail: 1000,
         });
       }
-      res.status(202).json({ status: 'processing', videoId, statusUrl: \`/api/music-video/preview/\${videoId}/status\` });
+      res.status(202).json({ status: 'processing', videoId, statusUrl: `/api/music-video/preview/${videoId}/status` });
       return;
     }
     const rangeHeader = req.headers.range;
     const range = typeof rangeHeader === 'string' ? parseLibraryVideoRange(rangeHeader, stat.size) : null;
     if (typeof rangeHeader === 'string' && !range) {
-      res.setHeader('Content-Range', \`bytes */\${stat.size}\`);
+      res.setHeader('Content-Range', `bytes */${stat.size}`);
       res.status(416).end();
       return;
     }
@@ -204,7 +204,7 @@ export class YimzoMusicVideoController {
     res.setHeader('Cache-Control', 'private, max-age=300');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Content-Length', String(end - start + 1));
-    if (range) res.setHeader('Content-Range', \`bytes \${start}-\${end}/\${stat.size}\`);
+    if (range) res.setHeader('Content-Range', `bytes ${start}-${end}/${stat.size}`);
     res.status(range ? 206 : 200);
     fsSync.createReadStream(file, { start, end }).pipe(res);
   }
@@ -223,7 +223,7 @@ export class YimzoMusicVideoController {
     const song = await this.ctx.catalogRepo.findSongById(songId);
     if (!song || song.isHidden || !song.mainAudioPath) throw new NotFoundException('Song not found');
     if (!this.queue) throw new ServiceUnavailableException('Music video worker queue is unavailable');
-    const jobId = \`save-song-\${songId}\`;
+    const jobId = `save-song-${songId}`;
     const existing = await this.queue.getJob(jobId);
     if (existing) {
       const state = await existing.getState().catch(() => null);
@@ -243,7 +243,7 @@ export class YimzoMusicVideoController {
   async saveStatus(@Req() req: Request, @Param('songId', ParseIntPipe) songId: number) {
     this.assertYimzoHost(req);
     await requireAdmin(this.ctx, req);
-    const job = await this.queue?.getJob(\`save-song-\${songId}\`);
+    const job = await this.queue?.getJob(`save-song-${songId}`);
     if (!job) return { status: 'not-found', songId };
     return {
       status: await job.getState().catch(() => 'unknown'),
