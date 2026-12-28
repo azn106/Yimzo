@@ -24,18 +24,11 @@ const Home = lazy(() => import('./pages/Home.tsx'));
 const DowntifyHome = lazy(() => import('./pages/DowntifyHome.tsx'));
 const Settings = lazy(() => import('./pages/Settings.tsx'));
 const Users = lazy(() => import('./pages/Users.tsx'));
-const KaraokeLibrary = lazy(() => import('./pages/KaraokeLibrary.tsx'));
-const Rooms = lazy(() => import('./pages/Rooms.tsx'));
-const RoomSession = lazy(() => import('./pages/RoomSession.tsx'));
-const Join = lazy(() => import('./pages/Join.tsx'));
-const Download = lazy(() => import('./pages/Download.tsx'));
 const ManagementDashboard = lazy(() => import('./pages/ManagementDashboard.tsx'));
 const ManagementLibrary = lazy(() => import('./pages/ManagementLibrary.tsx'));
 const DiscoveryCatalogue = lazy(() => import('./pages/DiscoveryCatalogue.tsx'));
 const ArtistDetailPage = lazy(() => import('./pages/ArtistDetailPage.tsx'));
 const AlbumDetailPage = lazy(() => import('./pages/AlbumDetailPage.tsx'));
-const SongsPage = lazy(() => import('./pages/Songs.tsx'));
-const PlaylistsPage = lazy(() => import('./pages/Playlists.tsx'));
 const Charts = lazy(() => import('./pages/Charts.tsx'));
 const Pipelines = lazy(() => import('./pages/Pipelines.tsx'));
 const Monitor = lazy(() => import('./pages/Monitor.tsx'));
@@ -235,7 +228,6 @@ export default function App() {
                     <Route path="charts/:tab?" element={<Charts />} />
                     <Route path="similar" element={<SimilarPage />} />
                     <Route path="settings/doctor" element={<Navigate to="/maintenance#doctor" replace />} />
-                    <Route path="settings/:section?" element={<Settings />} />
 
                     {/* Legacy URL aliases retained for bookmarks and PWA entry points. */}
                     <Route path="download" element={<Navigate to="/queue" replace />} />
