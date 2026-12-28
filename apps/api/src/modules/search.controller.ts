@@ -126,7 +126,7 @@ export class SearchController {
 
   private validateDeezerId(raw?: string): string {
     const value = typeof raw === 'string' ? raw.trim() : '';
-    if (!/^\\d+$/.test(value)) throw new BadRequestException('A numeric Deezer id is required');
+    if (!/^\d+$/.test(value)) throw new BadRequestException('A numeric Deezer id is required');
     return value;
   }
 
@@ -172,7 +172,7 @@ export class SearchController {
     this.assertYimzoHost(req);
     await requireUser(this.ctx, req);
     const ids = typeof rawIds === 'string' ? rawIds.split(',').map((id) => id.trim()).filter(Boolean) : [];
-    if (ids.length > 50 || ids.some((id) => !/^\\d+$/.test(id))) {
+    if (ids.length > 50 || ids.some((id) => !/^\d+$/.test(id))) {
       throw new BadRequestException('ids must contain at most 50 comma-separated numeric Deezer ids');
     }
     try { return await this.ctx.discoveryService.finderAlbumTrackCounts(ids); }
