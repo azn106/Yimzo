@@ -457,7 +457,7 @@ test('Yimzo Finder Browse renders its three-column discovery UI', async ({ page 
 test('Yimzo Statistics renders the full listening report UI', async ({ page }) => {
   await mockCore(page, 'yimzo');
   await page.goto('/stats');
-  await expect(page.locator('main[data-page="statistics"]')).toBeVisible();
+  await expect(page.locator('[data-page="statistics"]')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Statistics', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '30 days' })).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('button', { name: '90 days' }).click();
@@ -475,7 +475,7 @@ test('Yimzo Statistics renders the full listening report UI', async ({ page }) =
 test('Yimzo Discover Hub renders recommendation shelves and hidden-artist UI', async ({ page }) => {
   await mockCore(page, 'yimzo');
   await page.goto('/discover');
-  await expect(page.locator('main[data-page="discover"]')).toBeVisible();
+  await expect(page.locator('[data-page="discover"]')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Discover music', exact: true })).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Search artists, albums and songs' })).toBeVisible();
   await expect(page.getByText('Your Discover shelves are empty', { exact: true })).toBeVisible();
@@ -580,7 +580,7 @@ test('Yimzo Year Recap renders the full yearly listening UI and opens from Stati
   await page.goto('/stats');
   await page.getByRole('link', { name: /Your year in music/ }).click();
   await expect(page).toHaveURL(new RegExp(`/stats/year/${year}$`));
-  await expect(page.locator('main[data-page="year-recap"]')).toBeVisible();
+  await expect(page.locator('[data-page="year-recap"]')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Your year in music', exact: true })).toBeVisible();
   await expect(page.getByLabel('Choose year')).toHaveValue(String(year));
   await page.getByLabel('Choose year').selectOption(String(year - 1));
@@ -610,7 +610,7 @@ test('Yimzo Charts renders loading, ranked chart tabs and empty states', async (
     }) });
   });
   await page.goto('/charts/tracks');
-  await expect(page.locator('main[data-page="charts"]')).toBeVisible();
+  await expect(page.locator('[data-page="charts"]')).toBeVisible();
   await expect(page.getByLabel('Loading charts')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Trending tracks', exact: true })).toBeVisible();
   await expect(page.getByText('Chart Track', { exact: true })).toBeVisible();
@@ -627,7 +627,7 @@ test('Yimzo Charts renders loading, ranked chart tabs and empty states', async (
 test('Yimzo Similar Music renders the discovery form and UI-only result state', async ({ page }) => {
   await mockCore(page, 'yimzo');
   await page.goto('/similar');
-  await expect(page.locator('main[data-page="similar"]')).toBeVisible();
+  await expect(page.locator('[data-page="similar"]')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Similar music', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Create a similar mix' })).toBeVisible();
   const artist = page.getByRole('textbox', { name: /Artist/ });
@@ -650,7 +650,7 @@ test('Yimzo Similar Music renders the discovery form and UI-only result state', 
 test('Yimzo Storage renders overview, files and growth UI-only views', async ({ page }) => {
   await mockCore(page, 'yimzo');
   await page.goto('/storage');
-  await expect(page.locator('main[data-page="storage"]')).toBeVisible();
+  await expect(page.locator('[data-page="storage"]')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Storage', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Storage usage' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Storage forecast' })).toBeVisible();
@@ -671,7 +671,7 @@ test('Yimzo Storage renders overview, files and growth UI-only views', async ({ 
 test('Yimzo Trash renders deleted-file and download-exclusion views', async ({ page }) => {
   await mockCore(page, 'yimzo');
   await page.goto('/trash');
-  await expect(page.locator('main[data-page="trash"]')).toBeVisible();
+  await expect(page.locator('[data-page="trash"]')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Trash', exact: true })).toBeVisible();
   await expect(page.getByText('Retention period', { exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Deleted files' })).toBeVisible();
@@ -696,7 +696,7 @@ test('Yimzo Trash renders deleted-file and download-exclusion views', async ({ p
 test('Yimzo Maintenance renders memory, task preview and job views', async ({ page }) => {
   await mockCore(page, 'yimzo');
   await page.goto('/maintenance');
-  await expect(page.locator('main[data-page="maintenance"]')).toBeVisible();
+  await expect(page.locator('[data-page="maintenance"]')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Maintenance', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Memory budget', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Running jobs' })).toBeVisible();
@@ -739,7 +739,7 @@ test('Yimzo library upgrade exposes scan options, progress and maintenance secti
   await mockCore(page, 'yimzo');
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/upgrade');
-  await expect(page.locator('main[data-page="upgrade"]')).toBeVisible();
+  await expect(page.locator('[data-page="upgrade"]')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Upgrade library', exact: true })).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Upgrade' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByText('What should be upgraded?', { exact: true })).toBeVisible();
@@ -764,7 +764,7 @@ test('Yimzo library upgrade remains usable on a mobile viewport', async ({ page 
   await mockCore(page, 'yimzo');
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/upgrade');
-  await expect(page.locator('main[data-page="upgrade"]')).toBeVisible();
+  await expect(page.locator('[data-page="upgrade"]')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Upgrade library', exact: true })).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Upgrade' })).toBeVisible();
   await page.getByRole('tab', { name: 'ISRCs' }).click();
@@ -775,7 +775,7 @@ test('Yimzo Low-bitrate report renders filters, selectable tracks and safe repla
   await mockCore(page, 'yimzo');
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/low-bitrate');
-  await expect(page.locator('main[data-page="low-bitrate"]')).toBeVisible();
+  await expect(page.locator('[data-page="low-bitrate"]')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Low-bitrate report', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Report filters' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Low-bitrate tracks' })).toBeVisible();
@@ -803,7 +803,7 @@ test('Yimzo Low-bitrate report remains usable on a mobile viewport', async ({ pa
   await mockCore(page, 'yimzo');
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/low-bitrate');
-  await expect(page.locator('main[data-page="low-bitrate"]')).toBeVisible();
+  await expect(page.locator('[data-page="low-bitrate"]')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Low-bitrate report', exact: true })).toBeVisible();
   await expect(page.getByLabel('List files below')).toBeVisible();
   await expect(page.getByText('High and Dry', { exact: true })).toBeVisible();
@@ -816,7 +816,7 @@ test('Yimzo YouTube upgrade workspace exposes run controls, skipped reasons and 
   await mockCore(page, 'yimzo');
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/youtube-upgrade');
-  await expect(page.locator('main[data-page="youtube-upgrade"]')).toBeVisible();
+  await expect(page.locator('[data-page="youtube-upgrade"]')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'YouTube upgrade', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'The true quality of YouTube audio' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Start upgrade' })).toBeVisible();
@@ -841,7 +841,7 @@ test('Yimzo YouTube upgrade workspace fits a mobile viewport', async ({ page }) 
   await mockCore(page, 'yimzo');
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/youtube-upgrade');
-  await expect(page.locator('main[data-page="youtube-upgrade"]')).toBeVisible();
+  await expect(page.locator('[data-page="youtube-upgrade"]')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'YouTube upgrade', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Start upgrade' })).toBeVisible();
   await page.getByRole('button', { name: 'Left as YouTube copy' }).click();
@@ -1053,7 +1053,7 @@ test('Yimzo Downloads page shows live queue state and retries a failed track', a
   }));
 
   await page.goto('/queue');
-  await expect(page.locator('main[data-page="downloads"]')).toBeVisible();
+  await expect(page.locator('[data-page="downloads"]')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Downloads', exact: true })).toBeVisible();
   await expect(page.getByText('Midnight City', { exact: true })).toBeVisible();
   await expect(page.getByText('62%')).toHaveCount(0);
