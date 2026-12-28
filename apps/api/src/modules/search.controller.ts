@@ -63,6 +63,39 @@ export class SearchController {
     return result.catalogueAlbums;
   }
 
+  /**
+   * Downtify-compatible Similar tracks endpoint.
+   * The discovery provider is YouTube Music; each response is independent
+   * from the main search request and is safe to page by seeding the last row.
+   */
+  @Get('similar/tracks')
+  async searchSimilarTracks(
+    @Req() req: Request,
+    @Query('artist') rawArtist?: string,
+    @Query('track') rawTrack?: string,
+  ) {
+    this.assertYimzoHost(req);
+    const user = await requireUser(this.ctx, req);
+    const artist = typeof rawArtist === 'string' ? rawArtist.trim() : '';
+    const track = typeof rawTrack === 'string' ? rawTrack.trim() : '';
+    if (!artist && !track) {
+      throw new BadRequestException('artist or track is required');
+    }
+    if (artist.length > 200 || track.length > 200) {
+      throw new BadRequestException('artist and track must be 200 characters or fewer');
+    }
+    const query = [artist, track].filter(Boolean).join(' ');
+    const blockedArtists = await this.getBlockedArtists(user.sub);
+    const result = await this.ctx.discoveryService.searchCatalogue(
+      user.sub,
+      query,
+      'song',
+      { blockedArtists },
+    );
+    this.assertCategoryAvailable(result, 'song');
+    return { tracks: result.catalogueSongs };
+  }
+
   @Get('artists/search')
   async searchArtists(@Req() req: Request, @Query('query') rawQuery?: string) {
     this.assertYimzoHost(req);
