@@ -1494,21 +1494,6 @@ export class CatalogueDiscoveryService {
     };
   }
 
-al,
-        });
-      }
-    }
-
-    const filtered = this.filterBlockedSongs(rawTracks, options?.blockedArtists)
-      .slice(0, limit)
-      .map((item) => this.annotateSongItem(item, overlay));
-
-    return {
-      seed: { artist: params.artist, title: params.title },
-      tracks: filtered,
-      providerWarnings,
-    };
-  }
 
   async getExternalArtistDetail(
     userId: number,
