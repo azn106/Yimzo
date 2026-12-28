@@ -112,6 +112,7 @@ def cached_audio(video_id: str, max_seconds: int = 600) -> Path:
 
     cached = find_cached()
     if cached is not None:
+        os.utime(cached, None)
         return cached
     with _DOWNLOAD_SLOTS, _lock_for(vid):
         cached = find_cached()
