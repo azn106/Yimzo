@@ -87,6 +87,7 @@ export default function SearchPage() {
   const [previewingVideo, setPreviewingVideo] = useState<SearchVideo | null>(null);
   const [videoPreviewStatus, setVideoPreviewStatus] = useState<'idle' | 'loading' | 'ready' | 'failed'>('idle');
   const [savingVideo, setSavingVideo] = useState(false);
+  const [videoSaveStatus, setVideoSaveStatus] = useState<'idle' | 'queued' | 'saving' | 'saved' | 'failed'>('idle');
   const [retryToken, setRetryToken] = useState(0);
 
   useEffect(() => {
@@ -181,6 +182,7 @@ export default function SearchPage() {
     let cancelled = false;
     let timer: number | undefined;
     setVideoPreviewStatus('loading');
+    setVideoSaveStatus(video.saved ? 'saved' : 'idle');
     const check = async () => {
       try {
         const response = await fetch(
@@ -675,14 +677,35 @@ export default function SearchPage() {
                   disabled={savingVideo || previewingVideo.saved}
                   onClick={() => {
                     setSavingVideo(true);
-                    void postJson('/api/music-video/songs/' + previewingVideo.matchedSong!.id + '/save', { videoId: previewingVideo.id })
-                      .then(() => setActionError('Music video queued for saving.'))
-                      .catch((cause) => setActionError(cause instanceof Error ? cause.message : 'Could not save music video.'))
+                    setVideoSaveStatus('queued');
+                    setActionError('');
+                    const songId = previewingVideo.matchedSong!.id;
+                    void postJson<{ jobId: string }>('/api/music-video/songs/' + songId + '/save', { videoId: previewingVideo.id })
+                      .then(async () => {
+                        for (let attempt = 0; attempt < 150; attempt += 1) {
+                          const status = await getJson<{ status: string; error?: string }>(
+                            '/api/music-video/songs/' + songId + '/save-status',
+                          );
+                          if (status.status === 'completed') {
+                            setPreviewingVideo((current) => current?.id === previewingVideo.id ? { ...current, saved: true } : current);
+                            setVideoSaveStatus('saved');
+                            return;
+                          }
+                          if (status.status === 'failed') throw new Error(status.error || 'Music video download failed.');
+                          setVideoSaveStatus('saving');
+                          await new Promise((resolve) => window.setTimeout(resolve, 1200));
+                        }
+                        throw new Error('Music video is still processing. Check again shortly.');
+                      })
+                      .catch((cause) => {
+                        setVideoSaveStatus('failed');
+                        setActionError(cause instanceof Error ? cause.message : 'Could not save music video.');
+                      })
                       .finally(() => setSavingVideo(false));
                   }}
                   className="shrink-0 rounded-full bg-[var(--yimzo-accent,#F472B6)] px-4 py-2 text-xs font-semibold text-black disabled:opacity-50"
                 >
-                  {previewingVideo.saved ? 'Saved' : savingVideo ? 'Queuing…' : 'Save to song'}
+                  {previewingVideo.saved || videoSaveStatus === 'saved' ? 'Saved' : savingVideo ? 'Saving…' : videoSaveStatus === 'failed' ? 'Retry save' : 'Save to song'}
                 </button>
               )}
             </div>
