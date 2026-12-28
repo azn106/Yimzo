@@ -215,6 +215,40 @@ describe('CatalogueDiscoveryService provider integration, caching, match overrid
     expect(calls.some((url) => url.includes('/artist/42/related'))).toBe(true);
   });
 
+  it('builds Downtify buy links with an exact iTunes match and honest store-search fallbacks', async () => {
+    const providerFetcher = vi.fn(async (url: string) => {
+      if (url.startsWith('https://itunes.apple.com/search?')) {
+        return { results: [{
+          wrapperType: 'track',
+          kind: 'song',
+          artistName: 'Example Artist',
+          trackName: 'Example Song',
+          trackViewUrl: 'https://music.apple.com/us/album/example-song/123?i=456',
+          trackPrice: 1.29,
+          currency: 'USD',
+        }] };
+      }
+      throw new Error('Unexpected provider request: ' + url);
+    });
+    const fx = createHarness(providerFetcher);
+    const result = await fx.discovery.findFinderBuyLinks('Example Artist', 'Example Song', '', 'us');
+    expect(result).toMatchObject({
+      kind: 'track',
+      query: 'Example Artist Example Song',
+    });
+    expect(result.links).toEqual([
+      expect.objectContaining({
+        store: 'itunes',
+        match: true,
+        url: 'https://music.apple.com/us/album/example-song/123?i=456',
+        price: 1.29,
+        currency: 'USD',
+      }),
+      expect.objectContaining({ store: 'bandcamp', match: false }),
+      expect.objectContaining({ store: 'qobuz', match: false }),
+    ]);
+  });
+
   it('resolves Deezer track, album, playlist, and artist URLs into Downtify detail payloads', async () => {
     const providerFetcher = vi.fn(async (url: string) => {
       if (url.endsWith('/track/111')) return {
