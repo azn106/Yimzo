@@ -408,6 +408,11 @@ export function CatalogueSection({
         </div>
         {action}
       </div>
+      {children}
     </section>
   );
+}
+
+export function CatalogueEmpty({ title, body }: { title: string; body?: string }) {
+  return <UiEmpty icon={<Music2 size={24} />} title={title} body={body} />;
 }
