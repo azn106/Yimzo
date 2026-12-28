@@ -1,4 +1,5 @@
 import { YouTubeMusicClient } from './youtube-music-client.js';
+import { resolveSpotifyEntity } from './resolver.js';
 import { parseYouTubeMusicAlbumBrowseResponse, parseYouTubeMusicArtistAlbumsBrowseResponse, parseYouTubeMusicArtistBrowseResponse, parseYouTubeMusicSearchResponse } from './youtube-music-search-parser.js';
 import type {
   CatalogueItemState,
@@ -1329,6 +1330,115 @@ export class CatalogueDiscoveryService {
       } catch { return null; }
     }));
     return Object.fromEntries(rows.filter((row): row is readonly [string, number] => row !== null));
+  }
+
+  private parseDeezerUrl(url: string): { kind: 'track' | 'album' | 'artist' | 'playlist'; id: string } | null {
+    let parsed: URL;
+    try { parsed = new URL(url); } catch { return null; }
+    const host = parsed.hostname.toLowerCase().replace(/^www\\./, '');
+    if (!['deezer.com', 'deezer.page.link', 'link.deezer.com'].includes(host)) return null;
+    const match = parsed.pathname.match(/^\\/(track|album|artist|playlist)\\/(\\d+)/i);
+    return match ? { kind: match[1].toLowerCase() as 'track' | 'album' | 'artist' | 'playlist', id: match[2] } : null;
+  }
+
+  private finderTrackDetails(track: DiscoveryTrackRow | null): Record<string, unknown> {
+    if (!track) throw new Error('Provider track was not found');
+    return {
+      kind: 'track',
+      name: track.title,
+      subtitle: track.artist ?? track.subtitle ?? '',
+      cover_url: track.artworkUrl ?? '',
+      year: track.releaseYear ? String(track.releaseYear) : '',
+      tracks: [track],
+      albums: [],
+    };
+  }
+
+  private finderCollectionDetails(
+    kind: 'album' | 'playlist',
+    tracks: DiscoveryTrackRow[],
+    name = '',
+    cover = '',
+  ): Record<string, unknown> {
+    const first = tracks[0];
+    const artists = Array.isArray(first?.artists) ? first.artists.join(', ') : String(first?.artist ?? '');
+    return {
+      kind,
+      name: name || String(first?.album ?? ''),
+      subtitle: kind === 'album' ? artists : '',
+      cover_url: cover || (kind === 'album' ? first?.artworkUrl ?? '' : ''),
+      year: kind === 'album' && first?.releaseYear ? String(first.releaseYear) : '',
+      tracks,
+      albums: [],
+    };
+  }
+
+  async resolveFinderUrl(rawUrl: string): Promise<unknown> {
+    let parsed: URL;
+    try { parsed = new URL(rawUrl); } catch { throw new Error('Invalid URL'); }
+    if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('Invalid URL');
+
+    if (/^(?:open\\.)?spotify\\.com$/i.test(parsed.hostname) || parsed.hostname.toLowerCase() === 'spotify.link') {
+      const entity = await resolveSpotifyEntity(rawUrl);
+      const tracks: DiscoveryTrackRow[] = entity.tracks.map((track, index) => ({
+        id: `spotify:song:${track.spotifyId ?? index}`,
+        type: 'song',
+        provider: 'spotify',
+        externalId: String(track.spotifyId ?? index),
+        title: track.title,
+        subtitle: track.artist,
+        artist: track.artist,
+        artists: track.artists ?? [track.artist],
+        album: track.album || null,
+        artworkUrl: track.artworkUrl ?? null,
+        duration: track.duration ?? 0,
+        releaseYear: track.releaseYear ?? null,
+        externalUrl: track.sourceUrl ?? (track.spotifyId ? `https://open.spotify.com/track/${track.spotifyId}` : rawUrl),
+        state: 'catalogue_only',
+        inLibrary: false,
+      }));
+      if (entity.type === 'track') return this.finderTrackDetails(tracks[0] ?? null);
+      if (entity.type === 'album' || entity.type === 'playlist') {
+        return this.finderCollectionDetails(entity.type, tracks, entity.title, entity.artworkUrl ?? '');
+      }
+      throw new Error('Unsupported Spotify entity type');
+    }
+
+    const deezer = this.parseDeezerUrl(rawUrl);
+    if (deezer) {
+      if (deezer.kind === 'track') {
+        const raw = await this.fetchJson(`https://api.deezer.com/track/${deezer.id}`);
+        return this.finderTrackDetails(this.mapDeezerTrack(raw));
+      }
+      if (deezer.kind === 'album') {
+        const album = await this.finderAlbum(deezer.id) as any;
+        const tracks = Array.isArray(album.tracks) ? album.tracks as DiscoveryTrackRow[] : [];
+        return this.finderCollectionDetails('album', tracks, String(album.title ?? ''), String(album.artworkUrl ?? ''));
+      }
+      if (deezer.kind === 'artist') {
+        const artist = await this.finderArtist(deezer.id) as any;
+        return {
+          kind: 'artist',
+          name: String(artist.title ?? ''),
+          subtitle: '',
+          cover_url: String(artist.artworkUrl ?? ''),
+          year: '',
+          tracks: [],
+          albums: Array.isArray(artist.albums) ? artist.albums : [],
+        };
+      }
+      const raw = await this.fetchJson(`https://api.deezer.com/playlist/${deezer.id}`);
+      const tracks = (Array.isArray(raw?.tracks?.data) ? raw.tracks.data : [])
+        .map((row: any) => this.mapDeezerTrack(row))
+        .filter((row: DiscoveryTrackRow | null): row is DiscoveryTrackRow => Boolean(row));
+      return this.finderCollectionDetails('playlist', tracks, String(raw?.title ?? ''), sanitizeHttpsArtworkUrl(raw?.picture_big) ?? '');
+    }
+
+    if (/^(?:music\\.)?youtube\\.com$/i.test(parsed.hostname) || parsed.hostname.toLowerCase() === 'youtu.be') {
+      const response = await this.youtubeMusic.resolveUrl(rawUrl);
+      return response;
+    }
+    throw new Error('Invalid URL');
   }
 
   async findFinderPreview(artist: string, title: string, duration?: number): Promise<string> {
