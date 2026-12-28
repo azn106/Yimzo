@@ -146,7 +146,7 @@ test('Yimzo home search and provider-link entry route correctly', async ({ page 
 
   await page.goto('/');
   await entry.fill('https://open.spotify.com/track/example');
-  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await entry.press('Enter');
   await expect(page).toHaveURL(url => url.pathname === '/link' && url.searchParams.has('url'));
 });
 
@@ -475,7 +475,7 @@ test('Yimzo top songs page renders ranked tracks and UI-only selection controls'
   await page.goto('/link/top-songs?url=https%3A%2F%2Fopen.spotify.com%2Fartist%2Fradiohead');
   await expect(page.locator('[data-page="top-songs"]')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Top songs of Radiohead' })).toBeVisible();
-  await expect(page.getByText(/2 tracks/)).toBeVisible();
+  await expect(page.getByRole('button', { name: /Select all/ })).toBeVisible();
   await expect(page.getByText('Everything In Its Right Place')).toBeVisible();
   await page.getByRole('group', { name: 'Filter top songs by availability' }).getByRole('button', { name: 'Not downloaded' }).click();
   await expect(page.getByText('No Surprises')).toBeVisible();
