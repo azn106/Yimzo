@@ -990,7 +990,8 @@ async function bootstrap(): Promise<void> {
       if (!trackJobId || !musicVideoQueue) return;
       void pipelineRepo.findDownloadTrackJob(trackJobId).then(async (found) => {
         const songId = found?.track.songId;
-        if (found?.track.metadata?.sourceApp !== 'yimzo') return;
+        const trackMetadata = found?.track.metadata;
+        if (!trackMetadata || typeof trackMetadata !== 'object' || (trackMetadata as Record<string, unknown>).sourceApp !== 'yimzo') return;
         if (!songId || !Number.isSafeInteger(songId) || songId <= 0) return;
         const autoMatchJobId = `yimzo-auto-video-song-${songId}`;
         const previous = await musicVideoQueue!.getJob(autoMatchJobId);
