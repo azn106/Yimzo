@@ -141,6 +141,7 @@ export class YimzoMusicVideoController {
         durationSeconds: row.duration ?? null,
         thumbnailUrl: row.artworkUrl,
         videoType: row.official ? 'MUSIC_VIDEO_TYPE_OMV' : null,
+        views: row.views ?? null,
         isAvailable: true,
         matchedSong: matchedSong ? {
           id: matchedSong.id, title: matchedSong.title, artist: matchedSong.artist, duration: matchedSong.duration,
