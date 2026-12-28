@@ -203,9 +203,12 @@ export function createYimzoMusicVideoWorker(options: YimzoMusicVideoWorkerOption
     if (!library) return { skipped: true, reason: 'library-unavailable' };
     const existing = path.join(path.dirname(song.mainAudioPath), path.basename(song.mainAudioPath, path.extname(song.mainAudioPath)) + '-video.mp4');
     if (await fs.stat(existing).then((stat) => stat.isFile()).catch(() => false)) return { skipped: true, reason: 'already-saved' };
-    const query = [song.artist, song.title].filter(Boolean).join(' - ');
+    const artistRows = await options.catalogRepo.getSongArtists(song.id);
+    const primaryArtist = artistRows.find((artist) => artist.id === song.artistId) ?? artistRows[0];
+    if (!primaryArtist?.name) return { skipped: true, reason: 'artist-unavailable' };
+    const query = [primaryArtist.name, song.title].filter(Boolean).join(' - ');
     const response = await youtubeMusic.search(query, { filter: 'videos', limit: 30 });
-    const chosen = chooseOfficialVideo(parseYouTubeMusicSearchResponse(response, 'videos'), song.title, song.artist, song.duration);
+    const chosen = chooseOfficialVideo(parseYouTubeMusicSearchResponse(response, 'videos'), song.title, primaryArtist.name, song.duration);
     if (!chosen) return { skipped: true, reason: 'no-confident-match' };
     return { file: await saveVideo(song.id, chosen), songId: song.id, videoId: chosen, automatic: true };
   };
