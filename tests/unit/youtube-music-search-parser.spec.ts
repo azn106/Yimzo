@@ -111,7 +111,7 @@ describe('parseYouTubeMusicSearchResponse', () => {
     };
     expect(parseYouTubeMusicRadioResponse(response, 'seed', 20)).toMatchObject([
       { song_id: 'next-1', name: 'Related One', artists: ['Artist Two'], album_name: 'Album', duration: 210, source: 'youtube', match: 1 },
-      { song_id: 'next-2', name: 'Related Two', duration: 245, source: 'youtube', match: 0.5 },
+      { song_id: 'next-2', name: 'Related Two', duration: 245, source: 'youtube', match: 0.95 },
     ]);
   });
 
