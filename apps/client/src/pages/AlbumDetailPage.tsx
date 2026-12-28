@@ -138,7 +138,7 @@ export default function AlbumDetailPage() {
       active = false;
       controller.abort();
     };
-  }, [routeId, provider, externalId]);
+  }, [routeId, provider, externalId, navigate]);
 
   useEffect(() => {
     let active = true;
