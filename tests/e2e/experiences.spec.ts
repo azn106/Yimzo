@@ -138,7 +138,7 @@ test('Yimzo navigation exposes Home, Discover, Library, Charts, Downloads, Audio
 test('Yimzo home search and provider-link entry route correctly', async ({ page }) => {
   await mockCore(page, 'yimzo');
   await page.goto('/');
-  const entry = page.getByPlaceholder('Search songs, artists, albums or paste a link…');
+  const entry = page.getByRole('searchbox', { name: 'Search music or paste link' });
 
   await entry.fill('Radiohead');
   await page.getByRole('button', { name: 'Search', exact: true }).click();
