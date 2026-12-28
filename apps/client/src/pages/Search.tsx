@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Clock3, Disc3, Film, Music2, Play, RefreshCw, Search as SearchIcon, Users, X } from 'lucide-react';
 import {
@@ -70,7 +70,7 @@ function readRecent(): string[] {
 export default function SearchPage() {
   const { query = '' } = useParams();
   const navigate = useNavigate();
-  const { playSong } = usePlayback();
+  const { playSong, isPlaying, pause, resume } = usePlayback();
   const [filter, setFilter] = useState<Filter>('all');
   const [recent, setRecent] = useState<string[]>(readRecent);
   const [results, setResults] = useState<SearchPayload | null>(null);
@@ -159,6 +159,18 @@ export default function SearchPage() {
       window.clearTimeout(timer);
     };
   }, [query, retryToken]);
+
+  const resumeAudioAfterPreview = useRef(false);
+
+  useEffect(() => {
+    if (previewingVideo && isPlaying) {
+      resumeAudioAfterPreview.current = true;
+      pause();
+    } else if (!previewingVideo && resumeAudioAfterPreview.current) {
+      resumeAudioAfterPreview.current = false;
+      resume();
+    }
+  }, [previewingVideo?.id, isPlaying, pause, resume]);
 
   useEffect(() => {
     const video = previewingVideo;
