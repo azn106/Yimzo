@@ -124,6 +124,69 @@ export class SearchController {
     }
   }
 
+  private validateDeezerId(raw?: string): string {
+    const value = typeof raw === 'string' ? raw.trim() : '';
+    if (!/^\\d+$/.test(value)) throw new BadRequestException('A numeric Deezer id is required');
+    return value;
+  }
+
+  @Get('finder/artist')
+  async finderArtist(
+    @Req() req: Request,
+    @Query('artist_id') rawArtistId?: string,
+    @Query('lang') rawLang?: string,
+  ) {
+    this.assertYimzoHost(req);
+    await requireUser(this.ctx, req);
+    const artistId = this.validateDeezerId(rawArtistId);
+    const lang = typeof rawLang === 'string' && rawLang.trim() ? rawLang.trim().slice(0, 16) : 'en';
+    try { return await this.ctx.discoveryService.finderArtist(artistId, lang); }
+    catch { throw new ServiceUnavailableException('Deezer artist details are unavailable'); }
+  }
+
+  @Get('finder/artist/songs')
+  async finderArtistSongs(
+    @Req() req: Request,
+    @Query('artist_id') rawArtistId?: string,
+    @Query('name') rawName?: string,
+  ) {
+    this.assertYimzoHost(req);
+    await requireUser(this.ctx, req);
+    const artistId = this.validateDeezerId(rawArtistId);
+    const name = typeof rawName === 'string' ? rawName.trim() : '';
+    if (!name || name.length > 200) throw new BadRequestException('name must contain between 1 and 200 characters');
+    try { return await this.ctx.discoveryService.finderArtistSongs(artistId, name); }
+    catch { throw new ServiceUnavailableException('Deezer artist songs are unavailable'); }
+  }
+
+  @Get('finder/artist/albums')
+  async finderArtistAlbums(@Req() req: Request, @Query('artist_id') rawArtistId?: string) {
+    this.assertYimzoHost(req);
+    await requireUser(this.ctx, req);
+    try { return await this.ctx.discoveryService.finderArtistAlbums(this.validateDeezerId(rawArtistId)); }
+    catch { throw new ServiceUnavailableException('Deezer artist discography is unavailable'); }
+  }
+
+  @Get('finder/albums/track_counts')
+  async finderAlbumTrackCounts(@Req() req: Request, @Query('ids') rawIds?: string) {
+    this.assertYimzoHost(req);
+    await requireUser(this.ctx, req);
+    const ids = typeof rawIds === 'string' ? rawIds.split(',').map((id) => id.trim()).filter(Boolean) : [];
+    if (ids.length > 50 || ids.some((id) => !/^\\d+$/.test(id))) {
+      throw new BadRequestException('ids must contain at most 50 comma-separated numeric Deezer ids');
+    }
+    try { return await this.ctx.discoveryService.finderAlbumTrackCounts(ids); }
+    catch { throw new ServiceUnavailableException('Deezer album track counts are unavailable'); }
+  }
+
+  @Get('finder/album')
+  async finderAlbum(@Req() req: Request, @Query('album_id') rawAlbumId?: string) {
+    this.assertYimzoHost(req);
+    await requireUser(this.ctx, req);
+    try { return await this.ctx.discoveryService.finderAlbum(this.validateDeezerId(rawAlbumId)); }
+    catch { throw new ServiceUnavailableException('Deezer album details are unavailable'); }
+  }
+
   @Get('artists/search')
   async searchArtists(@Req() req: Request, @Query('query') rawQuery?: string) {
     this.assertYimzoHost(req);
