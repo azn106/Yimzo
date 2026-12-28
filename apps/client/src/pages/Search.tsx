@@ -412,6 +412,7 @@ export default function SearchPage() {
         `/api/discovery/albums/${encodeURIComponent(album.provider)}/${encodeURIComponent(album.externalId)}`,
       );
       if (!detail.tracks.length) throw new Error('No downloadable tracks were returned for this album.');
+      const albumArtist = album.artist || album.subtitle || 'Unknown Artist';
       const payload = await postJson<{ queuedCount?: number }>(
         '/api/library/download-collection',
         {
@@ -419,13 +420,13 @@ export default function SearchPage() {
           provider: album.provider,
           externalId: album.externalId,
           title: album.title,
-          artist: album.artist || album.subtitle || '',
+          artist: albumArtist,
           artworkUrl: album.artworkUrl,
           tracks: detail.tracks.map((track) => ({
             provider: track.provider,
             externalId: track.externalId,
             title: track.title,
-            artist: track.artist || track.subtitle || album.artist || album.subtitle || '',
+            artist: track.artist || track.subtitle || albumArtist,
             album: track.album || album.title,
             artworkUrl: track.artworkUrl || album.artworkUrl,
             duration: track.duration ?? 0,
