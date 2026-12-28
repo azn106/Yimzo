@@ -560,7 +560,8 @@ async function bootstrap(): Promise<void> {
         !downloadWorker?.isRunning() ||
         !separationWorker?.isRunning() ||
         !scanWorker?.isRunning() ||
-        !recommendationWorker?.isRunning()
+        !recommendationWorker?.isRunning() ||
+        !musicVideoWorker?.isRunning()
       ) {
         return false;
       }
