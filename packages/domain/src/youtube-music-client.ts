@@ -208,7 +208,9 @@ export class YouTubeMusicClient {
 
     const shelves = findShelves(initial);
     for (const shelf of shelves) {
-      let count = Array.isArray(shelf.contents) ? shelf.contents.length : 0;
+      if (!Array.isArray(shelf.contents)) shelf.contents = [];
+      if (shelf.contents.length > limit) shelf.contents.splice(limit);
+      let count = shelf.contents.length;
       while (count < limit && Array.isArray(shelf.continuations) && shelf.continuations.length > 0) {
         const token = shelf.continuations[0]?.nextContinuationData?.continuation;
         if (typeof token !== 'string' || !token) break;
@@ -223,8 +225,10 @@ export class YouTubeMusicClient {
         const incoming = continuation?.contents;
         if (!Array.isArray(incoming) || incoming.length === 0) break;
 
-        shelf.contents.push(...incoming);
-        count += incoming.length;
+        const remaining = limit - count;
+        const accepted = incoming.slice(0, remaining);
+        shelf.contents.push(...accepted);
+        count += accepted.length;
         shelf.continuations = continuation.continuations ?? [];
       }
     }
