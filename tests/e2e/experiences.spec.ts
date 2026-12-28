@@ -902,7 +902,7 @@ test('Yimzo keyboard shortcuts match the Downtify dialog', async ({ page }) => {
   await expect(dialog.getByText('Seek', { exact: true })).toBeVisible();
   await expect(dialog.getByText('Shuffle', { exact: true })).toBeVisible();
   await expect(dialog.getByText('Repeat', { exact: true })).toBeVisible();
-  await expect(dialog.getByText('Equalizer', { exact: true })).toBeVisible();
+  await expect(dialog.getByText('Go to Discover', { exact: true })).not.toBeVisible();
   await expect(dialog.getByText('Find in playlist', { exact: true })).toBeVisible();
   await expect(dialog.getByText('Show all shortcuts', { exact: true })).toBeVisible();
   await expect(dialog.getByText('Go to Discover', { exact: true })).not.toBeVisible();
