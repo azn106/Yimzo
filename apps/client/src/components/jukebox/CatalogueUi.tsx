@@ -408,3 +408,6 @@ export function CatalogueSection({
         </div>
         {action}
       </div>
+    </section>
+  );
+}
