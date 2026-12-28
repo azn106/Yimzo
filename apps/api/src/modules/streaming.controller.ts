@@ -52,10 +52,14 @@ export class StreamingController {
     @Req() req: Request,
     @Res() res: Response,
     @Query('video_id') rawVideoId?: string,
+    @Query('duration') rawDuration?: string,
   ): Promise<void> {
     this.assertYimzoHost(req);
     await requireUser(this.ctx, req);
     const videoId = this.videoId(rawVideoId);
+    const duration = rawDuration === undefined ? 0 : Number(rawDuration);
+    if (!Number.isFinite(duration) || duration < 0) throw new BadRequestException('duration must be a non-negative number');
+    if (duration > 600) throw new BadRequestException('Tracks over 10 minutes are not streamed');
     const abort = new AbortController();
     res.on('close', () => abort.abort());
     try {
@@ -63,7 +67,7 @@ export class StreamingController {
       const range = req.header('range');
       if (range) headers.set('range', range);
       const upstream = await fetch(
-        `${this.engineUrl('/stream/file')}?video_id=${encodeURIComponent(videoId)}`,
+        `${this.engineUrl('/stream/file')}?video_id=${encodeURIComponent(videoId)}&duration=${encodeURIComponent(String(duration))}`,
         { headers, signal: abort.signal },
       );
       if (!upstream.ok && upstream.status !== 206) {
