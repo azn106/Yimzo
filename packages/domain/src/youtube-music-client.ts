@@ -114,7 +114,7 @@ export class YouTubeMusicClient {
   private async sendRequest(
     endpoint: 'search' | 'browse',
     body: Record<string, unknown>,
-    options: { signal?: AbortSignal } = {},
+    options: { signal?: AbortSignal; additionalQuery?: string } = {},
   ): Promise<YouTubeMusicResponse> {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), this.timeoutMs);
@@ -122,7 +122,7 @@ export class YouTubeMusicClient {
     options.signal?.addEventListener('abort', abortFromCaller, { once: true });
 
     try {
-      const response = await this.fetcher(YTM_API + endpoint, {
+      const response = await this.fetcher(YTM_API + endpoint + (options.additionalQuery ?? ''), {
         method: 'POST',
         headers: {
           'user-agent': YTM_USER_AGENT,
@@ -149,6 +149,50 @@ export class YouTubeMusicClient {
     }
   }
 
+  private async fetchSearchContinuations(
+    initial: YouTubeMusicResponse,
+    body: Record<string, unknown>,
+    limit: number,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    const findShelves = (value: any, output: any[] = []): any[] => {
+      if (!value || typeof value !== 'object') return output;
+      if (Array.isArray(value)) {
+        for (const child of value) findShelves(child, output);
+        return output;
+      }
+      if (value.musicShelfRenderer && Array.isArray(value.musicShelfRenderer.contents)) {
+        output.push(value.musicShelfRenderer);
+        return output;
+      }
+      for (const child of Object.values(value)) findShelves(child, output);
+      return output;
+    };
+
+    const shelves = findShelves(initial);
+    for (const shelf of shelves) {
+      let count = Array.isArray(shelf.contents) ? shelf.contents.length : 0;
+      while (count < limit && Array.isArray(shelf.continuations) && shelf.continuations.length > 0) {
+        const token = shelf.continuations[0]?.nextContinuationData?.continuation;
+        if (typeof token !== 'string' || !token) break;
+
+        // Downtify's get_continuation_params() builds this exact query suffix.
+        const suffix = `&ctoken=${token}&continuation=${token}`;
+        const response = await this.sendRequest('search', body, {
+          signal,
+          additionalQuery: suffix,
+        });
+        const continuation = (response as any)?.continuationContents?.musicShelfContinuation;
+        const incoming = continuation?.contents;
+        if (!Array.isArray(incoming) || incoming.length === 0) break;
+
+        shelf.contents.push(...incoming);
+        count += incoming.length;
+        shelf.continuations = continuation.continuations ?? [];
+      }
+    }
+  }
+
   /** Sends the same filtered search request used by Downtify's SearchMixin. */
   async search(
     query: string,
@@ -161,7 +205,16 @@ export class YouTubeMusicClient {
     const params = getYouTubeMusicSearchParams(options.filter, options.ignoreSpelling ?? false);
     if (params) body.params = params;
 
-    return this.sendRequest('search', body, { signal: options.signal });
+    const response = await this.sendRequest('search', body, { signal: options.signal });
+    if (options.filter) {
+      await this.fetchSearchContinuations(
+        response,
+        body,
+        Math.max(1, options.limit ?? 20),
+        options.signal,
+      );
+    }
+    return response;
   }
 
   /** Artist/channel and album browse calls use the same WEB_REMIX context. */
