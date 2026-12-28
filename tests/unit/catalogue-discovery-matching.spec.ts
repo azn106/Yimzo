@@ -257,6 +257,109 @@ describe('CatalogueDiscoveryService provider integration, caching, match overrid
     expect(searchBodies[0].params).toBe('EgWKAQIQAWoMEA4QChADEAQQCRAF');
   });
 
+  it('loads YouTube Music artist and album pages and links matching local entities', async () => {
+    const channelId = 'UCmMUZbaYdNH0bEd1PAlAqsA';
+    const albumId = 'MPREb_ok_computer';
+    const songRow = {
+      musicResponsiveListItemRenderer: {
+        flexColumns: [
+          { musicResponsiveListItemFlexColumnRenderer: { text: { runs: [{ text: 'Airbag' }] } } },
+          { musicResponsiveListItemFlexColumnRenderer: { text: { runs: [
+            { text: 'Radiohead', navigationEndpoint: { browseEndpoint: { browseId: channelId } } },
+            { text: ' • ' },
+            { text: 'OK Computer', navigationEndpoint: { browseEndpoint: { browseId: albumId } } },
+          ] } } },
+        ],
+        fixedColumns: [{ musicResponsiveListItemFixedColumnRenderer: { text: { simpleText: '4:44' } } }],
+        index: { runs: [{ text: '1' }] },
+        overlay: { musicItemThumbnailOverlayRenderer: { content: {
+          musicPlayButtonRenderer: { playNavigationEndpoint: { watchEndpoint: { videoId: 'airbag-video' } } },
+        } } },
+      },
+    };
+    const albumBrowse = {
+      contents: { twoColumnBrowseResultsRenderer: { secondaryContents: { sectionListRenderer: { contents: [
+        { musicResponsiveHeaderRenderer: {
+          title: { runs: [{ text: 'OK Computer' }] },
+          subtitle: { runs: [
+            { text: 'Album' }, { text: ' • ' },
+            { text: 'Radiohead', navigationEndpoint: { browseEndpoint: { browseId: channelId } } },
+            { text: ' • ' }, { text: '1997' },
+          ] },
+          secondSubtitle: { runs: [{ text: '12 songs' }, { text: ' • ' }, { text: '53 minutes' }] },
+          thumbnail: { musicThumbnailRenderer: { thumbnail: { thumbnails: [{ url: 'https://img.example/ok-computer.jpg' }] } } },
+        } },
+        { musicShelfRenderer: { contents: [songRow] } },
+      ] } } } },
+    };
+    const artistBrowse = {
+      header: { musicImmersiveHeaderRenderer: {
+        title: { runs: [{ text: 'Radiohead' }] },
+        subscriptionButton: { subscribeButtonRenderer: {
+          channelId,
+          subscriberCountText: { runs: [{ text: '3.86M subscribers' }] },
+        } },
+        thumbnail: { musicThumbnailRenderer: { thumbnail: { thumbnails: [{ url: 'https://img.example/radiohead.jpg' }] } } },
+      } },
+      contents: { singleColumnBrowseResultsRenderer: { tabs: [{ tabRenderer: { content: { sectionListRenderer: { contents: [
+        { musicShelfRenderer: { contents: [songRow] } },
+        { musicCarouselShelfRenderer: {
+          header: { musicCarouselShelfBasicHeaderRenderer: { title: { runs: [{ text: 'Albums' }] } } },
+          contents: [{ musicTwoRowItemRenderer: {
+            title: { runs: [{ text: 'OK Computer', navigationEndpoint: { browseEndpoint: { browseId: albumId } } }] },
+            subtitle: { runs: [{ text: 'Album' }, { text: ' • ' }, { text: '1997' }] },
+            thumbnailRenderer: { musicThumbnailRenderer: { thumbnail: { thumbnails: [{ url: 'https://img.example/ok-computer.jpg' }] } } },
+          } }],
+        } },
+        { musicDescriptionShelfRenderer: { description: { runs: [{ text: 'An English rock band.' }] } } },
+      ] } } } }] } },
+    };
+    const providerFetcher = vi.fn(async () => { throw new Error('No Deezer request expected'); });
+    const youtubeMusicFetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === 'https://music.youtube.com') {
+        return new Response('ytcfg.set({"VISITOR_DATA":"visitor"});', { status: 200 });
+      }
+      const body = JSON.parse(String(init?.body)) as { browseId?: string };
+      const payload = body.browseId === albumId ? albumBrowse : artistBrowse;
+      return new Response(JSON.stringify(payload), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    });
+    const fx = createHarness(providerFetcher, youtubeMusicFetcher);
+    const user = await storeUser(fx);
+    const localArtist = await fx.catalogRepo.getOrCreateArtist('Radiohead');
+    const localAlbum = await fx.catalogRepo.getOrCreateAlbum({ artistId: localArtist.id, title: 'OK Computer' });
+
+    const album = await fx.discovery.getExternalAlbumDetail(user.id, 'youtube', albumId);
+    expect(album?.entity).toMatchObject({
+      title: 'OK Computer',
+      provider: 'youtube',
+      externalId: albumId,
+      localAlbumId: localAlbum.id,
+      releaseYear: 1997,
+      trackCount: 12,
+    });
+    expect(album?.tracks).toMatchObject([{
+      title: 'Airbag',
+      externalId: 'airbag-video',
+      album: 'OK Computer',
+      duration: 284,
+      trackNumber: 1,
+    }]);
+
+    const artist = await fx.discovery.getExternalArtistDetail(user.id, 'youtube', channelId);
+    expect(artist?.entity).toMatchObject({
+      title: 'Radiohead',
+      provider: 'youtube',
+      externalId: channelId,
+      localArtistId: localArtist.id,
+    });
+    expect(artist?.bio).toBe('An English rock band.');
+    expect(artist?.fans).toBe(3_860_000);
+    expect(artist?.albums?.[0]).toMatchObject({ title: 'OK Computer', externalId: albumId });
+    expect(youtubeMusicFetcher).toHaveBeenCalled();
+    expect(providerFetcher).not.toHaveBeenCalled();
+  });
+
   it('caches discovery home responses and strips insecure artwork URLs', async () => {
     const fetcher = vi.fn(async (url: string) => {
       if (url.includes('api.deezer.com/chart')) {
