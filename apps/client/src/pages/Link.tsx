@@ -407,9 +407,16 @@ export default function LinkPage() {
       setLoading(false);
       return;
     }
-    // Downtify treats YouTube Music channel/handle URLs as artist pages,
-    // not as generic collection/link previews.
-    const ytmArtist = activeUrl.match(/^https?:\/\/music\.youtube\.com\/(?:channel\/([^/?#]+)|(@[^/?#]+))/i);
+    // Downtify treats YouTube Music channel/handle and album URLs as
+    // first-class detail pages, not generic collection/link previews.
+    const ytmAlbum = activeUrl.match(/^https?:\\/\\/music\\.youtube\\.com\\/browse\\/(MPRE[A-Za-z0-9_-]+)/i)
+      ?? activeUrl.match(/^https?:\\/\\/music\\.youtube\\.com\\/playlist\\?list=(OLAK5uy_[A-Za-z0-9_-]+)/i);
+    if (ytmAlbum) {
+      navigate(`/album/youtube/${encodeURIComponent(ytmAlbum[1])}`);
+      setLoading(false);
+      return;
+    }
+    const ytmArtist = activeUrl.match(/^https?:\\/\\/music\\.youtube\\.com\\/(?:channel\\/([^/?#]+)|(@[^/?#]+))/i);
     if (ytmArtist) {
       const artistId = ytmArtist[1] ?? ytmArtist[2];
       navigate(`/artist/youtube/${encodeURIComponent(artistId)}`);
