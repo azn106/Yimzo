@@ -193,4 +193,114 @@ describe('getYouTubeMusicSearchParams (Downtify ytmusicapi 1.12.4 parity)', () =
     });
   });
 
+
+  it('follows watch-playlist continuation pages and normalizes playlist-panel tracks', async () => {
+    const track = (videoId: string, title: string) => ({
+      playlistPanelVideoRenderer: {
+        videoId,
+        title: { runs: [{ text: title }] },
+        longBylineText: { runs: [
+          { text: 'Radiohead', navigationEndpoint: { browseEndpoint: { browseId: 'UCartist' } } },
+          { text: ' • ' },
+          { text: 'OK Computer', navigationEndpoint: { browseEndpoint: { browseId: 'MPREalbum' } } },
+        ] },
+        lengthText: { runs: [{ text: '3:45' }] },
+        thumbnail: { thumbnails: [{ url: 'https://img.test/cover.jpg', width: 120, height: 120 }] },
+      },
+    });
+    const initial = {
+      contents: {
+        singleColumnMusicWatchNextResultsRenderer: {
+          tabbedRenderer: {
+            watchNextTabbedResultsRenderer: {
+              tabs: [{
+                tabRenderer: {
+                  content: {
+                    musicQueueRenderer: {
+                      content: {
+                        playlistPanelRenderer: {
+                          contents: [track('seed-video', 'Seed track')],
+                          continuations: [{
+                            nextContinuationData: { continuation: 'watch page/2' },
+                          }],
+                        },
+                      },
+                    },
+                  },
+                },
+              }],
+            },
+          },
+        },
+      },
+    };
+    const nextPage = {
+      continuationContents: {
+        playlistPanelContinuation: {
+          contents: [track('next-video', 'Next track'), track('third-video', 'Third track')],
+          continuations: [],
+        },
+      },
+    };
+    const fetcher = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url === 'https://music.youtube.com') {
+        return new Response('ytcfg.set({"VISITOR_DATA":"visitor-token"});', { status: 200 });
+      }
+      if (url.includes('ctoken=')) {
+        return new Response(JSON.stringify(nextPage), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      return new Response(JSON.stringify(initial), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    });
+    const client = new YouTubeMusicClient({ fetcher });
+
+    const response = await client.getWatchPlaylist('seed-video', { limit: 2, radio: true });
+
+    expect(response.tracks).toHaveLength(2);
+    expect((response.tracks as any[]).map((entry) => entry.videoId)).toEqual(['seed-video', 'next-video']);
+    expect((response.tracks as any[])[1]).toMatchObject({
+      title: 'Next track',
+      artists: [{ name: 'Radiohead', id: 'UCartist' }],
+      album: { name: 'OK Computer', id: 'MPREalbum' },
+      length: '3:45',
+    });
+    expect(String(fetcher.mock.calls[2][0])).toContain(
+      'ctoken=watch%20page%2F2&continuation=watch%20page%2F2',
+    );
+  });
+
+  it('does not request another watch page when the continuation is missing or empty', async () => {
+    const initial = {
+      contents: {
+        musicQueueRenderer: {
+          content: {
+            playlistPanelRenderer: {
+              contents: [],
+              continuations: [{ nextContinuationData: { continuation: 'empty-page' } }],
+            },
+          },
+        },
+      },
+    };
+    const emptyPage = {
+      continuationContents: {
+        playlistPanelContinuation: { contents: [], continuations: [] },
+      },
+    };
+    const fetcher = vi.fn<typeof fetch>(async (input) => {
+      if (String(input) === 'https://music.youtube.com') {
+        return new Response('ytcfg.set({"VISITOR_DATA":"visitor-token"});', { status: 200 });
+      }
+      return new Response(JSON.stringify(String(input).includes('ctoken=') ? emptyPage : initial), {
+        status: 200, headers: { 'Content-Type': 'application/json' },
+      });
+    });
+    const client = new YouTubeMusicClient({ fetcher });
+
+    const response = await client.getWatchPlaylist('seed-video', { limit: 10 });
+
+    expect(response.tracks).toEqual([]);
+    expect(fetcher).toHaveBeenCalledTimes(3);
+  });
+
 });
