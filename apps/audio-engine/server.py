@@ -269,9 +269,14 @@ def create_app():
                 raise HTTPException(status_code=503, detail="Unable to resolve YouTube audio") from exc
 
         @app.get("/stream/file")
-        async def stream_file(video_id: str = Query(..., min_length=1, max_length=64)):
+        async def stream_file(
+            video_id: str = Query(..., min_length=1, max_length=64),
+            duration: float = Query(0, ge=0),
+        ):
+            if duration > 600:
+                raise HTTPException(status_code=400, detail="Tracks over 10 minutes are not streamed")
             try:
-                path = await get_cached_audio(clean_video_id(video_id))
+                path = await get_cached_audio(clean_video_id(video_id), 600)
                 return FileResponse(
                     path=str(path),
                     media_type=media_type(path),
