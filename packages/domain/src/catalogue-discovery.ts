@@ -1205,6 +1205,65 @@ export class CatalogueDiscoveryService {
     };
   }
 
+  /**
+   * Downtify Finder search: Deezer-only free-text search returning the
+   * provider's song, album and artist result groups. Kept separate from the
+   * YouTube Music catalogue search used by the legacy discovery experience.
+   */
+  async searchFinder(query: string, limit = 25): Promise<{
+    songs: Array<DiscoveryTrackRow & { deezer_artist_id: number | null; deezer_album_id: number | null }>;
+    albums: Array<DiscoveryItemDto & { fans: number | null }>;
+    artists: Array<DiscoveryItemDto & { fans: number | null; album_count: number | null }>;
+  }> {
+    const trimmed = query.trim();
+    const boundedLimit = Math.max(1, Math.min(Math.trunc(limit) || 25, 50));
+    if (!trimmed) return { songs: [], albums: [], artists: [] };
+
+    const encoded = encodeURIComponent(trimmed);
+    const [trackResponse, albumResponse, artistResponse] = await Promise.all([
+      this.fetchJson(`https://api.deezer.com/search/track?q=${encoded}&limit=${boundedLimit}`),
+      this.fetchJson(`https://api.deezer.com/search/album?q=${encoded}&limit=${boundedLimit}`),
+      this.fetchJson(`https://api.deezer.com/search/artist?q=${encoded}&limit=${boundedLimit}`),
+    ]);
+
+    const songs = (Array.isArray(trackResponse?.data) ? trackResponse.data : [])
+      .map((raw: any) => {
+        const mapped = this.mapDeezerTrack(raw);
+        if (!mapped) return null;
+        return {
+          ...mapped,
+          deezer_artist_id: Number.isFinite(Number(raw?.artist?.id)) ? Number(raw.artist.id) : null,
+          deezer_album_id: Number.isFinite(Number(raw?.album?.id)) ? Number(raw.album.id) : null,
+        };
+      })
+      .filter((row: any): row is NonNullable<typeof row> => row !== null);
+
+    const albums = (Array.isArray(albumResponse?.data) ? albumResponse.data : [])
+      .map((raw: any) => {
+        const mapped = this.mapDeezerAlbum(raw);
+        if (!mapped) return null;
+        return {
+          ...mapped,
+          fans: Number.isFinite(Number(raw?.fans)) ? Number(raw.fans) : null,
+        };
+      })
+      .filter((row: any): row is NonNullable<typeof row> => row !== null);
+
+    const artists = (Array.isArray(artistResponse?.data) ? artistResponse.data : [])
+      .map((raw: any) => {
+        const mapped = this.mapDeezerArtist(raw);
+        if (!mapped) return null;
+        return {
+          ...mapped,
+          fans: Number.isFinite(Number(raw?.nb_fan)) ? Number(raw.nb_fan) : null,
+          album_count: Number.isFinite(Number(raw?.nb_album)) ? Number(raw.nb_album) : null,
+        };
+      })
+      .filter((row: any): row is NonNullable<typeof row> => row !== null);
+
+    return { songs, albums, artists };
+  }
+
   async searchCatalogue(
     userId: number,
     query: string,
