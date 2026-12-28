@@ -299,8 +299,11 @@ export function CatalogueTrackRows({
                   type="button"
                   disabled={!onDownload || isQueuedOrBusy}
                   onClick={() => onDownload?.(track)}
-                  title={downloadingTrackId === track.id ? 'Adding to download queue' : 'Download to your server'}
-                  aria-label={`Download ${track.title}`}
+                  title={downloadingTrackId === track.id ? 'Adding to download queue' :
+                    track.localSongId || track.state === 'available_locally' || track.state === 'ready_for_playback' ? 'Already in your library' : 'Download to your server'}
+                  aria-label={track.localSongId || track.state === 'available_locally' || track.state === 'ready_for_playback'
+                    ? `In library ${track.title}`
+                    : `Download ${track.title}`}
                   className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-solid border-[var(--yimzo-accent-border)] px-3 text-xs font-semibold text-[var(--yimzo-accent,#F472B6)] transition hover:bg-[var(--yimzo-accent,#F472B6)]/10 disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   {downloadingTrackId === track.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> :
