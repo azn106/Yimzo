@@ -52,7 +52,7 @@ export function CatalogueArtworkCard({
   subtitle?: string;
 }) {
   const type = kind ?? (item.type === 'song' ? 'album' : item.type);
-  const subtitle = subtitleOverride ?? item.subtitle || item.artist || (type === 'artist' ? 'Artist' : '');
+  const subtitle = subtitleOverride ?? (item.subtitle || item.artist || (type === 'artist' ? 'Artist' : ''));
   const isBusy =
     item.state === 'downloading' || item.state === 'processing' || item.state === 'download_queued';
   const isLocal = item.state === 'ready_for_playback' || item.state === 'available_locally';
