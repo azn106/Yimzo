@@ -129,7 +129,7 @@ export class YouTubeMusicClient {
           throw new Error(`YouTube Music visitor configuration request failed (HTTP ${response.status})`);
         }
         const html = await response.text();
-        const match = html.match(/ytcfg\\.set\\s*\\(\\s*({.+?})\\s*\\)\\s*;/s);
+        const match = html.match(/ytcfg\.set\s*\(\s*({.+?})\s*\)\s*;/s);
         if (!match) return '';
         try {
           const config = JSON.parse(match[1]) as { VISITOR_DATA?: unknown };
