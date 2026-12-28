@@ -34,9 +34,15 @@ function normalizeSpotifyURL(value: string): string {
 function isYouTubePlaylistURL(value: string): boolean {
   try {
     const url = new URL(/^https?:\/\//i.test(value) ? value : `https://${value}`);
-    return /^(?:www\.)?(?:youtube\.com|music\.youtube\.com)$/i.test(url.hostname)
-      && url.pathname === '/playlist'
-      && Boolean(url.searchParams.get('list'));
+    if (!/^(?:www\.)?(?:youtube\.com|music\.youtube\.com)$/i.test(url.hostname)) return false;
+    // Match Downtify's backend URL rules: playlist browse pages are lists,
+    // OLAK5uy_ is an album, RD... radio mixes are not stable playlists,
+    // and watch URLs remain tracks even when they carry a list parameter.
+    if (/^\/browse\/VL[\w-]+/i.test(url.pathname)) return true;
+    if (url.searchParams.has('v') || url.hostname.toLowerCase() === 'youtu.be') return false;
+    const id = url.searchParams.get('list');
+    if (!id || id.startsWith('OLAK5uy_')) return false;
+    return !(id.startsWith('RD') && !id.startsWith('RDCLAK5uy_'));
   } catch {
     return false;
   }
