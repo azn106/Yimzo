@@ -263,10 +263,15 @@ export class YouTubeMusicClient {
     return this.sendRequest('navigation/resolve_url', { url }, { signal: options.signal });
   }
 
-  /** Fetch the same per-track radio queue used by Downtify's Similar tracks. */
-  async getWatchPlaylist(videoId: string, options: { limit?: number; radio?: boolean; signal?: AbortSignal } = {}): Promise<YouTubeMusicResponse> {
+  /** Fetches Downtify's complete watch/radio playlist, following playlist-panel continuations. */
+  async getWatchPlaylist(
+    videoId: string,
+    options: { limit?: number; radio?: boolean; signal?: AbortSignal } = {},
+  ): Promise<YouTubeMusicResponse> {
     const id = videoId.trim();
     if (!id) throw new Error('videoId is required');
+
+    const limit = Math.max(1, Math.min(500, Math.floor(options.limit ?? 25)));
     const body: Record<string, unknown> = {
       enablePersistentPlaylistPanel: true,
       isAudioOnly: true,
@@ -275,9 +280,122 @@ export class YouTubeMusicClient {
       playlistId: 'RDAMVM' + id,
       ...(options.radio ? { params: 'wAEB' } : {}),
     };
-    return this.sendRequest('next', body, { signal: options.signal });
-  }
 
+    const findPanel = (value: any): any => {
+      if (!value || typeof value !== 'object') return null;
+      if (Array.isArray(value)) {
+        for (const child of value) {
+          const found = findPanel(child);
+          if (found) return found;
+        }
+        return null;
+      }
+      if (value.playlistPanelRenderer && typeof value.playlistPanelRenderer === 'object') {
+        return value.playlistPanelRenderer;
+      }
+      for (const child of Object.values(value)) {
+        const found = findPanel(child);
+        if (found) return found;
+      }
+      return null;
+    };
+
+    const readText = (value: any): string => {
+      if (typeof value?.simpleText === 'string') return value.simpleText;
+      if (Array.isArray(value?.runs)) {
+        return value.runs.map((run: any) => typeof run?.text === 'string' ? run.text : '').join('');
+      }
+      return '';
+    };
+
+    const parsePanelTrack = (entry: any): Record<string, unknown> | null => {
+      const row = entry?.playlistPanelVideoRenderer;
+      if (!row) return null;
+      const endpointId = row.navigationEndpoint?.watchEndpoint?.videoId;
+      const videoId = typeof row.videoId === 'string' ? row.videoId
+        : typeof endpointId === 'string' ? endpointId : undefined;
+      const title = readText(row.title).trim();
+      if (!videoId || !title) return null;
+
+      const bylineRuns = row.longBylineText?.runs ?? row.shortBylineText?.runs ?? [];
+      const artists: Array<{ name: string; id?: string }> = [];
+      let album: { name: string; id?: string } | undefined;
+      for (const run of bylineRuns) {
+        const name = typeof run?.text === 'string' ? run.text.trim() : '';
+        if (!name || name === '•' || name === '·') continue;
+        const browseId = run.navigationEndpoint?.browseEndpoint?.browseId;
+        if (typeof browseId === 'string' && (browseId.startsWith('MPRE') || browseId.includes('release_detail'))) {
+          album = { name, id: browseId };
+        } else if (typeof browseId === 'string') {
+          artists.push({ name, id: browseId });
+        } else if (!/^(\d+:)?\d{1,2}:\d{2}$/.test(name) && !/^\d{4}$/.test(name)) {
+          artists.push({ name });
+        }
+      }
+
+      const thumbnails = row.thumbnail?.thumbnails;
+      const length = readText(row.lengthText).trim();
+      const explicit = (row.badges ?? []).some((badge: any) =>
+        /explicit/i.test(String(badge?.musicInlineBadgeRenderer?.accessibilityData?.accessibilityData?.label ?? '')),
+      );
+      return {
+        videoId,
+        title,
+        artists,
+        ...(album ? { album } : {}),
+        ...(length ? { length } : {}),
+        ...(Array.isArray(thumbnails) ? { thumbnail: thumbnails } : {}),
+        isExplicit: explicit,
+      };
+    };
+
+    const initial = await this.sendRequest('next', body, { signal: options.signal });
+    const panel = findPanel(initial);
+    if (!panel) {
+      // Keep the wire response intact when YouTube changes its renderer shape;
+      // callers still receive a safe empty tracks list rather than a false result.
+      return { ...initial, tracks: Array.isArray((initial as any).tracks) ? (initial as any).tracks : [] };
+    }
+
+    const tracks: Array<Record<string, unknown>> = [];
+    const appendRows = (rows: unknown) => {
+      if (!Array.isArray(rows)) return;
+      for (const row of rows) {
+        if (tracks.length >= limit) break;
+        const parsed = parsePanelTrack(row);
+        if (parsed) tracks.push(parsed);
+      }
+    };
+
+    appendRows(panel.contents);
+    let continuations = panel.continuations;
+    const seenTokens = new Set<string>();
+    while (tracks.length < limit && Array.isArray(continuations) && continuations.length > 0) {
+      const token = continuations[0]?.nextContinuationData?.continuation
+        ?? continuations[0]?.reloadContinuationData?.continuation;
+      if (typeof token !== 'string' || !token || seenTokens.has(token)) break;
+      seenTokens.add(token);
+
+      const encodedToken = encodeURIComponent(token);
+      const next = await this.sendRequest('next', body, {
+        signal: options.signal,
+        additionalQuery: `&ctoken=${encodedToken}&continuation=${encodedToken}`,
+      });
+      const continuation = (next as any)?.continuationContents?.playlistPanelContinuation;
+      if (!continuation || !Array.isArray(continuation.contents) || continuation.contents.length === 0) break;
+      appendRows(continuation.contents);
+      continuations = continuation.continuations;
+    }
+
+    return {
+      ...initial,
+      tracks,
+      playlistId: typeof (initial as any).playlistId === 'string'
+        ? (initial as any).playlistId : 'RDAMVM' + id,
+      lyrics: (initial as any).lyrics ?? null,
+      related: (initial as any).related ?? null,
+    };
+  }
   /** Artist/channel and album browse calls use the same WEB_REMIX context. */
   async browse(
     browseId: string,
