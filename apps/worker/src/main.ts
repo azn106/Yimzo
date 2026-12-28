@@ -904,6 +904,7 @@ async function bootstrap(): Promise<void> {
     musicVideoWorker = createYimzoMusicVideoWorker({
       connection: redis,
       ytdlpPath: config.storage.ytdlpBinPath,
+      cookiesFile: process.env.YOUTUBE_COOKIES_FILE ?? '/run/yimzo-secrets/youtube/cookies.txt',
       cacheDir: config.storage.cacheDir,
       catalogRepo,
       logger,
