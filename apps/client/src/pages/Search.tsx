@@ -83,6 +83,7 @@ export default function SearchPage() {
   const [downloadingAlbumId, setDownloadingAlbumId] = useState<string>();
   const [previewingVideo, setPreviewingVideo] = useState<SearchVideo | null>(null);
   const [videoPreviewStatus, setVideoPreviewStatus] = useState<'idle' | 'loading' | 'ready' | 'failed'>('idle');
+  const [previewAttempt, setPreviewAttempt] = useState(0);
   const [savingVideo, setSavingVideo] = useState(false);
   const [savingVideoId, setSavingVideoId] = useState<string | null>(null);
   const [videoSaveStatus, setVideoSaveStatus] = useState<'idle' | 'queued' | 'saving' | 'saved' | 'failed'>('idle');
@@ -238,7 +239,7 @@ export default function SearchPage() {
       cancelled = true;
       if (timer !== undefined) window.clearTimeout(timer);
     };
-  }, [previewingVideo?.id]);
+  }, [previewingVideo?.id, previewAttempt]);
 
   const saveVideo = useCallback(async (video: SearchVideo) => {
     if (!video.matchedSong || !results?.canSaveVideo || savingVideo) return;
@@ -709,7 +710,7 @@ export default function SearchPage() {
                   <div className="grid grid-cols-1 gap-x-5 gap-y-7 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
                     {visibleVideos.map((video) => (
                       <article key={video.id} className="group flex min-w-0 flex-col gap-2.5">
-                        <button type="button" onClick={() => setPreviewingVideo(video)} aria-label={`Preview ${video.title}`} className="relative block aspect-video w-full overflow-hidden rounded-[14px] bg-[var(--c-surface,#141518)] text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--yimzo-accent,#F472B6)]">
+                        <button type="button" onClick={() => { setPreviewAttempt(0); setPreviewingVideo(video); }} aria-label={`Preview ${video.title}`} className="relative block aspect-video w-full overflow-hidden rounded-[14px] bg-[var(--c-surface,#141518)] text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--yimzo-accent,#F472B6)]">
                           {video.artworkUrl ? <img src={video.artworkUrl} alt="" loading="lazy" className="size-full object-cover transition-transform duration-300 group-hover:scale-[1.02]" /> : <span className="flex size-full items-center justify-center text-[var(--c-faint,#5d616a)]"><Film size={30} /></span>}
                           {video.official && <span className="absolute left-2 top-2 rounded-full bg-black/65 px-2 py-0.5 text-[11px] font-semibold text-white">Official</span>}
                           {video.duration != null && <span className="absolute bottom-2 right-2 rounded-md bg-black/70 px-1.5 py-0.5 text-[11px] font-semibold text-white">{formatVideoDuration(video.duration)}</span>}
@@ -764,11 +765,11 @@ export default function SearchPage() {
             </div>
             <div className="flex aspect-video w-full items-center justify-center bg-black">
               {previewingVideo.previewUrl ? (
-                <video key={previewingVideo.id} src={previewingVideo.previewUrl} poster={previewingVideo.artworkUrl ?? undefined} controls autoPlay playsInline className="size-full" />
+                <video key={`${previewingVideo.id}-${previewAttempt}`} src={previewingVideo.previewUrl} poster={previewingVideo.artworkUrl ?? undefined} controls autoPlay playsInline preload="auto" disablePictureInPicture onError={() => setVideoPreviewStatus('failed')} className="size-full" />
               ) : (
                 <div className="flex flex-col items-center gap-3 p-6 text-center text-sm text-white/75">
                   {previewingVideo.artworkUrl && <img src={previewingVideo.artworkUrl} alt="" className="max-h-64 max-w-full object-contain opacity-70" />}
-                  {videoPreviewStatus === 'failed' ? 'Video preview is unavailable.' : 'Preparing video preview…'}
+                  {videoPreviewStatus === 'failed' ? 'Video preview is unavailable.' : <><Loader2 size={18} className="animate-spin" /> Preparing video preview…</>}
                 </div>
               )}
             </div>
@@ -776,6 +777,11 @@ export default function SearchPage() {
               <span className="min-w-0 truncate text-xs text-[var(--c-muted,#8b8f98)]">
                 {previewingVideo.matchedSong ? `Matched to ${previewingVideo.matchedSong.title} — ${previewingVideo.matchedSong.artist}` : 'No exact library song match found'}
               </span>
+              {videoPreviewStatus === 'failed' && (
+                <button type="button" onClick={() => setPreviewAttempt((value) => value + 1)} className="shrink-0 rounded-full border border-solid border-white/15 px-3 py-2 text-xs font-semibold text-[var(--c-text,#ecedef)] hover:bg-white/[0.07]">
+                  Retry preview
+                </button>
+              )}
               {previewingVideo.matchedSong && results?.canSaveVideo && (
                 <button
                   type="button"
