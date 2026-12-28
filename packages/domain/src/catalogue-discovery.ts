@@ -1131,7 +1131,7 @@ export class CatalogueDiscoveryService {
 
     const artistNames = (item.artists ?? []).map((artist) => artist.name).filter(Boolean);
     const artist = artistNames.join(', ');
-    const artworkUrl = sanitizeHttpsArtworkUrl(item.thumbnails.at(-1)?.url);
+    const artworkUrl = sanitizeHttpsArtworkUrl(item.thumbnails[item.thumbnails.length - 1]?.url);
     const type: DiscoveryEntityType = resultType === 'artist'
       ? 'artist'
       : resultType === 'album'
