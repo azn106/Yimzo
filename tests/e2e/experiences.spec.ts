@@ -146,7 +146,7 @@ test('Yimzo home search and provider-link entry route correctly', async ({ page 
 
   await page.goto('/');
   await entry.fill('https://open.spotify.com/track/example');
-  await page.getByRole('button', { name: 'Open link', exact: true }).click();
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
   await expect(page).toHaveURL(url => url.pathname === '/link' && url.searchParams.has('url'));
 });
 
@@ -166,9 +166,9 @@ test('Yimzo artist detail loads from the API on direct links and refresh', async
   await expect(page.locator('[data-page="artist"]')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Radiohead', exact: true })).toBeVisible();
   await expect(page.getByText('No Surprises', { exact: true })).toBeVisible();
-  await page.getByRole('tab', { name: 'Albums', exact: true }).click();
+  await page.getByRole('tab', { name: /Albums/ }).click();
   await expect(page.getByRole('button', { name: /OK Computer/ })).toBeVisible();
-  await page.getByRole('tab', { name: 'Biography', exact: true }).click();
+  await page.getByRole('tab', { name: /Biography/ }).click();
   await expect(page.getByText('An English rock band.', { exact: true })).toBeVisible();
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Radiohead', exact: true })).toBeVisible();
@@ -475,7 +475,7 @@ test('Yimzo top songs page renders ranked tracks and UI-only selection controls'
   await page.goto('/link/top-songs?url=https%3A%2F%2Fopen.spotify.com%2Fartist%2Fradiohead');
   await expect(page.locator('[data-page="top-songs"]')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Top songs of Radiohead' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Popular tracks' })).toBeVisible();
+  await expect(page.getByText(/2 tracks/)).toBeVisible();
   await expect(page.getByText('Everything In Its Right Place')).toBeVisible();
   await page.getByRole('group', { name: 'Filter top songs by availability' }).getByRole('button', { name: 'Not downloaded' }).click();
   await expect(page.getByText('No Surprises')).toBeVisible();
@@ -536,7 +536,7 @@ test('Yimzo Discover Hub renders recommendation shelves and hidden-artist UI', a
   await page.goto('/discover');
   await expect(page.locator('[data-page="discover"]')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Discover', exact: true })).toBeVisible();
-  await expect(page.getByRole('textbox', { name: 'Search artists, albums and songs' })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Search artists, albums and songs…' })).toBeVisible();
   await expect(page.getByText('Your Discover shelves are empty', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: /Hidden artists/ })).toBeVisible();
   await page.getByRole('button', { name: /Hidden artists/ }).click();
