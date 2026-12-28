@@ -24,6 +24,8 @@ export interface PlaybackSong {
   hasVocal?: boolean;
   artworkPath?: string | null;
   variant?: 'original' | 'instrumental' | 'vocal';
+  /** YouTube Music video ID for an external, non-library stream. */
+  externalVideoId?: string;
 }
 
 export interface PlaybackContextType {
@@ -281,6 +283,14 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
         preloadAudioRef.current = pAudio;
       }
       const preloadUrl = getSongAudioUrl(nextSong);
+      if (nextSong.externalVideoId) {
+        void fetch('/api/stream/prefetch', {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ video_id: nextSong.externalVideoId }),
+        }).catch(() => {});
+      }
       const fullUrl = window.location.origin + preloadUrl;
       if (preloadAudioRef.current.src !== fullUrl) {
         console.log(`[PlaybackContext] Preloading upcoming track: "${nextSong.title}" (ID: ${nextSong.id})`);
@@ -420,7 +430,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
         broadcastSync({ currentTime: time });
 
         const tracking = listenTrackingRef.current;
-        if (!audio.paused && !audio.ended && tracking.playId && !tracking.recorded) {
+        if (!tracking.song.externalVideoId && !audio.paused && !audio.ended && tracking.playId && !tracking.recorded) {
           const delta = time - tracking.lastPosition;
           // Only count forward playback progress; a seek or a background jump is not listening time.
           if (delta > 0 && delta <= 3.5) {
@@ -505,7 +515,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
         retryTimer = setTimeout(() => {
           retryTimer = null;
           if (audioRef.current && stateRef.current.currentSong && leaderTabIdRef.current === tabId) {
-            audioRef.current.src = `/api/songs/${stateRef.current.currentSong.id}/audio`;
+            audioRef.current.src = getSongAudioUrl(stateRef.current.currentSong);
             audioRef.current.play().then(() => {
               isChangingTrackRef.current = false;
               setIsPlaying(true);
