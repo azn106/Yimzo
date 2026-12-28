@@ -20,6 +20,7 @@ import fsSync from 'node:fs';
 import path from 'node:path';
 import { Queue } from 'bullmq';
 import { SongFilterQuerySchema } from '@yimsta/contracts';
+import { normalizeSearchText } from '@yimsta/shared';
 import { YouTubeMusicClient, parseYouTubeMusicSearchResponse } from '@yimsta/domain';
 import { requireAdmin, requireUser } from '../runtime/auth-guards.js';
 import { parseLibraryVideoRange, resolveSongLibraryVideo } from './library-video-files.js';
@@ -107,44 +108,43 @@ export class YimzoMusicVideoController {
     const limit = rawLimit === undefined ? 12 : Number(rawLimit);
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 30) throw new BadRequestException('limit must be between 1 and 30');
 
-    const [response, localPage] = await Promise.all([
-      this.youtubeMusic.search(query, { filter: 'videos', limit }),
+    const blockedRows = typeof this.ctx.catalogRepo.listBlockedArtists === 'function'
+      ? await this.ctx.catalogRepo.listBlockedArtists(user.sub)
+      : [];
+    const blockedArtists = new Set(blockedRows.map((row) => normalizeSearchText(row.normalizedName || row.artistName)));
+    const [catalogue, localPage] = await Promise.all([
+      this.ctx.discoveryService.searchCatalogue(user.sub, query, undefined, { blockedArtists }),
       this.ctx.catalogService.querySongs(SongFilterQuerySchema.parse({ query }), user.sub),
     ]);
     const songs = (localPage.items ?? []).map((song) => ({
       id: song.id, title: song.title, artist: song.artist, duration: song.duration,
     }));
-    const seen = new Set<string>();
-    const videos = parseYouTubeMusicSearchResponse(response, 'videos')
-      .filter((row) => typeof row.videoId === 'string' && VIDEO_ID_PATTERN.test(row.videoId))
-      .filter((row) => {
-        if (seen.has(row.videoId!)) return false;
-        seen.add(row.videoId!);
-        return true;
-      })
-      .slice(0, limit);
+    const videos = await Promise.all((catalogue.catalogueVideos ?? []).map(async (row) => {
+      const videoId = String(row.id).split(':').at(-1) ?? '';
+      if (!VIDEO_ID_PATTERN.test(videoId)) return null;
+      const artists = row.artists ?? (row.artist ? row.artist.split(',').map((name) => name.trim()).filter(Boolean) : []);
+      const matchedSong = bestLocalSong(row.title, artists, row.duration ?? null, songs);
+      return {
+        videoId,
+        title: row.title,
+        artists,
+        duration: row.duration == null ? null : String(Math.floor(row.duration / 60)) + ':' + String(Math.floor(row.duration % 60)).padStart(2, '0'),
+        durationSeconds: row.duration ?? null,
+        thumbnailUrl: row.artworkUrl,
+        videoType: row.official ? 'MUSIC_VIDEO_TYPE_OMV' : null,
+        isAvailable: true,
+        matchedSong: matchedSong ? {
+          id: matchedSong.id, title: matchedSong.title, artist: matchedSong.artist, duration: matchedSong.duration,
+        } : null,
+        saved: matchedSong ? await this.isVideoSaved(matchedSong.id) : false,
+      };
+    }));
     return {
+      ...catalogue,
       query,
       provider: 'youtube_music',
       canSave: user.role === 'admin',
-      videos: await Promise.all(videos.map(async (row) => {
-        const artists = (row.artists ?? []).map((artist) => artist.name).filter(Boolean);
-        const matchedSong = bestLocalSong(row.title, artists, row.durationSeconds ?? null, songs);
-        return {
-          videoId: row.videoId!,
-          title: row.title,
-          artists,
-          duration: row.duration ?? null,
-          durationSeconds: row.durationSeconds ?? null,
-          thumbnailUrl: row.thumbnails.at(-1)?.url ?? row.thumbnails[0]?.url ?? null,
-          videoType: row.videoType ?? null,
-          isAvailable: row.isAvailable !== false,
-          matchedSong: matchedSong ? {
-            id: matchedSong.id, title: matchedSong.title, artist: matchedSong.artist, duration: matchedSong.duration,
-          } : null,
-          saved: matchedSong ? await this.isVideoSaved(matchedSong.id) : false,
-        };
-      })),
+      videos: videos.filter((video): video is NonNullable<typeof video> => Boolean(video)),
     };
   }
 
