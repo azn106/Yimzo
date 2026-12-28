@@ -1206,3 +1206,78 @@ test('Yimzo album detail connects external favourites, playlist adds and downloa
   await expect(page.getByRole('status')).toContainText('Queued “Nude” for download.');
   expect(downloadPayload).toMatchObject({ collectionType: 'song', provider: 'deezer', externalId: 'track-actions' });
 });
+
+test('Yimzo Search keeps successful categories visible when song search fails', async ({ page }) => {
+  await mockCore(page, 'yimzo');
+  await page.route('**/api/songs/search?**', async (route) => {
+    await route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: 'YouTube Music song search unavailable.' }) });
+  });
+  await page.route('**/api/albums/search?**', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([{
+      id: 'youtube:album:MPREb_ok_computer', type: 'album', provider: 'youtube', externalId: 'MPREb_ok_computer',
+      title: 'OK Computer', subtitle: 'Radiohead', artist: 'Radiohead', artworkUrl: null,
+      state: 'catalogue_only', inLibrary: false,
+    }]) });
+  });
+  await page.route('**/api/artists/search?**', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+  });
+  await page.route('**/api/music-video/search?**', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+  });
+  await page.route('**/api/music-video/capabilities', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ canSave: false }) });
+  });
+
+  await page.goto('/search/Radiohead');
+  await expect(page.getByRole('heading', { name: 'Results for “Radiohead”' })).toBeVisible();
+  await expect(page.getByText('OK Computer', { exact: true })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Some search results could not be loaded' })).toBeVisible();
+});
+
+test('Yimzo resolves matched YouTube Music artist and album links to local pages', async ({ page }) => {
+  await mockCore(page, 'yimzo');
+  const channelId = 'UCmMUZbaYdNH0bEd1PAlAqsA';
+  const albumId = 'MPREb_ok_computer';
+  await page.route(`**/api/discovery/artists/youtube/${channelId}`, async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      entity: {
+        id: `youtube:artist:${channelId}`, type: 'artist', provider: 'youtube', externalId: channelId,
+        title: 'Radiohead', subtitle: 'Artist', artist: 'Radiohead', artworkUrl: null,
+        state: 'ready_for_playback', inLibrary: true, localArtistId: 64,
+      },
+      tracks: [], albums: [], relatedArtists: [], bio: null, providerWarnings: [],
+    }) });
+  });
+  await page.route('**/api/artists/64', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      artist: { id: 64, name: 'Radiohead', artworkUrl: null, songCount: 1 },
+      albums: [], songs: [{ id: 321, title: 'Airbag', artist: 'Radiohead', album: 'OK Computer', duration: 284 }],
+    }) });
+  });
+  await page.route(`**/api/discovery/albums/youtube/${albumId}`, async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      entity: {
+        id: `youtube:album:${albumId}`, type: 'album', provider: 'youtube', externalId: albumId,
+        title: 'OK Computer', subtitle: 'Radiohead', artist: 'Radiohead', artworkUrl: null,
+        state: 'ready_for_playback', inLibrary: true, localAlbumId: 321,
+      },
+      tracks: [], providerWarnings: [],
+    }) });
+  });
+  await page.route('**/api/albums/321', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      album: { id: 321, artistId: 64, artistName: 'Radiohead', title: 'OK Computer', year: 1997, artworkUrl: null, songCount: 1 },
+      artist: { id: 64, name: 'Radiohead', artworkUrl: null },
+      songs: [{ id: 3210, title: 'Airbag', artist: 'Radiohead', album: 'OK Computer', duration: 284 }],
+    }) });
+  });
+
+  await page.goto('/link?url=' + encodeURIComponent(`https://music.youtube.com/channel/${channelId}`));
+  await expect(page).toHaveURL(/\\/artist\\/64$/);
+  await expect(page.getByText('Airbag', { exact: true })).toBeVisible();
+
+  await page.goto(`/album/youtube/${albumId}`);
+  await expect(page).toHaveURL(/\\/album\\/321$/);
+  await expect(page.getByText('Airbag', { exact: true })).toBeVisible();
+});
