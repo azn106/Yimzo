@@ -1317,7 +1317,7 @@ export class CatalogueDiscoveryService {
         this.annotateEntityItem(item, overlay),
       ),
       catalogueVideos: videos.filter((video) =>
-        !(options?.blockedArtists?.has(normalizeSearchText(video.artist ?? '')) ?? false),
+        !video.artists.some((artist) => options?.blockedArtists?.has(normalizeSearchText(artist))),
       ),
       providerWarnings: cachedExt.providerWarnings,
     };
