@@ -916,6 +916,7 @@ async function bootstrap(): Promise<void> {
       });
     } catch (err) {
       logger.warn({ err }, 'Yimzo music video worker could not start; continuing with core worker services');
+      await musicVideoQueue?.close().catch(() => {});
       musicVideoWorker = null;
       musicVideoQueue = null;
     }
