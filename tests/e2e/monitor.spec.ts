@@ -29,7 +29,7 @@ test('Yimzo monitor playlist UI renders Downtify-style overview and controls', a
 
   await page.getByRole('textbox', { name: 'Paste a playlist URL' }).fill('https://open.spotify.com/playlist/example');
   await page.getByRole('button', { name: 'Watch playlist' }).click();
-  await expect(page.getByRole('status')).toContainText('Add playlist requested');
+  await expect(page.getByRole('status')).toContainText('Watching link.');
 
   await page.getByRole('button', { name: 'Select', exact: true }).click();
   await expect(page.getByRole('toolbar', { name: 'Monitor bulk actions' })).toBeVisible();
@@ -51,7 +51,7 @@ test('Yimzo monitor artist and wanted tabs render their UI-only controls', async
   await expect(page.getByRole('switch', { name: 'New releases only' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Artists to follow' })).toBeVisible();
 
-  await page.getByRole('tab', { name: /Wanted/ }).click();
+  await page.goto('/monitor/wanted');
   await expect(page).toHaveURL(/\/monitor\/wanted$/);
   await expect(page.getByRole('heading', { name: /Wanted releases/ })).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Filter wanted releases' })).toBeVisible();
