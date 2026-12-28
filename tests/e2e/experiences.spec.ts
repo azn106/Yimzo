@@ -216,6 +216,239 @@ test('Yimzo artist detail connects external favourites, playlist adds and downlo
   await expect(page.getByRole('status')).toContainText('Queued “No Surprises” for download.');
   expect(downloadPayload).toMatchObject({ collectionType: 'song', provider: 'deezer', externalId: '1' });
 });
+test('YouTube Music channel links open the matching artist detail page', async ({ page }) => {
+  await mockCore(page, 'yimzo');
+  const channelId = 'UCCL-yoaPLR-7bxZM1xlcQcQ';
+  await page.route(`**/api/discovery/artists/youtube/${channelId}`, async route => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      entity: { id: `youtube:artist:${channelId}`, type: 'artist', provider: 'youtube', externalId: channelId, title: 'YouTube Music Artist', subtitle: '', artworkUrl: null, state: 'catalogue_only', inLibrary: false },
+      tracks: [], albums: [], relatedArtists: [], bio: null,
+    }) });
+  });
+  const url = `https://music.youtube.com/channel/${channelId}`;
+  await page.goto(`/link?url=${encodeURIComponent(url)}`);
+  await expect(page).toHaveURL(new RegExp(`/artist/youtube/${channelId}import { expect, test, type Page } from '@playwright/test';
+
+type Experience = 'yimsta' | 'yimzo';
+
+async function mockCore(page: Page, experience: Experience) {
+  const appUrls = {
+    yimsta: experience === 'yimsta' ? 'http://127.0.0.1:4173' : 'https://yimsta.example.invalid',
+    yimzo: experience === 'yimzo' ? 'http://127.0.0.1:4173' : 'https://yimzo.example.invalid',
+  };
+
+  await page.route('**/api/**', async (route) => {
+    const request = route.request();
+    const pathname = new URL(request.url()).pathname;
+    const method = request.method();
+    let payload: unknown = {};
+
+    if (pathname === '/api/setup/status') {
+      payload = { setupCompleted: true };
+    } else if (pathname === '/api/app-config') {
+      payload = { appUrls };
+    } else if (pathname === '/api/auth/me') {
+      payload = { user: { id: 1, username: 'admin', role: 'admin' } };
+    } else if (pathname === '/api/health') {
+      payload = { ok: true, service: 'yimzo-core' };
+    } else if (pathname === '/api/discovery/home') {
+      payload = {
+        trendingTracks: [{
+          id: 'demo-track',
+          type: 'song',
+          provider: 'deezer',
+          externalId: 'demo-track',
+          title: 'Demo Track',
+          subtitle: 'Demo Artist',
+          artworkUrl: null,
+          state: 'catalogue_only',
+          inLibrary: false,
+        }],
+        popularAlbums: [],
+        featuredArtists: [],
+        curatedPlaylists: [],
+        providerWarnings: [],
+      };
+    } else if (pathname.startsWith('/api/karaoke/sessions') && method === 'POST') {
+      payload = { session: { id: 'playwright-room', roomCode: 'TEST' } };
+    } else if (pathname === '/api/karaoke/sessions') {
+      payload = { sessions: [] };
+    } else if (pathname.startsWith('/api/karaoke/sessions/')) {
+      payload = { session: { id: 'playwright-room', name: 'Test Room', status: 'idle' }, queue: [] };
+    } else if (pathname.startsWith('/api/songs')) {
+      payload = { items: [], songs: [], total: 0 };
+    } else if (pathname === '/api/artists') {
+      payload = { artists: [] };
+    } else if (pathname === '/api/albums') {
+      payload = { albums: [] };
+    } else if (pathname === '/api/playlists') {
+      payload = { playlists: [] };
+    } else if (pathname === '/api/library/summary') {
+      payload = { totalSongs: 0, totalArtists: 0, totalAlbums: 0, totalPlaylists: 0, totalFileSizeBytes: 0, totalFavorites: 0, recentAlbums: [] };
+    } else if (pathname === '/api/stats/listens') {
+      payload = { items: [] };
+    } else if (pathname === '/api/queue') {
+      payload = [];
+    } else if (pathname === '/api/libraries') {
+      payload = { libraries: [] };
+    } else if (pathname === '/api/users') {
+      payload = { users: [{ id: 1, username: 'admin', role: 'admin', createdAt: '2026-01-01T00:00:00.000Z' }] };
+    } else if (pathname.startsWith('/api/downloader/jobs')) {
+      payload = { jobs: [] };
+    }
+
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(payload),
+    });
+  });
+}
+
+const experienceCases: Array<{
+  experience: Experience;
+  brand: string;
+  landmark: RegExp;
+  mobileLandmark: RegExp;
+}> = [
+  { experience: 'yimsta', brand: 'Yimsta', landmark: /Start Session/, mobileLandmark: /Start Session/ },
+  { experience: 'yimzo', brand: 'Yimzo', landmark: /Your music, all in one place./, mobileLandmark: /Home/ },
+];
+
+for (const item of experienceCases) {
+  test(`${item.brand} experience is selected and renders on desktop`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await mockCore(page, item.experience);
+    await page.goto('/');
+    await expect(page.getByText(item.brand, { exact: true }).first()).toBeVisible();
+    await expect(page.getByText(item.landmark).first()).toBeVisible();
+  });
+
+  test(`${item.brand} experience renders on a mobile viewport`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await mockCore(page, item.experience);
+    await page.goto('/');
+    await expect(page.getByText(item.mobileLandmark).filter({ visible: true }).first()).toBeVisible();
+  });
+}
+
+test('legacy Yimly app selection now opens the Yimzo experience', async ({ page }) => {
+  await mockCore(page, 'yimzo');
+  await page.goto('/?app=yimly');
+  await expect(page.getByText('Yimzo', { exact: true }).first()).toBeVisible();
+  await expect(page.getByText(/Your music, all in one place\./).first()).toBeVisible();
+});
+
+test('Yimsta Start Session sends a create-session request', async ({ page }) => {
+  await mockCore(page, 'yimsta');
+  await page.goto('/');
+  const createRequest = page.waitForRequest((request) =>
+    request.url().endsWith('/api/karaoke/sessions') && request.method() === 'POST'
+  );
+  await page.getByRole('button', { name: /Start Session/ }).click();
+  const request = await createRequest;
+  expect(JSON.parse(request.postData() || '{}')).toEqual({ name: 'Karaoke Room' });
+});
+
+test('Yimzo navigation exposes Home, Discover, Library, Charts, Downloads, Audio Studio and Users', async ({ page }) => {
+  await mockCore(page, 'yimzo');
+  await page.goto('/');
+  await expect(page.locator('[data-page="home"]')).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^Good (morning|afternoon|evening|night)\.$/ })).toBeVisible();
+  await expect(page.getByRole('link', { name: /Discover/ }).first()).toBeVisible();
+  await expect(page.getByRole('link', { name: /Library/ }).first()).toBeVisible();
+  await expect(page.getByRole('link', { name: /Charts/ }).first()).toBeVisible();
+  await expect(page.getByRole('link', { name: /Downloads/ }).first()).toBeVisible();
+  await expect(page.getByRole('link', { name: /Audio Studio/ }).first()).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Users', exact: true }).first()).toBeVisible();
+});
+
+
+test('Yimzo home search and provider-link entry route correctly', async ({ page }) => {
+  await mockCore(page, 'yimzo');
+  await page.goto('/');
+  const entry = page.getByRole('textbox', { name: 'Search or paste music link' });
+
+  await entry.fill('Radiohead');
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await expect(page).toHaveURL(url => url.pathname === '/search/Radiohead');
+
+  await page.goto('/');
+  await entry.fill('https://open.spotify.com/track/example');
+  await page.getByRole('button', { name: 'Get it', exact: true }).click();
+  await expect(page).toHaveURL(url => url.pathname === '/link' && url.searchParams.has('url'));
+});
+
+test('Yimzo artist detail loads from the API on direct links and refresh', async ({ page }) => {
+  await mockCore(page, 'yimzo');
+  let detailRequests = 0;
+  await page.route('**/api/discovery/artists/deezer/radiohead', async route => {
+    detailRequests += 1;
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      entity: { id: 'deezer:artist:radiohead', type: 'artist', provider: 'deezer', externalId: 'radiohead', title: 'Radiohead', subtitle: 'Alternative rock', artworkUrl: null, state: 'catalogue_only', inLibrary: false },
+      tracks: [{ id: 'deezer:song:1', type: 'song', provider: 'deezer', externalId: '1', title: 'No Surprises', subtitle: 'Radiohead', artist: 'Radiohead', artworkUrl: null, duration: 229, state: 'catalogue_only', inLibrary: false }],
+      albums: [{ id: 'deezer:album:1', type: 'album', provider: 'deezer', externalId: '1', title: 'OK Computer', subtitle: 'Radiohead', artist: 'Radiohead', artworkUrl: null, state: 'catalogue_only', inLibrary: false }],
+      relatedArtists: [], bio: 'An English rock band.', fans: 12345,
+    }) });
+  });
+  await page.goto('/artist/deezer/radiohead');
+  await expect(page.locator('[data-page="artist"]')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Radiohead', exact: true })).toBeVisible();
+  await expect(page.getByText('No Surprises', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Albums', exact: true }).click();
+  await expect(page.getByRole('button', { name: /OK Computer/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Biography', exact: true }).click();
+  await expect(page.getByText('An English rock band.', { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Radiohead', exact: true })).toBeVisible();
+  expect(detailRequests).toBeGreaterThanOrEqual(2);
+});
+
+test('Yimzo artist detail connects external favourites, playlist adds and downloads', async ({ page }) => {
+  await mockCore(page, 'yimzo');
+  await page.route('**/api/playlists', async route => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ playlists: [{ id: 7, name: 'Artist Mix', canEdit: true }] }) });
+  });
+  await page.route('**/api/discovery/artists/deezer/radiohead', async route => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      entity: { id: 'deezer:artist:radiohead', type: 'artist', provider: 'deezer', externalId: 'radiohead', title: 'Radiohead', subtitle: '', artworkUrl: null, state: 'catalogue_only', inLibrary: false },
+      tracks: [{ id: 'deezer:song:1', type: 'song', provider: 'deezer', externalId: '1', title: 'No Surprises', subtitle: 'Radiohead', artist: 'Radiohead', album: 'OK Computer', artworkUrl: null, duration: 229, state: 'catalogue_only', inLibrary: false }],
+      albums: [], relatedArtists: [], bio: null,
+    }) });
+  });
+  let favoritePayload: Record<string, unknown> | null = null;
+  let downloadPayload: Record<string, unknown> | null = null;
+  await page.route('**/api/favorites/external', async route => {
+    if (route.request().method() === 'GET') {
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ favorites: [] }) });
+      return;
+    }
+    favoritePayload = route.request().postDataJSON();
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true }) });
+  });
+  await page.route('**/api/library/download-collection', async route => {
+    downloadPayload = route.request().postDataJSON();
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ queuedCount: 1, reusedLocalSongIds: [], tracks: [{ action: 'queued' }] }) });
+  });
+  await page.goto('/artist/deezer/radiohead');
+  await expect(page.getByRole('heading', { name: 'Radiohead', exact: true })).toBeVisible();
+  const more = page.getByRole('button', { name: 'More options for No Surprises' });
+  await more.click();
+  await page.getByRole('menuitem', { name: 'Add/remove favourite' }).click();
+  await expect(page.getByRole('status')).toContainText('Added “No Surprises” to favourites.');
+  expect(favoritePayload).toMatchObject({ provider: 'deezer', externalId: '1', title: 'No Surprises', artist: 'Radiohead' });
+  await more.click();
+  await page.getByRole('menuitem', { name: 'Artist Mix' }).click();
+  await expect(page.getByRole('status')).toContainText('Queued “No Surprises” for “Artist Mix”.');
+  expect(downloadPayload).toMatchObject({ collectionType: 'song', provider: 'deezer', externalId: '1', targetPlaylistId: 7 });
+  await page.getByRole('button', { name: 'Download No Surprises' }).click();
+  await expect(page.getByRole('status')).toContainText('Queued “No Surprises” for download.');
+  expect(downloadPayload).toMatchObject({ collectionType: 'song', provider: 'deezer', externalId: '1' });
+});
+));
+  await expect(page.getByRole('heading', { name: 'YouTube Music Artist', exact: true })).toBeVisible();
+});
+
 test('Yimzo legacy artist links resolve by catalogue search', async ({ page }) => {
   await mockCore(page, 'yimzo');
   await page.route('**/api/discovery/search?**', async route => {
@@ -363,7 +596,11 @@ test('Yimzo Search uses the global search and loads unified catalogue results', 
         state: 'catalogue_only', inLibrary: false,
       }],
       catalogueArtists: [],
-      cataloguePlaylists: [],
+      cataloguePlaylists: [{
+        id: 'deezer:playlist:radiohead-essentials', type: 'playlist', provider: 'deezer', externalId: 'radiohead-essentials',
+        title: 'Radiohead Essentials', subtitle: 'Deezer playlist', artworkUrl: null,
+        state: 'catalogue_only', inLibrary: false,
+      }],
       catalogueVideos: [],
       videos: [],
       providerWarnings: [],
@@ -379,6 +616,9 @@ test('Yimzo Search uses the global search and loads unified catalogue results', 
   await page.getByRole('button', { name: 'Download No Surprises' }).click();
   await expect.poll(() => songDownloadPayload).not.toBeNull();
   expect(songDownloadPayload).toMatchObject({ collectionType: 'song', provider: 'deezer', externalId: 'radiohead-1', sourceApp: 'yimzo' });
+  await expect(page.getByRole('group', { name: 'Filter results' }).getByRole('button', { name: 'Playlists', exact: true })).toBeVisible();
+  await page.getByRole('group', { name: 'Filter results' }).getByRole('button', { name: 'Playlists', exact: true }).click();
+  await expect(page.getByText('Radiohead Essentials', { exact: true })).toBeVisible();
   await page.getByRole('group', { name: 'Filter results' }).getByRole('button', { name: 'Albums', exact: true }).click();
   await expect(page.getByText('OK Computer', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Download OK Computer' }).click();
