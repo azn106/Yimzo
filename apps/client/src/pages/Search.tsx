@@ -25,6 +25,7 @@ type SearchPayload = {
   cataloguePlaylists: DiscoveryItemDto[];
   /** Optional UI contract; video results appear only when supplied by the search response. */
   catalogueVideos?: SearchVideo[];
+  canSaveVideo?: boolean;
   providerWarnings?: string[];
 };
 
@@ -127,13 +128,14 @@ export default function SearchPage() {
       const params = new URLSearchParams({ q: value });
       void Promise.all([
         getJson<SearchPayload>('/api/discovery/search?' + params.toString(), controller.signal),
-        getJson<{ videos: Array<{ videoId: string; title: string; artists: string[]; durationSeconds: number | null; thumbnailUrl: string | null; videoType: string | null; matchedSong: SearchVideo['matchedSong']; saved: boolean }> }>(
+        getJson<{ canSave: boolean; videos: Array<{ videoId: string; title: string; artists: string[]; durationSeconds: number | null; thumbnailUrl: string | null; videoType: string | null; matchedSong: SearchVideo['matchedSong']; saved: boolean }> }>(
           '/api/music-video/search?' + params.toString(),
           controller.signal,
         ).catch(() => ({ videos: [] })),
       ])
         .then(([data, videoData]) => setResults({
           ...data,
+          canSaveVideo: videoData.canSave,
           catalogueVideos: videoData.videos.map((video) => ({
             id: video.videoId,
             title: video.title,
@@ -655,7 +657,7 @@ export default function SearchPage() {
               <span className="min-w-0 truncate text-xs text-[var(--c-muted,#8b8f98)]">
                 {previewingVideo.matchedSong ? `Matched to ${previewingVideo.matchedSong.title} — ${previewingVideo.matchedSong.artist}` : 'No exact library song match found'}
               </span>
-              {previewingVideo.matchedSong && (
+              {previewingVideo.matchedSong && results?.canSaveVideo && (
                 <button
                   type="button"
                   disabled={savingVideo || previewingVideo.saved}
