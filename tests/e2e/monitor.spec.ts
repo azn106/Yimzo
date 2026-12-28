@@ -23,7 +23,7 @@ test('Yimzo monitor playlist UI renders Downtify-style overview and controls', a
   await expect(page.getByRole('combobox', { name: 'Check interval' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Watch playlist' })).toBeDisabled();
   await expect(page.getByRole('region', { name: 'Monitoring progress summary' })).toBeVisible();
-  await expect(page.getByRole('group', { name: 'Monitoring statistics period' })).toBeVisible();
+  await expect(page.locator('[aria-label="Monitoring statistics period"]')).toBeVisible();
   await page.getByRole('button', { name: '90 days' }).click();
   await expect(page.getByRole('button', { name: '90 days' })).toHaveAttribute('aria-pressed', 'true');
 
@@ -48,7 +48,7 @@ test('Yimzo monitor artist and wanted tabs render their UI-only controls', async
   await expect(page.getByRole('textbox', { name: 'Artist name or Spotify artist link' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Watch artist' })).toBeDisabled();
   await expect(page.getByText('Release filters')).toBeVisible();
-  await expect(page.getByRole('checkbox', { name: 'New releases only' })).toBeVisible();
+  await expect(page.getByRole('switch', { name: 'New releases only' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Artist suggestions' })).toBeVisible();
 
   await page.getByRole('tab', { name: /Wanted/ }).click();
