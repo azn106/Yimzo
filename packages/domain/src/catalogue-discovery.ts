@@ -1,6 +1,6 @@
 import { YouTubeMusicClient } from './youtube-music-client.js';
 import { resolveSpotifyEntity } from './resolver.js';
-import { parseYouTubeMusicAlbumBrowseResponse, parseYouTubeMusicArtistAlbumsBrowseResponse, parseYouTubeMusicArtistBrowseResponse, parseYouTubeMusicSearchResponse } from './youtube-music-search-parser.js';
+import { parseYouTubeMusicAlbumBrowseResponse, parseYouTubeMusicArtistAlbumsBrowseResponse, parseYouTubeMusicArtistBrowseResponse, parseYouTubeMusicRadioResponse, parseYouTubeMusicSearchResponse } from './youtube-music-search-parser.js';
 import type {
   CatalogueItemState,
   DiscoveryEntityType,
