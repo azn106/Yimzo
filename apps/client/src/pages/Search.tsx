@@ -493,7 +493,7 @@ export default function SearchPage() {
       { id: 'album' as const, label: 'Albums', count: albums.length },
       { id: 'artist' as const, label: 'Artists', count: artists.length },
       ...(videos.length ? [{ id: 'video' as const, label: 'Music Videos', count: videos.length }] : []),
-      { id: 'playlist' as const, label: 'Playlists', count: playlists.length },
+      ...(playlists.length ? [{ id: 'playlist' as const, label: 'Playlists', count: playlists.length }] : []),
     ],
     [songs.length, albums.length, artists.length, videos.length, playlists.length],
   );
