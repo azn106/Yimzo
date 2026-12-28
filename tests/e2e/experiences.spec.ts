@@ -146,7 +146,7 @@ test('Yimzo home search and provider-link entry route correctly', async ({ page 
 
   await page.goto('/');
   await entry.fill('https://open.spotify.com/track/example');
-  await page.getByRole('button', { name: 'Get it', exact: true }).click();
+  await page.getByRole('button', { name: 'Open link', exact: true }).click();
   await expect(page).toHaveURL(url => url.pathname === '/link' && url.searchParams.has('url'));
 });
 
@@ -166,9 +166,9 @@ test('Yimzo artist detail loads from the API on direct links and refresh', async
   await expect(page.locator('[data-page="artist"]')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Radiohead', exact: true })).toBeVisible();
   await expect(page.getByText('No Surprises', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Albums', exact: true }).click();
+  await page.getByRole('tab', { name: 'Albums', exact: true }).click();
   await expect(page.getByRole('button', { name: /OK Computer/ })).toBeVisible();
-  await page.getByRole('button', { name: 'Biography', exact: true }).click();
+  await page.getByRole('tab', { name: 'Biography', exact: true }).click();
   await expect(page.getByText('An English rock band.', { exact: true })).toBeVisible();
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Radiohead', exact: true })).toBeVisible();
@@ -401,7 +401,7 @@ test('Yimzo Search uses Downtify category endpoints and keeps local playback/dow
     'href',
     '/link?url=' + encodeURIComponent('https://music.youtube.com/channel/UCCL-yoaPLR-7bxZM1xlcQcQ'),
   );
-  await expect(page.locator('a[href^="/link?url="]').filter({ hasText: 'OK Computer' })).toHaveAttribute(
+  await expect(page.locator('a[href^="/link?url="]').filter({ hasText: 'OK Computer' }).first()).toHaveAttribute(
     'href',
     '/link?url=' + encodeURIComponent('https://music.youtube.com/browse/MPRE_ok_computer'),
   );
@@ -581,7 +581,7 @@ test('Yimzo Discover connects local playback and external track downloads', asyn
 
   await page.goto('/discover?type=artist&provider=deezer&id=artist-42');
   await expect(page.getByRole('heading', { name: 'Discover Test Artist', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Play Local Test Song' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Play Local Test Song', description: 'Play from your Yimzo library' })).toBeEnabled();
   await expect(page.getByRole('button', { name: 'Play External Test Song' })).toHaveCount(0);
   const download = page.getByRole('button', { name: 'Download External Test Song' });
   const moreOptions = page.getByRole('button', { name: 'More options for External Test Song' });
@@ -1036,7 +1036,7 @@ test('Yimzo Playlists page shows server and curated playlists and opens a direct
   await expect(page.getByRole('heading', { name: 'Playlists', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Your playlists' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Discover playlists' })).toBeVisible();
-  await expect(page.getByText('Road Trip', { exact: true })).toBeVisible();
+  await expect(page.getByText('Road Trip', { exact: true }).first()).toBeVisible();
   await expect(page.getByText('External Mix', { exact: true })).toBeVisible();
 
   await page.getByRole('button', { name: 'Open playlist Road Trip' }).click();
