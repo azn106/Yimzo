@@ -34,7 +34,7 @@ function normalizeSpotifyURL(value: string): string {
 function isYouTubePlaylistURL(value: string): boolean {
   try {
     const url = new URL(/^https?:\/\//i.test(value) ? value : `https://${value}`);
-    if (!/^(?:www\.)?(?:youtube\.com|music\.youtube\.com)$/i.test(url.hostname)) return false;
+    if (!/^(?:(?:www|m)\.)?youtube\.com$|^music\.youtube\.com$/i.test(url.hostname)) return false;
     // Match Downtify's backend URL rules: playlist browse pages are lists,
     // OLAK5uy_ is an album, RD... radio mixes are not stable playlists,
     // and watch URLs remain tracks even when they carry a list parameter.
