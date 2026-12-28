@@ -651,6 +651,10 @@ export default function SearchPage() {
                     <CatalogueTrackRows
                       tracks={visibleSongs}
                       onPlay={playTrack}
+                      currentSongId={currentSong?.id ?? null}
+                      currentExternalVideoId={currentSong?.externalVideoId}
+                      isPlaying={isPlaying}
+                      searchParity
                       onDownload={(track) => {
                         setDownloadingTrackId(track.id);
                         void downloadTrack(track)
