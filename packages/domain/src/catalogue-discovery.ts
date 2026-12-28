@@ -1111,7 +1111,18 @@ export class CatalogueDiscoveryService {
         this.annotateEntityItem(item, overlay),
       ),
       featuredArtists: this.filterBlockedEntities(rawHome.featuredArtists, options?.blockedArtists).map((item) =>
-        this.annot  private mapYouTubeMusicItem(item: ReturnType<typeof parseYouTubeMusicSearchResponse>[number]): DiscoveryItemDto | null {
+        this.annotateEntityItem(item, overlay),
+      ),
+      curatedPlaylists: this.filterBlockedEntities(rawHome.curatedPlaylists, options?.blockedArtists).map((item) =>
+        this.annotateEntityItem(item, overlay),
+      ),
+      recentlyAdded,
+      providerWarnings: rawHome.providerWarnings,
+      cachedAt: rawHome.cachedAt,
+    };
+  }
+
+  private mapYouTubeMusicItem(item: ReturnType<typeof parseYouTubeMusicSearchResponse>[number]): DiscoveryItemDto | null {
     const resultType = item.resultType;
     const externalId = resultType === 'song' || resultType === 'video'
       ? item.videoId
