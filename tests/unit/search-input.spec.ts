@@ -57,8 +57,9 @@ describe('classifySearchInput', () => {
       kind: 'track',
     });
     expect(classifySearchInput('https://soundcloud.com/artist/likes')).toEqual({
-      type: 'search',
-      query: 'https://soundcloud.com/artist/likes',
+      type: 'unsupported',
+      source: 'web',
+      kind: null,
     });
   });
 
