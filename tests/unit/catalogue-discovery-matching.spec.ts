@@ -527,6 +527,7 @@ describe('CatalogueDiscoveryService provider integration, caching, match overrid
       userId: user.id,
       defaultLibraryId: library.id,
       input: {
+        sourceApp: 'yimzo',
         collectionType: 'song',
         provider: 'deezer',
         externalId: 'external-road-track',
@@ -553,6 +554,7 @@ describe('CatalogueDiscoveryService provider integration, caching, match overrid
       targetPlaylistId: playlist.id,
       externalProvider: 'deezer',
       externalId: 'external-road-track',
+      sourceApp: 'yimzo',
     });
   });
 
