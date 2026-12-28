@@ -28,6 +28,7 @@ export interface YouTubeMusicSearchResult {
   isAvailable?: boolean;
   isExplicit?: boolean;
   videoType?: string;
+  trackNumber?: number | null;
   category?: string | null;
 }
 
@@ -282,17 +283,17 @@ function browseThumbnails(value: any): Array<{ url: string; width?: number; heig
 }
 
 function parseBrowseEntity(item: any, type: 'album' | 'artist', artistName?: string) {
-  const titleRuns = at(item, ['title', 'runs']) ?? [];
   const title = firstText(item?.title) ?? '';
   const id = textAt(item, ['title', 'runs', 0, 'navigationEndpoint', 'browseEndpoint', 'browseId'])
     ?? textAt(item, ['navigationEndpoint', 'browseEndpoint', 'browseId']);
   if (!title || !id) return null;
   const subtitleRuns = at(item, ['subtitle', 'runs']) ?? [];
   const parsedSubtitle = parseSongRuns(subtitleRuns);
-  const releaseType = type === 'album'
-    ? textAt(item, ['subtitle', 'runs', 0, 'text']) ?? textAt(item, ['subtitle', 'simpleText']) ?? null
+  const firstSubtitle = textAt(item, ['subtitle', 'runs', 0, 'text']) ?? textAt(item, ['subtitle', 'simpleText']) ?? null;
+  const releaseType = type === 'album' && firstSubtitle && !/^\\d{4}$/.test(firstSubtitle)
+    ? firstSubtitle
     : null;
-  const year = parsedSubtitle.year ?? subtitleRuns.map((run: any) => run?.text).find((text: unknown) => typeof text === 'string' && /^\\d{4}$/.test(text)) ?? null;
+  const year = parsedSubtitle.year ?? (firstSubtitle && /^\\d{4}$/.test(firstSubtitle) ? firstSubtitle : null);
   const artistNames = type === 'artist'
     ? []
     : (parsedSubtitle.artists ?? []).map((entry) => entry.name).filter(Boolean);
@@ -305,9 +306,9 @@ function parseBrowseEntity(item: any, type: 'album' | 'artist', artistName?: str
     year,
     releaseType,
     thumbnails: browseThumbnails(item),
-    isExplicit: Boolean(textAt(item, [
+    isExplicit: /explicit/i.test(textAt(item, [
       'subtitleBadges', 0, 'musicInlineBadgeRenderer', 'accessibilityData', 'accessibilityData', 'label',
-    ])),
+    ]) ?? ''),
   };
 }
 
