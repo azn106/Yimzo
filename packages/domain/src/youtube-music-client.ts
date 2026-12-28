@@ -39,6 +39,7 @@ type YouTubeMusicResponse = Record<string, unknown>;
 
 const YTM_ORIGIN = 'https://music.youtube.com';
 const YTM_API = YTM_ORIGIN + '/youtubei/v1/';
+const YTM_PARAMS = '?alt=json';
 const YTM_USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:88.0) Gecko/20100101 Firefox/88.0';
 
@@ -92,6 +93,7 @@ export class YouTubeMusicClient {
   private readonly fetcher: typeof fetch;
   private readonly timeoutMs: number;
   private readonly clientVersionDate: () => string;
+  private visitorIdPromise?: Promise<string>;
 
   constructor(options: YouTubeMusicClientOptions = {}) {
     this.fetcher = options.fetcher ?? fetch;
@@ -111,6 +113,38 @@ export class YouTubeMusicClient {
     };
   }
 
+  private getVisitorId(signal: AbortSignal): Promise<string> {
+    if (!this.visitorIdPromise) {
+      this.visitorIdPromise = (async () => {
+        const response = await this.fetcher(YTM_ORIGIN, {
+          method: 'GET',
+          headers: {
+            'user-agent': YTM_USER_AGENT,
+            accept: '*/*',
+            cookie: 'SOCS=CAI',
+          },
+          signal,
+        });
+        if (!response.ok) {
+          throw new Error(`YouTube Music visitor configuration request failed (HTTP ${response.status})`);
+        }
+        const html = await response.text();
+        const match = html.match(/ytcfg\\.set\\s*\\(\\s*({.+?})\\s*\\)\\s*;/s);
+        if (!match) return '';
+        try {
+          const config = JSON.parse(match[1]) as { VISITOR_DATA?: unknown };
+          return typeof config.VISITOR_DATA === 'string' ? config.VISITOR_DATA : '';
+        } catch {
+          return '';
+        }
+      })().catch((error) => {
+        this.visitorIdPromise = undefined;
+        throw error;
+      });
+    }
+    return this.visitorIdPromise;
+  }
+
   private async sendRequest(
     endpoint: 'search' | 'browse',
     body: Record<string, unknown>,
@@ -122,13 +156,16 @@ export class YouTubeMusicClient {
     options.signal?.addEventListener('abort', abortFromCaller, { once: true });
 
     try {
-      const response = await this.fetcher(YTM_API + endpoint + (options.additionalQuery ?? ''), {
+      const visitorId = await this.getVisitorId(controller.signal);
+      const response = await this.fetcher(YTM_API + endpoint + YTM_PARAMS + (options.additionalQuery ?? ''), {
         method: 'POST',
         headers: {
           'user-agent': YTM_USER_AGENT,
           accept: '*/*',
           'content-type': 'application/json',
           origin: YTM_ORIGIN,
+          cookie: 'SOCS=CAI',
+          ...(visitorId ? { 'x-goog-visitor-id': visitorId } : {}),
         },
         body: JSON.stringify({ ...body, ...this.context() }),
         signal: controller.signal,
