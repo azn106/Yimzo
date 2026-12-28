@@ -148,7 +148,7 @@ describe('Canonical music matching, version separation, and state model', () => 
 });
 
 describe('CatalogueDiscoveryService provider integration, caching, match overrides, and duplicate prevention', () => {
-  function createHarness(fetcher: (url: string) => Promise<any>) {
+  function createHarness(fetcher: (url: string) => Promise<any>, youtubeMusicFetcher?: typeof fetch) {
     const store = new InMemoryYimstaStore();
     const catalogRepo = new InMemoryCatalogRepository(store);
     const pipelineRepo = new InMemoryPipelineRepository(store);
@@ -163,11 +163,99 @@ describe('CatalogueDiscoveryService provider integration, caching, match overrid
       catalogService,
       pipelineRepo,
       pipelineService,
-      { fetcher, cacheTtlMs: 60_000 },
+      { fetcher, youtubeMusicFetcher, cacheTtlMs: 60_000 },
     );
 
     return { store, catalogRepo, pipelineRepo, catalogService, pipelineService, discovery };
   }
+
+  it('runs a video-only YouTube Music search without requesting songs, albums, artists, or Deezer playlists', async () => {
+    const providerFetcher = vi.fn(async () => {
+      throw new Error('No Deezer provider request is expected for video-only search');
+    });
+    const searchBodies: Array<Record<string, unknown>> = [];
+    const youtubeMusicFetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === 'https://music.youtube.com') {
+        return {
+          ok: true,
+          text: async () => 'ytcfg.set({"VISITOR_DATA":"visitor"});',
+        } as Response;
+      }
+      if (url.includes('/youtubei/v1/search')) {
+        searchBodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+        return {
+          ok: true,
+          json: async () => ({
+            contents: {
+              tabbedSearchResultsRenderer: {
+                tabs: [{
+                  tabRenderer: {
+                    content: {
+                      sectionListRenderer: {
+                        contents: [{
+                          musicShelfRenderer: {
+                            contents: [{
+                              musicResponsiveListItemRenderer: {
+                                flexColumns: [
+                                  { musicResponsiveListItemFlexColumnRenderer: { text: { runs: [{ text: 'Wonderwall' }] } } },
+                                  { musicResponsiveListItemFlexColumnRenderer: { text: { runs: [{ text: 'Oasis', navigationEndpoint: { browseEndpoint: { browseId: 'UCmMUZbaYdNH0bEd1PAlAqsA' } } }] } } },
+                                ],
+                                overlay: {
+                                  musicItemThumbnailOverlayRenderer: {
+                                    content: {
+                                      musicPlayButtonRenderer: {
+                                        playNavigationEndpoint: {
+                                          watchEndpoint: {
+                                            videoId: 'bx1Bh8ZvH84',
+                                            watchEndpointMusicSupportedConfigs: {
+                                              watchEndpointMusicConfig: { musicVideoType: 'MUSIC_VIDEO_TYPE_OMV' },
+                                            },
+                                          },
+                                        },
+                                      },
+                                    },
+                                  },
+                                },
+                                thumbnail: {
+                                  musicThumbnailRenderer: {
+                                    thumbnail: { thumbnails: [{ url: 'https://img.example/wonderwall.jpg' }] },
+                                  },
+                                },
+                              },
+                            }],
+                          },
+                        }],
+                      },
+                    },
+                  },
+                }],
+              },
+            },
+          }),
+        } as Response;
+      }
+      throw new Error('Unexpected YouTube Music request: ' + url);
+    });
+
+    const fx = createHarness(providerFetcher, youtubeMusicFetcher);
+    const user = await storeUser(fx);
+    const result = await fx.discovery.searchCatalogue(user.id, 'Wonderwall', 'video');
+
+    expect(result.catalogueVideos).toMatchObject([{
+      id: 'youtube:video:bx1Bh8ZvH84',
+      title: 'Wonderwall',
+      artist: 'Oasis',
+      official: true,
+    }]);
+    expect(result.catalogueSongs).toEqual([]);
+    expect(result.catalogueAlbums).toEqual([]);
+    expect(result.catalogueArtists).toEqual([]);
+    expect(providerFetcher).not.toHaveBeenCalled();
+    expect(searchBodies).toHaveLength(1);
+    expect(searchBodies[0].query).toBe('Wonderwall');
+    expect(searchBodies[0].params).toBe('EgWKAQIQAWoMEA4QChADEAQQCRAF');
+  });
 
   it('caches discovery home responses and strips insecure artwork URLs', async () => {
     const fetcher = vi.fn(async (url: string) => {
