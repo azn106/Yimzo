@@ -202,6 +202,7 @@ export function UiChips<T extends string>({
           <button
             key={item.id}
             type="button"
+            aria-label={item.label}
             aria-pressed={active}
             onClick={() => onChange(item.id)}
             className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[13px] font-medium transition-colors ${
