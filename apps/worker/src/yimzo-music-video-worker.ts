@@ -213,9 +213,12 @@ export function createYimzoMusicVideoWorker(options: YimzoMusicVideoWorkerOption
     return { file: await saveVideo(song.id, chosen), songId: song.id, videoId: chosen, automatic: true };
   };
 
-  const worker = new Worker(YIMZO_MUSIC_VIDEO_QUEUE, processJob, {
+  const worker = new Worker<MusicVideoJobData>(YIMZO_MUSIC_VIDEO_QUEUE, processJob, {
     connection: options.connection,
     concurrency: options.concurrency ?? 1,
+  });
+  worker.on('error', (error) => {
+    options.logger.warn({ error }, 'Yimzo music video worker error');
   });
   worker.on('failed', (job, error) => {
     options.logger.warn({ jobId: job?.id, error }, 'Yimzo music video job failed');
