@@ -70,7 +70,7 @@ function readRecent(): string[] {
 export default function SearchPage() {
   const { query = '' } = useParams();
   const navigate = useNavigate();
-  const { playSong, isPlaying, pause, resume } = usePlayback();
+  const { playSong, isPlaying, pause, resume, currentSong } = usePlayback();
   const [filter, setFilter] = useState<Filter>('all');
   const [recent, setRecent] = useState<string[]>(readRecent);
   const [results, setResults] = useState<SearchPayload | null>(null);
@@ -306,9 +306,28 @@ export default function SearchPage() {
 
   const playTrack = useCallback(
     (track: CatalogueTrack) => {
-      if (!track.localSongId) return;
+      const videoId = track.externalId;
+      const isYouTubeVideoId = /^[A-Za-z0-9_-]{11}$/.test(videoId);
+      if (track.localSongId) {
+        playSong({
+          id: track.localSongId,
+          title: track.title,
+          artist: track.artist || track.subtitle || 'Unknown Artist',
+          album: track.album ?? undefined,
+          duration: track.duration,
+          hasArtwork: Boolean(track.artworkUrl),
+        });
+        return;
+      }
+      if (!isYouTubeVideoId) return;
+      // External tracks use a stable negative queue key; their audio is
+      // streamed by video ID and is never submitted as a local listen.
+      let hash = 0;
+      for (const character of videoId) hash = (hash * 31 + character.charCodeAt(0)) | 0;
+      const id = -Math.max(1, Math.abs(hash));
       playSong({
-        id: track.localSongId,
+        id,
+        externalVideoId: videoId,
         title: track.title,
         artist: track.artist || track.subtitle || 'Unknown Artist',
         album: track.album ?? undefined,
