@@ -209,56 +209,52 @@ export default function App() {
                   <Route path="/rooms/:sessionId" element={appExperience === 'yimsta' ? <RoomSession /> : <Navigate to="/" replace />} />
                   <Route path="/" element={<Layout experience={appExperience} />}>
                     <Route index element={rootPage} />
-                    <Route path="discover" element={appExperience === 'yimzo' ? <DiscoveryCatalogue /> : <Navigate to="/" replace />} />
-                    <Route path="artist/:id" element={appExperience === 'yimzo' ? <ArtistDetailPage /> : <Navigate to="/" replace />} />
-                    <Route path="artist/:provider/:externalId" element={appExperience === 'yimzo' ? <ArtistDetailPage /> : <Navigate to="/" replace />} />
-                    <Route path="album/:id" element={appExperience === 'yimzo' ? <AlbumDetailPage /> : <Navigate to="/" replace />} />
-                    <Route path="album/:provider/:externalId" element={appExperience === 'yimzo' ? <AlbumDetailPage /> : <Navigate to="/" replace />} />
-                    <Route path="playlist/:id" element={appExperience === 'yimzo' ? <PlaylistDetailPage /> : <Navigate to="/" replace />} />
-                    <Route path="playlist/:provider/:externalId" element={appExperience === 'yimzo' ? <PlaylistDetailPage /> : <Navigate to="/" replace />} />
-                    <Route path="song/:id" element={<Navigate to="/" replace />} />
-                    <Route path="song/:provider/:externalId" element={<Navigate to="/" replace />} />
+                    {/* Downtify canonical routes. Keep these independent of the former Yimzo/Yimsta feature gates. */}
+                    <Route path="search/:query?" element={<SearchPage />} />
+                    <Route path="link" element={<LinkPage />} />
+                    <Route path="link/top-songs" element={<TopSongsUiPage />} />
+                    <Route path="queue/:tab?" element={<QueuePage />} />
+                    <Route path="maintenance" element={<MaintenancePage />} />
+                    <Route path="library/upgrade" element={<Navigate to="/maintenance#library-upgrade" replace />} />
+                    <Route path="library/low-bitrate" element={<Navigate to="/maintenance#low-bitrate" replace />} />
+                    <Route path="library/youtube-upgrade" element={<Navigate to="/maintenance#youtube-upgrade" replace />} />
+                    <Route path="library/storage" element={<StoragePage />} />
+                    <Route path="library/trash" element={<TrashPage />} />
+                    <Route path="library/album" element={<CollectionDetailPage />} />
+                    <Route path="library/artist" element={<CollectionDetailPage />} />
+                    <Route path="library/playlist" element={<PlaylistDetailPage />} />
+                    <Route path="library/:tab?" element={<LibraryPage />} />
+                    <Route path="monitor/watch/:id" element={<MonitorWatch />} />
+                    <Route path="monitor/:tab?" element={<Monitor />} />
+                    <Route path="discover" element={<DiscoveryCatalogue />} />
+                    <Route path="discover/finder/browse" element={<FinderBrowsePage />} />
+                    <Route path="stats" element={<StatisticsPage />} />
+                    <Route path="stats/year/:year" element={<YearRecapPage />} />
+                    <Route path="podcasts" element={<Podcasts />} />
+                    <Route path="podcasts/show" element={<PodcastShow />} />
+                    <Route path="charts/:tab?" element={<Charts />} />
+                    <Route path="similar" element={<SimilarPage />} />
+                    <Route path="settings/doctor" element={<Navigate to="/maintenance#doctor" replace />} />
                     <Route path="settings/:section?" element={<Settings />} />
-                    <Route path="admin/overview" element={appExperience === 'yimzo' ? <ManagementDashboard /> : <Navigate to="/" replace />} />
-                    <Route path="catalogue" element={appExperience === 'yimzo' ? <DiscoveryCatalogue /> : <Navigate to="/" replace />} />
-                    <Route path="search/:query?" element={appExperience === 'yimzo' ? <SearchPage /> : <Navigate to="/" replace />} />
-                    <Route path="songs" element={appExperience === 'yimzo' ? <SongsPage /> : <Navigate to="/" replace />} />
-                    <Route path="playlists" element={appExperience === 'yimzo' ? <PlaylistsPage /> : <Navigate to="/" replace />} />
-                    <Route path="link" element={appExperience === 'yimzo' ? <LinkPage /> : <Navigate to="/" replace />} />
-                    <Route path="link/top-songs" element={appExperience === 'yimzo' ? <TopSongsUiPage /> : <Navigate to="/" replace />} />
-                    <Route path="discover/finder/browse" element={appExperience === 'yimzo' ? <FinderBrowsePage /> : <Navigate to="/" replace />} />
-                    <Route path="library/album" element={appExperience === 'yimzo' ? <CollectionDetailPage /> : <Navigate to="/" replace />} />
-                    <Route path="library/artist" element={appExperience === 'yimzo' ? <CollectionDetailPage /> : <Navigate to="/" replace />} />
-                    <Route path="library/playlist" element={appExperience === 'yimzo' ? <PlaylistDetailPage /> : <Navigate to="/" replace />} />
-                    <Route path="stats" element={appExperience === 'yimzo' ? <StatisticsPage /> : <Navigate to="/" replace />} />
-                    <Route path="stats/year/:year?" element={appExperience === 'yimzo' ? <YearRecapPage /> : <Navigate to="/" replace />} />
-                    <Route path="similar" element={appExperience === 'yimzo' ? <SimilarPage /> : <Navigate to="/" replace />} />
-                    <Route path="upgrade" element={appExperience === 'yimzo' ? <UpgradePage /> : <Navigate to="/" replace />} />
-                    <Route path="low-bitrate" element={appExperience === 'yimzo' ? <LowBitratePage /> : <Navigate to="/" replace />} />
-                    <Route path="youtube-upgrade" element={appExperience === 'yimzo' ? <YoutubeUpgradePage /> : <Navigate to="/" replace />} />
-                    <Route path="storage" element={appExperience === 'yimzo' ? <StoragePage /> : <Navigate to="/" replace />} />
-                    <Route path="trash" element={appExperience === 'yimzo' ? <TrashPage /> : <Navigate to="/" replace />} />
-                    <Route path="maintenance" element={appExperience === 'yimzo' ? <MaintenancePage /> : <Navigate to="/" replace />} />
-                    <Route path="charts/:tab?" element={appExperience === 'yimzo' ? <Charts /> : <Navigate to="/" replace />} />
-                    <Route path="users" element={appExperience === 'yimzo' ? <Users /> : <Navigate to="/" replace />} />
-                    
-                    <Route path="library/upgrade" element={appExperience === 'yimzo' ? <UpgradePage /> : <Navigate to="/" replace />} />
-                    <Route path="library/low-bitrate" element={appExperience === 'yimzo' ? <LowBitratePage /> : <Navigate to="/" replace />} />
-                    <Route path="library/youtube-upgrade" element={appExperience === 'yimzo' ? <YoutubeUpgradePage /> : <Navigate to="/" replace />} />
-                    <Route path="library/storage" element={appExperience === 'yimzo' ? <StoragePage /> : <Navigate to="/" replace />} />
-                    <Route path="library/trash" element={appExperience === 'yimzo' ? <TrashPage /> : <Navigate to="/" replace />} />
-                    <Route path="library/:tab?" element={
-                      appExperience === 'yimzo' ? <LibraryPage /> : <KaraokeLibrary />
-                    } />
-                    <Route path="library/manage" element={appExperience === 'yimzo' ? <ManagementLibrary /> : <Navigate to="/" replace />} />
-                    <Route path="pipelines" element={appExperience === 'yimzo' ? <Pipelines /> : <Navigate to="/" replace />} />
-                    <Route path="download" element={appExperience === 'yimzo' ? <Download /> : <Navigate to="/" replace />} />
-                    <Route path="queue/:tab?" element={appExperience === 'yimzo' ? <QueuePage /> : <Navigate to="/" replace />} />
-                    <Route path="monitor/watch/:id" element={appExperience === 'yimzo' ? <MonitorWatch /> : <Navigate to="/" replace />} />
-                    <Route path="monitor/:tab?" element={appExperience === 'yimzo' ? <Monitor /> : <Navigate to="/" replace />} />
-                    <Route path="podcasts" element={appExperience === 'yimzo' ? <Podcasts /> : <Navigate to="/" replace />} />
-                    <Route path="podcasts/show" element={appExperience === 'yimzo' ? <PodcastShow /> : <Navigate to="/" replace />} />
-                    <Route path="rooms" element={appExperience === 'yimsta' ? <Rooms /> : <Navigate to="/" replace />} />
+
+                    {/* Legacy URL aliases retained for bookmarks and PWA entry points. */}
+                    <Route path="download" element={<Navigate to="/queue" replace />} />
+                    <Route path="player" element={<Navigate to="/?np=1" replace />} />
+
+                    {/* Existing administration surfaces remain reachable until their
+                        Downtify settings/account contracts are migrated. */}
+                    <Route path="admin/overview" element={<ManagementDashboard />} />
+                    <Route path="users" element={<Users />} />
+                    <Route path="catalogue" element={<Navigate to="/discover" replace />} />
+                    <Route path="songs" element={<Navigate to="/library/tracks" replace />} />
+                    <Route path="playlists" element={<Navigate to="/library/playlists" replace />} />
+                    <Route path="library/manage" element={<ManagementLibrary />} />
+                    <Route path="pipelines" element={<Navigate to="/maintenance" replace />} />
+                    <Route path="upgrade" element={<Navigate to="/maintenance#library-upgrade" replace />} />
+                    <Route path="low-bitrate" element={<Navigate to="/maintenance#low-bitrate" replace />} />
+                    <Route path="youtube-upgrade" element={<Navigate to="/maintenance#youtube-upgrade" replace />} />
+                    <Route path="storage" element={<Navigate to="/library/storage" replace />} />
+                    <Route path="trash" element={<Navigate to="/library/trash" replace />} />
                   </Route>
                   <Route path="*" element={<Navigate to="/" replace />} />
                 </>
