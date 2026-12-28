@@ -73,6 +73,49 @@ describe('getYouTubeMusicSearchParams (Downtify ytmusicapi 1.12.4 parity)', () =
     });
   });
 
+  it('follows artist album-grid continuations and respects the requested limit', async () => {
+    const initial = {
+      contents: { singleColumnBrowseResultsRenderer: { tabs: [{
+        tabRenderer: { content: { sectionListRenderer: { contents: [{
+          gridRenderer: {
+            items: [{ musicTwoRowItemRenderer: { title: { runs: [{ text: 'OK Computer' }] } } }],
+            continuations: [{ nextContinuationData: { continuation: 'artist-albums-page-two' } }],
+          },
+        }] } } },
+      }] } },
+    };
+    const nextPage = {
+      continuationContents: {
+        gridContinuation: {
+          items: [
+            { musicTwoRowItemRenderer: { title: { runs: [{ text: 'Kid A' }] } } },
+            { musicTwoRowItemRenderer: { title: { runs: [{ text: 'Amnesiac' }] } } },
+          ],
+          continuations: [],
+        },
+      },
+    };
+    const fetcher = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url === 'https://music.youtube.com') {
+        return new Response('ytcfg.set({"VISITOR_DATA":"visitor-token"});', { status: 200 });
+      }
+      if (url.includes('ctoken=')) {
+        return new Response(JSON.stringify(nextPage), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      return new Response(JSON.stringify(initial), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    });
+    const client = new YouTubeMusicClient({ fetcher });
+
+    const response = await client.browseWithContinuations('UCartist', { params: 'albums', limit: 2 });
+    const grid = (response as any).contents.singleColumnBrowseResultsRenderer.tabs[0].tabRenderer.content
+      .sectionListRenderer.contents[0].gridRenderer;
+
+    expect(grid.items).toHaveLength(2);
+    expect(grid.items[1].musicTwoRowItemRenderer.title.runs[0].text).toBe('Kid A');
+    expect(fetcher).toHaveBeenCalledTimes(3);
+  });
+
   it('caps continuation results at the requested Downtify limit', async () => {
     const row = (title: string) => ({
       musicResponsiveListItemRenderer: {
