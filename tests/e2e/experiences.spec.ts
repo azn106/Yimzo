@@ -307,7 +307,7 @@ test('Yimzo playlist detail connects playlist editing, local and external song a
   await expect(page.getByRole('heading', { name: 'Weekend Mix Updated', exact: true })).toBeVisible();
 });
 
-test('Yimzo search page fetches live catalogue results and filters them', async ({ page }) => {
+test('Yimzo Search uses the global search and loads unified catalogue results', async ({ page }) => {
   await mockCore(page, 'yimzo');
   await page.route('**/api/playlists', async route => {
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
@@ -329,33 +329,35 @@ test('Yimzo search page fetches live catalogue results and filters them', async 
     playlistDownload = route.request().postDataJSON() as Record<string, unknown>;
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ queuedCount: 1, tracks: [] }) });
   });
-  await page.route('**/api/discovery/search?**', async route => {
-    const url = new URL(route.request().url());
-    const type = url.searchParams.get('type');
+  let searchRequests = 0;
+  await page.route('**/api/music-video/search?**', async route => {
+    searchRequests += 1;
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
-      catalogueSongs: type === 'album' ? [] : [{
+      query: 'Radiohead',
+      provider: 'youtube_music',
+      canSave: true,
+      catalogueSongs: [{
         id: 'deezer:song:radiohead-1', type: 'song', provider: 'deezer', externalId: 'radiohead-1',
         title: 'No Surprises', subtitle: 'Radiohead', artist: 'Radiohead', album: 'OK Computer',
         artworkUrl: null, duration: 229, state: 'added_to_library', inLibrary: true, libraryEntryId: 99,
       }],
-      catalogueAlbums: type === 'song' ? [] : [{
+      catalogueAlbums: [{
         id: 'deezer:album:ok-computer', type: 'album', provider: 'deezer', externalId: 'ok-computer',
         title: 'OK Computer', subtitle: 'Radiohead', artist: 'Radiohead', artworkUrl: null,
         state: 'catalogue_only', inLibrary: false,
       }],
-      catalogueArtists: [], cataloguePlaylists: [], providerWarnings: [],
+      catalogueArtists: [],
+      cataloguePlaylists: [],
+      catalogueVideos: [],
+      videos: [],
+      providerWarnings: [],
     }) });
   });
-  await page.goto('/search');
-  await expect(page.locator('main[data-page="search"]')).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Search', exact: true })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Find songs', exact: true })).toBeVisible();
-  const search = page.getByRole('textbox', { name: 'Search music', exact: true });
-  await search.fill('Radiohead');
-  await page.getByRole('button', { name: 'Search', exact: true }).click();
-  await expect(page).toHaveURL(url => url.pathname === '/search/Radiohead');
+  await page.goto('/search/Radiohead');
+  await expect(page.locator('[data-page="search"]')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Results for “Radiohead”' })).toBeVisible();
   await expect(page.getByText('No Surprises', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Download No Surprises' })).toBeVisible();
   await page.getByRole('group', { name: 'Filter results' }).getByRole('button', { name: 'Albums', exact: true }).click();
   await expect(page.getByText('OK Computer', { exact: true })).toBeVisible();
   await expect(page.getByText('No Surprises', { exact: true })).not.toBeVisible();
@@ -372,8 +374,8 @@ test('Yimzo search page fetches live catalogue results and filters them', async 
   await page.getByRole('menuitem', { name: 'Remove from library' }).click();
   await expect.poll(() => removedLibraryEntry).toBe(true);
   await expect(page.getByText('No Surprises', { exact: true })).not.toBeVisible();
-});
-test('Yimzo link page renders import preview and selection UI', async ({ page }) => {
+  expect(searchRequests).toBe(1);
+});test('Yimzo link page renders import preview and selection UI', async ({ page }) => {
   await mockCore(page, 'yimzo');
   await page.goto('/link');
   await expect(page.locator('main[data-page="link"]')).toBeVisible();
