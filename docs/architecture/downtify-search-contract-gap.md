@@ -45,3 +45,52 @@ This records verified differences from source inspection. It is not an acceptanc
 - Replace the Yimzo Search page's custom video save/preview contract and local-catalogue navigation with reference-equivalent interactions.
 - Add fixture-based contract tests for each route, including blank/invalid query, empty result, provider unavailable, unknown entity, mixed provider success/failure and library-only cases.
 - Complete the SearchView.vue → Search.tsx component/interaction diff separately from API parity. Passing compilation is not evidence of behavioural equivalence.
+
+
+## Additional source-to-target implementation trace (verified)
+
+### Current TypeScript discovery service
+
+The target's `packages/domain/src/catalogue-discovery.ts` currently uses:
+- YouTube Music filtered search for songs, albums, artists and music videos.
+- Deezer's public `/search/playlist` endpoint for playlists.
+- Deezer track search and iTunes search as a preview fallback.
+- A Yimzo-specific local-library overlay/cache and blocked-artist filtering.
+
+It does **not** currently implement the reference Finder provider surface. In particular, no matching Deezer artist/album Finder search, artist profile/discography, album detail/track-count operations, or cross-provider URL resolver was found in this service. The existing Deezer playlist search is not equivalent to Finder.
+
+### Current Search page
+
+The target's `apps/client/src/pages/Search.tsx` currently:
+- Persists recents under `yimzo_search_recent`, whereas the reference uses `downtify-recent-searches`.
+- Calls Yimzo-specific music-video capability, preview-status and save-status routes in addition to the four search routes.
+- Uses the Yimzo `PlaybackContext` and `CatalogueUi` components, not the reference `SongRow`, `ReleaseCard`, `MusicVideoCard` and their player/download/library model interactions.
+- Uses local catalogue result types (`CatalogueTrack`, `DiscoveryItemDto`) rather than the provider song/release/video row contracts consumed by Downtify's Search components.
+- Contains custom Yimzo action state for video saving, local playback, track/album downloads and similar-track loading.
+
+### Target app bootstrap remains coupled to Yimsta
+
+The current `apps/api/src/main.ts` starts `createYimstaNestApp`. `AppModule` registers `YIMSTA_CONTEXT`, `KaraokeGateway`, and Yimzo/Yimsta product controllers. The `YimstaContext` owns Karaoke defaults, background music settings, separation queues and lyrics providers. These are product-level dependencies, not infrastructure necessities. They must be dependency-mapped and replaced by the Downtify product context while retaining the existing database, Redis, HTTP server, Socket.IO infrastructure and worker deployment boundaries.
+
+### CI regression classification
+
+Run `52371078965` for commit `80212da`:
+- workspace build: passed
+- type-check: passed
+- Docker/Compose/Caddy/shell/PowerShell validation: passed
+- web image build and web smoke test: passed
+- Playwright: 55 passed, 5 failed
+- unit/integration and audio-engine tests were skipped after the Playwright failure.
+
+The five failures are old Yimzo product assertions:
+- Link page import preview and selection UI
+- Top Songs ranked tracks and selection controls
+- Discover local playback and external track download behaviour
+- Monitor playlist overview and controls
+- Monitor artist/wanted UI-only controls
+
+These tests should be replaced by reference-derived Downtify route and interaction tests. Do not restore Yimzo-only product behaviour merely to satisfy them. Add replacement tests before removing these checks so coverage is not weakened.
+
+## Next implementation gate
+
+The Search slice is not implementable by simply changing the page's JSX: the backend lacks the required Finder, provider resolution, preview and buy contracts. First build the typed provider/service layer and route handlers, with fixture-backed contracts; then replace Search page and card components against those DTOs. Only after that should the Yimzo-specific discovery/playback/product context be removed from the app bootstrap.
