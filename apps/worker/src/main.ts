@@ -991,11 +991,18 @@ async function bootstrap(): Promise<void> {
       void pipelineRepo.findDownloadTrackJob(trackJobId).then(async (found) => {
         const songId = found?.track.songId;
         if (!songId || !Number.isSafeInteger(songId) || songId <= 0) return;
+        const autoMatchJobId = `yimzo-auto-video-song-${songId}`;
+        const previous = await musicVideoQueue!.getJob(autoMatchJobId);
+        if (previous) {
+          const previousState = await previous.getState().catch(() => null);
+          if (previousState && ['waiting', 'active', 'delayed', 'prioritized'].includes(previousState)) return;
+          await previous.remove().catch(() => {});
+        }
         await musicVideoQueue!.add(
           'auto-match',
           { kind: 'auto-match', songId },
           {
-            jobId: `yimzo-auto-video-song-${songId}`,
+            jobId: autoMatchJobId,
             attempts: 2,
             backoff: { type: 'exponential', delay: 15_000 },
             removeOnComplete: 500,
