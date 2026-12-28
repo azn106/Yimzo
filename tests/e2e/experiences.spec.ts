@@ -1223,7 +1223,10 @@ test('Yimzo Search keeps successful categories visible when song search fails', 
     await route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
   });
   await page.route('**/api/music-video/search?**', async (route) => {
-    await route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([{
+      videoId: 'wonderwall-video', title: 'Wonderwall', artists: ['Oasis'], durationSeconds: 258,
+      thumbnailUrl: null, videoType: 'MUSIC_VIDEO_TYPE_OMV', views: '1.2M', matchedSong: null, saved: false,
+    }]) });
   });
   await page.route('**/api/music-video/capabilities', async (route) => {
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ canSave: false }) });
@@ -1232,6 +1235,7 @@ test('Yimzo Search keeps successful categories visible when song search fails', 
   await page.goto('/search/Radiohead');
   await expect(page.getByRole('heading', { name: 'Results for “Radiohead”' })).toBeVisible();
   await expect(page.getByText('OK Computer', { exact: true })).toBeVisible();
+  await expect(page.getByText('Oasis · 1.2M views', { exact: true })).toBeVisible();
   await expect(page.getByRole('status').filter({ hasText: 'Some search results could not be loaded' })).toBeVisible();
 });
 
