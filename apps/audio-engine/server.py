@@ -201,8 +201,9 @@ class ThreadingFallbackServer(ThreadingHTTPServer):
 
 def create_app():
     try:
-        from fastapi import FastAPI
-        from fastapi.responses import JSONResponse
+        from fastapi import FastAPI, BackgroundTasks, HTTPException, Query
+        from fastapi.responses import FileResponse, JSONResponse
+        from stream_service import clean_video_id, get_cached_audio, media_type, resolve_audio
         from pydantic import BaseModel
 
         app = FastAPI(title="Yimsta Audio Engine", version="1.0.0")
@@ -244,6 +245,45 @@ def create_app():
             operation_id: Optional[str] = None
             request_id: Optional[str] = None
             timeout_seconds: float = 5.0
+
+        @app.get("/stream")
+        def stream_url(video_id: str = Query(..., min_length=1, max_length=64)):
+            try:
+                return resolve_audio(clean_video_id(video_id))
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            except Exception as exc:
+                raise HTTPException(status_code=503, detail="Unable to resolve YouTube audio") from exc
+
+        @app.get("/stream/file")
+        async def stream_file(video_id: str = Query(..., min_length=1, max_length=64)):
+            try:
+                path = await get_cached_audio(clean_video_id(video_id))
+                return FileResponse(
+                    path=str(path),
+                    media_type=media_type(path),
+                    filename=path.name,
+                    content_disposition_type="inline",
+                )
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            except Exception as exc:
+                raise HTTPException(status_code=503, detail="Unable to prepare audio stream") from exc
+
+        async def _prefetch(video_id: str) -> None:
+            try:
+                await get_cached_audio(video_id)
+            except Exception:
+                return
+
+        @app.post("/stream/prefetch")
+        async def stream_prefetch(payload: dict[str, Any], background: BackgroundTasks):
+            try:
+                video_id = clean_video_id(payload.get("video_id"))
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            background.add_task(_prefetch, video_id)
+            return {"queued": True}
 
         @app.get("/health")
         def health():
