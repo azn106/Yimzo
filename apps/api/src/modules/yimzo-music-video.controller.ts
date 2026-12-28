@@ -126,6 +126,7 @@ export class YimzoMusicVideoController {
     return {
       query,
       provider: 'youtube_music',
+      canSave: user.role === 'admin',
       videos: await Promise.all(videos.map(async (row) => {
         const artists = (row.artists ?? []).map((artist) => artist.name).filter(Boolean);
         const matchedSong = bestLocalSong(row.title, artists, row.durationSeconds ?? null, songs);
