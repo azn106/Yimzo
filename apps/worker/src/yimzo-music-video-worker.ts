@@ -4,6 +4,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { Worker, type Job } from 'bullmq';
 import type { Redis } from 'ioredis';
+import { getYtDlpYouTubeExtractorArgs } from './download-processor.js';
 import {
   YouTubeMusicClient,
   parseYouTubeMusicSearchResponse,
@@ -147,7 +148,9 @@ export function createYimzoMusicVideoWorker(options: YimzoMusicVideoWorkerOption
       ? ['--cookies', options.cookiesFile]
       : [];
     await runYtDlp(options.ytdlpPath, [
+      ...getYtDlpYouTubeExtractorArgs(),
       ...cookieArgs,
+      '--js-runtimes', 'node', '--remote-components', 'ejs:github',
       '--no-warnings', '--no-playlist', '--no-progress',
       '--format', SAVED_FORMAT, '--merge-output-format', 'mp4',
       '--output', temporaryBase,
