@@ -16,7 +16,7 @@ import {
 import type { DiscoveryItemDto } from '../types/catalogue';
 import { usePlayback } from '../context/PlaybackContext.tsx';
 
-type SearchVideo = { id: string; title: string; artist?: string | null; artists?: string[]; artworkUrl?: string | null; previewUrl?: string | null; externalUrl?: string | null; duration?: number | null; official?: boolean; views?: number | null };
+type SearchVideo = { id: string; title: string; artist?: string | null; artists?: string[]; artworkUrl?: string | null; previewUrl?: string | null; externalUrl?: string | null; duration?: number | null; official?: boolean; views?: number | null; matchedSong?: { id: number; title: string; artist: string; duration: number } | null; saved?: boolean };
 type Filter = 'all' | 'song' | 'album' | 'artist' | 'video' | 'playlist';
 type SearchPayload = {
   catalogueSongs: CatalogueTrack[];
@@ -37,6 +37,19 @@ async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
   const response = await fetch(url, { credentials: 'include', headers: { Accept: 'application/json' }, signal });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(payload?.message || payload?.error || `Request failed (HTTP ${response.status})`);
+  return payload as T;
+}
+
+
+async function postJson<T>(url: string, body: unknown): Promise<T> {
+  const response = await fetch(url, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok && response.status !== 202) throw new Error(payload?.message || payload?.error || `Request failed (HTTP ${response.status})`);
   return payload as T;
 }
 
@@ -71,6 +84,8 @@ export default function SearchPage() {
   const [showAllArtists, setShowAllArtists] = useState(false);
   const [showAllVideos, setShowAllVideos] = useState(false);
   const [previewingVideo, setPreviewingVideo] = useState<SearchVideo | null>(null);
+  const [videoPreviewStatus, setVideoPreviewStatus] = useState<'idle' | 'loading' | 'ready' | 'failed'>('idle');
+  const [savingVideo, setSavingVideo] = useState(false);
   const [retryToken, setRetryToken] = useState(0);
 
   useEffect(() => {
@@ -110,8 +125,26 @@ export default function SearchPage() {
       // Match Downtify: fetch the complete category payload once, then switch
       // categories locally. Changing a filter must never trigger another search.
       const params = new URLSearchParams({ q: value });
-      void getJson<SearchPayload>('/api/discovery/search?' + params.toString(), controller.signal)
-        .then((data) => setResults(data))
+      void Promise.all([
+        getJson<SearchPayload>('/api/discovery/search?' + params.toString(), controller.signal),
+        getJson<{ videos: Array<{ videoId: string; title: string; artists: string[]; durationSeconds: number | null; thumbnailUrl: string | null; videoType: string | null; matchedSong: SearchVideo['matchedSong']; saved: boolean }> }>(
+          '/api/music-video/search?' + params.toString(),
+          controller.signal,
+        ).catch(() => ({ videos: [] })),
+      ])
+        .then(([data, videoData]) => setResults({
+          ...data,
+          catalogueVideos: videoData.videos.map((video) => ({
+            id: video.videoId,
+            title: video.title,
+            artists: video.artists,
+            artworkUrl: video.thumbnailUrl,
+            duration: video.durationSeconds,
+            official: video.videoType === 'MUSIC_VIDEO_TYPE_OMV',
+            matchedSong: video.matchedSong,
+            saved: video.saved,
+          })),
+        }))
         .catch((cause) => {
           if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Search failed.');
         })
@@ -124,6 +157,57 @@ export default function SearchPage() {
       window.clearTimeout(timer);
     };
   }, [query, retryToken]);
+
+  useEffect(() => {
+    const video = previewingVideo;
+    if (!video) {
+      setVideoPreviewStatus('idle');
+      return;
+    }
+    let cancelled = false;
+    let timer: number | undefined;
+    setVideoPreviewStatus('loading');
+    const check = async () => {
+      try {
+        const response = await fetch(
+          `/api/music-video/preview/${encodeURIComponent(video.id)}?duration=${encodeURIComponent(String(video.duration ?? 0))}`,
+          { credentials: 'include', headers: { Accept: 'video/mp4, application/json' } },
+        );
+        if (response.status !== 202 && response.ok) {
+          if (!cancelled) {
+            setPreviewingVideo((current) => current?.id === video.id
+              ? { ...current, previewUrl: `/api/music-video/preview/${encodeURIComponent(video.id)}` }
+              : current);
+            setVideoPreviewStatus('ready');
+          }
+          return;
+        }
+        const status = await getJson<{ status: string }>(
+          `/api/music-video/preview/${encodeURIComponent(video.id)}/status`,
+        );
+        if (cancelled) return;
+        if (status.status === 'ready') {
+          setPreviewingVideo((current) => current?.id === video.id
+            ? { ...current, previewUrl: `/api/music-video/preview/${encodeURIComponent(video.id)}` }
+            : current);
+          setVideoPreviewStatus('ready');
+          return;
+        }
+        if (status.status === 'failed') {
+          setVideoPreviewStatus('failed');
+          return;
+        }
+        timer = window.setTimeout(() => { void check(); }, 1200);
+      } catch {
+        if (!cancelled) setVideoPreviewStatus('failed');
+      }
+    };
+    void check();
+    return () => {
+      cancelled = true;
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [previewingVideo?.id]);
 
   const openItem = useCallback(
     (item: DiscoveryItemDto) => {
@@ -558,9 +642,37 @@ export default function SearchPage() {
               <button type="button" onClick={() => setPreviewingVideo(null)} aria-label="Close video preview" className="grid size-9 shrink-0 place-items-center rounded-full text-[var(--c-muted,#8b8f98)] hover:bg-white/[0.07] hover:text-white"><X size={18} /></button>
             </div>
             <div className="flex aspect-video w-full items-center justify-center bg-black">
-              {/^[A-Za-z0-9_-]{11}$/.test(previewingVideo.id) ? <iframe key={previewingVideo.id} title={previewingVideo.title} src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(previewingVideo.id)}?autoplay=1&rel=0`} allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerPolicy="strict-origin-when-cross-origin" allowFullScreen className="size-full border-0" /> : previewingVideo.previewUrl ? <video key={previewingVideo.id} src={previewingVideo.previewUrl} poster={previewingVideo.artworkUrl ?? undefined} controls autoPlay playsInline className="size-full" /> : <div className="flex flex-col items-center gap-3 p-6 text-center">{previewingVideo.artworkUrl && <img src={previewingVideo.artworkUrl} alt="" className="max-h-64 max-w-full object-contain opacity-70" />}<p className="text-sm text-white/75">This video cannot be previewed because its video ID is invalid.</p></div>}
+              {previewingVideo.previewUrl ? (
+                <video key={previewingVideo.id} src={previewingVideo.previewUrl} poster={previewingVideo.artworkUrl ?? undefined} controls autoPlay playsInline className="size-full" />
+              ) : (
+                <div className="flex flex-col items-center gap-3 p-6 text-center text-sm text-white/75">
+                  {previewingVideo.artworkUrl && <img src={previewingVideo.artworkUrl} alt="" className="max-h-64 max-w-full object-contain opacity-70" />}
+                  {videoPreviewStatus === 'failed' ? 'Video preview is unavailable.' : 'Preparing video preview…'}
+                </div>
+              )}
             </div>
-            {previewingVideo.externalUrl && <div className="flex justify-end px-4 py-3"><a href={previewingVideo.externalUrl} target="_blank" rel="noopener noreferrer" className="text-xs font-semibold text-[var(--yimzo-accent,#F472B6)] hover:underline">Open video source</a></div>}
+            <div className="flex items-center justify-between gap-3 px-4 py-3">
+              <span className="min-w-0 truncate text-xs text-[var(--c-muted,#8b8f98)]">
+                {previewingVideo.matchedSong ? `Matched to ${previewingVideo.matchedSong.title} — ${previewingVideo.matchedSong.artist}` : 'No exact library song match found'}
+              </span>
+              {previewingVideo.matchedSong && (
+                <button
+                  type="button"
+                  disabled={savingVideo || previewingVideo.saved}
+                  onClick={() => {
+                    setSavingVideo(true);
+                    void postJson('/api/music-video/songs/' + previewingVideo.matchedSong!.id + '/save', { videoId: previewingVideo.id })
+                      .then(() => setActionError('Music video queued for saving.'))
+                      .catch((cause) => setActionError(cause instanceof Error ? cause.message : 'Could not save music video.'))
+                      .finally(() => setSavingVideo(false));
+                  }}
+                  className="shrink-0 rounded-full bg-[var(--yimzo-accent,#F472B6)] px-4 py-2 text-xs font-semibold text-black disabled:opacity-50"
+                >
+                  {previewingVideo.saved ? 'Saved' : savingVideo ? 'Queuing…' : 'Save to song'}
+                </button>
+              )}
+            </div>
+            {previewingVideo.externalUrl && <div className="flex justify-end px-4 pb-3"><a href={previewingVideo.externalUrl} target="_blank" rel="noopener noreferrer" className="text-xs font-semibold text-[var(--yimzo-accent,#F472B6)] hover:underline">Open video source</a></div>}
           </section>
         </div>
       )}
