@@ -1249,7 +1249,7 @@ export class CatalogueDiscoveryService {
       videos: Array<{
         id: string; title: string; artist: string | null; artists: string[];
         artworkUrl: string | null; previewUrl: null; externalUrl: string;
-        duration: number | null; official: boolean;
+        duration: number | null; official: boolean; views: string | null;
       }>;
       providerWarnings: string[];
     }>(cacheKey);
