@@ -119,6 +119,10 @@ export default function AlbumDetailPage() {
           `/api/discovery/albums/${encodeURIComponent(provider)}/${encodeURIComponent(externalId)}`,
           controller.signal,
         );
+        if (active && result.entity.localAlbumId) {
+          navigate(`/album/${result.entity.localAlbumId}`, { replace: true });
+          return;
+        }
         if (active) setDetail(result);
       } catch (cause) {
         if (active && !controller.signal.aborted) {
