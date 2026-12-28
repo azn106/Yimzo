@@ -1870,9 +1870,8 @@ export class CatalogueDiscoveryService {
         const year = header?.subtitle?.runs?.slice(2)?.map((run: any) => String(run?.text ?? ''))
           .find((value: string) => /^\d{4}$/.test(value));
         const countText = header?.secondSubtitle?.runs?.[0]?.text;
-        const trackCount = typeof countText === 'string' && /^\d+$/.test(countText)
-          ? Number(countText)
-          : undefined;
+        const countDigits = typeof countText === 'string' ? countText.replace(/\D/g, '') : '';
+        const trackCount = countDigits ? Number(countDigits) : undefined;
 
         const tracks = parseYouTubeMusicSearchResponse(response, 'songs')
           .map((item, index) => {
