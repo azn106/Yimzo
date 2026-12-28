@@ -187,6 +187,31 @@ export class SearchController {
     catch { throw new ServiceUnavailableException('Deezer album details are unavailable'); }
   }
 
+  @Get('preview')
+  async finderPreview(
+    @Req() req: Request,
+    @Query('artist') rawArtist?: string,
+    @Query('title') rawTitle?: string,
+    @Query('duration') rawDuration?: string,
+  ) {
+    this.assertYimzoHost(req);
+    await requireUser(this.ctx, req);
+    const artist = typeof rawArtist === 'string' ? rawArtist.trim() : '';
+    const title = typeof rawTitle === 'string' ? rawTitle.trim() : '';
+    if (!artist || !title || artist.length > 200 || title.length > 300) {
+      throw new BadRequestException('artist and title are required and must be within their length limits');
+    }
+    const duration = rawDuration === undefined || rawDuration === '' ? undefined : Number(rawDuration);
+    if (duration !== undefined && (!Number.isFinite(duration) || duration <= 0)) {
+      throw new BadRequestException('duration must be a positive number');
+    }
+    try {
+      return { preview_url: await this.ctx.discoveryService.findFinderPreview(artist, title, duration) };
+    } catch {
+      throw new ServiceUnavailableException('Deezer preview lookup is unavailable');
+    }
+  }
+
   @Get('artists/search')
   async searchArtists(@Req() req: Request, @Query('query') rawQuery?: string) {
     this.assertYimzoHost(req);
