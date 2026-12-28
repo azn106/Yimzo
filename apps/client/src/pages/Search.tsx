@@ -15,7 +15,7 @@ import {
   UiSkeletonRows,
 } from '../components/downtify';
 import type { DiscoveryItemDto } from '../types/catalogue';
-import { usePlayback } from '../context/PlaybackContext.tsx';
+import { usePlayback, type PlaybackSong } from '../context/PlaybackContext.tsx';
 
 type SearchVideo = { id: string; title: string; artist?: string | null; artists?: string[]; artworkUrl?: string | null; previewUrl?: string | null; externalUrl?: string | null; duration?: number | null; official?: boolean; views?: string | null; matchedSong?: { id: number; title: string; artist: string; duration: number } | null; saved?: boolean };
 type Filter = 'all' | 'song' | 'album' | 'artist' | 'video';
@@ -326,36 +326,44 @@ export default function SearchPage() {
 
   const playTrack = useCallback(
     (track: CatalogueTrack) => {
-      const videoId = track.externalId;
-      const isYouTubeVideoId = /^[A-Za-z0-9_-]{11}$/.test(videoId);
-      if (track.localSongId) {
-        playSong({
-          id: track.localSongId,
-          title: track.title,
-          artist: track.artist || track.subtitle || 'Unknown Artist',
-          album: track.album ?? undefined,
-          duration: track.duration,
-          hasArtwork: Boolean(track.artworkUrl),
-        });
-        return;
-      }
-      if (!isYouTubeVideoId) return;
-      // External tracks use a stable negative queue key; their audio is
-      // streamed by video ID and is never submitted as a local listen.
-      let hash = 0;
-      for (const character of videoId) hash = (hash * 31 + character.charCodeAt(0)) | 0;
-      const id = -Math.max(1, Math.abs(hash));
-      playSong({
-        id,
-        externalVideoId: videoId,
-        title: track.title,
-        artist: track.artist || track.subtitle || 'Unknown Artist',
-        album: track.album ?? undefined,
-        duration: track.duration,
-        hasArtwork: Boolean(track.artworkUrl),
+      const rows = results?.catalogueSongs ?? [];
+      const queue = rows.flatMap((row) => {
+        if (row.localSongId) {
+          return [{
+            id: row.localSongId,
+            title: row.title,
+            artist: row.artist || row.subtitle || 'Unknown Artist',
+            album: row.album ?? undefined,
+            duration: row.duration,
+            hasArtwork: Boolean(row.artworkUrl),
+          } satisfies PlaybackSong];
+        }
+        const videoId = row.externalId;
+        if (!/^[A-Za-z0-9_-]{11}$/.test(videoId)) return [];
+        let hash = 0;
+        for (const character of videoId) hash = (hash * 31 + character.charCodeAt(0)) | 0;
+        return [{
+          id: -Math.max(1, Math.abs(hash)),
+          externalVideoId: videoId,
+          title: row.title,
+          artist: row.artist || row.subtitle || 'Unknown Artist',
+          album: row.album ?? undefined,
+          duration: row.duration,
+          hasArtwork: Boolean(row.artworkUrl),
+        } satisfies PlaybackSong];
       });
+      const selectedVideoId = track.localSongId ? '' : track.externalId;
+      let selectedId = track.localSongId;
+      if (!selectedId && /^[A-Za-z0-9_-]{11}$/.test(selectedVideoId)) {
+        let hash = 0;
+        for (const character of selectedVideoId) hash = (hash * 31 + character.charCodeAt(0)) | 0;
+        selectedId = -Math.max(1, Math.abs(hash));
+      }
+      const index = queue.findIndex((song) => song.id === selectedId);
+      const selected = index >= 0 ? queue[index] : null;
+      if (selected) playSong(selected, queue, index);
     },
-    [playSong],
+    [playSong, results?.catalogueSongs],
   );
 
   useEffect(() => {
