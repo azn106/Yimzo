@@ -749,13 +749,6 @@ export default function SearchPage() {
               )}
 
 
-                  <div className="grid grid-cols-2 gap-x-5 gap-y-7 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 2xl:grid-cols-6">
-                    {playlists.map((item) => (
-                      <CatalogueArtworkCard key={item.id} item={item} kind="playlist" onOpen={() => openItem(item)} />
-                    ))}
-                  </div>
-                </section>
-              )}
             </div>
           )}
         </>
