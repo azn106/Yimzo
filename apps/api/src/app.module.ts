@@ -6,6 +6,7 @@ import { LyricsController } from './modules/lyrics.controller.js';
 import { PipelineController } from './modules/pipeline.controller.js';
 import { PlatformController } from './modules/platform.controller.js';
 import { RoomsController } from './modules/rooms.controller.js';
+import { YimzoMusicVideoController } from './modules/yimzo-music-video.controller.js';
 import { KaraokeGateway } from './realtime/karaoke.gateway.js';
 import { YIMSTA_CONTEXT, type YimstaContext } from './runtime/yimsta-context.js';
 
@@ -22,6 +23,7 @@ export class AppModule {
         LyricsController,
         PipelineController,
         RoomsController,
+        YimzoMusicVideoController,
       ],
       providers: [
         {
