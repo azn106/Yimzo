@@ -29,6 +29,7 @@ export interface YouTubeMusicSearchResult {
   isExplicit?: boolean;
   videoType?: string;
   trackNumber?: number | null;
+  views?: string | null;
   category?: string | null;
 }
 
@@ -73,14 +74,14 @@ function durationSeconds(value?: string | null): number | null {
   return parts.reduce((total, part) => total * 60 + part, 0);
 }
 
-function parseSongRuns(runs: any[], skipTypeSpecifier = false): Pick<YouTubeMusicSearchResult, 'artists' | 'album' | 'duration' | 'durationSeconds' | 'year'> {
+function parseSongRuns(runs: any[], skipTypeSpecifier = false): Pick<YouTubeMusicSearchResult, 'artists' | 'album' | 'duration' | 'durationSeconds' | 'year' | 'views'> {
   // Downtify's parse_song_runs(skip_type_spec=True) skips the leading
   // unlinked label (Song / Single / Album) and its bullet separator.
   const sourceRuns = skipTypeSpecifier && runs.length > 2 &&
     !runs[0]?.navigationEndpoint && runs[1]?.text === ' • '
     ? runs.slice(2)
     : runs;
-  const result: Pick<YouTubeMusicSearchResult, 'artists' | 'album' | 'duration' | 'durationSeconds' | 'year'> = {};
+  const result: Pick<YouTubeMusicSearchResult, 'artists' | 'album' | 'duration' | 'durationSeconds' | 'year' | 'views'> = {};
   const artists: Array<{ name: string; id: string | null }> = [];
 
   for (let index = 0; index < sourceRuns.length; index += 2) {
@@ -98,6 +99,8 @@ function parseSongRuns(runs: any[], skipTypeSpecifier = false): Pick<YouTubeMusi
       result.durationSeconds = durationSeconds(name);
     } else if (/^\d{4}$/.test(name)) {
       result.year = name;
+    } else if (/views?$/i.test(name)) {
+      result.views = name.replace(/\s*views?$/i, '').trim() || null;
     } else {
       artists.push({ name, id: null });
     }
