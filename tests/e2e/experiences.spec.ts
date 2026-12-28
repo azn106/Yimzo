@@ -227,7 +227,7 @@ test('YouTube Music channel links open the matching artist detail page', async (
   });
   const url = 'https://music.youtube.com/channel/' + channelId;
   await page.goto('/link?url=' + encodeURIComponent(url));
-  await expect(page).toHaveURL(/\\/artist\\/youtube\\/UCCL-yoaPLR-7bxZM1xlcQcQ$/);
+  await expect(page).toHaveURL(url => url.pathname === '/artist/youtube/' + channelId);
   await expect(page.getByRole('heading', { name: 'YouTube Music Artist', exact: true })).toBeVisible();
 });
 
