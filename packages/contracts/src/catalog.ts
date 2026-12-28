@@ -211,6 +211,8 @@ export const DiscoveryItemDtoSchema = z.object({
   subtitle: z.string(),
   artist: z.string().optional(),
   artists: z.array(z.string()).optional(),
+  artistUrls: z.record(z.string(), z.string().url()).optional(),
+  albumUrl: z.string().url().nullable().optional(),
   album: z.string().nullable().optional(),
   artworkUrl: z.string().nullable(),
   duration: z.number().int().nonnegative().optional(),
@@ -373,5 +375,4 @@ export const RecordListenSchema = z.object({
   playedAt: z.string().datetime().optional(),
 });
 export type RecordListenRequest = z.infer<typeof RecordListenSchema>;
-
 
