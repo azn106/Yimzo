@@ -322,7 +322,7 @@ test('Yimzo playlist detail connects playlist editing, local and external song a
   await expect(page.getByRole('heading', { name: 'Weekend Mix Updated', exact: true })).toBeVisible();
 });
 
-test('Yimzo Search uses the global search and loads unified catalogue results', async ({ page }) => {
+test('Yimzo Search uses Downtify category endpoints and keeps local playback/download actions', async ({ page }) => {
   await mockCore(page, 'yimzo');
   await page.route('**/api/playlists', async route => {
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
@@ -356,37 +356,37 @@ test('Yimzo Search uses the global search and loads unified catalogue results', 
       providerWarnings: [],
     }) });
   });
-  let searchRequests = 0;
+  const searchRequests = { songs: 0, albums: 0, artists: 0, videos: 0 };
+  await page.route('**/api/songs/search?**', async route => {
+    searchRequests.songs += 1;
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([{
+      id: 'deezer:song:radiohead-1', type: 'song', provider: 'deezer', externalId: 'radiohead-1',
+      title: 'No Surprises', subtitle: 'Radiohead', artist: 'Radiohead', album: 'OK Computer',
+      artworkUrl: null, duration: 229, state: 'added_to_library', inLibrary: true, libraryEntryId: 99,
+    }, {
+      id: 'youtube:song:local-321', type: 'song', provider: 'youtube', externalId: 'local-321',
+      title: 'Local Song', subtitle: 'Local Artist', artist: 'Local Artist', album: 'Local Album',
+      artworkUrl: null, duration: 200, state: 'ready_for_playback', inLibrary: true, localSongId: 321,
+    }]) });
+  });
+  await page.route('**/api/albums/search?**', async route => {
+    searchRequests.albums += 1;
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([{
+      id: 'deezer:album:ok-computer', type: 'album', provider: 'deezer', externalId: 'ok-computer',
+      title: 'OK Computer', subtitle: 'Radiohead', artist: 'Radiohead', artworkUrl: null,
+      state: 'catalogue_only', inLibrary: false,
+    }]) });
+  });
+  await page.route('**/api/artists/search?**', async route => {
+    searchRequests.artists += 1;
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([]) });
+  });
   await page.route('**/api/music-video/search?**', async route => {
-    searchRequests += 1;
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
-      query: 'Radiohead',
-      provider: 'youtube_music',
-      canSave: true,
-      catalogueSongs: [{
-        id: 'deezer:song:radiohead-1', type: 'song', provider: 'deezer', externalId: 'radiohead-1',
-        title: 'No Surprises', subtitle: 'Radiohead', artist: 'Radiohead', album: 'OK Computer',
-        artworkUrl: null, duration: 229, state: 'added_to_library', inLibrary: true, libraryEntryId: 99,
-      }, {
-        id: 'youtube:song:local-321', type: 'song', provider: 'youtube', externalId: 'local-321',
-        title: 'Local Song', subtitle: 'Local Artist', artist: 'Local Artist', album: 'Local Album',
-        artworkUrl: null, duration: 200, state: 'ready_for_playback', inLibrary: true, localSongId: 321,
-      }],
-      catalogueAlbums: [{
-        id: 'deezer:album:ok-computer', type: 'album', provider: 'deezer', externalId: 'ok-computer',
-        title: 'OK Computer', subtitle: 'Radiohead', artist: 'Radiohead', artworkUrl: null,
-        state: 'catalogue_only', inLibrary: false,
-      }],
-      catalogueArtists: [],
-      cataloguePlaylists: [{
-        id: 'deezer:playlist:radiohead-essentials', type: 'playlist', provider: 'deezer', externalId: 'radiohead-essentials',
-        title: 'Radiohead Essentials', subtitle: 'Deezer playlist', artworkUrl: null,
-        state: 'catalogue_only', inLibrary: false,
-      }],
-      catalogueVideos: [],
-      videos: [],
-      providerWarnings: [],
-    }) });
+    searchRequests.videos += 1;
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([]) });
+  });
+  await page.route('**/api/music-video/capabilities', async route => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ canSave: true }) });
   });
   await page.goto('/search/Radiohead');
   await expect(page.locator('[data-page="search"]')).toBeVisible();
@@ -398,9 +398,7 @@ test('Yimzo Search uses the global search and loads unified catalogue results', 
   await page.getByRole('button', { name: 'Download No Surprises' }).click();
   await expect.poll(() => songDownloadPayload).not.toBeNull();
   expect(songDownloadPayload).toMatchObject({ collectionType: 'song', provider: 'deezer', externalId: 'radiohead-1', sourceApp: 'yimzo' });
-  await expect(page.getByRole('group', { name: 'Filter results' }).getByRole('button', { name: 'Playlists', exact: true })).toBeVisible();
-  await page.getByRole('group', { name: 'Filter results' }).getByRole('button', { name: 'Playlists', exact: true }).click();
-  await expect(page.getByText('Radiohead Essentials', { exact: true })).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Filter results' }).getByRole('button', { name: 'Playlists', exact: true })).toHaveCount(0);
   await page.getByRole('group', { name: 'Filter results' }).getByRole('button', { name: 'Albums', exact: true }).click();
   await expect(page.getByText('OK Computer', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Download OK Computer' }).click();
@@ -420,8 +418,10 @@ test('Yimzo Search uses the global search and loads unified catalogue results', 
   await page.getByRole('menuitem', { name: 'Remove from library' }).click();
   await expect.poll(() => removedLibraryEntry).toBe(true);
   await expect(page.getByText('No Surprises', { exact: true })).not.toBeVisible();
-  expect(searchRequests).toBe(1);
-});test('Yimzo link page renders import preview and selection UI', async ({ page }) => {
+  expect(searchRequests).toEqual({ songs: 1, albums: 1, artists: 1, videos: 1 });
+});
+
+test('Yimzo link page renders import preview and selection UI', async ({ page }) => {
   await mockCore(page, 'yimzo');
   await page.goto('/link');
   await expect(page.locator('[data-page="link"]')).toBeVisible();
