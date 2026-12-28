@@ -1463,7 +1463,7 @@ export class CatalogueDiscoveryService {
 
   async finderAlbum(albumId: string): Promise<Record<string, unknown>> {
     const id = albumId.trim();
-    if (!/^\\d+$/.test(id)) throw new Error('Invalid Deezer album id');
+    if (!/^\d+$/.test(id)) throw new Error('Invalid Deezer album id');
     const raw = await this.fetchJson(`https://api.deezer.com/album/${encodeURIComponent(id)}`);
     if (!raw || raw.error || !raw.id) throw new Error('Deezer album was not found');
     const album = this.mapDeezerAlbum(raw);
