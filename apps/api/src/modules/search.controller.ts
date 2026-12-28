@@ -92,18 +92,11 @@ export class SearchController {
     if (artist.length > 200 || track.length > 200) throw new BadRequestException('artist and track must be 200 characters or fewer');
     const limit = rawLimit === undefined ? 20 : Number(rawLimit);
     if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new BadRequestException('limit must be an integer between 1 and 50');
-    const base = String(process.env.AUDIO_ENGINE_URL ?? 'http://audio-engine:8000').replace(/\/+$/, '');
-    const params = new URLSearchParams({ artist, track, limit: String(limit) });
     try {
-      const upstream = await fetch(`${base}/similar/tracks?${params.toString()}`, { signal: AbortSignal.timeout(45000) });
-      if (!upstream.ok) {
-        const detail = await upstream.json().catch(() => null) as { detail?: string } | null;
-        throw new ServiceUnavailableException(detail?.detail || 'YouTube Music radio is unavailable');
-      }
-      return await upstream.json();
+      return await this.ctx.discoveryService.getDowntifySimilarTracks(artist, track, limit);
     } catch (error) {
-      if (error instanceof ServiceUnavailableException) throw error;
-      throw new ServiceUnavailableException('YouTube Music radio is unavailable');
+      const message = error instanceof Error ? error.message : 'YouTube Music radio is unavailable';
+      throw new ServiceUnavailableException(message);
     }
   }
   /**
