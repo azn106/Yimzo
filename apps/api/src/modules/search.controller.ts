@@ -1,4 +1,4 @@
-import { BadRequestException, Controller, Get, Inject, Query, Req } from '@nestjs/common';
+import { BadRequestException, Controller, Get, Inject, Query, Req, ServiceUnavailableException } from '@nestjs/common';
 import type { Request } from 'express';
 import { normalizeSearchText } from '@yimsta/shared';
 import { requireUser } from '../runtime/auth-guards.js';
@@ -28,12 +28,20 @@ export class SearchController {
     return query;
   }
 
+  private assertCategoryAvailable(result: { providerWarnings: string[] }, category: 'song' | 'album' | 'artist'): void {
+    const warning = `YouTube Music ${category} search unavailable.`;
+    if (result.providerWarnings.includes(warning)) {
+      throw new ServiceUnavailableException(warning);
+    }
+  }
+
   @Get('songs/search')
   async searchSongs(@Req() req: Request, @Query('query') rawQuery?: string) {
     const user = await requireUser(this.ctx, req);
     const query = this.validateQuery(rawQuery);
     const blockedArtists = await this.getBlockedArtists(user.sub);
     const result = await this.ctx.discoveryService.searchCatalogue(user.sub, query, 'song', { blockedArtists });
+    this.assertCategoryAvailable(result, 'song');
     return result.catalogueSongs;
   }
 
@@ -43,6 +51,7 @@ export class SearchController {
     const query = this.validateQuery(rawQuery);
     const blockedArtists = await this.getBlockedArtists(user.sub);
     const result = await this.ctx.discoveryService.searchCatalogue(user.sub, query, 'album', { blockedArtists });
+    this.assertCategoryAvailable(result, 'album');
     return result.catalogueAlbums;
   }
 
@@ -52,6 +61,7 @@ export class SearchController {
     const query = this.validateQuery(rawQuery);
     const blockedArtists = await this.getBlockedArtists(user.sub);
     const result = await this.ctx.discoveryService.searchCatalogue(user.sub, query, 'artist', { blockedArtists });
+    this.assertCategoryAvailable(result, 'artist');
     return result.catalogueArtists;
   }
 }
