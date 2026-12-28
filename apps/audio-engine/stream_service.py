@@ -53,7 +53,7 @@ def _options(video_id: str, output: str | None = None) -> dict[str, Any]:
         opts["cookiefile"] = cookies
     pot_url = os.environ.get("YTDLP_POT_PROVIDER_URL", "").strip()
     if pot_url:
-        opts["extractor_args"] = {"youtube": {"pot_provider": [pot_url]}}
+        opts["extractor_args"] = {"youtubepot-bgutilhttp": {"base_url": [pot_url]}}
     if output:
         opts["outtmpl"] = output
         opts["noplaylist"] = True
