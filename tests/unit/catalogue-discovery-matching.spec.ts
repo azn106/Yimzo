@@ -304,7 +304,9 @@ describe('CatalogueDiscoveryService provider integration, caching, match overrid
       contents: { singleColumnBrowseResultsRenderer: { tabs: [{ tabRenderer: { content: { sectionListRenderer: { contents: [
         { musicShelfRenderer: { contents: [songRow] } },
         { musicCarouselShelfRenderer: {
-          header: { musicCarouselShelfBasicHeaderRenderer: { title: { runs: [{ text: 'Albums' }] } } },
+          header: { musicCarouselShelfBasicHeaderRenderer: { title: { runs: [{
+            text: 'Albums', navigationEndpoint: { browseEndpoint: { browseId: channelId, params: 'artist-albums' } },
+          }] } } },
           contents: [{ musicTwoRowItemRenderer: {
             title: { runs: [{ text: 'OK Computer', navigationEndpoint: { browseEndpoint: { browseId: albumId } } }] },
             subtitle: { runs: [{ text: 'Album' }, { text: ' • ' }, { text: '1997' }] },
@@ -314,14 +316,32 @@ describe('CatalogueDiscoveryService provider integration, caching, match overrid
         { musicDescriptionShelfRenderer: { description: { runs: [{ text: 'An English rock band.' }] } } },
       ] } } } }] } },
     };
+    const artistAlbumsBrowse = {
+      contents: { singleColumnBrowseResultsRenderer: { tabs: [{ tabRenderer: { content: { sectionListRenderer: { contents: [{
+        gridRenderer: { items: [
+          { musicTwoRowItemRenderer: {
+            title: { runs: [{ text: 'OK Computer', navigationEndpoint: { browseEndpoint: { browseId: albumId } } }] },
+            subtitle: { runs: [{ text: 'Album' }, { text: ' • ' }, { text: '1997' }] },
+            thumbnailRenderer: { musicThumbnailRenderer: { thumbnail: { thumbnails: [{ url: 'https://img.example/ok-computer.jpg' }] } } },
+          } },
+          { musicTwoRowItemRenderer: {
+            title: { runs: [{ text: 'Kid A', navigationEndpoint: { browseEndpoint: { browseId: 'MPREb_kid_a' } } }] },
+            subtitle: { runs: [{ text: 'Album' }, { text: ' • ' }, { text: '2000' }] },
+            thumbnailRenderer: { musicThumbnailRenderer: { thumbnail: { thumbnails: [{ url: 'https://img.example/kid-a.jpg' }] } } },
+          } },
+        ], continuations: [],
+      } }] } } }] } },
+    };
     const providerFetcher = vi.fn(async () => { throw new Error('No Deezer request expected'); });
     const youtubeMusicFetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       if (url === 'https://music.youtube.com') {
         return new Response('ytcfg.set({"VISITOR_DATA":"visitor"});', { status: 200 });
       }
-      const body = JSON.parse(String(init?.body)) as { browseId?: string };
-      const payload = body.browseId === albumId ? albumBrowse : artistBrowse;
+      const body = JSON.parse(String(init?.body)) as { browseId?: string; params?: string };
+      const payload = body.params === 'artist-albums'
+        ? artistAlbumsBrowse
+        : body.browseId === albumId ? albumBrowse : artistBrowse;
       return new Response(JSON.stringify(payload), { status: 200, headers: { 'Content-Type': 'application/json' } });
     });
     const fx = createHarness(providerFetcher, youtubeMusicFetcher);
@@ -355,7 +375,10 @@ describe('CatalogueDiscoveryService provider integration, caching, match overrid
     });
     expect(artist?.bio).toBe('An English rock band.');
     expect(artist?.fans).toBe(3_860_000);
-    expect(artist?.albums?.[0]).toMatchObject({ title: 'OK Computer', externalId: albumId });
+    expect(artist?.albums).toMatchObject([
+      { title: 'OK Computer', externalId: albumId },
+      { title: 'Kid A', externalId: 'MPREb_kid_a' },
+    ]);
     expect(youtubeMusicFetcher).toHaveBeenCalled();
     expect(providerFetcher).not.toHaveBeenCalled();
   });
