@@ -168,6 +168,7 @@ export function CatalogueTrackRows({
   currentExternalVideoId,
   isPlaying = false,
   searchParity = false,
+  onSimilar,
 }: {
   tracks: CatalogueTrack[];
   onOpen?: (track: CatalogueTrack) => void;
