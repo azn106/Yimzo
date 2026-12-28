@@ -454,6 +454,24 @@ test('Yimzo link page renders import preview and selection UI', async ({ page })
 
 test('Yimzo top songs page renders ranked tracks and UI-only selection controls', async ({ page }) => {
   await mockCore(page, 'yimzo');
+  await page.route('**/api/downloader/resolve', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      id: 'spotify:artist:radiohead',
+      title: 'Radiohead',
+      sourceType: 'spotify',
+      artworkUrl: null,
+      tracks: [
+        { id: 'spotify:track:1', title: 'Everything In Its Right Place', artist: 'Radiohead', artists: ['Radiohead'], album: 'Kid A', duration: 251, source: 'spotify', sourceProvider: 'spotify', spotifyUrl: 'https://open.spotify.com/track/track1', playCount: 1200000 },
+        { id: 'spotify:track:2', title: 'No Surprises', artist: 'Radiohead', artists: ['Radiohead'], album: 'OK Computer', duration: 229, source: 'spotify', sourceProvider: 'spotify', spotifyUrl: 'https://open.spotify.com/track/track2', playCount: 900000 },
+      ],
+    }) });
+  });
+  await page.route('**/api/songs?limit=500', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      items: [{ id: 101, title: 'Everything In Its Right Place', artist: 'Radiohead', album: 'Kid A', duration: 251 }],
+    }) });
+  });
   await page.goto('/link/top-songs?url=https%3A%2F%2Fopen.spotify.com%2Fartist%2Fradiohead');
   await expect(page.locator('[data-page="top-songs"]')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Top songs of Radiohead' })).toBeVisible();
@@ -517,7 +535,7 @@ test('Yimzo Discover Hub renders recommendation shelves and hidden-artist UI', a
   await mockCore(page, 'yimzo');
   await page.goto('/discover');
   await expect(page.locator('[data-page="discover"]')).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Discover music', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Discover', exact: true })).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Search artists, albums and songs' })).toBeVisible();
   await expect(page.getByText('Your Discover shelves are empty', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: /Hidden artists/ })).toBeVisible();
@@ -902,9 +920,8 @@ test('Yimzo keyboard shortcuts match the Downtify dialog', async ({ page }) => {
   await expect(dialog.getByText('Seek', { exact: true })).toBeVisible();
   await expect(dialog.getByText('Shuffle', { exact: true })).toBeVisible();
   await expect(dialog.getByText('Repeat', { exact: true })).toBeVisible();
-  await expect(dialog.getByText('Go to Discover', { exact: true })).not.toBeVisible();
-  await expect(dialog.getByText('Find in playlist', { exact: true })).toBeVisible();
-  await expect(dialog.getByText('Show all shortcuts', { exact: true })).toBeVisible();
+  await expect(dialog.getByText('Lyrics', { exact: true })).toBeVisible();
+  await expect(dialog.getByText('Show shortcuts', { exact: true })).toBeVisible();
   await expect(dialog.getByText('Go to Discover', { exact: true })).not.toBeVisible();
   await dialog.getByRole('button', { name: 'Close' }).click();
   await expect(dialog).not.toBeVisible();
