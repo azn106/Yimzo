@@ -17,7 +17,7 @@ import {
 import type { DiscoveryItemDto } from '../types/catalogue';
 import { usePlayback } from '../context/PlaybackContext.tsx';
 
-type SearchVideo = { id: string; title: string; artist?: string | null; artists?: string[]; artworkUrl?: string | null; previewUrl?: string | null; externalUrl?: string | null; duration?: number | null; official?: boolean; views?: number | null; matchedSong?: { id: number; title: string; artist: string; duration: number } | null; saved?: boolean };
+type SearchVideo = { id: string; title: string; artist?: string | null; artists?: string[]; artworkUrl?: string | null; previewUrl?: string | null; externalUrl?: string | null; duration?: number | null; official?: boolean; views?: string | null; matchedSong?: { id: number; title: string; artist: string; duration: number } | null; saved?: boolean };
 type Filter = 'all' | 'song' | 'album' | 'artist' | 'video';
 type SearchPayload = {
   catalogueSongs: CatalogueTrack[];
@@ -143,6 +143,7 @@ export default function SearchPage() {
           videoType?: string | null;
           matchedSong?: SearchVideo['matchedSong'];
           saved?: boolean;
+          views?: string | null;
         }>(videoResult);
         setResults({
           catalogueSongs: songRows,
@@ -155,6 +156,7 @@ export default function SearchPage() {
             artworkUrl: video.thumbnailUrl ?? null,
             duration: video.durationSeconds ?? null,
             official: video.videoType === 'MUSIC_VIDEO_TYPE_OMV',
+            views: video.views ?? null,
             matchedSong: video.matchedSong ?? null,
             saved: Boolean(video.saved),
           })),
@@ -720,7 +722,10 @@ export default function SearchPage() {
                         <div className="flex min-w-0 items-start gap-2">
                           <div className="min-w-0 flex-1">
                             <p className="truncate text-sm font-semibold text-[var(--c-text,#ecedef)]">{video.title}</p>
-                            <p className="truncate text-[13px] text-[var(--c-muted,#8b8f98)]">{(video.artists ?? (video.artist ? [video.artist] : [])).join(', ')}</p>
+                            <p className="truncate text-[13px] text-[var(--c-muted,#8b8f98)]">{[
+                              (video.artists ?? (video.artist ? [video.artist] : [])).join(', '),
+                              video.views ? `${video.views} views` : '',
+                            ].filter(Boolean).join(' · ')}</p>
                             {video.matchedSong && (
                               <p className={`mt-1 flex items-center gap-1 text-[11px] ${video.saved ? 'text-[var(--yimzo-accent,#F472B6)]' : 'text-[var(--c-faint,#8b8f98)]'}`}>
                                 {video.saved ? <Check size={12} /> : <Disc3 size={12} />}
