@@ -192,8 +192,10 @@ export function createYimzoMusicVideoWorker(options: YimzoMusicVideoWorkerOption
         ? ['--cookies', options.cookiesFile]
         : [];
       await runYtDlp(options.ytdlpPath, [
+        ...getYtDlpYouTubeExtractorArgs(),
         ...cookieArgs,
-        '--no-warnings', '--no-playlist', '--no-progress,
+        '--js-runtimes', 'node', '--remote-components', 'ejs:github',
+        '--no-warnings', '--no-playlist', '--no-progress',
         '--download-sections', '*0-30', '--force-keyframes-at-cuts',
         '--format', PREVIEW_FORMAT, '--merge-output-format', 'mp4',
         '--output', temporaryBase,
