@@ -81,10 +81,6 @@ export default function SearchPage() {
   const [externalFavoriteKeys, setExternalFavoriteKeys] = useState<Set<string>>(() => new Set());
   const [downloadingTrackId, setDownloadingTrackId] = useState<string>();
   const [downloadingAlbumId, setDownloadingAlbumId] = useState<string>();
-  const [showAllSongs, setShowAllSongs] = useState(false);
-  const [showAllAlbums, setShowAllAlbums] = useState(false);
-  const [showAllArtists, setShowAllArtists] = useState(false);
-  const [showAllVideos, setShowAllVideos] = useState(false);
   const [previewingVideo, setPreviewingVideo] = useState<SearchVideo | null>(null);
   const [videoPreviewStatus, setVideoPreviewStatus] = useState<'idle' | 'loading' | 'ready' | 'failed'>('idle');
   const [savingVideo, setSavingVideo] = useState(false);
@@ -106,10 +102,6 @@ export default function SearchPage() {
       });
     }
     setFilter('all');
-    setShowAllSongs(false);
-    setShowAllAlbums(false);
-    setShowAllArtists(false);
-    setShowAllVideos(false);
     setPreviewingVideo(null);
   }, [query]);
 
@@ -494,10 +486,10 @@ export default function SearchPage() {
   const artists = results?.catalogueArtists ?? [];
   const videos = results?.catalogueVideos ?? [];
   const hasResults = songs.length + albums.length + artists.length + videos.length > 0;
-  const visibleSongs = filter === 'all' && !showAllSongs ? songs.slice(0, 8) : songs;
-  const visibleAlbums = filter === 'all' && !showAllAlbums ? albums.slice(0, 6) : albums;
-  const visibleArtists = filter === 'all' && !showAllArtists ? artists.slice(0, 6) : artists;
-  const visibleVideos = filter === 'all' && !showAllVideos ? videos.slice(0, 4) : videos;
+  const visibleSongs = filter === 'all' ? songs.slice(0, 8) : songs;
+  const visibleAlbums = filter === 'all' ? albums.slice(0, 6) : albums;
+  const visibleArtists = filter === 'all' ? artists.slice(0, 6) : artists;
+  const visibleVideos = filter === 'all' ? videos.slice(0, 4) : videos;
 
   const filterChips = useMemo(
     () => [
@@ -505,7 +497,7 @@ export default function SearchPage() {
       { id: 'song' as const, label: 'Songs', count: songs.length },
       { id: 'album' as const, label: 'Albums', count: albums.length },
       { id: 'artist' as const, label: 'Artists', count: artists.length },
-      ...(videos.length ? [{ id: 'video' as const, label: 'Music Videos', count: videos.length }] : []),
+      ...(videos.length ? [{ id: 'video' as const, label: 'Videos', count: videos.length }] : []),
     ],
     [songs.length, albums.length, artists.length, videos.length],
   );
@@ -690,7 +682,7 @@ export default function SearchPage() {
                     ))}
                   </div>
                   {filter === 'all' && albums.length > visibleAlbums.length && (
-                    <button type="button" onClick={() => setShowAllAlbums(true)} className="self-start text-[13px] font-semibold text-[var(--c-muted,#8b8f98)] hover:text-[var(--c-text,#ecedef)]">
+                    <button type="button" onClick={() => setFilter('album')} className="self-start text-[13px] font-semibold text-[var(--c-muted,#8b8f98)] hover:text-[var(--c-text,#ecedef)]">
                       Show all {albums.length} albums
                     </button>
                   )}
@@ -710,7 +702,7 @@ export default function SearchPage() {
                     ))}
                   </div>
                   {filter === 'all' && artists.length > visibleArtists.length && (
-                    <button type="button" onClick={() => setShowAllArtists(true)} className="self-start text-[13px] font-semibold text-[var(--c-muted,#8b8f98)] hover:text-[var(--c-text,#ecedef)]">
+                    <button type="button" onClick={() => setFilter('artist')} className="self-start text-[13px] font-semibold text-[var(--c-muted,#8b8f98)] hover:text-[var(--c-text,#ecedef)]">
                       Show all {artists.length} artists
                     </button>
                   )}
@@ -719,7 +711,7 @@ export default function SearchPage() {
 
               {(filter === 'all' || filter === 'video') && videos.length > 0 && (
                 <section className="flex flex-col gap-4">
-                  {filter === 'all' && <h2 className="text-display text-xl font-semibold text-[var(--c-text,#ecedef)]">Music Videos</h2>}
+                  {filter === 'all' && <h2 className="text-display text-xl font-semibold text-[var(--c-text,#ecedef)]">Videos</h2>}
                   <div className="grid grid-cols-1 gap-x-5 gap-y-7 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
                     {visibleVideos.map((video) => (
                       <article key={video.id} className="group flex min-w-0 flex-col gap-2.5">
@@ -757,7 +749,7 @@ export default function SearchPage() {
                     ))}
                   </div>
                   {filter === 'all' && videos.length > visibleVideos.length && (
-                    <button type="button" onClick={() => setShowAllVideos(true)} className="self-start text-[13px] font-semibold text-[var(--c-muted,#8b8f98)] hover:text-[var(--c-text,#ecedef)]">
+                    <button type="button" onClick={() => setFilter('video')} className="self-start text-[13px] font-semibold text-[var(--c-muted,#8b8f98)] hover:text-[var(--c-text,#ecedef)]">
                       Show all {videos.length} music videos
                     </button>
                   )}
