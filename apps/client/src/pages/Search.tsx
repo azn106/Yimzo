@@ -23,7 +23,6 @@ type SearchPayload = {
   catalogueSongs: CatalogueTrack[];
   catalogueAlbums: DiscoveryItemDto[];
   catalogueArtists: DiscoveryItemDto[];
-  cataloguePlaylists: DiscoveryItemDto[];
   /** Optional UI contract; video results appear only when supplied by the search response. */
   catalogueVideos?: SearchVideo[];
   canSaveVideo?: boolean;
@@ -156,7 +155,6 @@ export default function SearchPage() {
           catalogueSongs: songRows,
           catalogueAlbums: albumRows,
           catalogueArtists: artistRows,
-          cataloguePlaylists: [],
           catalogueVideos: videoRows.map((video) => ({
             id: video.videoId,
             title: video.title,
@@ -494,7 +492,6 @@ export default function SearchPage() {
   const songs = results?.catalogueSongs ?? [];
   const albums = results?.catalogueAlbums ?? [];
   const artists = results?.catalogueArtists ?? [];
-  const playlists: DiscoveryItemDto[] = [];
   const videos = results?.catalogueVideos ?? [];
   const hasResults = songs.length + albums.length + artists.length + videos.length > 0;
   const visibleSongs = filter === 'all' && !showAllSongs ? songs.slice(0, 8) : songs;
@@ -510,7 +507,7 @@ export default function SearchPage() {
       { id: 'artist' as const, label: 'Artists', count: artists.length },
       ...(videos.length ? [{ id: 'video' as const, label: 'Music Videos', count: videos.length }] : []),
     ],
-    [songs.length, albums.length, artists.length, videos.length, playlists.length],
+    [songs.length, albums.length, artists.length, videos.length],
   );
 
   const tips = [
@@ -767,13 +764,7 @@ export default function SearchPage() {
                 </section>
               )}
 
-              {false && (
-                <section className="flex flex-col gap-4">
-                  {filter === 'all' && (
-                    <h2 className="text-display text-xl font-semibold text-[var(--c-text,#ecedef)]">
-                      Playlists
-                    </h2>
-                  )}
+
                   <div className="grid grid-cols-2 gap-x-5 gap-y-7 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 2xl:grid-cols-6">
                     {playlists.map((item) => (
                       <CatalogueArtworkCard key={item.id} item={item} kind="playlist" onOpen={() => openItem(item)} />
