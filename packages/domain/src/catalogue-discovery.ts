@@ -1468,13 +1468,16 @@ export class CatalogueDiscoveryService {
       const match = rows.find((row: any) => {
         const rowArtist = normalizeSearchText(String(row?.artistName ?? ''));
         const rowItem = normalizeSearchText(String(kind === 'track' ? row?.trackName ?? '' : kind === 'album' ? row?.collectionName ?? '' : row?.artistName ?? ''));
-        const itemMatches = !wantedItem || rowItem === wantedItem || rowItem.includes(wantedItem) || wantedItem.includes(rowItem);
+        // Downtify only links a concrete store item when both names match;
+        // substring matches can send users to a different song or namesake.
+        const itemMatches = !wantedItem || rowItem === wantedItem;
+        const artistMatches = rowArtist === wantedArtist;
         const correctEntity = kind === 'track'
           ? row?.wrapperType === 'track' && row?.kind === 'song'
           : kind === 'album'
             ? row?.wrapperType === 'collection'
             : row?.wrapperType === 'artist';
-        return correctEntity && itemMatches && (rowArtist === wantedArtist || rowArtist.includes(wantedArtist) || wantedArtist.includes(rowArtist));
+        return correctEntity && itemMatches && artistMatches;
       });
       const storeUrl = kind === 'track' ? match?.trackViewUrl : kind === 'album' ? match?.collectionViewUrl : match?.artistLinkUrl;
       if (typeof storeUrl === 'string' && storeUrl.startsWith('https://')) {
