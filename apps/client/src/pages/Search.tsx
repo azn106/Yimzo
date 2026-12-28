@@ -134,7 +134,8 @@ export default function SearchPage() {
         request('/api/albums/search'),
         request('/api/artists/search'),
         request('/api/music-video/search'),
-      ]).then(([songResult, albumResult, artistResult, videoResult]) => {
+        getJson<{ canSave?: boolean }>('/api/music-video/capabilities', controller.signal),
+      ]).then(([songResult, albumResult, artistResult, videoResult, capabilityResult]) => {
         if (controller.signal.aborted) return;
         const asArray = <T,>(result: PromiseSettledResult<unknown>): T[] =>
           result.status === 'fulfilled' && Array.isArray(result.value) ? result.value as T[] : [];
@@ -169,7 +170,7 @@ export default function SearchPage() {
           // The category endpoints intentionally return Downtify's bare
           // arrays. Video saving remains guarded until capability is exposed
           // independently of the search response.
-          canSaveVideo: false,
+          canSaveVideo: capabilityResult.status === 'fulfilled' && capabilityResult.value.canSave === true,
         });
         if (songResult.status === 'rejected') {
           const reason = songResult.reason as { response?: { data?: { detail?: string; message?: string } }; message?: string };
