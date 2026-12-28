@@ -19,6 +19,7 @@ import { usePlayback } from '../context/PlaybackContext.tsx';
 
 type SearchVideo = { id: string; title: string; artist?: string | null; artists?: string[]; artworkUrl?: string | null; previewUrl?: string | null; externalUrl?: string | null; duration?: number | null; official?: boolean; views?: string | null; matchedSong?: { id: number; title: string; artist: string; duration: number } | null; saved?: boolean };
 type Filter = 'all' | 'song' | 'album' | 'artist' | 'video';
+type SimilarTrack = { song_id: string; name: string; artists: string[]; album_name?: string; cover_url?: string; duration?: number; url?: string; match?: number };
 type SearchPayload = {
   catalogueSongs: CatalogueTrack[];
   catalogueAlbums: DiscoveryItemDto[];
@@ -88,6 +89,9 @@ export default function SearchPage() {
   const [savingVideoId, setSavingVideoId] = useState<string | null>(null);
   const [videoSaveStatus, setVideoSaveStatus] = useState<'idle' | 'queued' | 'saving' | 'saved' | 'failed'>('idle');
   const [retryToken, setRetryToken] = useState(0);
+  const [similarTracks, setSimilarTracks] = useState<SimilarTrack[]>([]);
+  const [similarSeed, setSimilarSeed] = useState('');
+  const [similarLoading, setSimilarLoading] = useState(false);
 
   useEffect(() => {
     if (query.trim()) {
@@ -303,6 +307,22 @@ export default function SearchPage() {
     },
     [navigate],
   );
+
+  const findSimilar = useCallback(async (track: CatalogueTrack) => {
+    const artist = track.artist || track.artists?.[0] || track.subtitle || '';
+    setSimilarSeed(`${artist} — ${track.title}`);
+    setSimilarTracks([]);
+    setSimilarLoading(true);
+    try {
+      const params = new URLSearchParams({ artist, track: track.title, limit: '20' });
+      const result = await getJson<{ tracks?: SimilarTrack[] }>(`/api/similar/tracks?${params.toString()}`);
+      setSimilarTracks(Array.isArray(result.tracks) ? result.tracks : []);
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : 'Similar tracks could not be loaded.');
+    } finally {
+      setSimilarLoading(false);
+    }
+  }, []);
 
   const playTrack = useCallback(
     (track: CatalogueTrack) => {
@@ -623,6 +643,37 @@ export default function SearchPage() {
           ) : null}
           {error && hasResults && <p role="status" className="text-xs text-amber-200/80">Some search results could not be loaded: {error}</p>}
           {actionError && <p role="status" className="text-xs text-amber-200/80">{actionError}</p>}
+          {(similarLoading || similarTracks.length > 0) && (
+            <section className="flex flex-col gap-3 rounded-2xl border border-solid border-[var(--c-line-2,#1f2025)] bg-[var(--c-surface,#141518)] p-4">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-display text-lg font-semibold text-[var(--c-text,#ecedef)]">Similar tracks</h2>
+                  <p className="text-xs text-[var(--c-muted,#8b8f98)]">Radio mix for {similarSeed}</p>
+                </div>
+                <button type="button" onClick={() => setSimilarTracks([])} className="rounded-full p-2 text-[var(--c-muted,#8b8f98)] hover:bg-white/[0.07]" aria-label="Close similar tracks"><X size={16} /></button>
+              </div>
+              {similarLoading ? <UiSkeletonRows count={4} action label="Finding similar tracks…" /> : (
+                <div className="flex flex-col">
+                  {similarTracks.map((item) => {
+                    const videoId = item.song_id;
+                    let hash = 0;
+                    for (const character of videoId) hash = (hash * 31 + character.charCodeAt(0)) | 0;
+                    const id = -Math.max(1, Math.abs(hash));
+                    return (
+                      <div key={videoId} className="flex min-w-0 items-center gap-3 rounded-xl px-2 py-2 hover:bg-white/[0.04]">
+                        {item.cover_url ? <img src={item.cover_url} alt="" className="size-11 shrink-0 rounded-lg object-cover" /> : <div className="grid size-11 shrink-0 place-items-center rounded-lg bg-white/[0.06]"><Music2 size={18} /></div>}
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-semibold text-[var(--c-text,#ecedef)]">{item.name}</p>
+                          <p className="truncate text-xs text-[var(--c-muted,#8b8f98)]">{item.artists.join(', ')}</p>
+                        </div>
+                        <button type="button" onClick={() => playSong({ id, externalVideoId: videoId, title: item.name, artist: item.artists[0] || 'Unknown Artist', album: item.album_name, duration: item.duration, hasArtwork: Boolean(item.cover_url) })} className="grid size-9 shrink-0 place-items-center rounded-full bg-[var(--yimzo-accent,#F472B6)] text-[#180d14]" aria-label={`Play ${item.name}`}><Play size={15} fill="currentColor" /></button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          )}
 
           {loading ? (
             <UiSkeletonRows count={6} action label="Searching…" />
@@ -655,6 +706,7 @@ export default function SearchPage() {
                       currentExternalVideoId={currentSong?.externalVideoId}
                       isPlaying={isPlaying}
                       searchParity
+                      onSimilar={findSimilar}
                       onDownload={(track) => {
                         setDownloadingTrackId(track.id);
                         void downloadTrack(track)
