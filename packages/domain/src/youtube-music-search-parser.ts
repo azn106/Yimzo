@@ -203,7 +203,7 @@ function parseRow(
   }
 
   const trackNumber = textAt(item, ['index', 'runs', 0, 'text']);
-  if (trackNumber && /^\\d+$/.test(trackNumber)) result.trackNumber = Number(trackNumber);
+  if (trackNumber && /^\d+$/.test(trackNumber)) result.trackNumber = Number(trackNumber);
   return result;
 }
 
@@ -302,10 +302,10 @@ function parseBrowseEntity(item: any, type: 'album' | 'artist', artistName?: str
   const subtitleRuns = at(item, ['subtitle', 'runs']) ?? [];
   const parsedSubtitle = parseSongRuns(subtitleRuns);
   const firstSubtitle = textAt(item, ['subtitle', 'runs', 0, 'text']) ?? textAt(item, ['subtitle', 'simpleText']) ?? null;
-  const releaseType = type === 'album' && firstSubtitle && !/^\\d{4}$/.test(firstSubtitle)
+  const releaseType = type === 'album' && firstSubtitle && !/^\d{4}$/.test(firstSubtitle)
     ? firstSubtitle
     : null;
-  const year = parsedSubtitle.year ?? (firstSubtitle && /^\\d{4}$/.test(firstSubtitle) ? firstSubtitle : null);
+  const year = parsedSubtitle.year ?? (firstSubtitle && /^\d{4}$/.test(firstSubtitle) ? firstSubtitle : null);
   const artistNames = type === 'artist'
     ? []
     : (parsedSubtitle.artists ?? []).map((entry) => entry.name).filter(Boolean);
@@ -356,10 +356,10 @@ export function parseYouTubeMusicAlbumBrowseResponse(response: unknown): {
     .map((entry: any) => parseYouTubeMusicTrackRow(entry))
     .filter((entry: YouTubeMusicSearchResult | null): entry is YouTubeMusicSearchResult => Boolean(entry?.videoId));
   const trackCountText = textAt(header, ['secondSubtitle', 'runs', 0, 'text']);
-  const trackCountMatch = trackCountText?.match(/[\\d,]+/);
+  const trackCountMatch = trackCountText?.match(/[\d,]+/);
   const trackCount = trackCountMatch ? Number(trackCountMatch[0].replace(/,/g, '')) : null;
   const firstSubtitle = textAt(header, ['subtitle', 'runs', 0, 'text']) ?? null;
-  const releaseType = firstSubtitle && !/^\\d{4}$/.test(firstSubtitle) ? firstSubtitle : null;
+  const releaseType = firstSubtitle && !/^\d{4}$/.test(firstSubtitle) ? firstSubtitle : null;
   const explicitLabel = textAt(header, [
     'subtitleBadges', 0, 'musicInlineBadgeRenderer', 'accessibilityData', 'accessibilityData', 'label',
   ]);
