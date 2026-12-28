@@ -674,7 +674,7 @@ export default function SearchPage() {
               {previewingVideo.matchedSong && results?.canSaveVideo && (
                 <button
                   type="button"
-                  disabled={savingVideo || previewingVideo.saved}
+                  disabled={savingVideo}
                   onClick={() => {
                     setSavingVideo(true);
                     setVideoSaveStatus('queued');
@@ -705,7 +705,7 @@ export default function SearchPage() {
                   }}
                   className="shrink-0 rounded-full bg-[var(--yimzo-accent,#F472B6)] px-4 py-2 text-xs font-semibold text-black disabled:opacity-50"
                 >
-                  {previewingVideo.saved || videoSaveStatus === 'saved' ? 'Saved' : savingVideo ? 'Saving…' : videoSaveStatus === 'failed' ? 'Retry save' : 'Save to song'}
+                  {savingVideo ? 'Saving…' : videoSaveStatus === 'failed' ? 'Retry save' : previewingVideo.saved || videoSaveStatus === 'saved' ? 'Replace video' : 'Save to song'}
                 </button>
               )}
             </div>
