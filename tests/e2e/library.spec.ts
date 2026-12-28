@@ -75,9 +75,9 @@ test('Yimzo library collection view supports filtering and grid/list switching',
   await expect(page.getByText('Kid A')).toBeVisible();
   await expect(page.getByText('OK Computer')).not.toBeVisible();
   await page.locator('[aria-label="Library view mode"]').getByRole('radio', { name: 'List' }).click();
-  await expect(page.locator('[aria-label="Library view mode"]').getByRole('button', { name: 'List' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('[aria-label="Library view mode"]').getByRole('button', { name: 'List' })).toHaveAttribute('aria-checked', 'true');
   await page.locator('[aria-label="Library view mode"]').getByRole('radio', { name: 'Grid' }).click();
-  await expect(page.locator('[aria-label="Library view mode"]').getByRole('button', { name: 'Grid' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('[aria-label="Library view mode"]').getByRole('button', { name: 'Grid' })).toHaveAttribute('aria-checked', 'true');
 });
 
 test('Yimzo library playlist creation is connected to the playlist API', async ({ page }) => {
