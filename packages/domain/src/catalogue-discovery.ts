@@ -1614,7 +1614,16 @@ export class CatalogueDiscoveryService {
         };
         this.setCached(cacheKey, cached);
       } else if (provider === 'youtube') {
-        const response = await this.youtubeMusic.browse(externalId);
+        let channelId = externalId.replace(/^MPLA/, '');
+        if (!channelId.startsWith('UC')) {
+          const resolveTarget = channelId.startsWith('@')
+            ? `https://music.youtube.com/${channelId}`
+            : channelId;
+          const resolved = await this.youtubeMusic.resolveUrl(resolveTarget);
+          channelId = String((resolved as any)?.endpoint?.browseEndpoint?.browseId ?? '');
+          if (!channelId.startsWith('UC')) return null;
+        }
+        const response = await this.youtubeMusic.browse(channelId);
         const header = (response as any)?.header?.musicImmersiveHeaderRenderer;
         const name = header?.title?.runs?.[0]?.text;
         if (typeof name !== 'string' || !name.trim()) return null;
@@ -1713,15 +1722,15 @@ export class CatalogueDiscoveryService {
 
         cached = {
           entity: {
-            id: `youtube:artist:${externalId}`,
+            id: `youtube:artist:${channelId}`,
             type: 'artist',
             provider: 'youtube',
-            externalId,
+            externalId: channelId,
             title: name,
             subtitle: header?.subscriptionButton?.subscribeButtonRenderer?.subscriberCountText?.runs?.[0]?.text ?? '',
             artist: name,
             artworkUrl,
-            externalUrl: `https://music.youtube.com/channel/${externalId}`,
+            externalUrl: `https://music.youtube.com/channel/${channelId}`,
             state: 'catalogue_only',
             inLibrary: false,
           },
