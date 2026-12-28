@@ -1,4 +1,4 @@
-import { BadRequestException, Controller, Get, Inject, Query, Req, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, Controller, Get, Inject, NotFoundException, Query, Req, ServiceUnavailableException } from '@nestjs/common';
 import type { Request } from 'express';
 import { normalizeSearchText } from '@yimsta/shared';
 import { requireUser } from '../runtime/auth-guards.js';
@@ -13,6 +13,12 @@ import { YIMSTA_CONTEXT, type YimstaContext } from '../runtime/yimsta-context.js
 @Controller('api')
 export class SearchController {
   constructor(@Inject(YIMSTA_CONTEXT) private readonly ctx: YimstaContext) {}
+
+  private assertYimzoHost(req: Request): void {
+    const expectedHost = new URL(this.ctx.config.appUrls.yimzo).host.toLowerCase();
+    const requestHost = String(req.get('host') ?? req.hostname).toLowerCase();
+    if (requestHost !== expectedHost) throw new NotFoundException();
+  }
 
   private async getBlockedArtists(userId: number): Promise<Set<string>> {
     if (typeof this.ctx.catalogRepo.listBlockedArtists !== 'function') return new Set();
@@ -37,6 +43,7 @@ export class SearchController {
 
   @Get('songs/search')
   async searchSongs(@Req() req: Request, @Query('query') rawQuery?: string) {
+    this.assertYimzoHost(req);
     const user = await requireUser(this.ctx, req);
     const query = this.validateQuery(rawQuery);
     const blockedArtists = await this.getBlockedArtists(user.sub);
@@ -47,6 +54,7 @@ export class SearchController {
 
   @Get('albums/search')
   async searchAlbums(@Req() req: Request, @Query('query') rawQuery?: string) {
+    this.assertYimzoHost(req);
     const user = await requireUser(this.ctx, req);
     const query = this.validateQuery(rawQuery);
     const blockedArtists = await this.getBlockedArtists(user.sub);
@@ -57,6 +65,7 @@ export class SearchController {
 
   @Get('artists/search')
   async searchArtists(@Req() req: Request, @Query('query') rawQuery?: string) {
+    this.assertYimzoHost(req);
     const user = await requireUser(this.ctx, req);
     const query = this.validateQuery(rawQuery);
     const blockedArtists = await this.getBlockedArtists(user.sub);
