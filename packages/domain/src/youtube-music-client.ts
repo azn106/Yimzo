@@ -146,7 +146,7 @@ export class YouTubeMusicClient {
   }
 
   private async sendRequest(
-    endpoint: 'search' | 'browse',
+    endpoint: 'search' | 'browse' | 'navigation/resolve_url',
     body: Record<string, unknown>,
     options: { signal?: AbortSignal; additionalQuery?: string } = {},
   ): Promise<YouTubeMusicResponse> {
@@ -252,6 +252,11 @@ export class YouTubeMusicClient {
       );
     }
     return response;
+  }
+
+  /** Resolves YouTube Music URLs to the browse endpoint metadata used by Downtify. */
+  async resolveUrl(url: string, options: { signal?: AbortSignal } = {}): Promise<YouTubeMusicResponse> {
+    return this.sendRequest('navigation/resolve_url', { url }, { signal: options.signal });
   }
 
   /** Artist/channel and album browse calls use the same WEB_REMIX context. */
