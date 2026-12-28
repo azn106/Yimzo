@@ -1337,7 +1337,7 @@ export class CatalogueDiscoveryService {
     try { parsed = new URL(url); } catch { return null; }
     const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
     if (!['deezer.com', 'deezer.page.link', 'link.deezer.com'].includes(host)) return null;
-    const match = parsed.pathname.match(/^\\/(track|album|artist|playlist)\\/(\d+)/i);
+    const match = parsed.pathname.match(/^\/(track|album|artist|playlist)\/(\d+)/i);
     return match ? { kind: match[1].toLowerCase() as 'track' | 'album' | 'artist' | 'playlist', id: match[2] } : null;
   }
 
