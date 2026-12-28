@@ -66,6 +66,10 @@ export interface PlaybackContextType {
 }
 
 function getSongAudioUrl(song: PlaybackSong) {
+  if (song.externalVideoId) {
+    const duration = song.duration ? `&duration=${encodeURIComponent(String(song.duration))}` : '';
+    return `/api/stream/file?video_id=${encodeURIComponent(song.externalVideoId)}${duration}`;
+  }
   const variant = song.variant && song.variant !== 'original' ? `?variant=${song.variant}` : '';
   return `/api/songs/${song.id}/audio${variant}`;
 }
