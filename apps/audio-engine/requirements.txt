@@ -9,6 +9,7 @@ demucs==4.1.0
 mutagen>=1.47.0
 httpx>=0.27.0
 loguru>=0.7.0
-yt-dlp==2026.12.06\nbgutil-ytdlp-pot-provider==2.0.2
+yt-dlp==2026.12.06
+bgutil-ytdlp-pot-provider==2.0.2
 ytmusicapi>=1.8.0
 requests>=2.31.0
