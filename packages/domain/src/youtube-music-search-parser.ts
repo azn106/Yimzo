@@ -514,7 +514,7 @@ export function parseYouTubeMusicRadioResponse(response: unknown, seedVideoId: s
   return candidates.slice(0, Math.max(1, Math.min(50, Math.floor(limit)))).map((entry: any, index: number) => {
     const thumbs = Array.isArray(entry.thumbnail) ? entry.thumbnail : [];
     const cover = thumbs.length && typeof thumbs[thumbs.length - 1]?.url === 'string'
-      ? String(thumbs[thumbs.length - 1].url).replace(/=w\\d+-h\\d+/, '=w600-h600') : '';
+      ? String(thumbs[thumbs.length - 1].url).replace(/=w\d+-h\d+/, '=w600-h600') : '';
     const duration = durationSeconds(typeof entry.length === 'string' ? entry.length : '');
     return {
       song_id: String(entry.videoId), name: String(entry.title).trim(),
