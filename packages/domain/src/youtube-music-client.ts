@@ -146,7 +146,7 @@ export class YouTubeMusicClient {
   }
 
   private async sendRequest(
-    endpoint: 'search' | 'browse' | 'navigation/resolve_url',
+    endpoint: 'search' | 'browse' | 'next' | 'navigation/resolve_url',
     body: Record<string, unknown>,
     options: { signal?: AbortSignal; additionalQuery?: string } = {},
   ): Promise<YouTubeMusicResponse> {
@@ -261,6 +261,21 @@ export class YouTubeMusicClient {
   /** Resolves YouTube Music URLs to the browse endpoint metadata used by Downtify. */
   async resolveUrl(url: string, options: { signal?: AbortSignal } = {}): Promise<YouTubeMusicResponse> {
     return this.sendRequest('navigation/resolve_url', { url }, { signal: options.signal });
+  }
+
+  /** Fetch the same per-track radio queue used by Downtify's Similar tracks. */
+  async getWatchPlaylist(videoId: string, options: { limit?: number; radio?: boolean; signal?: AbortSignal } = {}): Promise<YouTubeMusicResponse> {
+    const id = videoId.trim();
+    if (!id) throw new Error('videoId is required');
+    const body: Record<string, unknown> = {
+      enablePersistentPlaylistPanel: true,
+      isAudioOnly: true,
+      tunerSettingValue: 'AUTOMIX_SETTING_NORMAL',
+      videoId: id,
+      playlistId: 'RDAMVM' + id,
+      ...(options.radio ? { params: 'wAEB' } : {}),
+    };
+    return this.sendRequest('next', body, { signal: options.signal });
   }
 
   /** Artist/channel and album browse calls use the same WEB_REMIX context. */
