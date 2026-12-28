@@ -78,8 +78,6 @@ export default function SearchPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [actionError, setActionError] = useState('');
-  const [userPlaylists, setUserPlaylists] = useState<Array<{ id: number; name: string; canEdit?: boolean }>>([]);
-  const [externalFavoriteKeys, setExternalFavoriteKeys] = useState<Set<string>>(() => new Set());
   const [downloadingTrackId, setDownloadingTrackId] = useState<string>();
   const [downloadingAlbumId, setDownloadingAlbumId] = useState<string>();
   const [previewingVideo, setPreviewingVideo] = useState<SearchVideo | null>(null);
@@ -366,68 +364,7 @@ export default function SearchPage() {
     [playSong, results?.catalogueSongs],
   );
 
-  useEffect(() => {
-    const controller = new AbortController();
-    void Promise.allSettled([
-      getJson<{ playlists?: Array<{ id: number; name: string; canEdit?: boolean }> }>('/api/playlists', controller.signal),
-      getJson<{ favorites?: Array<{ provider: string; externalId: string }> }>('/api/favorites/external', controller.signal),
-    ]).then(([playlistResult, favoriteResult]) => {
-      if (controller.signal.aborted) return;
-      if (playlistResult.status === 'fulfilled') {
-        setUserPlaylists((playlistResult.value.playlists ?? []).filter((item) => item.canEdit !== false));
-      } else {
-        setActionError('Your playlists could not be loaded. Search results are still available.');
-      }
-      if (favoriteResult.status === 'fulfilled') {
-        setExternalFavoriteKeys(new Set((favoriteResult.value.favorites ?? []).map((item) => `${item.provider}:${item.externalId}`)));
-      } else {
-        setActionError('Favourite status could not be loaded. Search results are still available.');
-      }
-    });
-    return () => controller.abort();
-  }, []);
-
-  const toggleFavorite = useCallback(
-    async (track: CatalogueTrack) => {
-      const key = `${track.provider}:${track.externalId}`;
-      const isFavorite = externalFavoriteKeys.has(key);
-      const response = await fetch(
-        isFavorite
-          ? `/api/favorites/external/${encodeURIComponent(track.provider)}/${encodeURIComponent(track.externalId)}`
-          : '/api/favorites/external',
-        {
-          method: isFavorite ? 'DELETE' : 'PUT',
-          credentials: 'include',
-          headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-          ...(isFavorite
-            ? {}
-            : {
-                body: JSON.stringify({
-                  provider: track.provider,
-                  externalId: track.externalId,
-                  title: track.title,
-                  artist: track.artist || track.subtitle || 'Unknown Artist',
-                  album: track.album,
-                  artworkUrl: track.artworkUrl,
-                  duration: track.duration ?? 0,
-                  externalUrl: track.externalUrl,
-                }),
-              }),
-        },
-      );
-      const payload = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(payload?.message || payload?.error || `Favourite update failed (HTTP ${response.status})`);
-      setExternalFavoriteKeys((previous) => {
-        const next = new Set(previous);
-        if (isFavorite) next.delete(key);
-        else next.add(key);
-        return next;
-      });
-    },
-    [externalFavoriteKeys],
-  );
-
-  const downloadTrack = useCallback(async (track: CatalogueTrack, targetPlaylistId?: number) => {
+  const downloadTrack = useCallback(async (track: CatalogueTrack) => {
     const artist = track.artist || track.subtitle || 'Unknown Artist';
     const response = await fetch('/api/library/download-collection', {
       method: 'POST',
@@ -441,7 +378,6 @@ export default function SearchPage() {
         title: track.title,
         artist,
         artworkUrl: track.artworkUrl,
-        ...(targetPlaylistId ? { targetPlaylistId } : {}),
         tracks: [{
           provider: track.provider,
           externalId: track.externalId,
@@ -503,34 +439,6 @@ export default function SearchPage() {
       setDownloadingAlbumId(undefined);
     }
   }, []);
-
-  const removeFromLibrary = useCallback(async (track: CatalogueTrack) => {
-    if (track.libraryEntryId == null) return;
-    const response = await fetch(`/api/library/entries/${track.libraryEntryId}`, {
-      method: 'DELETE',
-      credentials: 'include',
-      headers: { Accept: 'application/json' },
-    });
-    const payload = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(payload?.message || payload?.error || `Could not remove library entry (HTTP ${response.status})`);
-    setResults((current) =>
-      current ? { ...current, catalogueSongs: current.catalogueSongs.filter((item) => item.id !== track.id) } : current,
-    );
-  }, []);
-
-  const addTrackToPlaylist = useCallback(
-    async (track: CatalogueTrack, playlistId: number) => {
-      setDownloadingTrackId(track.id);
-      try {
-        await downloadTrack(track, playlistId);
-      } catch (cause) {
-        setActionError(cause instanceof Error ? cause.message : 'Could not add track to playlist.');
-      } finally {
-        setDownloadingTrackId(undefined);
-      }
-    },
-    [downloadTrack],
-  );
 
   const songs = results?.catalogueSongs ?? [];
   const albums = results?.catalogueAlbums ?? [];
