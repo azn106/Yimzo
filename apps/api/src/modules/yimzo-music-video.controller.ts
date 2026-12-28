@@ -112,7 +112,7 @@ export class YimzoMusicVideoController {
       : [];
     const blockedArtists = new Set(blockedRows.map((row) => normalizeSearchText(row.normalizedName || row.artistName)));
     const [catalogue, localPage] = await Promise.all([
-      this.ctx.discoveryService.searchCatalogue(user.sub, query, undefined, { blockedArtists }),
+      this.ctx.discoveryService.searchCatalogue(user.sub, query, 'video', { blockedArtists }),
       this.ctx.catalogService.querySongs(SongFilterQuerySchema.parse({ query }), user.sub),
     ]);
     const songs = (localPage.items ?? []).map((song) => ({
