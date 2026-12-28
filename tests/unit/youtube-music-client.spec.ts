@@ -73,4 +73,64 @@ describe('getYouTubeMusicSearchParams (Downtify ytmusicapi 1.12.4 parity)', () =
     });
   });
 
+  it('caps continuation results at the requested Downtify limit', async () => {
+    const row = (title: string) => ({
+      musicResponsiveListItemRenderer: {
+        flexColumns: [{
+          musicResponsiveListItemFlexColumnRenderer: {
+            text: { runs: [{ text: title }] },
+          },
+        }],
+      },
+    });
+    const initial = {
+      contents: {
+        tabbedSearchResultsRenderer: {
+          tabs: [{
+            tabRenderer: {
+              content: {
+                sectionListRenderer: {
+                  contents: [{
+                    musicShelfRenderer: {
+                      contents: [row('one'), row('two')],
+                      continuations: [{ nextContinuationData: { continuation: 'page-two' } }],
+                    },
+                  }],
+                },
+              },
+            },
+          }],
+        },
+      },
+    };
+    const nextPage = {
+      continuationContents: {
+        musicShelfContinuation: {
+          contents: [row('three'), row('four'), row('five')],
+          continuations: [],
+        },
+      },
+    };
+    const fetcher = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url === 'https://music.youtube.com') {
+        return new Response('ytcfg.set({"VISITOR_DATA":"visitor-token"});', { status: 200 });
+      }
+      if (url.includes('ctoken=')) {
+        return new Response(JSON.stringify(nextPage), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      return new Response(JSON.stringify(initial), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    });
+    const client = new YouTubeMusicClient({ fetcher });
+
+    const response = await client.search('Radiohead', { filter: 'songs', limit: 3 });
+    const shelf = (response as any).contents.tabbedSearchResultsRenderer.tabs[0].tabRenderer.content
+      .sectionListRenderer.contents[0].musicShelfRenderer;
+
+    expect(shelf.contents).toHaveLength(3);
+    expect(shelf.contents.map((item: any) => item.musicResponsiveListItemRenderer.flexColumns[0]
+      .musicResponsiveListItemFlexColumnRenderer.text.runs[0].text)).toEqual(['one', 'two', 'three']);
+    expect(fetcher).toHaveBeenCalledTimes(3);
+  });
+
 });
