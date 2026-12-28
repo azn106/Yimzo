@@ -344,7 +344,10 @@ export function parseYouTubeMusicAlbumBrowseResponse(response: unknown): {
     .map((entry: any) => parseYouTubeMusicTrackRow(entry))
     .filter((entry: YouTubeMusicSearchResult | null): entry is YouTubeMusicSearchResult => Boolean(entry?.videoId));
   const trackCountText = textAt(header, ['secondSubtitle', 'runs', 0, 'text']);
-  const trackCount = trackCountText && /^\\d+$/.test(trackCountText) ? Number(trackCountText) : null;
+  const trackCountMatch = trackCountText?.match(/[\\d,]+/);
+  const trackCount = trackCountMatch ? Number(trackCountMatch[0].replace(/,/g, '')) : null;
+  const firstSubtitle = textAt(header, ['subtitle', 'runs', 0, 'text']) ?? null;
+  const releaseType = firstSubtitle && !/^\\d{4}$/.test(firstSubtitle) ? firstSubtitle : null;
   const explicitLabel = textAt(header, [
     'subtitleBadges', 0, 'musicInlineBadgeRenderer', 'accessibilityData', 'accessibilityData', 'label',
   ]);
@@ -354,7 +357,7 @@ export function parseYouTubeMusicAlbumBrowseResponse(response: unknown): {
     artist,
     artists,
     year: parsedSubtitle.year ?? null,
-    releaseType: textAt(header, ['subtitle', 'runs', 0, 'text']) ?? null,
+    releaseType,
     thumbnails: browseThumbnails(header),
     isExplicit: Boolean(explicitLabel && /explicit/i.test(explicitLabel)),
     trackCount: trackCount ?? (tracks.length || null),
