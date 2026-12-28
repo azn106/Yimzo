@@ -1264,6 +1264,96 @@ export class CatalogueDiscoveryService {
     return { songs, albums, artists };
   }
 
+  /** Deezer Finder artist profile, including releases and related artists. */
+  async finderArtist(artistId: string, lang = 'en'): Promise<Record<string, unknown>> {
+    const id = artistId.trim();
+    if (!/^\\d+$/.test(id)) throw new Error('Invalid Deezer artist id');
+    const [artistRaw, albumsRaw, relatedRaw] = await Promise.all([
+      this.fetchJson(`https://api.deezer.com/artist/${encodeURIComponent(id)}`),
+      this.fetchJson(`https://api.deezer.com/artist/${encodeURIComponent(id)}/albums?limit=100`),
+      this.fetchJson(`https://api.deezer.com/artist/${encodeURIComponent(id)}/related?limit=10`),
+    ]);
+    if (!artistRaw || artistRaw.error || !artistRaw.id) throw new Error('Deezer artist was not found');
+    const entity = this.mapDeezerArtist(artistRaw);
+    if (!entity) throw new Error('Deezer returned an invalid artist');
+    const albums = (Array.isArray(albumsRaw?.data) ? albumsRaw.data : [])
+      .map((row: any) => this.mapDeezerAlbum(row, entity.title))
+      .filter((row: DiscoveryItemDto | null): row is DiscoveryItemDto => Boolean(row));
+    const relatedArtists = (Array.isArray(relatedRaw?.data) ? relatedRaw.data : [])
+      .map((row: any) => this.mapDeezerArtist(row))
+      .filter((row: DiscoveryItemDto | null): row is DiscoveryItemDto => Boolean(row));
+    return {
+      ...entity,
+      deezer_id: Number(id),
+      fans: Number.isFinite(Number(artistRaw.nb_fan)) ? Number(artistRaw.nb_fan) : 0,
+      album_count: Number.isFinite(Number(artistRaw.nb_album)) ? Number(artistRaw.nb_album) : albums.length,
+      bio: '',
+      social: { twitter: '', facebook: '', website: '', instagram: '' },
+      related_artists: relatedArtists,
+      albums,
+      lang,
+    };
+  }
+
+  async finderArtistSongs(artistId: string, name: string): Promise<{ songs: DiscoveryTrackRow[]; albums: []; artists: [] }> {
+    const id = artistId.trim();
+    if (!/^\\d+$/.test(id)) throw new Error('Invalid Deezer artist id');
+    const query = new URLSearchParams({ q: `artist:"${name.trim().replace(/"/g, '')}"`, limit: '100' });
+    const response = await this.fetchJson(`https://api.deezer.com/search/track?${query.toString()}`);
+    const songs = (Array.isArray(response?.data) ? response.data : [])
+      .filter((row: any) => String(row?.artist?.id ?? '') === id)
+      .map((row: any) => this.mapDeezerTrack(row))
+      .filter((row: DiscoveryTrackRow | null): row is DiscoveryTrackRow => Boolean(row));
+    return { songs, albums: [], artists: [] };
+  }
+
+  async finderArtistAlbums(artistId: string): Promise<Array<DiscoveryItemDto & { track_count: number | null }>> {
+    const id = artistId.trim();
+    if (!/^\\d+$/.test(id)) throw new Error('Invalid Deezer artist id');
+    const response = await this.fetchJson(`https://api.deezer.com/artist/${encodeURIComponent(id)}/albums?limit=100`);
+    return (Array.isArray(response?.data) ? response.data : [])
+      .map((row: any) => {
+        const album = this.mapDeezerAlbum(row);
+        return album ? { ...album, track_count: Number.isFinite(Number(row?.nb_tracks)) ? Number(row.nb_tracks) : null } : null;
+      })
+      .filter((row: (DiscoveryItemDto & { track_count: number | null }) | null): row is DiscoveryItemDto & { track_count: number | null } => Boolean(row));
+  }
+
+  async finderAlbumTrackCounts(ids: string[]): Promise<Record<string, number>> {
+    const unique = [...new Set(ids.map((id) => id.trim()).filter((id) => /^\\d+$/.test(id)))].slice(0, 50);
+    const rows = await Promise.all(unique.map(async (id) => {
+      try {
+        const album = await this.fetchJson(`https://api.deezer.com/album/${encodeURIComponent(id)}`);
+        return album && !album.error && Number.isFinite(Number(album.nb_tracks))
+          ? [id, Number(album.nb_tracks)] as const : null;
+      } catch { return null; }
+    }));
+    return Object.fromEntries(rows.filter((row): row is readonly [string, number] => row !== null));
+  }
+
+  async finderAlbum(albumId: string): Promise<Record<string, unknown>> {
+    const id = albumId.trim();
+    if (!/^\\d+$/.test(id)) throw new Error('Invalid Deezer album id');
+    const raw = await this.fetchJson(`https://api.deezer.com/album/${encodeURIComponent(id)}`);
+    if (!raw || raw.error || !raw.id) throw new Error('Deezer album was not found');
+    const album = this.mapDeezerAlbum(raw);
+    if (!album) throw new Error('Deezer returned an invalid album');
+    const songs = (Array.isArray(raw?.tracks?.data) ? raw.tracks.data : [])
+      .map((row: any) => this.mapDeezerTrack({ ...row, album: raw.album ?? raw, artist: row.artist ?? raw.artist }))
+      .filter((row: DiscoveryTrackRow | null): row is DiscoveryTrackRow => Boolean(row));
+    return {
+      ...album,
+      deezer_id: Number(id),
+      fans: Number.isFinite(Number(raw.fans)) ? Number(raw.fans) : null,
+      upc: raw.upc ?? null,
+      genres: Array.isArray(raw.genres?.data) ? raw.genres.data.map((genre: any) => genre.name).filter(Boolean) : [],
+      label: raw.label ?? '',
+      duration: Number.isFinite(Number(raw.duration)) ? Number(raw.duration) : null,
+      contributors: Array.isArray(raw.contributors) ? raw.contributors : [],
+      tracks: songs,
+    };
+  }
+
   async searchCatalogue(
     userId: number,
     query: string,
