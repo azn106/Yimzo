@@ -27,6 +27,7 @@ export interface YouTubeMusicSearchResult {
   thumbnails: Array<{ url: string; width?: number; height?: number }>;
   isAvailable?: boolean;
   isExplicit?: boolean;
+  videoType?: string;
   category?: string | null;
 }
 
@@ -71,12 +72,18 @@ function durationSeconds(value?: string | null): number | null {
   return parts.reduce((total, part) => total * 60 + part, 0);
 }
 
-function parseSongRuns(runs: any[]): Pick<YouTubeMusicSearchResult, 'artists' | 'album' | 'duration' | 'durationSeconds' | 'year'> {
+function parseSongRuns(runs: any[], skipTypeSpecifier = false): Pick<YouTubeMusicSearchResult, 'artists' | 'album' | 'duration' | 'durationSeconds' | 'year'> {
+  // Downtify's parse_song_runs(skip_type_spec=True) skips the leading
+  // unlinked label (Song / Single / Album) and its bullet separator.
+  const sourceRuns = skipTypeSpecifier && runs.length > 2 &&
+    !runs[0]?.navigationEndpoint && runs[1]?.text === ' • '
+    ? runs.slice(2)
+    : runs;
   const result: Pick<YouTubeMusicSearchResult, 'artists' | 'album' | 'duration' | 'durationSeconds' | 'year'> = {};
   const artists: Array<{ name: string; id: string | null }> = [];
 
-  for (let index = 0; index < runs.length; index += 2) {
-    const run = runs[index];
+  for (let index = 0; index < sourceRuns.length; index += 2) {
+    const run = sourceRuns[index];
     const name = typeof run?.text === 'string' ? run.text : '';
     if (!name) continue;
 
@@ -167,13 +174,15 @@ function parseRow(
     result.author = hasAuthor ? columnText(item, 1, defaultOffset) ?? null : null;
   } else {
     result.videoId = resultVideoId(item);
+    result.videoType = resultVideoType(item);
     result.isAvailable = item.musicItemRendererDisplayPolicy !==
       'MUSIC_ITEM_RENDERER_DISPLAY_POLICY_GREY_OUT';
     const runs = [
       ...(flex1?.text?.runs ?? []),
       ...(flexColumn(item, 2)?.text?.runs ? [{ text: '' }, ...flexColumn(item, 2)!.text.runs] : []),
     ];
-    Object.assign(result, parseSongRuns(runs));
+    Object.assign(result, parseSongRuns(runs, true));
+    result.videoType = resultVideoType(item);
     result.isExplicit = Boolean(at(item, ['badges', 0, 'musicInlineBadgeRenderer']));
   }
 
