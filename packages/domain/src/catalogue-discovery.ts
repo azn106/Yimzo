@@ -1192,7 +1192,7 @@ export class CatalogueDiscoveryService {
       previewUrl: null,
       externalUrl: `https://music.youtube.com/watch?v=${item.videoId}`,
       duration: item.durationSeconds ?? null,
-      official: false,
+      official: item.videoType === 'MUSIC_VIDEO_TYPE_OMV',
     };
   }
 
