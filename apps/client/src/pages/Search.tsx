@@ -379,6 +379,7 @@ export default function SearchPage() {
       body: JSON.stringify({
         sourceApp: 'yimzo',
         collectionType: 'song',
+        provider: track.provider,
         externalId: track.externalId,
         title: track.title,
         artist,
@@ -418,6 +419,7 @@ export default function SearchPage() {
         {
           sourceApp: 'yimzo',
           collectionType: 'album',
+          provider: album.provider,
           externalId: album.externalId,
           title: album.title,
           artist: albumArtist,
