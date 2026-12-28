@@ -1441,6 +1441,59 @@ export class CatalogueDiscoveryService {
     throw new Error('Invalid URL');
   }
 
+  async findFinderBuyLinks(artist: string, title = '', album = '', country = 'US'): Promise<Record<string, unknown>> {
+    const cleanArtist = artist.trim();
+    const cleanTitle = title.trim();
+    const cleanAlbum = album.trim();
+    const countryCode = /^[a-z]{2}$/i.test(country.trim()) ? country.trim().toUpperCase() : 'US';
+    if (!cleanArtist) throw new Error('artist is required');
+
+    const kind = cleanTitle ? 'track' : cleanAlbum ? 'album' : 'artist';
+    const item = cleanTitle || cleanAlbum;
+    const query = [cleanArtist, item].filter(Boolean).join(' ');
+    const term = encodeURIComponent(query).replace(/%20/g, '+');
+    const entity = kind === 'track' ? 'song' : kind === 'album' ? 'album' : 'musicArtist';
+    let itunesLink = `https://music.apple.com/${countryCode.toLowerCase()}/search?term=${term}`;
+    let price: number | null = null;
+    let currency = '';
+    let matched = false;
+
+    try {
+      const result = await this.fetchJson(
+        `https://itunes.apple.com/search?term=${term}&entity=${entity}&limit=25&country=${countryCode}`,
+      );
+      const rows = Array.isArray(result?.results) ? result.results : [];
+      const wantedArtist = normalizeSearchText(cleanArtist);
+      const wantedItem = normalizeSearchText(item);
+      const match = rows.find((row: any) => {
+        const rowArtist = normalizeSearchText(String(row?.artistName ?? ''));
+        const rowItem = normalizeSearchText(String(kind === 'track' ? row?.trackName ?? '' : kind === 'album' ? row?.collectionName ?? '' : row?.artistName ?? ''));
+        const itemMatches = !wantedItem || rowItem === wantedItem || rowItem.includes(wantedItem) || wantedItem.includes(rowItem);
+        return itemMatches && (rowArtist === wantedArtist || rowArtist.includes(wantedArtist) || wantedArtist.includes(rowArtist));
+      });
+      const storeUrl = kind === 'track' ? match?.trackViewUrl : kind === 'album' ? match?.collectionViewUrl : match?.artistViewUrl;
+      if (typeof storeUrl === 'string' && storeUrl.startsWith('https://')) {
+        itunesLink = storeUrl;
+        matched = true;
+        const rawPrice = kind === 'track' ? match?.trackPrice : match?.collectionPrice;
+        price = typeof rawPrice === 'number' && Number.isFinite(rawPrice) ? rawPrice : null;
+        currency = typeof match?.currency === 'string' ? match.currency : '';
+      }
+    } catch {
+      // A failed store lookup falls back to an honest Apple Music search URL.
+    }
+
+    const bandcampType = kind === 'track' ? 't' : kind === 'album' ? 'a' : 'b';
+    const qobuzType = kind === 'track' ? 'tracks' : kind === 'album' ? 'albums' : 'artists';
+    const encoded = encodeURIComponent(query);
+    const links = [
+      { store: 'itunes', label: 'iTunes Store', url: itunesLink, match: matched, price, currency },
+      { store: 'bandcamp', label: 'Bandcamp', url: `https://bandcamp.com/search?q=${term}&item_type=${bandcampType}`, match: false, price: null, currency: '' },
+      { store: 'qobuz', label: 'Qobuz', url: `https://www.qobuz.com/us-en/search/${qobuzType}/${encoded}`, match: false, price: null, currency: '' },
+    ];
+    return { kind, query, links };
+  }
+
   async findFinderPreview(artist: string, title: string, duration?: number): Promise<string> {
     const wantedArtist = normalizeSearchText(artist);
     const wantedTitle = normalizeSearchText(title);
