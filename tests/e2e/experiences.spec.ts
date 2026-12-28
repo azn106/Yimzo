@@ -362,7 +362,7 @@ test('Yimzo Search uses Downtify category endpoints and keeps local playback/dow
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([{
       id: 'youtube:song:radiohead-1', type: 'song', provider: 'youtube', externalId: 'no-surprises-video',
       title: 'No Surprises', subtitle: 'Radiohead', artist: 'Radiohead', album: 'OK Computer',
-      artworkUrl: null, duration: 229, artists: ['Radiohead'], isExplicit: true, externalUrl: 'https://music.youtube.com/watch?v=no-surprises-video', artistUrls: { Radiohead: 'https://music.youtube.com/channel/UCCL-yoaPLR-7bxZM1xlcQcQ' }, albumUrl: 'https://music.youtube.com/browse/MPRE_ok_computer', state: 'added_to_library', inLibrary: true,
+      artworkUrl: null, duration: 229, artists: ['Radiohead'], isExplicit: true, externalUrl: 'https://music.youtube.com/watch?v=no-surprises-video', artistUrls: { Radiohead: 'https://music.youtube.com/channel/UCCL-yoaPLR-7bxZM1xlcQcQ' }, albumUrl: 'https://music.youtube.com/browse/MPRE_ok_computer', state: 'added_to_library', inLibrary: true, libraryEntryId: 99,
     }, {
       id: 'youtube:song:local-321', type: 'song', provider: 'youtube', externalId: 'local-321',
       title: 'Local Song', subtitle: 'Local Artist', artist: 'Local Artist', album: 'Local Album',
@@ -440,7 +440,7 @@ test('Yimzo link page renders import preview and selection UI', async ({ page })
   await expect(page.locator('[data-page="link"]')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Open a music link', exact: true })).toBeVisible();
   await page.getByRole('textbox', { name: 'Music URL' }).fill('https://open.spotify.com/playlist/example');
-  await page.getByRole('button', { name: 'Get it', exact: true }).click();
+  await page.getByRole('button', { name: 'Open link', exact: true }).click();
   await expect(page).toHaveURL(url => url.pathname === '/link' && url.searchParams.has('url'));
   await expect(page.getByRole('heading', { name: 'Music collection', exact: true })).toBeVisible();
   await expect(page.getByText('Spotify · Link preview')).toBeVisible();
