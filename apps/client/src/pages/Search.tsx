@@ -598,6 +598,7 @@ export default function SearchPage() {
           {results?.providerWarnings?.length ? (
             <p className="text-xs text-amber-200/80">{results.providerWarnings.join(' ')}</p>
           ) : null}
+          {error && hasResults && <p role="status" className="text-xs text-amber-200/80">Some search results could not be loaded: {error}</p>}
           {actionError && <p role="status" className="text-xs text-amber-200/80">{actionError}</p>}
 
           {loading ? (
@@ -675,6 +676,7 @@ export default function SearchPage() {
                         key={item.id}
                         item={item}
                         kind="album"
+                        subtitle={[item.artist || item.subtitle, item.releaseYear].filter(Boolean).join(' · ')}
                         onOpen={() => openItem(item)}
                         onDownload={() => { void downloadAlbum(item); }}
                         downloading={downloadingAlbumId === item.id}
@@ -694,7 +696,7 @@ export default function SearchPage() {
                   )}
                   <div className="grid grid-cols-2 gap-x-5 gap-y-7 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 2xl:grid-cols-6">
                     {visibleArtists.map((item) => (
-                      <CatalogueArtworkCard key={item.id} item={item} kind="artist" onOpen={() => openItem(item)} />
+                      <CatalogueArtworkCard key={item.id} item={item} kind="artist" subtitle="Artist" onOpen={() => openItem(item)} />
                     ))}
                   </div>
 
