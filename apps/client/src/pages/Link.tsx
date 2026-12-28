@@ -409,7 +409,7 @@ export default function LinkPage() {
     }
     // Downtify treats YouTube Music channel/handle URLs as artist pages,
     // not as generic collection/link previews.
-    const ytmArtist = activeUrl.match(/^https?:\\/\\/music\\.youtube\\.com\\/(?:channel\\/([^/?#]+)|(@[^/?#]+))/i);
+    const ytmArtist = activeUrl.match(/^https?:\/\/music\.youtube\.com\/(?:channel\/([^/?#]+)|(@[^/?#]+))/i);
     if (ytmArtist) {
       const artistId = ytmArtist[1] ?? ytmArtist[2];
       navigate(`/artist/youtube/${encodeURIComponent(artistId)}`);
