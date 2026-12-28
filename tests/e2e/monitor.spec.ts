@@ -25,7 +25,7 @@ test('Yimzo monitor playlist UI renders Downtify-style overview and controls', a
   await expect(page.getByRole('region', { name: 'Monitoring progress summary' })).toBeVisible();
   await expect(page.locator('[aria-label="Monitoring statistics period"]')).toBeVisible();
   await page.getByRole('radio', { name: '90 days' }).click();
-  await expect(page.getByRole('button', { name: '90 days' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: '90 days' })).toHaveAttribute('aria-checked', 'true');
 
   await page.getByRole('textbox', { name: 'Paste a playlist URL' }).fill('https://open.spotify.com/playlist/example');
   await page.getByRole('button', { name: 'Watch playlist' }).click();
