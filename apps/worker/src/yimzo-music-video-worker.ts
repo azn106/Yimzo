@@ -130,7 +130,7 @@ export function createYimzoMusicVideoWorker(options: YimzoMusicVideoWorkerOption
   const previewDirectory = path.join(options.cacheDir, 'yimzo-music-video-preview');
 
   const saveVideo = async (songId: number, videoId: string): Promise<string> => {
-    if (!validVideoId(videoId)) throw new Error('Invalid YouTube video id');
+    if (!validYimzoMusicVideoId(videoId)) throw new Error('Invalid YouTube video id');
     const song = await options.catalogRepo.findSongById(songId);
     if (!song || song.isHidden || !song.mainAudioPath) throw new Error('Song is not available in the library');
     const library = await options.catalogRepo.findLibraryById(song.libraryId);
@@ -171,7 +171,7 @@ export function createYimzoMusicVideoWorker(options: YimzoMusicVideoWorkerOption
   const processJob = async (job: Job<MusicVideoJobData>) => {
     const data = job.data;
     if (data.kind === 'preview') {
-      if (!validVideoId(data.videoId)) throw new Error('Invalid YouTube video id');
+      if (!validYimzoMusicVideoId(data.videoId)) throw new Error('Invalid YouTube video id');
       await fs.mkdir(previewDirectory, { recursive: true });
       const target = path.join(previewDirectory, data.videoId + '.mp4');
       if ((await fs.stat(target).catch(() => null))?.size) return { file: target, cached: true };
