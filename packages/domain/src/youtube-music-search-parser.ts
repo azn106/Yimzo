@@ -183,9 +183,14 @@ function parseRow(
     ];
     Object.assign(result, parseSongRuns(runs, true));
     result.videoType = resultVideoType(item);
-    result.isExplicit = Boolean(at(item, ['badges', 0, 'musicInlineBadgeRenderer']));
+    const explicitLabel = textAt(item, [
+      'badges', 0, 'musicInlineBadgeRenderer', 'accessibilityData', 'accessibilityData', 'label',
+    ]);
+    result.isExplicit = Boolean(explicitLabel && /explicit/i.test(explicitLabel));
   }
 
+  const trackNumber = textAt(item, ['index', 'runs', 0, 'text']);
+  if (trackNumber && /^\\d+$/.test(trackNumber)) result.trackNumber = Number(trackNumber);
   return result;
 }
 
@@ -240,4 +245,205 @@ export function parseYouTubeMusicSearchResponse(
   }
 
   return parsed;
+}
+
+
+function findAllByKey(value: any, key: string, output: any[] = []): any[] {
+  if (!value || typeof value !== 'object') return output;
+  if (Array.isArray(value)) {
+    for (const child of value) findAllByKey(child, key, output);
+    return output;
+  }
+  if (Object.prototype.hasOwnProperty.call(value, key)) output.push(value[key]);
+  for (const child of Object.values(value)) findAllByKey(child, key, output);
+  return output;
+}
+
+function firstText(value: any): string | undefined {
+  if (typeof value?.runs?.[0]?.text === 'string') return value.runs[0].text;
+  if (typeof value?.simpleText === 'string') return value.simpleText;
+  return undefined;
+}
+
+function browseThumbnails(value: any): Array<{ url: string; width?: number; height?: number }> {
+  const candidates = [
+    at(value, ['thumbnail', 'musicThumbnailRenderer', 'thumbnail', 'thumbnails']),
+    at(value, ['thumbnail', 'croppedSquareThumbnailRenderer', 'thumbnail', 'thumbnails']),
+    at(value, ['thumbnailRenderer', 'musicThumbnailRenderer', 'thumbnail', 'thumbnails']),
+  ];
+  const found = candidates.find(Array.isArray);
+  return Array.isArray(found)
+    ? found.filter((entry: any) => typeof entry?.url === 'string').map((entry: any) => ({
+        url: entry.url,
+        ...(typeof entry.width === 'number' ? { width: entry.width } : {}),
+        ...(typeof entry.height === 'number' ? { height: entry.height } : {}),
+      }))
+    : [];
+}
+
+function parseBrowseEntity(item: any, type: 'album' | 'artist', artistName?: string) {
+  const titleRuns = at(item, ['title', 'runs']) ?? [];
+  const title = firstText(item?.title) ?? '';
+  const id = textAt(item, ['title', 'runs', 0, 'navigationEndpoint', 'browseEndpoint', 'browseId'])
+    ?? textAt(item, ['navigationEndpoint', 'browseEndpoint', 'browseId']);
+  if (!title || !id) return null;
+  const subtitleRuns = at(item, ['subtitle', 'runs']) ?? [];
+  const parsedSubtitle = parseSongRuns(subtitleRuns);
+  const releaseType = type === 'album'
+    ? textAt(item, ['subtitle', 'runs', 0, 'text']) ?? textAt(item, ['subtitle', 'simpleText']) ?? null
+    : null;
+  const year = parsedSubtitle.year ?? subtitleRuns.map((run: any) => run?.text).find((text: unknown) => typeof text === 'string' && /^\\d{4}$/.test(text)) ?? null;
+  const artistNames = type === 'artist'
+    ? []
+    : (parsedSubtitle.artists ?? []).map((entry) => entry.name).filter(Boolean);
+  return {
+    id,
+    title,
+    type,
+    artist: artistName ?? artistNames.join(', '),
+    artists: artistName ? [artistName] : artistNames,
+    year,
+    releaseType,
+    thumbnails: browseThumbnails(item),
+    isExplicit: Boolean(textAt(item, [
+      'subtitleBadges', 0, 'musicInlineBadgeRenderer', 'accessibilityData', 'accessibilityData', 'label',
+    ])),
+  };
+}
+
+/** Parse the browse response for one YouTube Music album into its header and track rows. */
+export function parseYouTubeMusicAlbumBrowseResponse(response: unknown): {
+  browseId: string | null;
+  title: string;
+  artist: string;
+  artists: Array<{ name: string; id: string | null }>;
+  year: string | null;
+  releaseType: string | null;
+  thumbnails: Array<{ url: string; width?: number; height?: number }>;
+  isExplicit: boolean;
+  trackCount: number | null;
+  tracks: YouTubeMusicSearchResult[];
+} | null {
+  if (!response || typeof response !== 'object') return null;
+  const root = response as JsonObject;
+  const sections = at(root, ['contents', 'twoColumnBrowseResultsRenderer', 'secondaryContents', 'sectionListRenderer', 'contents']);
+  if (!Array.isArray(sections)) return null;
+  const header = findAllByKey(sections, 'musicResponsiveHeaderRenderer')[0]
+    ?? findAllByKey(root, 'musicResponsiveHeaderRenderer')[0];
+  if (!header) return null;
+  const title = firstText(header.title) ?? '';
+  if (!title) return null;
+  const subtitleRuns = at(header, ['subtitle', 'runs']) ?? [];
+  const parsedSubtitle = parseSongRuns(subtitleRuns.slice(2));
+  const artists = parsedSubtitle.artists ?? [];
+  const artist = artists.map((entry) => entry.name).filter(Boolean).join(', ');
+  const shelf = findAllByKey(sections, 'musicShelfRenderer')[0];
+  const trackRows = Array.isArray(shelf?.contents) ? shelf.contents : [];
+  const tracks = trackRows
+    .map((entry: any) => parseYouTubeMusicTrackRow(entry))
+    .filter((entry: YouTubeMusicSearchResult | null): entry is YouTubeMusicSearchResult => Boolean(entry?.videoId));
+  const trackCountText = textAt(header, ['secondSubtitle', 'runs', 0, 'text']);
+  const trackCount = trackCountText && /^\\d+$/.test(trackCountText) ? Number(trackCountText) : null;
+  const explicitLabel = textAt(header, [
+    'subtitleBadges', 0, 'musicInlineBadgeRenderer', 'accessibilityData', 'accessibilityData', 'label',
+  ]);
+  return {
+    browseId: textAt(root, ['header', 'musicDetailHeaderRenderer', 'title', 'runs', 0, 'navigationEndpoint', 'browseEndpoint', 'browseId']) ?? null,
+    title,
+    artist,
+    artists,
+    year: parsedSubtitle.year ?? null,
+    releaseType: textAt(header, ['subtitle', 'runs', 0, 'text']) ?? null,
+    thumbnails: browseThumbnails(header),
+    isExplicit: Boolean(explicitLabel && /explicit/i.test(explicitLabel)),
+    trackCount: trackCount ?? (tracks.length || null),
+    tracks,
+  };
+}
+
+/** Parse a YouTube Music artist browse response, including top releases and related artists. */
+export function parseYouTubeMusicArtistBrowseResponse(response: unknown): {
+  channelId: string | null;
+  name: string;
+  thumbnails: Array<{ url: string; width?: number; height?: number }>;
+  description: string | null;
+  subscribers: string | null;
+  tracks: YouTubeMusicSearchResult[];
+  albums: Array<{
+    id: string; title: string; artist: string; artists: string[];
+    year: string | null; releaseType: string | null;
+    thumbnails: Array<{ url: string; width?: number; height?: number }>;
+    isExplicit: boolean;
+  }>;
+  relatedArtists: Array<{
+    id: string; title: string;
+    thumbnails: Array<{ url: string; width?: number; height?: number }>;
+  }>;
+} | null {
+  if (!response || typeof response !== 'object') return null;
+  const root = response as JsonObject;
+  const header = at(root, ['header', 'musicImmersiveHeaderRenderer']);
+  if (!header) return null;
+  const name = firstText(header.title) ?? '';
+  if (!name) return null;
+  const sections = at(root, ['contents', 'singleColumnBrowseResultsRenderer', 'tabs', 0, 'tabRenderer', 'content', 'sectionListRenderer', 'contents'])
+    ?? at(root, ['contents', 'twoColumnBrowseResultsRenderer', 'tabs', 0, 'tabRenderer', 'content', 'sectionListRenderer', 'contents'])
+    ?? [];
+  const shelf = findAllByKey(sections, 'musicShelfRenderer')[0];
+  const tracks = (Array.isArray(shelf?.contents) ? shelf.contents : [])
+    .map((entry: any) => parseYouTubeMusicTrackRow(entry))
+    .filter((entry: YouTubeMusicSearchResult | null): entry is YouTubeMusicSearchResult => Boolean(entry?.videoId));
+
+  const albums: Array<{
+    id: string; title: string; artist: string; artists: string[];
+    year: string | null; releaseType: string | null;
+    thumbnails: Array<{ url: string; width?: number; height?: number }>;
+    isExplicit: boolean;
+  }> = [];
+  const relatedArtists: Array<{ id: string; title: string; thumbnails: Array<{ url: string; width?: number; height?: number }> }> = [];
+  for (const carousel of findAllByKey(sections, 'musicCarouselShelfRenderer')) {
+    const label = (firstText(at(carousel, ['header', 'musicCarouselShelfBasicHeaderRenderer', 'title'])) ?? '').toLowerCase();
+    const items = Array.isArray(carousel.contents) ? carousel.contents : [];
+    if (label.includes('album') || label.includes('single') || label.includes('ep')) {
+      const releaseType = label.includes('single') || label.includes('ep') ? 'Single' : 'Album';
+      for (const entry of items) {
+        const item = entry?.musicTwoRowItemRenderer;
+        if (!item) continue;
+        const parsed = parseBrowseEntity(item, 'album', name);
+        if (parsed) albums.push({ ...parsed, releaseType: parsed.releaseType || releaseType });
+      }
+    } else if (label.includes('related') || label.includes('fans might')) {
+      for (const entry of items) {
+        const item = entry?.musicTwoRowItemRenderer;
+        if (!item) continue;
+        const parsed = parseBrowseEntity(item, 'artist');
+        if (parsed) relatedArtists.push({ id: parsed.id, title: parsed.title, thumbnails: parsed.thumbnails });
+      }
+    }
+  }
+  const descriptionShelf = findAllByKey(sections, 'musicDescriptionShelfRenderer')[0];
+  const descriptionRuns = at(descriptionShelf, ['description', 'runs']);
+  const description = Array.isArray(descriptionRuns)
+    ? descriptionRuns.map((run: any) => run?.text ?? '').join('').trim() || null
+    : null;
+  const subscriberText = textAt(header, ['subscriptionButton', 'subscribeButtonRenderer', 'subscriberCountText', 'runs', 0, 'text']) ?? null;
+  return {
+    channelId: textAt(header, ['subscriptionButton', 'subscribeButtonRenderer', 'channelId']) ?? null,
+    name,
+    thumbnails: browseThumbnails(header),
+    description,
+    subscribers: subscriberText,
+    tracks,
+    albums: [...new Map(albums.map((album) => [album.id, album])).values()],
+    relatedArtists: [...new Map(relatedArtists.map((artist) => [artist.id, artist])).values()],
+  };
+}
+
+/** Parse a browse/list row from a YouTube Music album or artist song shelf. */
+export function parseYouTubeMusicTrackRow(value: unknown): YouTubeMusicSearchResult | null {
+  if (!value || typeof value !== 'object') return null;
+  const wrapper = value as JsonObject;
+  const row = wrapper.musicResponsiveListItemRenderer ?? wrapper;
+  if (!row || typeof row !== 'object') return null;
+  return parseRow(row, 'song');
 }
