@@ -111,7 +111,7 @@ export class YimzoMusicVideoController {
     const rawSearch = rawQuery ?? downtifyQuery;
     const query = typeof rawSearch === 'string' ? rawSearch.trim() : '';
     if (query.length < 1 || query.length > 200) throw new BadRequestException('query must contain between 1 and 200 characters');
-    const limit = rawLimit === undefined ? 12 : Number(rawLimit);
+    const limit = rawLimit === undefined ? 20 : Number(rawLimit);
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 30) throw new BadRequestException('limit must be between 1 and 30');
 
     const blockedRows = typeof this.ctx.catalogRepo.listBlockedArtists === 'function'
@@ -145,7 +145,9 @@ export class YimzoMusicVideoController {
         saved: matchedSong ? await this.isVideoSaved(matchedSong.id) : false,
       };
     }));
-    const videoResults = videos.filter((video): video is NonNullable<typeof video> => Boolean(video));
+    const videoResults = videos
+      .filter((video): video is NonNullable<typeof video> => Boolean(video))
+      .slice(0, limit);
     // Downtify expects the response body itself to be the video array.
     // Preserve the existing q-based Yimzo response for current clients.
     if (downtifyQuery !== undefined) return videoResults;
