@@ -630,20 +630,6 @@ export default function SearchPage() {
                           .finally(() => setDownloadingTrackId(undefined));
                       }}
                       downloadingTrackId={downloadingTrackId}
-                      onToggleFavorite={(track) => {
-                        void toggleFavorite(track).catch((cause) =>
-                          setActionError(cause instanceof Error ? cause.message : 'Favourite update failed.'),
-                        );
-                      }}
-                      playlists={userPlaylists}
-                      onAddToPlaylist={(track, playlistId) => {
-                        void addTrackToPlaylist(track, playlistId);
-                      }}
-                      onRemoveFromLibrary={(track) => {
-                        void removeFromLibrary(track).catch((cause) =>
-                          setActionError(cause instanceof Error ? cause.message : 'Could not remove library entry.'),
-                        );
-                      }}
                     />
                   </div>
                   {filter === 'all' && songs.length > visibleSongs.length && (
