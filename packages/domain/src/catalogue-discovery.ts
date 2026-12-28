@@ -1846,6 +1846,73 @@ export class CatalogueDiscoveryService {
           providerWarnings: [],
         };
         this.setCached(cacheKey, cached);
+      } else if (provider === 'youtube') {
+        const response = await this.youtubeMusic.browse(externalId);
+        const raw = response as any;
+        const header =
+          raw?.contents?.twoColumnBrowseResultsRenderer?.tabs?.[0]?.tabRenderer?.content
+            ?.sectionListRenderer?.contents?.[0]?.musicResponsiveHeaderRenderer;
+        const title = header?.title?.runs?.[0]?.text;
+        if (typeof title !== 'string' || !title.trim()) return null;
+
+        const artistRuns = header?.straplineTextOne?.runs ?? header?.subtitle?.runs?.slice(2) ?? [];
+        const artists = artistRuns
+          .filter((run: any, index: number) => index % 2 === 0 && typeof run?.text === 'string')
+          .map((run: any) => ({
+            name: String(run.text),
+            id: run?.navigationEndpoint?.browseEndpoint?.browseId ?? null,
+          }));
+        const artist = artists.map((entry: any) => entry.name).join(', ');
+        const thumbnailRows = header?.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails ?? [];
+        const artworkUrl = sanitizeHttpsArtworkUrl(
+          Array.isArray(thumbnailRows) ? thumbnailRows[thumbnailRows.length - 1]?.url : null,
+        );
+        const year = header?.subtitle?.runs?.slice(2)?.map((run: any) => String(run?.text ?? ''))
+          .find((value: string) => /^\d{4}$/.test(value));
+        const countText = header?.secondSubtitle?.runs?.[0]?.text;
+        const trackCount = typeof countText === 'string' && /^\d+$/.test(countText)
+          ? Number(countText)
+          : undefined;
+
+        const tracks = parseYouTubeMusicSearchResponse(response, 'songs')
+          .map((item, index) => {
+            const mapped = this.mapYouTubeMusicItem(item);
+            if (!mapped) return null;
+            return {
+              ...mapped,
+              album: title,
+              artist: artist || mapped.artist || mapped.subtitle,
+              artists: artists.length ? artists.map((entry: any) => entry.name) : mapped.artists,
+              trackNumber: index + 1,
+            } as DiscoveryTrackRow;
+          })
+          .filter((item): item is DiscoveryTrackRow => Boolean(item));
+
+        const entity: DiscoveryItemDto = {
+          id: `youtube:album:${externalId}`,
+          type: 'album',
+          provider: 'youtube',
+          externalId,
+          title,
+          subtitle: artist,
+          artist,
+          artists: artists.map((entry: any) => entry.name),
+          artworkUrl,
+          releaseYear: parseReleaseYear(year),
+          trackCount: trackCount ?? tracks.length,
+          externalUrl: `https://music.youtube.com/browse/${externalId}`,
+          state: 'catalogue_only',
+          inLibrary: false,
+        };
+        cached = {
+          entity,
+          bio: Array.isArray(header?.description?.musicDescriptionShelfRenderer?.description?.runs)
+            ? header.description.musicDescriptionShelfRenderer.description.runs.map((run: any) => String(run?.text ?? '')).join('')
+            : null,
+          tracks,
+          providerWarnings: [],
+        };
+        this.setCached(cacheKey, cached);
       } else {
         return null;
       }
