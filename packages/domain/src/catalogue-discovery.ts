@@ -1469,9 +1469,14 @@ export class CatalogueDiscoveryService {
         const rowArtist = normalizeSearchText(String(row?.artistName ?? ''));
         const rowItem = normalizeSearchText(String(kind === 'track' ? row?.trackName ?? '' : kind === 'album' ? row?.collectionName ?? '' : row?.artistName ?? ''));
         const itemMatches = !wantedItem || rowItem === wantedItem || rowItem.includes(wantedItem) || wantedItem.includes(rowItem);
-        return itemMatches && (rowArtist === wantedArtist || rowArtist.includes(wantedArtist) || wantedArtist.includes(rowArtist));
+        const correctEntity = kind === 'track'
+          ? row?.wrapperType === 'track' && row?.kind === 'song'
+          : kind === 'album'
+            ? row?.wrapperType === 'collection'
+            : row?.wrapperType === 'artist';
+        return correctEntity && itemMatches && (rowArtist === wantedArtist || rowArtist.includes(wantedArtist) || wantedArtist.includes(rowArtist));
       });
-      const storeUrl = kind === 'track' ? match?.trackViewUrl : kind === 'album' ? match?.collectionViewUrl : match?.artistViewUrl;
+      const storeUrl = kind === 'track' ? match?.trackViewUrl : kind === 'album' ? match?.collectionViewUrl : match?.artistLinkUrl;
       if (typeof storeUrl === 'string' && storeUrl.startsWith('https://')) {
         itunesLink = storeUrl;
         matched = true;
