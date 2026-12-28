@@ -1,0 +1,57 @@
+import { BadRequestException, Controller, Get, Inject, Query, Req } from '@nestjs/common';
+import type { Request } from 'express';
+import { normalizeSearchText } from '@yimsta/shared';
+import { requireUser } from '../runtime/auth-guards.js';
+import { YIMSTA_CONTEXT, type YimstaContext } from '../runtime/yimsta-context.js';
+
+/**
+ * Downtify-compatible search endpoints.
+ *
+ * Keep each category independent so a failed album/artist/video provider call
+ * cannot prevent the song search from returning results.
+ */
+@Controller('api')
+export class SearchController {
+  constructor(@Inject(YIMSTA_CONTEXT) private readonly ctx: YimstaContext) {}
+
+  private async getBlockedArtists(userId: number): Promise<Set<string>> {
+    if (typeof this.ctx.catalogRepo.listBlockedArtists !== 'function') return new Set();
+    const rows = await this.ctx.catalogRepo.listBlockedArtists(userId);
+    return new Set(rows.map((row) => normalizeSearchText(row.normalizedName || row.artistName)));
+  }
+
+  private validateQuery(raw?: string): string {
+    const query = typeof raw === 'string' ? raw.trim() : '';
+    if (query.length < 1 || query.length > 200) {
+      throw new BadRequestException('query must contain between 1 and 200 characters');
+    }
+    return query;
+  }
+
+  @Get('songs/search')
+  async searchSongs(@Req() req: Request, @Query('query') rawQuery?: string) {
+    const user = await requireUser(this.ctx, req);
+    const query = this.validateQuery(rawQuery);
+    const blockedArtists = await this.getBlockedArtists(user.sub);
+    const result = await this.ctx.discoveryService.searchCatalogue(user.sub, query, 'song', { blockedArtists });
+    return result.catalogueSongs;
+  }
+
+  @Get('albums/search')
+  async searchAlbums(@Req() req: Request, @Query('query') rawQuery?: string) {
+    const user = await requireUser(this.ctx, req);
+    const query = this.validateQuery(rawQuery);
+    const blockedArtists = await this.getBlockedArtists(user.sub);
+    const result = await this.ctx.discoveryService.searchCatalogue(user.sub, query, 'album', { blockedArtists });
+    return result.catalogueAlbums;
+  }
+
+  @Get('artists/search')
+  async searchArtists(@Req() req: Request, @Query('query') rawQuery?: string) {
+    const user = await requireUser(this.ctx, req);
+    const query = this.validateQuery(rawQuery);
+    const blockedArtists = await this.getBlockedArtists(user.sub);
+    const result = await this.ctx.discoveryService.searchCatalogue(user.sub, query, 'artist', { blockedArtists });
+    return result.catalogueArtists;
+  }
+}
