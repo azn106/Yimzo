@@ -169,6 +169,52 @@ describe('CatalogueDiscoveryService provider integration, caching, match overrid
     return { store, catalogRepo, pipelineRepo, catalogService, pipelineService, discovery };
   }
 
+  it('implements Deezer Finder artist, album, discography, and track-count contracts', async () => {
+    const calls: string[] = [];
+    const providerFetcher = vi.fn(async (url: string) => {
+      calls.push(url);
+      if (url.endsWith('/artist/42')) return {
+        id: 42, name: 'Example Artist', nb_fan: 1234, nb_album: 2,
+        picture_big: 'https://img.example/artist.jpg', link: 'https://www.deezer.com/artist/42',
+      };
+      if (url.includes('/artist/42/albums')) return { data: [
+        { id: 71, title: 'First Album', nb_tracks: 10, artist: { name: 'Example Artist' }, cover_big: 'https://img.example/album.jpg' },
+      ] };
+      if (url.includes('/artist/42/related')) return { data: [
+        { id: 43, name: 'Related Artist', nb_fan: 50, picture_big: 'https://img.example/related.jpg' },
+      ] };
+      if (url.includes('/search/track')) return { data: [
+        { id: 81, title: 'Example Song', artist: { id: 42, name: 'Example Artist' }, album: { title: 'First Album', cover_big: 'https://img.example/album.jpg' }, duration: 180 },
+        { id: 82, title: 'Other Artist Song', artist: { id: 99, name: 'Other Artist' }, album: { title: 'Other Album' }, duration: 180 },
+      ] };
+      if (url.endsWith('/album/71')) return {
+        id: 71, title: 'First Album', nb_tracks: 1, fans: 99, upc: '123',
+        artist: { id: 42, name: 'Example Artist' }, cover_big: 'https://img.example/album.jpg',
+        tracks: { data: [{ id: 81, title: 'Example Song', artist: { id: 42, name: 'Example Artist' }, duration: 180 }] },
+      };
+      if (url.endsWith('/album/71') || url.endsWith('/album/72')) return { id: 71, nb_tracks: 1 };
+      throw new Error('Unexpected Deezer request: ' + url);
+    });
+    const fx = createHarness(providerFetcher);
+    const artist = await fx.discovery.finderArtist('42', 'en');
+    expect(artist).toMatchObject({ title: 'Example Artist', fans: 1234, album_count: 2 });
+    expect(artist.related_artists).toHaveLength(1);
+    expect(artist.albums).toHaveLength(1);
+
+    const songs = await fx.discovery.finderArtistSongs('42', 'Example Artist');
+    expect(songs.songs.map((row) => row.externalId)).toEqual(['81']);
+    expect(songs.albums).toEqual([]);
+    expect(songs.artists).toEqual([]);
+
+    const albums = await fx.discovery.finderArtistAlbums('42');
+    expect(albums).toMatchObject([{ title: 'First Album', track_count: 10 }]);
+    const album = await fx.discovery.finderAlbum('71');
+    expect(album).toMatchObject({ title: 'First Album', upc: '123' });
+    expect(album.tracks).toHaveLength(1);
+    expect(await fx.discovery.finderAlbumTrackCounts(['71', 'not-an-id'])).toEqual({ '71': 1 });
+    expect(calls.some((url) => url.includes('/artist/42/related'))).toBe(true);
+  });
+
   it('runs a video-only YouTube Music search without requesting songs, albums, artists, or Deezer playlists', async () => {
     const providerFetcher = vi.fn(async () => {
       throw new Error('No Deezer provider request is expected for video-only search');
