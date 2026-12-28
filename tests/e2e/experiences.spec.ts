@@ -352,6 +352,10 @@ test('Yimzo Search uses the global search and loads unified catalogue results', 
         id: 'deezer:song:radiohead-1', type: 'song', provider: 'deezer', externalId: 'radiohead-1',
         title: 'No Surprises', subtitle: 'Radiohead', artist: 'Radiohead', album: 'OK Computer',
         artworkUrl: null, duration: 229, state: 'added_to_library', inLibrary: true, libraryEntryId: 99,
+      }, {
+        id: 'youtube:song:local-321', type: 'song', provider: 'youtube', externalId: 'local-321',
+        title: 'Local Song', subtitle: 'Local Artist', artist: 'Local Artist', album: 'Local Album',
+        artworkUrl: null, duration: 200, state: 'ready_for_playback', inLibrary: true, localSongId: 321,
       }],
       catalogueAlbums: [{
         id: 'deezer:album:ok-computer', type: 'album', provider: 'deezer', externalId: 'ok-computer',
@@ -370,6 +374,8 @@ test('Yimzo Search uses the global search and loads unified catalogue results', 
   await expect(page.getByRole('heading', { name: 'Results for “Radiohead”' })).toBeVisible();
   await expect(page.getByText('No Surprises', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Download No Surprises' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Play Local Song' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Download Local Song' })).not.toBeVisible();
   await page.getByRole('button', { name: 'Download No Surprises' }).click();
   await expect.poll(() => songDownloadPayload).not.toBeNull();
   expect(songDownloadPayload).toMatchObject({ collectionType: 'song', provider: 'deezer', externalId: 'radiohead-1', sourceApp: 'yimzo' });
