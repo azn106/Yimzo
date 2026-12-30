@@ -25,7 +25,10 @@
     "test:fixtures": "node scripts/create-test-media-fixtures.mjs",
     "dev:yimzo-api": "corepack pnpm --filter @yimzo/downtify-api dev",
     "build:yimzo-api": "corepack pnpm --filter @yimzo/downtify-api build",
-    "typecheck:yimzo-api": "corepack pnpm --filter @yimzo/downtify-api typecheck"
+    "typecheck:yimzo-api": "corepack pnpm --filter @yimzo/downtify-api typecheck",
+    "dev:yimzo-web": "corepack pnpm --filter @yimzo/downtify-web dev",
+    "build:yimzo-web": "corepack pnpm --filter @yimzo/downtify-web build",
+    "typecheck:yimzo-web": "corepack pnpm --filter @yimzo/downtify-web typecheck"
   },
   "devDependencies": {
     "@playwright/test": "^1.56.1",
