@@ -363,6 +363,10 @@ importers:
         specifier: ^6.2.3
         version: 6.4.6(@types/node@22.20.7)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.51.4)(tsx@4.23.15)
 
+  packages/downtify-contracts:
+    dependencies: {}
+    devDependencies: {}
+
   apps/client:
     dependencies:
       '@fontsource/dongle':
