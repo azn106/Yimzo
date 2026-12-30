@@ -48,3 +48,7 @@ The native TypeScript client and pure queue visibility/position policy are in `p
 3. Downtify route parity tests cover request validation, auth classes, response schemas, error statuses, persistence, file/stream semantics, queue side effects and realtime events.
 4. Migrations are reversible/recoverable and preserve data; no volume wipe, schema cascade or destructive reset.
 5. CI includes Yimzo parity tests and Yimsta regression tests as separate suites.
+
+## Two-application isolation rule
+
+Yimzo and Yimsta are separate deployable applications. Yimzo gets a dedicated API service, Nest bootstrap/module graph, environment and secrets, auth/session implementation, workers, realtime gateway, data schema/repositories, Redis key namespace and media/data paths. Yimsta keeps its current services and behaviour. No shared product modules, app-mode switching, shared route table, cross-app repositories or cross-app worker queues are allowed. PostgreSQL and Redis may remain common infrastructure servers only when the apps use separately scoped databases/schemas, credentials and key namespaces. Caddy must route each hostname to its corresponding frontend and API service. The current single API service routing is therefore a deployment configuration to replace only after the separate Yimzo API is implemented and both apps have independent health checks.
