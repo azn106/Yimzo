@@ -195,8 +195,6 @@ export default function App() {
                 <>
                   <Route path="/setup" element={<Navigate to="/login" replace />} />
                   <Route path="/login" element={<Login experience={appExperience} />} />
-                  <Route path="/join" element={appExperience === 'yimsta' ? <Join /> : <Navigate to="/" replace />} />
-                  <Route path="/rooms/:sessionId" element={appExperience === 'yimsta' ? <RoomSession /> : <Navigate to="/" replace />} />
                   <Route path="/" element={<Layout experience={appExperience} />}>
                     <Route index element={rootPage} />
                     {/* Downtify canonical routes. Keep these independent of the former Yimzo/Yimsta feature gates. */}
