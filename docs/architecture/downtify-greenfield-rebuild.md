@@ -16,12 +16,14 @@ This branch starts from `main`, not the previous Search-parity branch. The previ
 
 ## Protected boundary
 
-Yimsta is a separate experience and must remain unchanged:
-- Preserve Yimsta routes, screens, styles, components, karaoke workflows, realtime contracts and API behaviour.
-- Preserve Yimsta's database tables, data, media and runtime dependencies.
-- Shared infrastructure or code changes require an explicit dependency audit and Yimsta regression tests.
+Yimzo and Yimsta are two different applications, not two modes of one application:
+- Yimzo owns its own frontend app, route tree, design system, API process, Nest module graph, authentication/session rules, provider integrations, workers, realtime namespace/events, configuration and app-specific data schema/repositories.
+- Yimsta retains its existing frontend app, route tree, API process, Nest module graph, authentication/session rules, karaoke gateway/events, workers, configuration, database tables and media unchanged.
+- Do not import one application's UI, controllers, domain modules, contracts, repositories or runtime bootstrap into the other. Do not use a shared app-mode flag or combined route table.
+- Keep app-specific database schemas/tables, credentials, secrets, queues, cache keys, object/media paths and migrations isolated. Sharing the PostgreSQL or Redis server is acceptable only with explicit separate databases/schemas, credentials, namespaces and access boundaries; it must not create application coupling.
+- Shared infrastructure changes require a dependency audit and independent Yimsta regression tests. If isolation cannot be proven, leave the shared component unchanged.
 
-Preserve the operational platform: Docker Compose, Caddy, hostnames/TLS, PostgreSQL and Redis persistent volumes, CI, lockfiles, deployment scripts, worker/BullMQ boundaries and Socket.IO. Do not wipe volumes or reset production data.
+Preserve the operational platform where safe: Docker Compose, Caddy, hostnames/TLS, PostgreSQL and Redis persistent volumes, CI, lockfiles and deployment scripts. Use separate API and worker services for the two apps. Route each hostname to its own frontend and API. Do not wipe volumes or reset production data.
 
 ## Database rule
 
