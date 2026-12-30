@@ -6,7 +6,7 @@ import {
 } from './routes.js';
 
 describe('Downtify route contract', () => {
-  it('covers the 24 reference views', () => {
+  it('covers all 23 canonical routed views', () => {
     expect(DOWNTIFY_ROUTES).toHaveLength(23);
     expect(new Set(DOWNTIFY_ROUTES.map((route) => route.id)).size).toBe(23);
   });
