@@ -67,17 +67,14 @@ const primaryNavigation = [
   { label: 'Home', to: '/', icon: LayoutDashboard, end: true },
   { label: 'Search', to: '/search', icon: Search, end: false },
   { label: 'Library', to: '/library', icon: Library, end: false },
-  { label: 'Downloads', to: '/queue', icon: Download, end: false },
+  { label: 'Queue', to: '/queue', icon: Download, end: false },
   { label: 'Maintenance', to: '/maintenance', icon: Gauge, end: false, admin: true },
-  { label: 'Discover', to: '/catalogue', icon: Sparkles, end: false },
-  { label: 'Songs', to: '/songs', icon: Music2, end: false },
-  { label: 'Playlists', to: '/playlists', icon: ListMusic, end: false },
+  { label: 'Discover', to: '/discover', icon: Sparkles, end: false },
   { label: 'Statistics', to: '/stats', icon: ChartNoAxesColumn, end: false },
   { label: 'Monitor', to: '/monitor', icon: Activity, end: false },
   { label: 'Podcasts', to: '/podcasts', icon: Mic2, end: false },
   { label: 'Charts', to: '/charts', icon: ChartNoAxesCombined, end: false },
   { label: 'Similar', to: '/similar', icon: WandSparkles, end: false },
-  { label: 'Audio Studio', to: '/pipelines', icon: AudioLines, end: false },
 ];
 
 export default function YimzoShell({ user, onLogout, installPromptEvent, onInstall }: Props) {
