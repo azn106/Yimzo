@@ -109,6 +109,7 @@ function RoutePage({ page }: { page: PageDefinition }) {
 }
 
 function Page({ id }: { id: keyof typeof pages }) {
+  if (id === 'search') return <SearchPage />;
   return <RoutePage page={pages[id]} />;
 }
 
