@@ -2,6 +2,7 @@ packages:
   - "apps/client"
   - "apps/api"
   - "apps/yimzo-api"
+  - "apps/yimzo-web"
   - "apps/worker"
   - "packages/*"
 
