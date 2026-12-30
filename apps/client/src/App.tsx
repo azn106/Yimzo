@@ -23,14 +23,11 @@ const Login = lazy(() => import('./pages/Login.tsx'));
 const Home = lazy(() => import('./pages/Home.tsx'));
 const DowntifyHome = lazy(() => import('./pages/DowntifyHome.tsx'));
 const Settings = lazy(() => import('./pages/Settings.tsx'));
-const Users = lazy(() => import('./pages/Users.tsx'));
 const KaraokeLibrary = lazy(() => import('./pages/KaraokeLibrary.tsx'));
 const Rooms = lazy(() => import('./pages/Rooms.tsx'));
 const RoomSession = lazy(() => import('./pages/RoomSession.tsx'));
 const Join = lazy(() => import('./pages/Join.tsx'));
 const Download = lazy(() => import('./pages/Download.tsx'));
-const ManagementDashboard = lazy(() => import('./pages/ManagementDashboard.tsx'));
-const ManagementLibrary = lazy(() => import('./pages/ManagementLibrary.tsx'));
 const DiscoveryCatalogue = lazy(() => import('./pages/DiscoveryCatalogue.tsx'));
 const ArtistDetailPage = lazy(() => import('./pages/ArtistDetailPage.tsx'));
 const AlbumDetailPage = lazy(() => import('./pages/AlbumDetailPage.tsx'));
@@ -49,7 +46,6 @@ const LibraryPage = lazy(() => import('./pages/LibraryPage.tsx'));
 const CollectionDetailPage = lazy(() => import('./pages/DowntifyCollectionPages.tsx').then((m) => ({ default: m.CollectionDetailPage })));
 const PlaylistDetailPage = lazy(() => import('./pages/PlaylistDetailPage.tsx'));
 const FinderBrowsePage = lazy(() => import('./pages/DowntifyCollectionPages.tsx').then((m) => ({ default: m.FinderBrowsePage })));
-const TopSongsPage = lazy(() => import('./pages/DowntifyCollectionPages.tsx').then((m) => ({ default: m.TopSongsPage })));
 const StoragePage = lazy(() => import('./pages/DowntifyUtilityPages.tsx').then((m) => ({ default: m.StoragePage })));
 const TrashPage = lazy(() => import('./pages/DowntifyUtilityPages.tsx').then((m) => ({ default: m.TrashPage })));
 const MaintenancePage = lazy(() => import('./pages/DowntifyUtilityPages.tsx').then((m) => ({ default: m.MaintenancePage })));
@@ -162,8 +158,6 @@ export default function App() {
       </div>
     );
   }
-
-  const rootPage = appExperience === 'yimsta' ? <Home /> : <DowntifyHome />;
 
   return (
     <BrowserRouter>
