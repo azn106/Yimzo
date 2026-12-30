@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -143,7 +143,7 @@ export function DowntifyNativeShell({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  const submitSearch = (event: React.FormEvent<HTMLFormElement>) => {
+  const submitSearch = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const destination = searchDestination(searchText);
     if (destination) navigate(destination);
