@@ -22,7 +22,10 @@
     "db:migrate": "corepack pnpm --filter @yimsta/db migrate",
     "db:import-sqlite": "corepack pnpm --filter @yimsta/db import-sqlite",
     "validate:foundation": "node scripts/validate-foundation.mjs",
-    "test:fixtures": "node scripts/create-test-media-fixtures.mjs"
+    "test:fixtures": "node scripts/create-test-media-fixtures.mjs",
+    "dev:yimzo-api": "corepack pnpm --filter @yimzo/downtify-api dev",
+    "build:yimzo-api": "corepack pnpm --filter @yimzo/downtify-api build",
+    "typecheck:yimzo-api": "corepack pnpm --filter @yimzo/downtify-api typecheck"
   },
   "devDependencies": {
     "@playwright/test": "^1.56.1",
