@@ -407,6 +407,34 @@ export default function LinkPage() {
       setLoading(false);
       return;
     }
+    // Downtify treats YouTube Music channel/handle and album URLs as
+    // first-class detail pages, not generic collection/link previews.
+    let youtubeMusicUrl: URL | null = null;
+    try {
+      youtubeMusicUrl = new URL(activeUrl);
+    } catch {
+      youtubeMusicUrl = null;
+    }
+    if (youtubeMusicUrl?.hostname.toLowerCase() === 'music.youtube.com') {
+      const browseAlbumId = youtubeMusicUrl.pathname.match(/^\/browse\/(MPRE[A-Za-z0-9_-]+)/i)?.[1];
+      const playlistAlbumId = youtubeMusicUrl.pathname === '/playlist'
+        ? youtubeMusicUrl.searchParams.get('list')?.match(/^(OLAK5uy_[A-Za-z0-9_-]+)/i)?.[1]
+        : undefined;
+      const albumId = browseAlbumId ?? playlistAlbumId;
+      if (albumId) {
+        navigate(`/album/youtube/${encodeURIComponent(albumId)}`);
+        setLoading(false);
+        return;
+      }
+      const channelMatch = youtubeMusicUrl.pathname.match(/^\/channel\/([^/?#]+)/i);
+      const handleMatch = youtubeMusicUrl.pathname.match(/^\/(@[^/?#]+)/i);
+      const artistId = channelMatch?.[1] ?? handleMatch?.[1];
+      if (artistId) {
+        navigate(`/artist/youtube/${encodeURIComponent(artistId)}`);
+        setLoading(false);
+        return;
+      }
+    }
     const seq = ++requestSeqRef.current;
     setLoading(true);
     setError('');
@@ -446,7 +474,7 @@ export default function LinkPage() {
         setLoading(false);
       }
     }
-  }, [activeUrl, lookupSavedEntry, refreshQueueAndLibrary]);
+  }, [activeUrl, lookupSavedEntry, navigate, refreshQueueAndLibrary]);
 
   useEffect(() => {
     void resolveLink();

@@ -19,4 +19,5 @@ export * from './youtube-cookie-store.js';
 export * from './youtube-cookie-refresh.js';
 export * from './canonical-matcher.js';
 export * from './catalogue-discovery.js';
-
+export * from './youtube-music-client.js';
+export * from './youtube-music-search-parser.js';

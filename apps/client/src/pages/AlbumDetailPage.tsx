@@ -119,6 +119,10 @@ export default function AlbumDetailPage() {
           `/api/discovery/albums/${encodeURIComponent(provider)}/${encodeURIComponent(externalId)}`,
           controller.signal,
         );
+        if (active && result.entity.localAlbumId) {
+          navigate(`/album/${result.entity.localAlbumId}`, { replace: true });
+          return;
+        }
         if (active) setDetail(result);
       } catch (cause) {
         if (active && !controller.signal.aborted) {
@@ -134,7 +138,7 @@ export default function AlbumDetailPage() {
       active = false;
       controller.abort();
     };
-  }, [routeId, provider, externalId]);
+  }, [routeId, provider, externalId, navigate]);
 
   useEffect(() => {
     let active = true;

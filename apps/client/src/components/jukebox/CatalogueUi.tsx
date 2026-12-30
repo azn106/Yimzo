@@ -1,4 +1,4 @@
-import { CheckCircle2, Disc3, Download, Heart, Loader2, MoreHorizontal, Music2, Play, Trash2 } from 'lucide-react';
+import { ArrowUpRight, CheckCircle2, Disc3, Download, Heart, Loader2, MoreHorizontal, Music2, Play, Sparkles, Trash2 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { DiscoveryItemDto } from '../../types/catalogue';
 import { MediaTile, TrackRow, UiEmpty } from '../downtify';
@@ -37,6 +37,9 @@ export function CatalogueArtworkCard({
   onPlay,
   playing = false,
   rank,
+  onDownload,
+  downloading = false,
+  subtitle: subtitleOverride,
 }: {
   item: DiscoveryItemDto;
   kind?: 'artist' | 'album' | 'playlist';
@@ -44,16 +47,24 @@ export function CatalogueArtworkCard({
   onPlay?: () => void;
   playing?: boolean;
   rank?: number;
+  onDownload?: () => void;
+  downloading?: boolean;
+  subtitle?: string;
 }) {
   const type = kind ?? (item.type === 'song' ? 'album' : item.type);
-  const subtitle = item.subtitle || item.artist || (type === 'artist' ? 'Artist' : '');
+  const subtitle = subtitleOverride ?? (item.subtitle || item.artist || (type === 'artist' ? 'Artist' : ''));
   const isBusy =
     item.state === 'downloading' || item.state === 'processing' || item.state === 'download_queued';
   const isLocal = item.state === 'ready_for_playback' || item.state === 'available_locally';
 
   const badge =
-    rank != null || isBusy || isLocal ? (
+    rank != null || isBusy || isLocal || (type === 'album' && Boolean(item.releaseType)) ? (
       <>
+        {type === 'album' && item.releaseType && (
+          <span className="absolute left-2.5 top-2.5 rounded-full bg-black/55 px-2 py-0.5 text-[11px] font-semibold text-white backdrop-blur">
+            {item.releaseType}
+          </span>
+        )}
         {rank != null && (
           <span className="tabular-nums absolute left-2.5 top-2.5 rounded-full bg-black/65 px-2 py-0.5 text-[11px] font-bold text-white backdrop-blur">
             #{rank}
@@ -79,19 +90,33 @@ export function CatalogueArtworkCard({
     ) : undefined;
 
   return (
-    <MediaTile
-      onOpen={onOpen}
-      title={item.title}
-      subtitle={subtitle}
-      name={item.title}
-      cover={item.artworkUrl}
-      kind={type}
-      round={type === 'artist'}
-      playing={playing}
-      playable={Boolean(onPlay)}
-      onPlay={onPlay}
-      badge={badge}
-    />
+    <div className="group relative min-w-0">
+      <MediaTile
+        onOpen={onOpen}
+        title={item.title}
+        subtitle={subtitle}
+        name={item.title}
+        cover={item.artworkUrl}
+        kind={type}
+        round={type === 'artist'}
+        playing={playing}
+        playable={Boolean(onPlay)}
+        onPlay={onPlay}
+        badge={badge}
+      />
+      {type === 'album' && onDownload && (
+        <button
+          type="button"
+          disabled={downloading}
+          onClick={(event) => { event.stopPropagation(); onDownload(); }}
+          title={downloading ? 'Queueing album download' : 'Download album'}
+          aria-label={downloading ? `Queueing ${item.title}` : `Download ${item.title}`}
+          className="absolute right-3 bottom-[4.25rem] z-10 inline-flex size-10 items-center justify-center rounded-full bg-[var(--yimzo-accent,#F472B6)] text-[#180d14] shadow-lg transition hover:scale-105 disabled:opacity-60"
+        >
+          {downloading ? <Loader2 size={17} className="animate-spin" /> : <Download size={17} />}
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -140,7 +165,10 @@ export function CatalogueTrackRows({
   showCover = true,
   showAlbum = true,
   currentSongId,
+  currentExternalVideoId,
   isPlaying = false,
+  searchParity = false,
+  onSimilar,
 }: {
   tracks: CatalogueTrack[];
   onOpen?: (track: CatalogueTrack) => void;
@@ -154,7 +182,10 @@ export function CatalogueTrackRows({
   showCover?: boolean;
   showAlbum?: boolean;
   currentSongId?: number | null;
+  currentExternalVideoId?: string;
   isPlaying?: boolean;
+  searchParity?: boolean;
+  onSimilar?: (track: CatalogueTrack) => void;
 }) {
   if (!tracks.length) {
     return <p className="py-6 text-sm text-[var(--c-muted,#8b8f98)]">No tracks found.</p>;
@@ -168,26 +199,128 @@ export function CatalogueTrackRows({
           ['ready_for_playback', 'available_locally', 'processing', 'download_queued', 'downloading'].includes(
             track.state,
           );
-        const isPlayableLocal = Boolean(track.localSongId && onPlay);
-        const isCurrent = Boolean(currentSongId && track.localSongId === currentSongId);
+        const externalVideoId = /^[A-Za-z0-9_-]{11}$/.test(track.externalId) ? track.externalId : '';
+        const isPlayableLocal = Boolean((track.localSongId || externalVideoId) && onPlay);
+        const isCurrent = externalVideoId
+          ? currentExternalVideoId === externalVideoId
+          : Boolean(currentSongId && track.localSongId === currentSongId);
 
         return (
           <TrackRow
             key={track.id}
             index={track.trackNumber ? track.trackNumber - 1 : index}
             title={track.title}
-            subtitle={track.artist || track.subtitle || ''}
+            subtitle={
+              <>
+                {(track.artists?.length ? track.artists : [track.artist || track.subtitle || ''].filter(Boolean))
+                  .map((artist, artistIndex) => (
+                    <span key={`${track.id}-artist-${artistIndex}`}>
+                      {artistIndex > 0 ? ', ' : ''}
+                      {track.artistUrls?.[artist] ? (
+                        <a
+                          href={`/link?url=${encodeURIComponent(track.artistUrls[artist])}`}
+                          onClick={(event) => event.stopPropagation()}
+                          onDoubleClick={(event) => event.stopPropagation()}
+                          className="hover:text-[var(--c-text,#ecedef)] hover:underline"
+                        >
+                          {artist}
+                        </a>
+                      ) : artist}
+                    </span>
+                  ))}
+                {showAlbum && track.album && (
+                  <span className="lg:hidden">
+                    {' · '}
+                    {track.albumUrl ? (
+                      <a
+                        href={`/link?url=${encodeURIComponent(track.albumUrl)}`}
+                        onClick={(event) => event.stopPropagation()}
+                        onDoubleClick={(event) => event.stopPropagation()}
+                        className="hover:text-[var(--c-text,#ecedef)] hover:underline"
+                      >
+                        {track.album}
+                      </a>
+                    ) : track.album}
+                  </span>
+                )}
+              </>
+            }
             cover={track.artworkUrl}
             showCover={showCover}
-            album={showAlbum ? track.album || undefined : undefined}
+            album={showAlbum && track.album ? (
+              track.albumUrl ? (
+                <a
+                  href={`/link?url=${encodeURIComponent(track.albumUrl)}`}
+                  onClick={(event) => event.stopPropagation()}
+                  onDoubleClick={(event) => event.stopPropagation()}
+                  className="hover:text-[var(--c-text,#ecedef)] hover:underline"
+                >
+                  {track.album}
+                </a>
+              ) : track.album
+            ) : undefined}
             duration={formatTrackDuration(track.duration)}
+            titleBadges={track.isExplicit ? (
+              <span title="Explicit" aria-label="Explicit" className="inline-flex h-4 min-w-4 items-center justify-center rounded-[3px] bg-white/10 px-1 text-[10px] font-bold text-[var(--c-muted,#8b8f98)]">E</span>
+            ) : undefined}
+            extra={track.externalUrl?.startsWith('https://') ? (
+              <a
+                href={track.externalUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                title="Open source"
+                aria-label={`Open source for ${track.title}`}
+                onClick={(event) => event.stopPropagation()}
+                className="hidden size-8 items-center justify-center rounded-full text-[var(--c-faint,#5d616a)] hover:bg-white/[0.07] hover:text-[var(--c-text,#ecedef)] sm:flex lg:opacity-0 lg:group-hover:opacity-100"
+              >
+                <ArrowUpRight size={16} />
+              </a>
+            ) : undefined}
             playable={isPlayableLocal}
+            unavailable={track.isAvailable === false && !isPlayableLocal}
             isCurrent={isCurrent}
             isPlaying={isCurrent && isPlaying}
             onPlay={isPlayableLocal ? () => onPlay?.(track) : undefined}
             onOpenDetail={onOpen ? () => onOpen(track) : undefined}
             actionsWidthClass="w-auto"
-            actions={
+            actions={searchParity ? (
+              <div className="flex items-center gap-1.5">
+                {onSimilar && (
+                  <button
+                    type="button"
+                    onClick={() => onSimilar(track)}
+                    title={`Find tracks similar to ${track.title}`}
+                    aria-label={`Find tracks similar to ${track.title}`}
+                    className="grid size-8 shrink-0 place-items-center rounded-full text-[var(--c-faint,#8b8f98)] transition hover:bg-white/[0.07] hover:text-[var(--c-text,#ecedef)]"
+                  >
+                    <Sparkles size={16} />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={!onDownload || isQueuedOrBusy}
+                  onClick={() => onDownload?.(track)}
+                  title={downloadingTrackId === track.id ? 'Adding to download queue' :
+                    track.localSongId || track.state === 'available_locally' || track.state === 'ready_for_playback' ? 'Already in your library' : 'Download to your server'}
+                  aria-label={track.localSongId || track.state === 'available_locally' || track.state === 'ready_for_playback'
+                    ? `In library ${track.title}`
+                    : `Download ${track.title}`}
+                  className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-solid border-[var(--yimzo-accent-border)] px-3 text-xs font-semibold text-[var(--yimzo-accent,#F472B6)] transition hover:bg-[var(--yimzo-accent,#F472B6)]/10 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  {downloadingTrackId === track.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> :
+                    track.localSongId || track.state === 'available_locally' || track.state === 'ready_for_playback' ? <CheckCircle2 size={14} /> :
+                    track.state === 'downloading' || track.state === 'processing' || track.state === 'download_queued' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> :
+                    <Download size={14} />}
+                  <span className="max-sm:hidden">
+                    {downloadingTrackId === track.id ? 'Queueing' :
+                      track.localSongId || track.state === 'available_locally' || track.state === 'ready_for_playback' ? 'In library' :
+                      track.state === 'downloading' ? 'Downloading' :
+                      track.state === 'processing' ? 'Processing' :
+                      track.state === 'download_queued' ? 'Queued' : 'Download'}
+                  </span>
+                </button>
+              </div>
+            ) : (
               <div className="flex items-center gap-1.5">
                 {track.localSongId ? (
                   <button
@@ -306,7 +439,7 @@ export function CatalogueTrackRows({
                   </div>
                 </details>
               </div>
-            }
+            )}
           />
         );
       })}

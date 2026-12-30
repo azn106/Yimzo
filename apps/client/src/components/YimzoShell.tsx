@@ -3,7 +3,6 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   Activity,
   ArrowUpRight,
-  AudioLines,
   ChartNoAxesCombined,
   ChartNoAxesColumn,
   ChevronLeft,
@@ -14,12 +13,10 @@ import {
   LayoutDashboard,
   Library,
   Link2,
-  ListMusic,
   LogOut,
   Menu,
   Mic2,
   MoreHorizontal,
-  Music2,
   PanelLeftClose,
   PanelLeftOpen,
   Search,
@@ -32,6 +29,7 @@ import {
 } from 'lucide-react';
 import { CoverArt } from './downtify';
 import YimzoMiniPlayer from './YimzoMiniPlayer';
+import { classifySearchInput } from '../lib/search-input';
 
 interface InstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -62,24 +60,18 @@ type SidebarPlaylist = {
   coverPath?: string | null;
 };
 
-const SUPPORTED_LINK_RE =
-  /^https?:\/\/(?:[\w-]+\.)*(?:open\.spotify\.com|spotify\.link|deezer\.com|deezer\.page\.link|music\.youtube\.com|youtube\.com|youtu\.be|soundcloud\.com)\/\S+/i;
-
 const primaryNavigation = [
   { label: 'Home', to: '/', icon: LayoutDashboard, end: true },
   { label: 'Search', to: '/search', icon: Search, end: false },
   { label: 'Library', to: '/library', icon: Library, end: false },
-  { label: 'Downloads', to: '/queue', icon: Download, end: false },
+  { label: 'Queue', to: '/queue', icon: Download, end: false },
   { label: 'Maintenance', to: '/maintenance', icon: Gauge, end: false, admin: true },
-  { label: 'Discover', to: '/catalogue', icon: Sparkles, end: false },
-  { label: 'Songs', to: '/songs', icon: Music2, end: false },
-  { label: 'Playlists', to: '/playlists', icon: ListMusic, end: false },
+  { label: 'Discover', to: '/discover', icon: Sparkles, end: false },
   { label: 'Statistics', to: '/stats', icon: ChartNoAxesColumn, end: false },
   { label: 'Monitor', to: '/monitor', icon: Activity, end: false },
   { label: 'Podcasts', to: '/podcasts', icon: Mic2, end: false },
   { label: 'Charts', to: '/charts', icon: ChartNoAxesCombined, end: false },
   { label: 'Similar', to: '/similar', icon: WandSparkles, end: false },
-  { label: 'Audio Studio', to: '/pipelines', icon: AudioLines, end: false },
 ];
 
 export default function YimzoShell({ user, onLogout, installPromptEvent, onInstall }: Props) {
@@ -97,6 +89,7 @@ export default function YimzoShell({ user, onLogout, installPromptEvent, onInsta
   const [downloadJobs, setDownloadJobs] = useState<QueueJob[]>([]);
   const [downloadError, setDownloadError] = useState('');
   const [globalSearch, setGlobalSearch] = useState('');
+  const [globalSearchError, setGlobalSearchError] = useState('');
   const [sidebarPlaylists, setSidebarPlaylists] = useState<SidebarPlaylist[]>([]);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const location = useLocation();
@@ -106,7 +99,8 @@ export default function YimzoShell({ user, onLogout, installPromptEvent, onInsta
   const closeMore = () => setMobileMoreOpen(false);
   const isMac =
     typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
-  const isLinkInput = useMemo(() => SUPPORTED_LINK_RE.test(globalSearch.trim()), [globalSearch]);
+  const searchInput = useMemo(() => classifySearchInput(globalSearch), [globalSearch]);
+  const isLinkInput = searchInput.type === 'link';
 
   useEffect(() => {
     setMobileOpen(false);
@@ -209,13 +203,20 @@ export default function YimzoShell({ user, onLogout, installPromptEvent, onInsta
 
   const submitGlobalSearch = (event: FormEvent) => {
     event.preventDefault();
-    const value = globalSearch.trim();
-    if (!value) {
+    const classified = classifySearchInput(globalSearch);
+    if (classified.type === 'empty') {
+      setGlobalSearchError('');
       navigate('/search');
-    } else if (SUPPORTED_LINK_RE.test(value)) {
-      navigate(`/link?url=${encodeURIComponent(value)}`);
+    } else if (classified.type === 'link') {
+      setGlobalSearchError('');
+      navigate(`/link?url=${encodeURIComponent(classified.url)}`);
+    } else if (classified.type === 'unsupported') {
+      setGlobalSearchError('This link type is not supported. Paste a Spotify, YouTube Music, YouTube, Deezer or SoundCloud link.');
+      searchInputRef.current?.focus();
+      return;
     } else {
-      navigate(`/search/${encodeURIComponent(value)}`);
+      setGlobalSearchError('');
+      navigate(`/search/${encodeURIComponent(classified.query)}`);
     }
     searchInputRef.current?.blur();
   };
@@ -574,7 +575,7 @@ export default function YimzoShell({ user, onLogout, installPromptEvent, onInsta
               <input
                 ref={searchInputRef}
                 value={globalSearch}
-                onChange={(event) => setGlobalSearch(event.target.value)}
+                onChange={(event) => { setGlobalSearch(event.target.value); setGlobalSearchError(''); }}
                 type="search"
                 enterKeyHint="search"
                 autoComplete="off"
@@ -609,6 +610,11 @@ export default function YimzoShell({ user, onLogout, installPromptEvent, onInsta
                 </button>
               )}
             </form>
+            {globalSearchError && (
+              <p role="alert" className="absolute left-4 right-4 top-[calc(100%-2px)] z-40 mx-auto mt-1 max-w-xl rounded-lg border border-rose-400/20 bg-[#171216] px-3 py-2 text-xs text-rose-200 shadow-xl md:left-[calc(50%-14rem)]">
+                {globalSearchError}
+              </p>
+            )}
 
             <div className="ml-auto flex shrink-0 items-center gap-1.5">
               <button

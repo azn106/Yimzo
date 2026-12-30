@@ -148,7 +148,7 @@ describe('Canonical music matching, version separation, and state model', () => 
 });
 
 describe('CatalogueDiscoveryService provider integration, caching, match overrides, and duplicate prevention', () => {
-  function createHarness(fetcher: (url: string) => Promise<any>) {
+  function createHarness(fetcher: (url: string) => Promise<any>, youtubeMusicFetcher?: typeof fetch) {
     const store = new InMemoryYimstaStore();
     const catalogRepo = new InMemoryCatalogRepository(store);
     const pipelineRepo = new InMemoryPipelineRepository(store);
@@ -163,11 +163,385 @@ describe('CatalogueDiscoveryService provider integration, caching, match overrid
       catalogService,
       pipelineRepo,
       pipelineService,
-      { fetcher, cacheTtlMs: 60_000 },
+      { fetcher, youtubeMusicFetcher, cacheTtlMs: 60_000 },
     );
 
     return { store, catalogRepo, pipelineRepo, catalogService, pipelineService, discovery };
   }
+
+  it('implements Deezer Finder artist, album, discography, and track-count contracts', async () => {
+    const calls: string[] = [];
+    const providerFetcher = vi.fn(async (url: string) => {
+      calls.push(url);
+      if (url.endsWith('/artist/42')) return {
+        id: 42, name: 'Example Artist', nb_fan: 1234, nb_album: 2,
+        picture_big: 'https://img.example/artist.jpg', link: 'https://www.deezer.com/artist/42',
+      };
+      if (url.includes('/artist/42/albums')) return { data: [
+        { id: 71, title: 'First Album', nb_tracks: 10, artist: { name: 'Example Artist' }, cover_big: 'https://img.example/album.jpg' },
+      ] };
+      if (url.includes('/artist/42/related')) return { data: [
+        { id: 43, name: 'Related Artist', nb_fan: 50, picture_big: 'https://img.example/related.jpg' },
+      ] };
+      if (url.includes('/search/track')) return { data: [
+        { id: 81, title: 'Example Song', artist: { id: 42, name: 'Example Artist' }, album: { title: 'First Album', cover_big: 'https://img.example/album.jpg' }, duration: 180 },
+        { id: 82, title: 'Other Artist Song', artist: { id: 99, name: 'Other Artist' }, album: { title: 'Other Album' }, duration: 180 },
+      ] };
+      if (url.endsWith('/album/71')) return {
+        id: 71, title: 'First Album', nb_tracks: 1, fans: 99, upc: '123',
+        artist: { id: 42, name: 'Example Artist' }, cover_big: 'https://img.example/album.jpg',
+        tracks: { data: [{ id: 81, title: 'Example Song', artist: { id: 42, name: 'Example Artist' }, duration: 180 }] },
+      };
+      if (url.endsWith('/album/71') || url.endsWith('/album/72')) return { id: 71, nb_tracks: 1 };
+      throw new Error('Unexpected Deezer request: ' + url);
+    });
+    const fx = createHarness(providerFetcher);
+    const artist = await fx.discovery.finderArtist('42', 'en');
+    expect(artist).toMatchObject({ title: 'Example Artist', fans: 1234, album_count: 2 });
+    expect(artist.related_artists).toHaveLength(1);
+    expect(artist.albums).toHaveLength(1);
+
+    const songs = await fx.discovery.finderArtistSongs('42', 'Example Artist');
+    expect(songs.songs.map((row) => row.externalId)).toEqual(['81']);
+    expect(songs.albums).toEqual([]);
+    expect(songs.artists).toEqual([]);
+
+    const albums = await fx.discovery.finderArtistAlbums('42');
+    expect(albums).toMatchObject([{ title: 'First Album', track_count: 10 }]);
+    const album = await fx.discovery.finderAlbum('71');
+    expect(album).toMatchObject({ title: 'First Album', upc: '123' });
+    expect(album.tracks).toHaveLength(1);
+    expect(await fx.discovery.finderAlbumTrackCounts(['71', 'not-an-id'])).toEqual({ '71': 1 });
+    expect(calls.some((url) => url.includes('/artist/42/related'))).toBe(true);
+  });
+
+  it('builds Downtify buy links with an exact iTunes match and honest store-search fallbacks', async () => {
+    const providerFetcher = vi.fn(async (url: string) => {
+      if (url.startsWith('https://itunes.apple.com/search?')) {
+        return { results: [{
+          wrapperType: 'track',
+          kind: 'song',
+          artistName: 'Example Artist',
+          trackName: 'Example Song',
+          trackViewUrl: 'https://music.apple.com/us/album/example-song/123?i=456',
+          trackPrice: 1.29,
+          currency: 'USD',
+        }] };
+      }
+      throw new Error('Unexpected provider request: ' + url);
+    });
+    const fx = createHarness(providerFetcher);
+    const result = await fx.discovery.findFinderBuyLinks('Example Artist', 'Example Song', '', 'us');
+    expect(result).toMatchObject({
+      kind: 'track',
+      query: 'Example Artist Example Song',
+    });
+    expect(result.links).toEqual([
+      expect.objectContaining({
+        store: 'itunes',
+        match: true,
+        url: 'https://music.apple.com/us/album/example-song/123?i=456',
+        price: 1.29,
+        currency: 'USD',
+      }),
+      expect.objectContaining({ store: 'bandcamp', match: false }),
+      expect.objectContaining({ store: 'qobuz', match: false }),
+    ]);
+  });
+
+  it('does not treat partial artist or title matches as a purchased-item match', async () => {
+    const providerFetcher = vi.fn(async (url: string) => {
+      if (url.startsWith('https://itunes.apple.com/search?')) {
+        return { results: [{
+          wrapperType: 'track',
+          kind: 'song',
+          artistName: 'Example Artist featuring Someone Else',
+          trackName: 'Example Song (Live)',
+          trackViewUrl: 'https://music.apple.com/us/album/example-song-live/123?i=456',
+          trackPrice: 1.29,
+          currency: 'USD',
+        }] };
+      }
+      throw new Error('Unexpected provider request: ' + url);
+    });
+    const fx = createHarness(providerFetcher);
+    const result = await fx.discovery.findFinderBuyLinks('Example Artist', 'Example Song', '', 'US');
+    expect(result.links[0]).toMatchObject({
+      store: 'itunes',
+      match: false,
+      price: null,
+      currency: '',
+      url: 'https://music.apple.com/us/search?term=Example+Artist+Example+Song',
+    });
+  });
+
+  it('resolves Deezer track, album, playlist, and artist URLs into Downtify detail payloads', async () => {
+    const providerFetcher = vi.fn(async (url: string) => {
+      if (url.endsWith('/track/111')) return {
+        id: 111, title: 'Harbor Lights', artist: { id: 42, name: 'Kenji Aoki' },
+        album: { title: 'Glass Harbor', cover_big: 'https://img.example/cover.jpg' },
+        duration: 210, link: 'https://www.deezer.com/track/111',
+      };
+      if (url.endsWith('/album/222')) return {
+        id: 222, title: 'Glass Harbor', artist: { id: 42, name: 'Kenji Aoki' },
+        cover_big: 'https://img.example/cover.jpg',
+        tracks: { data: [{ id: 111, title: 'Harbor Lights', artist: { id: 42, name: 'Kenji Aoki' }, duration: 210 }] },
+      };
+      if (url.endsWith('/playlist/333')) return {
+        id: 333, title: 'Weekend Coastline', picture_big: 'https://img.example/playlist.jpg',
+        tracks: { data: [{ id: 111, title: 'Harbor Lights', artist: { id: 42, name: 'Kenji Aoki' }, duration: 210 }] },
+      };
+      if (url.endsWith('/artist/444')) return {
+        id: 444, name: 'Kenji Aoki', nb_fan: 100, nb_album: 1,
+        picture_big: 'https://img.example/artist.jpg',
+      };
+      if (url.includes('/artist/444/albums')) return { data: [
+        { id: 222, title: 'Glass Harbor', artist: { name: 'Kenji Aoki' }, cover_big: 'https://img.example/cover.jpg' },
+      ] };
+      if (url.includes('/artist/444/related')) return { data: [] };
+      throw new Error('Unexpected URL ' + url);
+    });
+    const fx = createHarness(providerFetcher);
+    const track = await fx.discovery.resolveFinderUrl('https://www.deezer.com/track/111') as any;
+    expect(track).toMatchObject({ kind: 'track', name: 'Harbor Lights' });
+    expect(track.tracks).toHaveLength(1);
+
+    const album = await fx.discovery.resolveFinderUrl('https://www.deezer.com/album/222') as any;
+    expect(album).toMatchObject({ kind: 'album', name: 'Glass Harbor' });
+    expect(album.tracks).toHaveLength(1);
+
+    const playlist = await fx.discovery.resolveFinderUrl('https://www.deezer.com/playlist/333') as any;
+    expect(playlist).toMatchObject({ kind: 'playlist', name: 'Weekend Coastline', cover_url: 'https://img.example/playlist.jpg' });
+
+    const artist = await fx.discovery.resolveFinderUrl('https://www.deezer.com/artist/444') as any;
+    expect(artist).toMatchObject({ kind: 'artist', name: 'Kenji Aoki' });
+    expect(artist.albums).toHaveLength(1);
+
+    await expect(fx.discovery.resolveFinderUrl('https://example.com/not-music')).rejects.toThrow('Invalid URL');
+  });
+
+  it('runs a video-only YouTube Music search without requesting songs, albums, artists, or Deezer playlists', async () => {
+    const providerFetcher = vi.fn(async () => {
+      throw new Error('No Deezer provider request is expected for video-only search');
+    });
+    const searchBodies: Array<Record<string, unknown>> = [];
+    const youtubeMusicFetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === 'https://music.youtube.com') {
+        return {
+          ok: true,
+          text: async () => 'ytcfg.set({"VISITOR_DATA":"visitor"});',
+        } as Response;
+      }
+      if (url.includes('/youtubei/v1/search')) {
+        searchBodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+        return {
+          ok: true,
+          json: async () => ({
+            contents: {
+              tabbedSearchResultsRenderer: {
+                tabs: [{
+                  tabRenderer: {
+                    content: {
+                      sectionListRenderer: {
+                        contents: [{
+                          musicShelfRenderer: {
+                            contents: [{
+                              musicResponsiveListItemRenderer: {
+                                flexColumns: [
+                                  { musicResponsiveListItemFlexColumnRenderer: { text: { runs: [{ text: 'Wonderwall' }] } } },
+                                  { musicResponsiveListItemFlexColumnRenderer: { text: { runs: [{ text: 'Oasis', navigationEndpoint: { browseEndpoint: { browseId: 'UCmMUZbaYdNH0bEd1PAlAqsA' } } }] } } },
+                                ],
+                                overlay: {
+                                  musicItemThumbnailOverlayRenderer: {
+                                    content: {
+                                      musicPlayButtonRenderer: {
+                                        playNavigationEndpoint: {
+                                          watchEndpoint: {
+                                            videoId: 'bx1Bh8ZvH84',
+                                            watchEndpointMusicSupportedConfigs: {
+                                              watchEndpointMusicConfig: { musicVideoType: 'MUSIC_VIDEO_TYPE_OMV' },
+                                            },
+                                          },
+                                        },
+                                      },
+                                    },
+                                  },
+                                },
+                                thumbnail: {
+                                  musicThumbnailRenderer: {
+                                    thumbnail: { thumbnails: [{ url: 'https://img.example/wonderwall.jpg' }] },
+                                  },
+                                },
+                              },
+                            }],
+                          },
+                        }],
+                      },
+                    },
+                  },
+                }],
+              },
+            },
+          }),
+        } as Response;
+      }
+      throw new Error('Unexpected YouTube Music request: ' + url);
+    });
+
+    const fx = createHarness(providerFetcher, youtubeMusicFetcher);
+    const user = await storeUser(fx);
+    const result = await fx.discovery.searchCatalogue(user.id, 'Wonderwall', 'video');
+
+    expect(result.catalogueVideos).toMatchObject([{
+      id: 'youtube:video:bx1Bh8ZvH84',
+      title: 'Wonderwall',
+      artist: 'Oasis',
+      official: true,
+    }]);
+    expect(result.catalogueSongs).toEqual([]);
+    expect(result.catalogueAlbums).toEqual([]);
+    expect(result.catalogueArtists).toEqual([]);
+    expect(providerFetcher).not.toHaveBeenCalled();
+    expect(searchBodies).toHaveLength(1);
+    expect(searchBodies[0].query).toBe('Wonderwall');
+    expect(searchBodies[0].params).toBe('EgWKAQIQAWoMEA4QChADEAQQCRAF');
+  });
+
+  it('loads YouTube Music artist and album pages and links matching local entities', async () => {
+    const channelId = 'UCmMUZbaYdNH0bEd1PAlAqsA';
+    const albumId = 'MPREb_ok_computer';
+    const songRow = {
+      musicResponsiveListItemRenderer: {
+        flexColumns: [
+          { musicResponsiveListItemFlexColumnRenderer: { text: { runs: [{ text: 'Airbag' }] } } },
+          { musicResponsiveListItemFlexColumnRenderer: { text: { runs: [
+            { text: 'Radiohead', navigationEndpoint: { browseEndpoint: { browseId: channelId } } },
+            { text: ' • ' },
+            { text: 'OK Computer', navigationEndpoint: { browseEndpoint: { browseId: albumId } } },
+          ] } } },
+        ],
+        fixedColumns: [{ musicResponsiveListItemFixedColumnRenderer: { text: { simpleText: '4:44' } } }],
+        index: { runs: [{ text: '1' }] },
+        overlay: { musicItemThumbnailOverlayRenderer: { content: {
+          musicPlayButtonRenderer: { playNavigationEndpoint: { watchEndpoint: { videoId: 'airbag-video' } } },
+        } } },
+      },
+    };
+    const albumBrowse = {
+      contents: { twoColumnBrowseResultsRenderer: { secondaryContents: { sectionListRenderer: { contents: [
+        { musicResponsiveHeaderRenderer: {
+          title: { runs: [{ text: 'OK Computer' }] },
+          subtitle: { runs: [
+            { text: 'Album' }, { text: ' • ' },
+            { text: 'Radiohead', navigationEndpoint: { browseEndpoint: { browseId: channelId } } },
+            { text: ' • ' }, { text: '1997' },
+          ] },
+          secondSubtitle: { runs: [{ text: '12 songs' }, { text: ' • ' }, { text: '53 minutes' }] },
+          thumbnail: { musicThumbnailRenderer: { thumbnail: { thumbnails: [{ url: 'https://img.example/ok-computer.jpg' }] } } },
+        } },
+        { musicShelfRenderer: { contents: [songRow] } },
+      ] } } } },
+    };
+    const artistBrowse = {
+      header: { musicImmersiveHeaderRenderer: {
+        title: { runs: [{ text: 'Radiohead' }] },
+        subscriptionButton: { subscribeButtonRenderer: {
+          channelId,
+          subscriberCountText: { runs: [{ text: '3.86M subscribers' }] },
+        } },
+        thumbnail: { musicThumbnailRenderer: { thumbnail: { thumbnails: [{ url: 'https://img.example/radiohead.jpg' }] } } },
+      } },
+      contents: { singleColumnBrowseResultsRenderer: { tabs: [{ tabRenderer: { content: { sectionListRenderer: { contents: [
+        { musicShelfRenderer: { contents: [songRow] } },
+        { musicCarouselShelfRenderer: {
+          header: { musicCarouselShelfBasicHeaderRenderer: { title: { runs: [{
+            text: 'Albums', navigationEndpoint: { browseEndpoint: { browseId: channelId, params: 'artist-albums' } },
+          }] } } },
+          contents: [{ musicTwoRowItemRenderer: {
+            title: { runs: [{ text: 'OK Computer', navigationEndpoint: { browseEndpoint: { browseId: albumId } } }] },
+            subtitle: { runs: [{ text: 'Album' }, { text: ' • ' }, { text: '1997' }] },
+            thumbnailRenderer: { musicThumbnailRenderer: { thumbnail: { thumbnails: [{ url: 'https://img.example/ok-computer.jpg' }] } } },
+          } }],
+        } },
+        { musicCarouselShelfRenderer: {
+          header: { musicCarouselShelfBasicHeaderRenderer: { title: { runs: [{ text: 'Singles & EPs' }] } } },
+          contents: [{ musicTwoRowItemRenderer: {
+            title: { runs: [{ text: 'My Iron Lung', navigationEndpoint: { browseEndpoint: { browseId: 'MPREb_my_iron_lung' } } }] },
+            subtitle: { runs: [{ text: 'Single' }, { text: ' • ' }, { text: '1995' }] },
+            thumbnailRenderer: { musicThumbnailRenderer: { thumbnail: { thumbnails: [{ url: 'https://img.example/my-iron-lung.jpg' }] } } },
+          } }],
+        } },
+        { musicDescriptionShelfRenderer: { description: { runs: [{ text: 'An English rock band.' }] } } },
+      ] } } } }] } },
+    };
+    const artistAlbumsBrowse = {
+      contents: { singleColumnBrowseResultsRenderer: { tabs: [{ tabRenderer: { content: { sectionListRenderer: { contents: [{
+        gridRenderer: { items: [
+          { musicTwoRowItemRenderer: {
+            title: { runs: [{ text: 'OK Computer', navigationEndpoint: { browseEndpoint: { browseId: albumId } } }] },
+            subtitle: { runs: [{ text: 'Album' }, { text: ' • ' }, { text: '1997' }] },
+            thumbnailRenderer: { musicThumbnailRenderer: { thumbnail: { thumbnails: [{ url: 'https://img.example/ok-computer.jpg' }] } } },
+          } },
+          { musicTwoRowItemRenderer: {
+            title: { runs: [{ text: 'Kid A', navigationEndpoint: { browseEndpoint: { browseId: 'MPREb_kid_a' } } }] },
+            subtitle: { runs: [{ text: 'Album' }, { text: ' • ' }, { text: '2000' }] },
+            thumbnailRenderer: { musicThumbnailRenderer: { thumbnail: { thumbnails: [{ url: 'https://img.example/kid-a.jpg' }] } } },
+          } },
+        ], continuations: [],
+      } }] } } }] } },
+    };
+    const providerFetcher = vi.fn(async () => { throw new Error('No Deezer request expected'); });
+    const youtubeMusicFetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === 'https://music.youtube.com') {
+        return new Response('ytcfg.set({"VISITOR_DATA":"visitor"});', { status: 200 });
+      }
+      const body = JSON.parse(String(init?.body)) as { browseId?: string; params?: string };
+      const payload = body.params === 'artist-albums'
+        ? artistAlbumsBrowse
+        : body.browseId === albumId ? albumBrowse : artistBrowse;
+      return new Response(JSON.stringify(payload), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    });
+    const fx = createHarness(providerFetcher, youtubeMusicFetcher);
+    const user = await storeUser(fx);
+    const localArtist = await fx.catalogRepo.getOrCreateArtist('Radiohead');
+    const localAlbum = await fx.catalogRepo.getOrCreateAlbum({ artistId: localArtist.id, title: 'OK Computer' });
+
+    const album = await fx.discovery.getExternalAlbumDetail(user.id, 'youtube', albumId);
+    expect(album?.entity).toMatchObject({
+      title: 'OK Computer',
+      provider: 'youtube',
+      externalId: albumId,
+      localAlbumId: localAlbum.id,
+      releaseYear: 1997,
+      trackCount: 12,
+    });
+    expect(album?.tracks).toMatchObject([{
+      title: 'Airbag',
+      externalId: 'airbag-video',
+      album: 'OK Computer',
+      duration: 284,
+      trackNumber: 1,
+    }]);
+
+    const artist = await fx.discovery.getExternalArtistDetail(user.id, 'youtube', channelId);
+    expect(artist?.entity).toMatchObject({
+      title: 'Radiohead',
+      provider: 'youtube',
+      externalId: channelId,
+      localArtistId: localArtist.id,
+    });
+    expect(artist?.bio).toBe('An English rock band.');
+    expect(artist?.fans).toBe(3_860_000);
+    expect(artist?.albums).toMatchObject([
+      { title: 'OK Computer', externalId: albumId },
+      { title: 'Kid A', externalId: 'MPREb_kid_a' },
+      { title: 'My Iron Lung', externalId: 'MPREb_my_iron_lung', releaseType: 'Single' },
+    ]);
+    expect(youtubeMusicFetcher).toHaveBeenCalled();
+    expect(providerFetcher).not.toHaveBeenCalled();
+  });
 
   it('caches discovery home responses and strips insecure artwork URLs', async () => {
     const fetcher = vi.fn(async (url: string) => {
@@ -439,6 +813,7 @@ describe('CatalogueDiscoveryService provider integration, caching, match overrid
       userId: user.id,
       defaultLibraryId: library.id,
       input: {
+        sourceApp: 'yimzo',
         collectionType: 'song',
         provider: 'deezer',
         externalId: 'external-road-track',
@@ -465,6 +840,7 @@ describe('CatalogueDiscoveryService provider integration, caching, match overrid
       targetPlaylistId: playlist.id,
       externalProvider: 'deezer',
       externalId: 'external-road-track',
+      sourceApp: 'yimzo',
     });
   });
 

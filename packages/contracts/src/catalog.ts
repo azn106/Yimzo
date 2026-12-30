@@ -211,6 +211,11 @@ export const DiscoveryItemDtoSchema = z.object({
   subtitle: z.string(),
   artist: z.string().optional(),
   artists: z.array(z.string()).optional(),
+  isExplicit: z.boolean().optional(),
+  isAvailable: z.boolean().optional(),
+  artistUrls: z.record(z.string(), z.string().url()).optional(),
+  albumUrl: z.string().url().nullable().optional(),
+  releaseType: z.string().nullable().optional(),
   album: z.string().nullable().optional(),
   artworkUrl: z.string().nullable(),
   duration: z.number().int().nonnegative().optional(),
@@ -305,6 +310,7 @@ export const DownloadCollectionTrackSchema = z.object({
 });
 
 export const DownloadCollectionSchema = z.object({
+  sourceApp: z.enum(['yimzo']).optional(),
   collectionType: z.enum(['album', 'playlist', 'artist', 'song']),
   provider: DiscoveryProviderSchema,
   externalId: z.string().trim().min(1).max(255),
@@ -372,5 +378,4 @@ export const RecordListenSchema = z.object({
   playedAt: z.string().datetime().optional(),
 });
 export type RecordListenRequest = z.infer<typeof RecordListenSchema>;
-
 

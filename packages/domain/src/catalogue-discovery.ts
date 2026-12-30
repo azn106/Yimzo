@@ -1,3 +1,6 @@
+import { YouTubeMusicClient } from './youtube-music-client.js';
+import { resolveSpotifyEntity } from './resolver.js';
+import { parseYouTubeMusicAlbumBrowseResponse, parseYouTubeMusicArtistAlbumsBrowseResponse, parseYouTubeMusicArtistBrowseResponse, parseYouTubeMusicRadioResponse, parseYouTubeMusicSearchResponse } from './youtube-music-search-parser.js';
 import type {
   CatalogueItemState,
   DiscoveryEntityType,
@@ -137,6 +140,7 @@ export interface CatalogueDiscoveryOptions {
   providerResponseStaleTtlMs?: number;
   providerCache?: ProviderResponseCachePort;
   fetcher?: (url: string) => Promise<any>;
+  youtubeMusicFetcher?: typeof fetch;
 }
 
 type ProviderResponseCacheEntry = {
@@ -159,6 +163,7 @@ export class CatalogueDiscoveryService {
   private readonly providerResponseStaleTtlMs: number;
   private readonly providerCache?: ProviderResponseCachePort;
   private readonly fetchJson: (url: string) => Promise<any>;
+  private readonly youtubeMusic: YouTubeMusicClient;
 
   constructor(
     private readonly catalogRepo: CatalogRepositoryPort,
@@ -171,6 +176,7 @@ export class CatalogueDiscoveryService {
     this.providerResponseCacheTtlMs = options.providerResponseCacheTtlMs ?? PROVIDER_RESPONSE_CACHE_TTL_MS;
     this.providerResponseStaleTtlMs = options.providerResponseStaleTtlMs ?? PROVIDER_RESPONSE_STALE_TTL_MS;
     this.providerCache = options.providerCache;
+    this.youtubeMusic = new YouTubeMusicClient({ fetcher: options.youtubeMusicFetcher });
     const fetcher = options.fetcher ?? ((url: string) => fetchProviderJson(url));
     this.fetchJson = (url: string) => this.fetchProviderJsonCached(url, fetcher);
   }
@@ -1117,10 +1123,432 @@ export class CatalogueDiscoveryService {
     };
   }
 
+  private mapYouTubeMusicItem(item: ReturnType<typeof parseYouTubeMusicSearchResponse>[number]): DiscoveryItemDto | null {
+    const resultType = item.resultType;
+    const externalId = resultType === 'song' || resultType === 'video'
+      ? item.videoId
+      : item.browseId;
+    if (!externalId || !item.title) return null;
+
+    const artistNames = (item.artists ?? []).map((artist) => artist.name).filter(Boolean);
+    const artist = artistNames.join(', ');
+    const artworkUrl = sanitizeHttpsArtworkUrl(item.thumbnails[item.thumbnails.length - 1]?.url);
+    const type: DiscoveryEntityType = resultType === 'artist'
+      ? 'artist'
+      : resultType === 'album'
+        ? 'album'
+        : resultType === 'playlist'
+          ? 'playlist'
+          : 'song';
+    const externalUrl = resultType === 'artist'
+      ? `https://music.youtube.com/channel/${externalId}`
+      : resultType === 'album'
+        ? `https://music.youtube.com/browse/${externalId}`
+        : resultType === 'playlist'
+          ? `https://music.youtube.com/browse/${externalId}`
+          : `https://music.youtube.com/watch?v=${externalId}`;
+
+    return {
+      id: `youtube:${type}:${externalId}`,
+      type,
+      provider: 'youtube',
+      externalId,
+      title: item.title,
+      subtitle: artist || item.author || item.type || '',
+      artist: artist || undefined,
+      artists: artistNames.length ? artistNames : undefined,
+      isExplicit: item.isExplicit ?? false,
+      isAvailable: item.isAvailable ?? true,
+      artistUrls: Object.fromEntries((item.artists ?? [])
+        .filter((artist) => artist.id)
+        .map((artist) => [artist.name, `https://music.youtube.com/channel/${artist.id}`])),
+      album: item.album?.name ?? null,
+      albumUrl: item.album?.id ? `https://music.youtube.com/browse/${item.album.id}` : null,
+      releaseType: resultType === 'album' ? item.type ?? null : null,
+      artworkUrl,
+      duration: item.durationSeconds ?? 0,
+      releaseYear: parseReleaseYear(item.year),
+      isrc: null,
+      versionTag: null,
+      externalUrl,
+      previewUrl: null,
+      trackCount: item.itemCount ?? undefined,
+      state: 'catalogue_only',
+      inLibrary: false,
+    };
+  }
+
+  private mapYouTubeMusicVideo(item: ReturnType<typeof parseYouTubeMusicSearchResponse>[number]): {
+    id: string;
+    title: string;
+    artist: string | null;
+    artists: string[];
+    artworkUrl: string | null;
+    previewUrl: null;
+    externalUrl: string;
+    duration: number | null;
+    official: boolean;
+    views: string | null;
+  } | null {
+    if (!item.videoId || !item.title) return null;
+    const artists = (item.artists ?? []).map((artist) => artist.name).filter(Boolean);
+    return {
+      id: `youtube:video:${item.videoId}`,
+      title: item.title,
+      artist: artists.join(', ') || null,
+      artists,
+      artworkUrl: sanitizeHttpsArtworkUrl(item.thumbnails.at(-1)?.url),
+      previewUrl: null,
+      externalUrl: `https://music.youtube.com/watch?v=${item.videoId}`,
+      duration: item.durationSeconds ?? null,
+      official: item.videoType === 'MUSIC_VIDEO_TYPE_OMV',
+      views: item.views ?? null,
+    };
+  }
+
+  /**
+   * Downtify Finder search: Deezer-only free-text search returning the
+   * provider's song, album and artist result groups. Kept separate from the
+   * YouTube Music catalogue search used by the legacy discovery experience.
+   */
+  async searchFinder(query: string, limit = 25): Promise<{
+    songs: Array<DiscoveryTrackRow & { deezer_artist_id: number | null; deezer_album_id: number | null }>;
+    albums: Array<DiscoveryItemDto & { fans: number | null }>;
+    artists: Array<DiscoveryItemDto & { fans: number | null; album_count: number | null }>;
+  }> {
+    const trimmed = query.trim();
+    const boundedLimit = Math.max(1, Math.min(Math.trunc(limit) || 25, 50));
+    if (!trimmed) return { songs: [], albums: [], artists: [] };
+
+    const encoded = encodeURIComponent(trimmed);
+    const [trackResponse, albumResponse, artistResponse] = await Promise.all([
+      this.fetchJson(`https://api.deezer.com/search/track?q=${encoded}&limit=${boundedLimit}`),
+      this.fetchJson(`https://api.deezer.com/search/album?q=${encoded}&limit=${boundedLimit}`),
+      this.fetchJson(`https://api.deezer.com/search/artist?q=${encoded}&limit=${boundedLimit}`),
+    ]);
+
+    const songs = (Array.isArray(trackResponse?.data) ? trackResponse.data : [])
+      .map((raw: any) => {
+        const mapped = this.mapDeezerTrack(raw);
+        if (!mapped) return null;
+        return {
+          ...mapped,
+          deezer_artist_id: Number.isFinite(Number(raw?.artist?.id)) ? Number(raw.artist.id) : null,
+          deezer_album_id: Number.isFinite(Number(raw?.album?.id)) ? Number(raw.album.id) : null,
+        };
+      })
+      .filter((row: any): row is NonNullable<typeof row> => row !== null);
+
+    const albums = (Array.isArray(albumResponse?.data) ? albumResponse.data : [])
+      .map((raw: any) => {
+        const mapped = this.mapDeezerAlbum(raw);
+        if (!mapped) return null;
+        return {
+          ...mapped,
+          fans: Number.isFinite(Number(raw?.fans)) ? Number(raw.fans) : null,
+        };
+      })
+      .filter((row: any): row is NonNullable<typeof row> => row !== null);
+
+    const artists = (Array.isArray(artistResponse?.data) ? artistResponse.data : [])
+      .map((raw: any) => {
+        const mapped = this.mapDeezerArtist(raw);
+        if (!mapped) return null;
+        return {
+          ...mapped,
+          fans: Number.isFinite(Number(raw?.nb_fan)) ? Number(raw.nb_fan) : null,
+          album_count: Number.isFinite(Number(raw?.nb_album)) ? Number(raw.nb_album) : null,
+        };
+      })
+      .filter((row: any): row is NonNullable<typeof row> => row !== null);
+
+    return { songs, albums, artists };
+  }
+
+  /** Deezer Finder artist profile, including releases and related artists. */
+  async finderArtist(artistId: string, lang = 'en'): Promise<Record<string, unknown>> {
+    const id = artistId.trim();
+    if (!/^\\d+$/.test(id)) throw new Error('Invalid Deezer artist id');
+    const [artistRaw, albumsRaw, relatedRaw] = await Promise.all([
+      this.fetchJson(`https://api.deezer.com/artist/${encodeURIComponent(id)}`),
+      this.fetchJson(`https://api.deezer.com/artist/${encodeURIComponent(id)}/albums?limit=100`),
+      this.fetchJson(`https://api.deezer.com/artist/${encodeURIComponent(id)}/related?limit=10`),
+    ]);
+    if (!artistRaw || artistRaw.error || !artistRaw.id) throw new Error('Deezer artist was not found');
+    const entity = this.mapDeezerArtist(artistRaw);
+    if (!entity) throw new Error('Deezer returned an invalid artist');
+    const albums = (Array.isArray(albumsRaw?.data) ? albumsRaw.data : [])
+      .map((row: any) => this.mapDeezerAlbum(row, entity.title))
+      .filter((row: DiscoveryItemDto | null): row is DiscoveryItemDto => Boolean(row));
+    const relatedArtists = (Array.isArray(relatedRaw?.data) ? relatedRaw.data : [])
+      .map((row: any) => this.mapDeezerArtist(row))
+      .filter((row: DiscoveryItemDto | null): row is DiscoveryItemDto => Boolean(row));
+    return {
+      ...entity,
+      deezer_id: Number(id),
+      fans: Number.isFinite(Number(artistRaw.nb_fan)) ? Number(artistRaw.nb_fan) : 0,
+      album_count: Number.isFinite(Number(artistRaw.nb_album)) ? Number(artistRaw.nb_album) : albums.length,
+      bio: '',
+      social: { twitter: '', facebook: '', website: '', instagram: '' },
+      related_artists: relatedArtists,
+      albums,
+      lang,
+    };
+  }
+
+  async finderArtistSongs(artistId: string, name: string): Promise<{ songs: DiscoveryTrackRow[]; albums: []; artists: [] }> {
+    const id = artistId.trim();
+    if (!/^\\d+$/.test(id)) throw new Error('Invalid Deezer artist id');
+    const query = new URLSearchParams({ q: `artist:"${name.trim().replace(/"/g, '')}"`, limit: '100' });
+    const response = await this.fetchJson(`https://api.deezer.com/search/track?${query.toString()}`);
+    const songs = (Array.isArray(response?.data) ? response.data : [])
+      .filter((row: any) => String(row?.artist?.id ?? '') === id)
+      .map((row: any) => this.mapDeezerTrack(row))
+      .filter((row: DiscoveryTrackRow | null): row is DiscoveryTrackRow => Boolean(row));
+    return { songs, albums: [], artists: [] };
+  }
+
+  async finderArtistAlbums(artistId: string): Promise<Array<DiscoveryItemDto & { track_count: number | null }>> {
+    const id = artistId.trim();
+    if (!/^\\d+$/.test(id)) throw new Error('Invalid Deezer artist id');
+    const response = await this.fetchJson(`https://api.deezer.com/artist/${encodeURIComponent(id)}/albums?limit=100`);
+    return (Array.isArray(response?.data) ? response.data : [])
+      .map((row: any) => {
+        const album = this.mapDeezerAlbum(row);
+        return album ? { ...album, track_count: Number.isFinite(Number(row?.nb_tracks)) ? Number(row.nb_tracks) : null } : null;
+      })
+      .filter((row: (DiscoveryItemDto & { track_count: number | null }) | null): row is DiscoveryItemDto & { track_count: number | null } => Boolean(row));
+  }
+
+  async finderAlbumTrackCounts(ids: string[]): Promise<Record<string, number>> {
+    const unique = [...new Set(ids.map((id) => id.trim()).filter((id) => /^\\d+$/.test(id)))].slice(0, 50);
+    const rows = await Promise.all(unique.map(async (id) => {
+      try {
+        const album = await this.fetchJson(`https://api.deezer.com/album/${encodeURIComponent(id)}`);
+        return album && !album.error && Number.isFinite(Number(album.nb_tracks))
+          ? [id, Number(album.nb_tracks)] as const : null;
+      } catch { return null; }
+    }));
+    return Object.fromEntries(rows.filter((row): row is readonly [string, number] => row !== null));
+  }
+
+  private parseDeezerUrl(url: string): { kind: 'track' | 'album' | 'artist' | 'playlist'; id: string } | null {
+    let parsed: URL;
+    try { parsed = new URL(url); } catch { return null; }
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+    if (!['deezer.com', 'deezer.page.link', 'link.deezer.com'].includes(host)) return null;
+    const match = parsed.pathname.match(/^\/(track|album|artist|playlist)\/(\d+)/i);
+    return match ? { kind: match[1].toLowerCase() as 'track' | 'album' | 'artist' | 'playlist', id: match[2] } : null;
+  }
+
+  private finderTrackDetails(track: DiscoveryTrackRow | null): Record<string, unknown> {
+    if (!track) throw new Error('Provider track was not found');
+    return {
+      kind: 'track',
+      name: track.title,
+      subtitle: track.artist ?? track.subtitle ?? '',
+      cover_url: track.artworkUrl ?? '',
+      year: track.releaseYear ? String(track.releaseYear) : '',
+      tracks: [track],
+      albums: [],
+    };
+  }
+
+  private finderCollectionDetails(
+    kind: 'album' | 'playlist',
+    tracks: DiscoveryTrackRow[],
+    name = '',
+    cover = '',
+  ): Record<string, unknown> {
+    const first = tracks[0];
+    const artists = Array.isArray(first?.artists) ? first.artists.join(', ') : String(first?.artist ?? '');
+    return {
+      kind,
+      name: name || String(first?.album ?? ''),
+      subtitle: kind === 'album' ? artists : '',
+      cover_url: cover || (kind === 'album' ? first?.artworkUrl ?? '' : ''),
+      year: kind === 'album' && first?.releaseYear ? String(first.releaseYear) : '',
+      tracks,
+      albums: [],
+    };
+  }
+
+  async resolveFinderUrl(rawUrl: string): Promise<unknown> {
+    let parsed: URL;
+    try { parsed = new URL(rawUrl); } catch { throw new Error('Invalid URL'); }
+    if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('Invalid URL');
+
+    if (/^(?:open\.)?spotify\.com$/i.test(parsed.hostname) || parsed.hostname.toLowerCase() === 'spotify.link') {
+      const entity = await resolveSpotifyEntity(rawUrl);
+      const tracks: DiscoveryTrackRow[] = entity.tracks.map((track, index) => ({
+        id: `spotify:song:${track.spotifyId ?? index}`,
+        type: 'song',
+        provider: 'spotify',
+        externalId: String(track.spotifyId ?? index),
+        title: track.title,
+        subtitle: track.artist,
+        artist: track.artist,
+        artists: track.artists ?? [track.artist],
+        album: track.album || null,
+        artworkUrl: track.artworkUrl ?? null,
+        duration: track.duration ?? 0,
+        releaseYear: track.releaseYear ?? null,
+        externalUrl: track.sourceUrl ?? (track.spotifyId ? `https://open.spotify.com/track/${track.spotifyId}` : rawUrl),
+        state: 'catalogue_only',
+        inLibrary: false,
+      }));
+      if (entity.type === 'track') return this.finderTrackDetails(tracks[0] ?? null);
+      if (entity.type === 'album' || entity.type === 'playlist') {
+        return this.finderCollectionDetails(entity.type, tracks, entity.title, entity.artworkUrl ?? '');
+      }
+      throw new Error('Unsupported Spotify entity type');
+    }
+
+    const deezer = this.parseDeezerUrl(rawUrl);
+    if (deezer) {
+      if (deezer.kind === 'track') {
+        const raw = await this.fetchJson(`https://api.deezer.com/track/${deezer.id}`);
+        return this.finderTrackDetails(this.mapDeezerTrack(raw));
+      }
+      if (deezer.kind === 'album') {
+        const album = await this.finderAlbum(deezer.id) as any;
+        const tracks = Array.isArray(album.tracks) ? album.tracks as DiscoveryTrackRow[] : [];
+        return this.finderCollectionDetails('album', tracks, String(album.title ?? ''), String(album.artworkUrl ?? ''));
+      }
+      if (deezer.kind === 'artist') {
+        const artist = await this.finderArtist(deezer.id) as any;
+        return {
+          kind: 'artist',
+          name: String(artist.title ?? ''),
+          subtitle: '',
+          cover_url: String(artist.artworkUrl ?? ''),
+          year: '',
+          tracks: [],
+          albums: Array.isArray(artist.albums) ? artist.albums : [],
+        };
+      }
+      const raw = await this.fetchJson(`https://api.deezer.com/playlist/${deezer.id}`);
+      const tracks = (Array.isArray(raw?.tracks?.data) ? raw.tracks.data : [])
+        .map((row: any) => this.mapDeezerTrack(row))
+        .filter((row: DiscoveryTrackRow | null): row is DiscoveryTrackRow => Boolean(row));
+      return this.finderCollectionDetails('playlist', tracks, String(raw?.title ?? ''), sanitizeHttpsArtworkUrl(raw?.picture_big) ?? '');
+    }
+
+    if (/^(?:music\.)?youtube\.com$/i.test(parsed.hostname) || parsed.hostname.toLowerCase() === 'youtu.be') {
+      const response = await this.youtubeMusic.resolveUrl(rawUrl);
+      return response;
+    }
+    throw new Error('Invalid URL');
+  }
+
+  async findFinderBuyLinks(artist: string, title = '', album = '', country = 'US'): Promise<Record<string, unknown>> {
+    const cleanArtist = artist.trim();
+    const cleanTitle = title.trim();
+    const cleanAlbum = album.trim();
+    const countryCode = /^[a-z]{2}$/i.test(country.trim()) ? country.trim().toUpperCase() : 'US';
+    if (!cleanArtist) throw new Error('artist is required');
+
+    const kind = cleanTitle ? 'track' : cleanAlbum ? 'album' : 'artist';
+    const item = cleanTitle || cleanAlbum;
+    const query = [cleanArtist, item].filter(Boolean).join(' ');
+    const term = encodeURIComponent(query).replace(/%20/g, '+');
+    const entity = kind === 'track' ? 'song' : kind === 'album' ? 'album' : 'musicArtist';
+    let itunesLink = `https://music.apple.com/${countryCode.toLowerCase()}/search?term=${term}`;
+    let price: number | null = null;
+    let currency = '';
+    let matched = false;
+
+    try {
+      const result = await this.fetchJson(
+        `https://itunes.apple.com/search?term=${term}&entity=${entity}&limit=25&country=${countryCode}`,
+      );
+      const rows = Array.isArray(result?.results) ? result.results : [];
+      const wantedArtist = normalizeSearchText(cleanArtist);
+      const wantedItem = normalizeSearchText(item);
+      const match = rows.find((row: any) => {
+        const rowArtist = normalizeSearchText(String(row?.artistName ?? ''));
+        const rowItem = normalizeSearchText(String(kind === 'track' ? row?.trackName ?? '' : kind === 'album' ? row?.collectionName ?? '' : row?.artistName ?? ''));
+        // Downtify only links a concrete store item when both names match;
+        // substring matches can send users to a different song or namesake.
+        const itemMatches = !wantedItem || rowItem === wantedItem;
+        const artistMatches = rowArtist === wantedArtist;
+        const correctEntity = kind === 'track'
+          ? row?.wrapperType === 'track' && row?.kind === 'song'
+          : kind === 'album'
+            ? row?.wrapperType === 'collection'
+            : row?.wrapperType === 'artist';
+        return correctEntity && itemMatches && artistMatches;
+      });
+      const storeUrl = kind === 'track' ? match?.trackViewUrl : kind === 'album' ? match?.collectionViewUrl : match?.artistLinkUrl;
+      if (typeof storeUrl === 'string' && storeUrl.startsWith('https://')) {
+        itunesLink = storeUrl;
+        matched = true;
+        const rawPrice = kind === 'track' ? match?.trackPrice : match?.collectionPrice;
+        price = typeof rawPrice === 'number' && Number.isFinite(rawPrice) ? rawPrice : null;
+        currency = typeof match?.currency === 'string' ? match.currency : '';
+      }
+    } catch {
+      // A failed store lookup falls back to an honest Apple Music search URL.
+    }
+
+    const bandcampType = kind === 'track' ? 't' : kind === 'album' ? 'a' : 'b';
+    const qobuzType = kind === 'track' ? 'tracks' : kind === 'album' ? 'albums' : 'artists';
+    const encoded = encodeURIComponent(query);
+    const links = [
+      { store: 'itunes', label: 'iTunes Store', url: itunesLink, match: matched, price, currency },
+      { store: 'bandcamp', label: 'Bandcamp', url: `https://bandcamp.com/search?q=${term}&item_type=${bandcampType}`, match: false, price: null, currency: '' },
+      { store: 'qobuz', label: 'Qobuz', url: `https://www.qobuz.com/us-en/search/${qobuzType}/${encoded}`, match: false, price: null, currency: '' },
+    ];
+    return { kind, query, links };
+  }
+
+  async findFinderPreview(artist: string, title: string, duration?: number): Promise<string> {
+    const wantedArtist = normalizeSearchText(artist);
+    const wantedTitle = normalizeSearchText(title);
+    if (!wantedArtist || !wantedTitle) return '';
+    const params = new URLSearchParams({ q: `${artist} ${title}`, limit: '25' });
+    const response = await this.fetchJson(`https://api.deezer.com/search/track?${params.toString()}`);
+    const matches = (Array.isArray(response?.data) ? response.data : []).filter((row: any) => {
+      const rowArtist = normalizeSearchText(String(row?.artist?.name ?? ''));
+      const rowTitles = [row?.title, row?.title_short].map((value) => normalizeSearchText(String(value ?? '')));
+      const preview = typeof row?.preview === 'string' && row.preview.startsWith('https://');
+      return preview && rowArtist === wantedArtist && rowTitles.includes(wantedTitle);
+    });
+    if (!matches.length) return '';
+    if (typeof duration === 'number' && Number.isFinite(duration) && duration > 0) {
+      matches.sort((a: any, b: any) =>
+        Math.abs(Number(a?.duration ?? 0) - duration) - Math.abs(Number(b?.duration ?? 0) - duration));
+    }
+    return String(matches[0].preview);
+  }
+
+  async finderAlbum(albumId: string): Promise<Record<string, unknown>> {
+    const id = albumId.trim();
+    if (!/^\d+$/.test(id)) throw new Error('Invalid Deezer album id');
+    const raw = await this.fetchJson(`https://api.deezer.com/album/${encodeURIComponent(id)}`);
+    if (!raw || raw.error || !raw.id) throw new Error('Deezer album was not found');
+    const album = this.mapDeezerAlbum(raw);
+    if (!album) throw new Error('Deezer returned an invalid album');
+    const songs = (Array.isArray(raw?.tracks?.data) ? raw.tracks.data : [])
+      .map((row: any) => this.mapDeezerTrack({ ...row, album: raw.album ?? raw, artist: row.artist ?? raw.artist }))
+      .filter((row: DiscoveryTrackRow | null): row is DiscoveryTrackRow => Boolean(row));
+    return {
+      ...album,
+      deezer_id: Number(id),
+      fans: Number.isFinite(Number(raw.fans)) ? Number(raw.fans) : null,
+      upc: raw.upc ?? null,
+      genres: Array.isArray(raw.genres?.data) ? raw.genres.data.map((genre: any) => genre.name).filter(Boolean) : [],
+      label: raw.label ?? '',
+      duration: Number.isFinite(Number(raw.duration)) ? Number(raw.duration) : null,
+      contributors: Array.isArray(raw.contributors) ? raw.contributors : [],
+      tracks: songs,
+    };
+  }
+
   async searchCatalogue(
     userId: number,
     query: string,
-    typeFilter?: DiscoveryEntityType,
+    typeFilter?: DiscoveryEntityType | 'video',
     options?: { blockedArtists?: Set<string> },
   ): Promise<{
     localSongs: SongDto[];
@@ -1130,6 +1558,11 @@ export class CatalogueDiscoveryService {
     catalogueAlbums: DiscoveryItemDto[];
     catalogueArtists: DiscoveryItemDto[];
     cataloguePlaylists: DiscoveryItemDto[];
+    catalogueVideos: Array<{
+      id: string; title: string; artist: string | null; artists: string[];
+      artworkUrl: string | null; previewUrl: null; externalUrl: string;
+      duration: number | null; official: boolean; views: string | null;
+    }>;
     providerWarnings: string[];
   }> {
     const trimmed = query.trim();
@@ -1142,94 +1575,81 @@ export class CatalogueDiscoveryService {
         catalogueAlbums: [],
         catalogueArtists: [],
         cataloguePlaylists: [],
+        catalogueVideos: [],
         providerWarnings: [],
       };
     }
 
     const overlayPromise = this.getUserOverlayData(userId);
-    const cacheKey = `discovery:search:${typeFilter ?? 'all'}:${trimmed.toLowerCase()}`;
+    const cacheKey = `discovery:search:v2:${typeFilter ?? 'all'}:${trimmed.toLowerCase()}`;
     let cachedExt = this.getCached<{
       songs: DiscoveryTrackRow[];
       albums: DiscoveryItemDto[];
       artists: DiscoveryItemDto[];
       playlists: DiscoveryItemDto[];
+      videos: Array<{
+        id: string; title: string; artist: string | null; artists: string[];
+        artworkUrl: string | null; previewUrl: null; externalUrl: string;
+        duration: number | null; official: boolean; views: string | null;
+      }>;
       providerWarnings: string[];
     }>(cacheKey);
 
     if (!cachedExt) {
-      const enc = encodeURIComponent(trimmed);
       const providerWarnings: string[] = [];
-      let songs: DiscoveryTrackRow[] = [];
-      let albums: DiscoveryItemDto[] = [];
-      let artists: DiscoveryItemDto[] = [];
-      let playlists: DiscoveryItemDto[] = [];
-
       const shouldFetch = (kind: DiscoveryEntityType) => !typeFilter || typeFilter === kind;
-      const [trackRes, albumRes, artistRes, playlistRes] = await Promise.allSettled([
-        shouldFetch('song') ? this.fetchJson(`https://api.deezer.com/search/track?q=${enc}&limit=20`) : Promise.resolve(null),
-        shouldFetch('album') ? this.fetchJson(`https://api.deezer.com/search/album?q=${enc}&limit=12`) : Promise.resolve(null),
-        shouldFetch('artist') ? this.fetchJson(`https://api.deezer.com/search/artist?q=${enc}&limit=12`) : Promise.resolve(null),
-        shouldFetch('playlist') ? this.fetchJson(`https://api.deezer.com/search/playlist?q=${enc}&limit=10`) : Promise.resolve(null),
+      const shouldFetchVideos = !typeFilter || typeFilter === 'video';
+      const [songRes, albumRes, artistRes, videoRes, playlistRes] = await Promise.allSettled([
+        shouldFetch('song') ? this.youtubeMusic.search(trimmed, { filter: 'songs', limit: 20 }) : Promise.resolve(null),
+        shouldFetch('album') ? this.youtubeMusic.search(trimmed, { filter: 'albums', limit: 10 }) : Promise.resolve(null),
+        shouldFetch('artist') ? this.youtubeMusic.search(trimmed, { filter: 'artists', limit: 10 }) : Promise.resolve(null),
+        shouldFetchVideos ? this.youtubeMusic.search(trimmed, { filter: 'videos', limit: 20 }) : Promise.resolve(null),
+        shouldFetch('playlist')
+          ? this.fetchJson(`https://api.deezer.com/search/playlist?q=${encodeURIComponent(trimmed)}&limit=10`)
+          : Promise.resolve(null),
       ]);
 
-      if (trackRes.status === 'fulfilled' && Array.isArray(trackRes.value?.data)) {
-        songs = trackRes.value.data
-          .map((item: any) => this.mapDeezerTrack(item))
-          .filter((item: DiscoveryTrackRow | null): item is DiscoveryTrackRow => Boolean(item));
-      } else if (shouldFetch('song')) {
-        providerWarnings.push('Deezer track search unavailable; falling back to Apple/iTunes & YouTube.');
-        try {
-          const itunes = await this.fetchJson(`https://itunes.apple.com/search?term=${enc}&entity=song&limit=15`);
-          if (Array.isArray(itunes?.results)) {
-            songs = itunes.results
-              .filter((r: any) => r?.trackId && r?.trackName && r?.artistName)
-              .map((r: any): DiscoveryTrackRow => ({
-                id: `itunes:song:${r.trackId}`,
-                type: 'song',
-                provider: 'itunes',
-                externalId: String(r.trackId),
-                title: String(r.trackName),
-                subtitle: String(r.artistName),
-                artist: String(r.artistName),
-                album: r.collectionName ? String(r.collectionName) : null,
-                artworkUrl: upgradeItunesArtwork(r.artworkUrl100),
-                duration: typeof r.trackTimeMillis === 'number' ? Math.round(r.trackTimeMillis / 1000) : 0,
-                releaseYear: parseReleaseYear(r.releaseDate),
-                versionTag: extractVersionSignature(String(r.trackName)).tag,
-                externalUrl: typeof r.trackViewUrl === 'string' ? r.trackViewUrl : null,
-                previewUrl: typeof r.previewUrl === 'string' && r.previewUrl.startsWith('https://') ? r.previewUrl : null,
-                state: 'catalogue_only',
-                inLibrary: false,
-              }));
-          }
-        } catch {
-          // Fall through gracefully
+      const mapYtm = (
+        response: PromiseSettledResult<any>,
+        filter: 'songs' | 'albums' | 'artists',
+        label: string,
+      ): DiscoveryItemDto[] => {
+        if (response.status !== 'fulfilled' || !response.value) {
+          if (response.status === 'rejected') providerWarnings.push(`YouTube Music ${label} search unavailable.`);
+          return [];
         }
-      }
+        return parseYouTubeMusicSearchResponse(response.value, filter)
+          .map((item) => this.mapYouTubeMusicItem(item))
+          .filter((item): item is DiscoveryItemDto => Boolean(item));
+      };
 
-      if (albumRes.status === 'fulfilled' && Array.isArray(albumRes.value?.data)) {
-        albums = albumRes.value.data
-          .map((item: any) => this.mapDeezerAlbum(item))
-          .filter((item: DiscoveryItemDto | null): item is DiscoveryItemDto => Boolean(item));
-      }
-      if (artistRes.status === 'fulfilled' && Array.isArray(artistRes.value?.data)) {
-        artists = artistRes.value.data
-          .map((item: any) => this.mapDeezerArtist(item))
-          .filter((item: DiscoveryItemDto | null): item is DiscoveryItemDto => Boolean(item));
-      }
+      const songs = mapYtm(songRes, 'songs', 'song');
+      const albums = mapYtm(albumRes, 'albums', 'album');
+      const artists = mapYtm(artistRes, 'artists', 'artist');
+      const videos = videoRes.status === 'fulfilled' && videoRes.value
+        ? parseYouTubeMusicSearchResponse(videoRes.value, 'videos')
+            .map((item) => this.mapYouTubeMusicVideo(item))
+            .filter((item): item is NonNullable<ReturnType<CatalogueDiscoveryService['mapYouTubeMusicVideo']>> => Boolean(item))
+        : [];
+      if (videoRes.status === 'rejected') providerWarnings.push('YouTube Music video search unavailable.');
+
+      let playlists: DiscoveryItemDto[] = [];
       if (playlistRes.status === 'fulfilled' && Array.isArray(playlistRes.value?.data)) {
         playlists = playlistRes.value.data
           .map((item: any) => this.mapDeezerPlaylist(item))
           .filter((item: DiscoveryItemDto | null): item is DiscoveryItemDto => Boolean(item));
+      } else if (playlistRes.status === 'rejected') {
+        providerWarnings.push('Playlist search unavailable.');
       }
 
-      cachedExt = { songs, albums, artists, playlists, providerWarnings };
+      cachedExt = { songs: songs as DiscoveryTrackRow[], albums, artists, playlists, videos, providerWarnings };
       this.setCached(cacheKey, cachedExt, SEARCH_CACHE_TTL_MS);
     }
 
     const overlay = await overlayPromise;
+    const videos = cachedExt.videos ?? [];
     return {
-      // Search is an external catalogue experience; local media is managed separately.
+      // Search remains an external catalogue experience; the local library is managed separately.
       localSongs: [],
       localArtists: [],
       localAlbums: [],
@@ -1244,6 +1664,9 @@ export class CatalogueDiscoveryService {
       ),
       cataloguePlaylists: this.filterBlockedEntities(cachedExt.playlists, options?.blockedArtists).map((item) =>
         this.annotateEntityItem(item, overlay),
+      ),
+      catalogueVideos: videos.filter((video) =>
+        !video.artists.some((artist) => options?.blockedArtists?.has(normalizeSearchText(artist))),
       ),
       providerWarnings: cachedExt.providerWarnings,
     };
@@ -1316,6 +1739,36 @@ export class CatalogueDiscoveryService {
     }
 
     return { previewUrl: null, provider: null, matchedTitle: null, matchedArtist: null, artworkUrl: null };
+  }
+
+
+  /** Downtify radio-based Similar tracks, implemented natively in TypeScript. */
+  async getDowntifySimilarTracks(artist: string, track: string, limit = 20): Promise<{
+    artist: string; track: string; source: 'youtube'; tracks: ReturnType<typeof parseYouTubeMusicRadioResponse>;
+  }> {
+    const normalizedArtist = artist.trim();
+    const normalizedTrack = track.trim();
+    if (!normalizedArtist && !normalizedTrack) throw new Error('artist or track is required');
+    const safeLimit = Math.max(1, Math.min(50, Math.floor(limit || 20)));
+    const hitsResponse = await this.youtubeMusic.search([normalizedArtist, normalizedTrack].filter(Boolean).join(' '), { filter: 'songs', limit: 5 });
+    const hits = parseYouTubeMusicSearchResponse(hitsResponse, 'songs');
+    if (!hits.length) throw new Error('No match on YouTube Music for ' + [normalizedArtist, normalizedTrack].filter(Boolean).join(' - '));
+    let seed = hits[0];
+    if (normalizedArtist && normalizedTrack) {
+      const wanted = normalizeSearchText(normalizedArtist);
+      seed = hits.find((hit) => (hit.artists ?? []).some((candidate) => {
+        const name = normalizeSearchText(candidate.name);
+        return name === wanted || name.includes(wanted) || wanted.includes(name);
+      })) ?? seed;
+    }
+    if (!seed.videoId) throw new Error('No YouTube Music video match found');
+    const radio = await this.youtubeMusic.getWatchPlaylist(seed.videoId, { limit: safeLimit + 1, radio: true });
+    return {
+      artist: normalizedArtist || seed.artists?.[0]?.name || '',
+      track: normalizedTrack || seed.title,
+      source: 'youtube',
+      tracks: parseYouTubeMusicRadioResponse(radio, seed.videoId, safeLimit),
+    };
   }
 
   async getSimilarTracks(
@@ -1431,6 +1884,7 @@ export class CatalogueDiscoveryService {
     };
   }
 
+
   async getExternalArtistDetail(
     userId: number,
     provider: DiscoveryProvider,
@@ -1539,6 +1993,103 @@ export class CatalogueDiscoveryService {
           providerWarnings: ['Apple/iTunes provides album & track artwork rather than standalone artist portraits.'],
         };
         this.setCached(cacheKey, cached);
+      } else if (provider === 'youtube') {
+        let channelId = externalId;
+        if (channelId.startsWith('@')) {
+          const resolved = await this.youtubeMusic.resolveUrl(`https://music.youtube.com/${channelId}`);
+          channelId = String((resolved as any)?.endpoint?.browseEndpoint?.browseId ?? '');
+        }
+        if (!channelId.startsWith('UC')) return null;
+        const browse = await this.youtubeMusic.browse(channelId);
+        const parsed = parseYouTubeMusicArtistBrowseResponse(browse);
+        if (!parsed) return null;
+        let artistAlbumRows = parsed.albums;
+        let discographyUnavailable = false;
+        if (parsed.albumParams) {
+          try {
+            const albumBrowse = await this.youtubeMusic.browseWithContinuations(channelId, {
+              params: parsed.albumParams,
+              limit: 100,
+            });
+            const completeAlbums = parseYouTubeMusicArtistAlbumsBrowseResponse(albumBrowse, parsed.name);
+            if (completeAlbums.length) {
+              const singlesAndEps = parsed.albums.filter((album) => /single|ep/i.test(album.releaseType ?? ''));
+              artistAlbumRows = [...new Map([...completeAlbums, ...singlesAndEps].map((album) => [album.id, album])).values()];
+            } else discographyUnavailable = true;
+          } catch {
+            discographyUnavailable = true;
+          }
+        }
+        const artistUrl = `https://music.youtube.com/channel/${parsed.channelId || channelId}`;
+        const artistArtwork = sanitizeHttpsArtworkUrl(parsed.thumbnails.at(-1)?.url);
+        const entity: DiscoveryItemDto = {
+          id: `youtube:artist:${channelId}`,
+          type: 'artist',
+          provider: 'youtube',
+          externalId: channelId,
+          title: parsed.name,
+          subtitle: 'Artist',
+          artist: parsed.name,
+          artworkUrl: artistArtwork,
+          externalUrl: artistUrl,
+          state: 'catalogue_only',
+          inLibrary: false,
+        };
+        const tracks: DiscoveryTrackRow[] = parsed.tracks
+          .map((item) => this.mapYouTubeMusicItem(item) as DiscoveryTrackRow | null)
+          .filter((item): item is DiscoveryTrackRow => Boolean(item))
+          .map((track) => ({
+            ...track,
+            artworkUrl: track.artworkUrl ?? artistArtwork,
+          }));
+        const albums: DiscoveryItemDto[] = artistAlbumRows.map((album) => ({
+          id: `youtube:album:${album.id}`,
+          type: 'album',
+          provider: 'youtube',
+          externalId: album.id,
+          title: album.title,
+          subtitle: parsed.name,
+          artist: parsed.name,
+          artists: [parsed.name],
+          artworkUrl: sanitizeHttpsArtworkUrl(album.thumbnails.at(-1)?.url),
+          externalUrl: `https://music.youtube.com/browse/${album.id}`,
+          releaseYear: parseReleaseYear(album.year),
+          releaseType: album.releaseType,
+          state: 'catalogue_only',
+          inLibrary: false,
+        }));
+        const relatedArtists: DiscoveryItemDto[] = parsed.relatedArtists.map((artist) => ({
+          id: `youtube:artist:${artist.id}`,
+          type: 'artist',
+          provider: 'youtube',
+          externalId: artist.id,
+          title: artist.title,
+          subtitle: 'Artist',
+          artist: artist.title,
+          artworkUrl: sanitizeHttpsArtworkUrl(artist.thumbnails.at(-1)?.url),
+          externalUrl: `https://music.youtube.com/channel/${artist.id}`,
+          state: 'catalogue_only',
+          inLibrary: false,
+        }));
+        const subscriberMatch = parsed.subscribers?.replace(/,/g, '').match(/([\d.]+)\s*([KMB])?/i);
+        const subscriberSuffix = String(subscriberMatch?.[2] ?? '').toUpperCase();
+        const subscriberMultiplier = subscriberSuffix === 'K' ? 1_000
+          : subscriberSuffix === 'M' ? 1_000_000
+            : subscriberSuffix === 'B' ? 1_000_000_000 : 1;
+        const fans = subscriberMatch
+          ? Math.round(Number(subscriberMatch[1]) * subscriberMultiplier)
+          : null;
+        cached = {
+          entity,
+          bio: parsed.description,
+          fans,
+          tracks,
+          albums,
+          relatedArtists,
+          providerWarnings: discographyUnavailable ? ['YouTube Music artist discography could not be loaded.'] : [],
+        };
+        this.setCached(cacheKey, cached);
+        this.setCached(`discovery:artist:youtube:${channelId}`, cached);
       } else {
         return null;
       }
@@ -1644,6 +2195,61 @@ export class CatalogueDiscoveryService {
           providerWarnings: [],
         };
         this.setCached(cacheKey, cached);
+      } else if (provider === 'youtube') {
+        let browseId = externalId;
+        if (browseId.startsWith('OLAK5uy_')) {
+          const resolved = await this.youtubeMusic.resolveUrl(`https://music.youtube.com/playlist?list=${encodeURIComponent(browseId)}`);
+          browseId = String((resolved as any)?.endpoint?.browseEndpoint?.browseId ?? '');
+        }
+        if (!browseId.startsWith('MPRE')) return null;
+        const browse = await this.youtubeMusic.browse(browseId);
+        const parsed = parseYouTubeMusicAlbumBrowseResponse(browse);
+        if (!parsed) return null;
+        const artworkUrl = sanitizeHttpsArtworkUrl(parsed.thumbnails.at(-1)?.url);
+        const artistNames = parsed.artists.map((artist) => artist.name).filter(Boolean);
+        const artistUrls = Object.fromEntries(parsed.artists
+          .filter((artist) => artist.id)
+          .map((artist) => [artist.name, `https://music.youtube.com/channel/${artist.id}`]));
+        const albumUrl = `https://music.youtube.com/browse/${browseId}`;
+        const entity: DiscoveryItemDto = {
+          id: `youtube:album:${browseId}`,
+          type: 'album',
+          provider: 'youtube',
+          externalId: browseId,
+          title: parsed.title,
+          subtitle: parsed.artist || artistNames.join(', '),
+          artist: parsed.artist || artistNames.join(', '),
+          artists: artistNames,
+          artistUrls,
+          artworkUrl,
+          externalUrl: albumUrl,
+          releaseYear: parseReleaseYear(parsed.year),
+          releaseType: parsed.releaseType,
+          trackCount: parsed.trackCount ?? undefined,
+          isExplicit: parsed.isExplicit,
+          state: 'catalogue_only',
+          inLibrary: false,
+        };
+        const tracks: DiscoveryTrackRow[] = parsed.tracks
+          .map((item) => this.mapYouTubeMusicItem(item) as DiscoveryTrackRow | null)
+          .filter((item): item is DiscoveryTrackRow => Boolean(item))
+          .map((track, index) => ({
+            ...track,
+            artist: track.artist || parsed.artist,
+            subtitle: track.subtitle || parsed.artist,
+            album: parsed.title,
+            albumUrl,
+            artworkUrl: track.artworkUrl ?? artworkUrl,
+            releaseYear: track.releaseYear ?? parseReleaseYear(parsed.year),
+            trackNumber: track.trackNumber ?? index + 1,
+          }));
+        cached = {
+          entity,
+          tracks,
+          providerWarnings: [],
+        };
+        this.setCached(cacheKey, cached);
+        if (browseId !== externalId) this.setCached(`discovery:album:youtube:${browseId}`, cached);
       } else {
         return null;
       }
@@ -2038,11 +2644,16 @@ export class CatalogueDiscoveryService {
         spotifyUrl: track.spotifyUrl ?? undefined,
         youtubeUrl: track.youtubeUrl ?? undefined,
         provenance: track.provider ?? input.provider,
-        metadata: input.targetPlaylistId
+        metadata: input.targetPlaylistId || input.sourceApp
           ? {
-              targetPlaylistId: input.targetPlaylistId,
-              externalProvider: track.provider ?? input.provider,
-              externalId: track.externalId ?? null,
+              ...(input.sourceApp ? { sourceApp: input.sourceApp } : {}),
+              ...(input.targetPlaylistId
+                ? {
+                    targetPlaylistId: input.targetPlaylistId,
+                    externalProvider: track.provider ?? input.provider,
+                    externalId: track.externalId ?? null,
+                  }
+                : {}),
             }
           : undefined,
       });

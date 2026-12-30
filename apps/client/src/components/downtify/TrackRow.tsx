@@ -218,7 +218,7 @@ export function TrackRow({
       </div>
 
       {album !== undefined && album !== null && album !== '' && (
-        <div className="hidden w-[22%] shrink-0 truncate text-[13px] text-[var(--c-faint,#5d616a)] lg:block">
+        <div className="hidden w-[30%] shrink-0 truncate text-[13px] text-[var(--c-faint,#5d616a)] lg:block">
           {album}
         </div>
       )}
