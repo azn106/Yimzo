@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { SearchPage } from './SearchPage.js';
 import type { FormEvent } from 'react';
 import { NavLink, Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom';
 
