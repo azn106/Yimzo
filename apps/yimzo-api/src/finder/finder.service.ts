@@ -58,7 +58,7 @@ export class FinderService {
       this.readPage(`${base}/artist?q=${encodeURIComponent(text)}&limit=${limit}`, false),
     ]);
     return {
-      songs: (songsPage.data ?? []).map(row => this.song(row)).filter((row): row is FinderSong => row !== null),
+      songs: (songsPage?.data ?? []).map(row => this.song(row)).filter((row): row is FinderSong => row !== null),
       albums: (albumsPage?.data ?? []).map(row => this.album(row)).filter((row): row is FinderRelease => row !== null),
       artists: (artistsPage?.data ?? []).map(row => this.artist(row)).filter((row): row is FinderRelease => row !== null),
     };
