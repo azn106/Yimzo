@@ -28,7 +28,7 @@ test('native Search requests separate song, album, artist and video resources', 
   await expect(page.getByText('No Surprises', { exact: true }).first()).toBeVisible();
   await expect(page.getByText('OK Computer', { exact: true })).toBeVisible();
   await expect(page.getByText('Radiohead', { exact: true }).first()).toBeVisible();
-  await expect(page.getByText('No Surprises (Official Video)', { exact: true })).toBeVisible();
+  await expect(page.locator('.search-video-card').getByText('No Surprises', { exact: true })).toBeVisible();
   expect(requests).toEqual(expect.arrayContaining([
     '/api/songs/search',
     '/api/albums/search',
