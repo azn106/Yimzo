@@ -25,7 +25,7 @@ test('native Search requests separate song, album, artist and video resources', 
 
   await page.goto('/search/Radiohead');
   await expect(page.getByRole('heading', { name: 'Radiohead', exact: true })).toBeVisible();
-  await expect(page.getByText('No Surprises', { exact: true })).toBeVisible();
+  await expect(page.getByText('No Surprises', { exact: true }).first()).toBeVisible();
   await expect(page.getByText('OK Computer', { exact: true })).toBeVisible();
   await expect(page.getByText('Radiohead', { exact: true }).first()).toBeVisible();
   await expect(page.getByText('No Surprises (Official Video)', { exact: true })).toBeVisible();
