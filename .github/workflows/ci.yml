@@ -143,7 +143,9 @@ jobs:
         run: pnpm typecheck
       - name: Install Chromium for frontend browser smoke tests
         run: pnpm exec playwright install --with-deps chromium
-      - name: Run frontend browser smoke tests
+      - name: Run native Yimzo browser smoke tests
+        run: pnpm test:e2e:yimzo-native
+      - name: Run existing frontend browser regression tests
         run: pnpm test:e2e
       - name: Generate synthetic, non-copyrighted media fixtures
         run: pnpm test:fixtures
