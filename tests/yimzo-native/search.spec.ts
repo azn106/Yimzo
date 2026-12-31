@@ -57,3 +57,11 @@ test('native Search reports independent provider failures without hiding success
   await expect(page.getByText('No Surprises', { exact: true })).toBeVisible();
   await expect(page.getByText(/Album search unavailable: Album provider unavailable/)).toBeVisible();
 });
+
+test('native Search preserves literal percent characters in the query', async ({ page }) => {
+  await page.route('**/api/**', route => route.fulfill({
+    status: 200, contentType: 'application/json', body: JSON.stringify([]),
+  }));
+  await page.goto('/search/50%25');
+  await expect(page.getByRole('heading', { name: '50%', exact: true })).toBeVisible();
+});
