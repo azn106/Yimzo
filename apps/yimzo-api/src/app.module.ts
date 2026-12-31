@@ -2,6 +2,8 @@ import { Module } from '@nestjs/common';
 import { HealthController } from './health.controller.js';
 import { FinderController } from './finder/finder.controller.js';
 import { FinderService } from './finder/finder.service.js';
+import { SearchController } from './search/search.controller.js';
+import { YouTubeMusicSearchService } from './search/youtube-music-search.service.js';
 
 /**
  * Yimzo's native Downtify API module graph.
@@ -11,7 +13,7 @@ import { FinderService } from './finder/finder.service.js';
  * implementations and contracts are ready.
  */
 @Module({
-  controllers: [HealthController, FinderController],
-  providers: [FinderService],
+  controllers: [HealthController, FinderController, SearchController],
+  providers: [FinderService, YouTubeMusicSearchService],
 })
 export class YimzoAppModule {}
