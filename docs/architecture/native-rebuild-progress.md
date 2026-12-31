@@ -15,8 +15,13 @@ Reference source: Downtify 3.16.1, commit
   queues, and realtime isolation are not yet wired.
 - [ ] Yimzo native web app is currently a shell scaffold, not a Downtify-parity
   UI. Placeholder views must be replaced by the pinned Downtify view behaviour.
-- [ ] Yimzo API currently has only the initial health endpoint. No full Downtify
-  business endpoint is claimed complete.
+- [x] Native `GET /api/finder/search` endpoint implemented in the Yimzo API.
+  It queries Deezer server-side and returns Downtify-shaped song, album and
+  artist results; album/artist enrichment remains optional when those Deezer
+  endpoints fail, while a failed song search is surfaced as a provider error.
+- [ ] Other Finder detail endpoints, general song search providers, URL
+  resolution, downloads, playback, authentication and persistence are not yet
+  implemented. One Finder endpoint is not full API parity.
 
 ## Source inventory
 
@@ -25,8 +30,11 @@ Reference source: Downtify 3.16.1, commit
 - [x] 39 backend route modules and 368 route registrations captured in
   `downtify-route-module-inventory.md`.
 - [ ] Complete endpoint-by-endpoint request/response/auth/side-effect contracts.
-- [ ] Implement native TypeScript services, persistence, providers, workers,
-  streaming and realtime behaviour.
+- [x] First native provider integration: Deezer Finder text search, with
+  focused service tests for response mapping, blank queries, optional enrichment
+  failures and required-provider failures.
+- [ ] Implement the remaining native TypeScript services, persistence,
+  providers, workers, streaming and realtime behaviour.
 
 ## Validation
 
@@ -38,8 +46,10 @@ the new Yimzo application is validated. The failures must be triaged as part of
 replacing the legacy UI; do not weaken or delete those tests merely to get a
 green run.
 
-A subsequent workflow for the new web workspace was queued when this checkpoint
-was written. Its final result must be recorded separately when available.
+The native API Finder service tests are included in the root Vitest suite via
+`vitest.config.ts`. The latest implementation commits have not yet received a
+completed CI run; earlier runs were cancelled by later pushes. The previous
+completed regression run still reports the 19 legacy browser failures above.
 
 ## Acceptance rule
 
