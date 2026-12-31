@@ -70,7 +70,9 @@ function SectionError({ text }: { text: string }) {
 
 export function SearchPage() {
   const { query: routeQuery = '' } = useParams();
-  const query = decodeURIComponent(routeQuery);
+  // React Router already decodes path parameters. Decoding again breaks
+  // literal percent characters (for example, a search for `50%`).
+  const query = routeQuery;
   const [songs, setSongs] = useState<SectionState<Song>>(empty);
   const [albums, setAlbums] = useState<SectionState<Release>>(empty);
   const [artists, setArtists] = useState<SectionState<Release>>(empty);
