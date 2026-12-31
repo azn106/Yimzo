@@ -22,6 +22,13 @@ Reference source: Downtify 3.16.1, commit
 - [ ] Other Finder detail endpoints, general song search providers, URL
   resolution, downloads, playback, authentication and persistence are not yet
   implemented. One Finder endpoint is not full API parity.
+- [x] Source audit confirms Finder is a real, separate Downtify feature: its
+  Discover workflow searches Deezer and browses artist → discography → album
+  tracks. Keep the Finder endpoint; do not route global Search through it.
+- [ ] The four global Search providers (songs, albums, artists and music
+  videos) still need native TypeScript implementations. The Web calls the
+  four correct endpoint contracts independently, but the API handlers are
+  not yet implemented.
 
 ## Source inventory
 
@@ -35,6 +42,10 @@ Reference source: Downtify 3.16.1, commit
   failures and required-provider failures.
 - [ ] Implement the remaining native TypeScript services, persistence,
   providers, workers, streaming and realtime behaviour.
+- [x] Added a separate Playwright configuration and browser tests for the
+  native Yimzo Web app. CI runs this suite before the existing frontend
+  regression suite so native Yimzo coverage is not confused with legacy UI
+  coverage.
 
 ## Validation
 
@@ -47,9 +58,12 @@ replacing the legacy UI; do not weaken or delete those tests merely to get a
 green run.
 
 The native API Finder service tests are included in the root Vitest suite via
-`vitest.config.ts`. The latest implementation commits have not yet received a
-completed CI run; earlier runs were cancelled by later pushes. The previous
-completed regression run still reports the 19 legacy browser failures above.
+`vitest.config.ts`. Run `pnpm test:e2e:yimzo-native` for the independent native
+Web browser suite. The completed run `52925156860` passed the workspace build,
+type-check and earlier validation steps, then failed in the existing frontend
+browser regression suite: 18 monitoring assertions target legacy controls.
+The native-specific browser suite was added after that run and therefore has
+not yet been executed by CI.
 
 ## Acceptance rule
 
