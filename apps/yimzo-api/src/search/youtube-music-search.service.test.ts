@@ -27,12 +27,12 @@ describe('YouTubeMusicSearchService', () => {
   });
   it('maps album, artist and video shelves independently', async () => {
     const { service } = serviceFor({
-      albums: shelf([item('MPREb_album', 'Album', { artists: [{ name: 'Artist' }], year: '2024' })]),
-      artists: shelf([item('UC_artist', 'Artist')]),
+      albums: shelf([item('MPREb_album', 'Album', { title: { text: 'Album' }, thumbnails: undefined, thumbnail: [{ url: 'https://img.example/album.jpg' }], artists: [{ name: 'Artist' }], year: '2024' })]),
+      artists: shelf([item('UC_artist', 'Artist', { title: { text: 'Artist' }, thumbnails: undefined, thumbnail: [{ url: 'https://img.example/artist.jpg' }] })]),
       videos: shelf([item('video1', 'Video', { artists: [{ name: 'Artist' }], duration: { seconds: 212, text: '3:32' } })]),
     });
-    await expect(service.searchAlbums('Album')).resolves.toMatchObject([{ album_id: 'MPREb_album', artist: 'Artist', year: '2024' }]);
-    await expect(service.searchArtists('Artist')).resolves.toMatchObject([{ artist_id: 'UC_artist', name: 'Artist' }]);
+    await expect(service.searchAlbums('Album')).resolves.toMatchObject([{ album_id: 'MPREb_album', name: 'Album', artist: 'Artist', year: '2024', cover_url: 'https://img.example/album.jpg' }]);
+    await expect(service.searchArtists('Artist')).resolves.toMatchObject([{ artist_id: 'UC_artist', name: 'Artist', cover_url: 'https://img.example/artist.jpg' }]);
     await expect(service.searchVideos('Video')).resolves.toMatchObject([{ video_id: 'video1', title: 'Video', song_artists: ['Artist'] }]);
   });
   it('does not call provider for an empty query', async () => {
