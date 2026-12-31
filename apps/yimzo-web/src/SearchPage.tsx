@@ -85,14 +85,20 @@ export function SearchPage() {
     }
     const controller = new AbortController();
     setSongs(empty()); setAlbums(empty()); setArtists(empty()); setVideos(empty());
-    get<Song[]>('/api/songs/search', query, controller.signal)
-      .then(items => setSongs({ status: 'ready', items })).catch(error => { if (!controller.signal.aborted) setSongs({ status: 'error', items: [], error: message(error) }); });
-    get<Release[]>('/api/albums/search', query, controller.signal)
-      .then(items => setAlbums({ status: 'ready', items })).catch(error => { if (!controller.signal.aborted) setAlbums({ status: 'error', items: [], error: message(error) }); });
-    get<Release[]>('/api/artists/search', query, controller.signal)
-      .then(items => setArtists({ status: 'ready', items })).catch(error => { if (!controller.signal.aborted) setArtists({ status: 'error', items: [], error: message(error) }); });
-    get<MusicVideo[]>('/api/music-video/search', query, controller.signal)
-      .then(items => setVideos({ status: 'ready', items })).catch(error => { if (!controller.signal.aborted) setVideos({ status: 'error', items: [], error: message(error) }); });
+    get<Pick<Results, 'songs' | 'albums' | 'artists'>>('/api/finder/search', query, controller.signal)
+      .then(result => {
+        setSongs({ status: 'ready', items: result.songs ?? [] });
+        setAlbums({ status: 'ready', items: result.albums ?? [] });
+        setArtists({ status: 'ready', items: result.artists ?? [] });
+      })
+      .catch(error => {
+        if (controller.signal.aborted) return;
+        const detail = message(error);
+        setSongs({ status: 'error', items: [], error: detail });
+        setAlbums({ status: 'error', items: [], error: detail });
+        setArtists({ status: 'error', items: [], error: detail });
+      });
+    setVideos({ status: 'error', items: [], error: 'Music-video provider integration is not implemented yet.' });
     return () => controller.abort();
   }, [query]);
 
