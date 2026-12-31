@@ -8,13 +8,17 @@ function record(value: unknown): UnknownRecord {
   return value !== null && typeof value === 'object' ? value as UnknownRecord : {};
 }
 function text(value: unknown): string {
-  return typeof value === 'string' ? value.trim() : '';
+  if (typeof value === 'string') return value.trim();
+  const item = record(value);
+  if (typeof item.text === 'string') return item.text.trim();
+  const runs = list(item.runs).map(run => text(record(run).text)).filter(Boolean);
+  return runs.join('').trim();
 }
 function list(value: unknown): unknown[] {
   return Array.isArray(value) ? value : [];
 }
 function thumbnails(item: UnknownRecord): string {
-  const values = list(item.thumbnails ?? record(item.thumbnail).contents);
+  const values = list(item.thumbnails).length ? list(item.thumbnails) : list(item.thumbnail);
   const last = values.map(record).filter(Boolean).at(-1);
   return text(last?.url);
 }
