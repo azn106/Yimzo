@@ -12,7 +12,7 @@ const EMPTY: SearchResults = { artists: [], albums: [], playlists: [] };
 const obj = (v: unknown): Row => v && typeof v === 'object' && !Array.isArray(v) ? v as Row : {};
 const str = (v: unknown): string => v == null ? '' : String(v).trim();
 const arr = (v: unknown): unknown[] => Array.isArray(v) ? v : [];
-function key(v: unknown): string { return str(v).normalize('NFKD').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '').replace(/\.+$/g, '').replace(/\s+/g, ' ').toLowerCase(); }
+function key(v: unknown): string { return str(v).replace(/[\\/:*?"<>|\u0000-\u001f]/g, '').trim().replace(/^\.+|\.+$/g, '').replace(/\s+/g, ' ').toLowerCase(); }
 function idFrom(uri: unknown): string { const value = str(uri); return value ? value.split(':').at(-1) ?? '' : ''; }
 function largest(sources: unknown): string {
   const rows = arr(sources).map(obj).filter(row => str(row.url));
@@ -45,10 +45,13 @@ function parseResults(items: unknown[]): SearchResults {
   return out;
 }
 function albumTitleKey(value: unknown): string {
-  return str(value).toLowerCase()
-    .replace(/\s*\((?:deluxe|expanded|remastered|anniversary|bonus|special|explicit|clean)[^)]*\)/gi, ' ')
-    .replace(/\s*\[(?:deluxe|expanded|remastered|anniversary|bonus|special|explicit|clean)[^\]]*\]/gi, ' ')
-    .replace(/[^a-z0-9]+/g, ' ').trim().replace(/\s+/g, ' ');
+  let title = str(value);
+  while (true) {
+    const trimmed = title.replace(/\s*(?:[(\[].*?[)\]]|\s-\s.*)$/g, '').trim();
+    if (!trimmed || trimmed === title) break;
+    title = trimmed;
+  }
+  return key(title);
 }
 function albumKey(artist: unknown, title: unknown): string { return key(artist) + '|' + albumTitleKey(title); }
 
