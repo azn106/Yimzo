@@ -1,5 +1,5 @@
 import { Pool, type PoolClient } from 'pg';
-import { readYimzoDatabaseConfig } from './database.config.js';
+import { readYimzoMigrationDatabaseConfig } from './database.config.js';
 import { migrationChecksum, YIMZO_MIGRATIONS } from './migrations.js';
 
 const ADVISORY_LOCK_ID = 812_447_031;
@@ -66,7 +66,7 @@ async function applyMigration(
 }
 
 export async function migrateFromEnvironment(): Promise<void> {
-  const config = readYimzoDatabaseConfig();
+  const config = readYimzoMigrationDatabaseConfig();
   const pool = new Pool({ connectionString: config.connectionString });
   try {
     await runYimzoMigrations(pool, config.schema);

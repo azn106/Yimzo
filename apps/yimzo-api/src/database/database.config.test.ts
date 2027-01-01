@@ -1,11 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { readYimzoDatabaseConfig } from './database.config.js';
+import { readYimzoDatabaseConfig, readYimzoMigrationDatabaseConfig } from './database.config.js';
 import { migrationChecksum, YIMZO_MIGRATIONS } from './migrations.js';
 
 describe('Yimzo database boundary', () => {
   it('requires an explicitly configured native database URL', () => {
     expect(() => readYimzoDatabaseConfig({ DATABASE_URL: 'postgres://legacy/db' } as NodeJS.ProcessEnv))
       .toThrow('YIMZO_DATABASE_URL is required');
+  });
+
+  it('requires a separate migration connection instead of reusing the runtime role', () => {
+    expect(() => readYimzoMigrationDatabaseConfig({ YIMZO_DATABASE_URL: 'postgres://runtime/db' } as NodeJS.ProcessEnv)).toThrow('YIMZO_MIGRATION_DATABASE_URL is required');
+    expect(readYimzoMigrationDatabaseConfig({ YIMZO_MIGRATION_DATABASE_URL: 'postgres://migrator/db' } as NodeJS.ProcessEnv).connectionString).toBe('postgres://migrator/db');
   });
 
   it('rejects non-PostgreSQL URLs', () => {

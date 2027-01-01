@@ -1,4 +1,4 @@
-import { Inject, Injectable, OnModuleDestroy } from '@nestjs/common';
+import { Inject, Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { Pool, type PoolClient, type QueryResult, type QueryResultRow } from 'pg';
 import { YIMZO_DATABASE_POOL } from './database.tokens.js';
 
@@ -14,7 +14,7 @@ const TABLES = new Set([
 ]);
 
 @Injectable()
-export class YimzoDatabase implements OnModuleDestroy {
+export class YimzoDatabase implements OnModuleInit, OnModuleDestroy {
   private readonly pool: Pool;
   readonly schema: string;
 

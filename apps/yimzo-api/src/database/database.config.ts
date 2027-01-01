@@ -20,10 +20,10 @@ function readUrl(
   try {
     parsed = new URL(connectionString);
   } catch {
-    throw new Error('YIMZO_DATABASE_URL must be a valid PostgreSQL connection URL.');
+    throw new Error(variable + ' must be a valid PostgreSQL connection URL.');
   }
   if (parsed.protocol !== 'postgres:' && parsed.protocol !== 'postgresql:') {
-    throw new Error('YIMZO_DATABASE_URL must use postgres:// or postgresql://.');
+    throw new Error(variable + ' must use postgres:// or postgresql://.');
   }
 
   return connectionString;

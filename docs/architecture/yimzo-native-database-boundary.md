@@ -14,10 +14,15 @@ share application data.
 ## Current verified state
 
 - `apps/yimzo-api` is an independent NestJS application on port 3101.
-- It now has an independent PostgreSQL client dependency and an explicit
-  `YIMZO_DATABASE_URL` configuration boundary. The migration runner and first
-  additive schema migration are implemented, but they are not yet wired into
-  API startup or a production deployment.
+- It now has an independent PostgreSQL client, a dedicated Nest database
+  module and an explicit `YIMZO_DATABASE_URL` runtime connection. A separate
+  `YIMZO_MIGRATION_DATABASE_URL` is required for schema changes so the runtime
+  role need not have DDL privileges.
+- Two additive migrations now create the Yimzo identity/session and Discover
+  persistence foundation. The API refuses to start until the latest migration
+  is present; migrations remain an explicit operator command, never startup work.
+- The API database module is wired into the native Nest module graph. Docker
+  deployment and dedicated database-role provisioning remain outstanding.
 - Authentication/session services and durable user-facing Discover operations
   are not yet implemented; schema tables alone do not satisfy those features.
 - `docker-compose.yml` currently defines the legacy `api:3001` service;
