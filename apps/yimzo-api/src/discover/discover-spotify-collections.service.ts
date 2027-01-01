@@ -152,14 +152,21 @@ export class DiscoverSpotifyCollectionsService {
     const artist = str(item.artist); const title = str(item.name);
     const queries = ['artist:"' + artist + '" album:"' + title + '"', artist + ' ' + title];
     let rows: Row[] = [];
-    for (const query of queries) {
-      const payload = await this.readDeezer('https://api.deezer.com/search/album?' + new URLSearchParams({ q: query, limit: '10' }));
-      rows = arr(payload.data).map(obj).map(row => {
-        const a = obj(row.artist);
-        return { artist: str(a.name), artist_id: str(a.id), album_id: str(row.id), name: str(row.title),
-          cover_url: str(row.cover_xl || row.cover_big || row.cover_medium || row.cover_small) };
-      }).filter(row => row.album_id && row.name);
-      if (rows.some(row => key(row.artist) === key(artist))) break;
+    try {
+      for (const query of queries) {
+        const payload = await this.readDeezer('https://api.deezer.com/search/album?' + new URLSearchParams({ q: query, limit: '10' }));
+        rows = arr(payload.data).map(obj).map(row => {
+          const a = obj(row.artist);
+          return { artist: str(a.name), artist_id: str(a.id), album_id: str(row.id), name: str(row.title),
+            cover_url: str(row.cover_xl || row.cover_big || row.cover_medium || row.cover_small) };
+        }).filter(row => row.album_id && row.name);
+        if (rows.some(row => key(row.artist) === key(artist))) break;
+      }
+    } catch (error) {
+      if (prior?.deezer_album_id) {
+        return { deezer_album_id: prior.deezer_album_id, deezer_artist_id: prior.deezer_artist_id ?? '', cover_url: prior.cover_url ?? '' };
+      }
+      throw error;
     }
     const exact = rows.find(row => albumKey(row.artist, row.name) === albumKey(artist, title));
     await this.db.query(
