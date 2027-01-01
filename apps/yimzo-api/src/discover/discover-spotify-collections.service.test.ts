@@ -41,10 +41,10 @@ function setup(options: { deezer?: unknown; cachedMatch?: Record<string, unknown
   const calls: string[] = [];
   const db = {
     table: (name: string) => '"yimzo_native".' + name,
-    query: vi.fn(async (sql: string) => {
+    query: vi.fn(async (sql: string, params?: unknown[]) => {
       calls.push(sql);
       if (sql.includes('SELECT payload, fetched_at')) return { rows: [] };
-      if (sql.includes('SELECT deezer_album_id')) return { rows: options.cachedMatch ? [options.cachedMatch] : [] };
+      if (sql.includes('SELECT deezer_album_id')) return { rows: options.cachedMatch && params?.[0] === 'similar-deluxe' ? [options.cachedMatch] : [] };
       return { rows: [] };
     }),
   };
