@@ -10,7 +10,7 @@ interface DatabaseHandle {
 
 const TABLES = new Set([
   'users', 'sessions', 'discover_listens', 'discover_blocked_artists',
-  'discover_deezer_artist_cache', 'discover_spotify_collection_cache', 'discover_deezer_collection_cache',
+  'discover_deezer_artist_cache', 'discover_spotify_collection_cache', 'discover_deezer_collection_cache', 'discover_spotify_album_matches',
   'auth_config', 'auth_oidc_identities', 'discover_artist_listens', 'discover_play_ids', 'schema_migrations',
 ]);
 

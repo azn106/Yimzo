@@ -117,6 +117,73 @@ export class DiscoverSpotifyCollectionsService {
     return { albums, more_albums: moreAlbums, playlists: [...radios, ...thisIs], artist_urls: artistUrls, partial: ranked.partial || searchFailed };
   }
 
+
+  async spotifyCollections(userId: string, library: unknown[], ownedAlbums: unknown[], ownedPlaylists: unknown[], shown: unknown[]) {
+    const picked = await this.collections(userId, library, ownedAlbums, ownedPlaylists);
+    const skip = new Set(shown.map(str).filter(Boolean));
+    const jobs = (['albums', 'more_albums'] as const).flatMap(shelf =>
+      (picked[shelf] as Row[]).filter(item => !skip.has(albumKey(item.artist, item.name))).map(item => ({ shelf, item })));
+    let matchFailed = false;
+    const results = await Promise.all(jobs.map(async ({ shelf, item }) => {
+      try { return { shelf, item: this.matchedItem(item, await this.matchAlbum(item)) }; }
+      catch { matchFailed = true; return { shelf, item: this.matchedItem(item, null) }; }
+    }));
+    return {
+      albums: results.filter(row => row.shelf === 'albums').map(row => row.item),
+      more_albums: results.filter(row => row.shelf === 'more_albums').map(row => row.item),
+      playlists: (picked.playlists as Row[]).filter(row => row.reason === 'this_is').map(row => ({ ...row, source: 'spotify' })),
+      partial: Boolean(picked.partial) || matchFailed,
+    };
+  }
+
+  private async matchAlbum(item: Row): Promise<Row | null> {
+    const spotifyId = str(item.spotify_id);
+    const cached = await this.db.query<{ deezer_album_id: string | null; deezer_artist_id: string | null; cover_url: string | null; fetched_at: Date }>(
+      'SELECT deezer_album_id, deezer_artist_id, cover_url, fetched_at FROM ' + this.db.table('discover_spotify_album_matches') + ' WHERE spotify_id = $1', [spotifyId]);
+    const prior = cached.rows[0];
+    const age = prior ? Date.now() - new Date(prior.fetched_at).getTime() : Number.POSITIVE_INFINITY;
+    if (prior && age < (prior.deezer_album_id ? 30 : 1) * 24 * 60 * 60 * 1000) {
+      return prior.deezer_album_id ? { deezer_album_id: prior.deezer_album_id, deezer_artist_id: prior.deezer_artist_id ?? '', cover_url: prior.cover_url ?? '' } : null;
+    }
+    const artist = str(item.artist); const title = str(item.name);
+    const queries = ['artist:"' + artist + '" album:"' + title + '"', artist + ' ' + title];
+    let rows: Row[] = [];
+    for (const query of queries) {
+      const payload = await this.readDeezer('https://api.deezer.com/search/album?' + new URLSearchParams({ q: query, limit: '10' }));
+      rows = arr(payload.data).map(obj).map(row => {
+        const a = obj(row.artist);
+        return { artist: str(a.name), artist_id: str(a.id), album_id: str(row.id), name: str(row.title),
+          cover_url: str(row.cover_xl || row.cover_big || row.cover_medium || row.cover_small) };
+      }).filter(row => row.album_id && row.name);
+      if (rows.some(row => key(row.artist) === key(artist))) break;
+    }
+    const exact = rows.find(row => albumKey(row.artist, row.name) === albumKey(artist, title));
+    await this.db.query(
+      'INSERT INTO ' + this.db.table('discover_spotify_album_matches') +
+      ' (spotify_id, deezer_album_id, deezer_artist_id, cover_url, fetched_at) VALUES ($1, $2, $3, $4, now()) ON CONFLICT (spotify_id) DO UPDATE SET deezer_album_id = EXCLUDED.deezer_album_id, deezer_artist_id = EXCLUDED.deezer_artist_id, cover_url = EXCLUDED.cover_url, fetched_at = EXCLUDED.fetched_at',
+      [spotifyId, exact?.album_id ?? null, exact?.artist_id ?? null, exact?.cover_url ?? null]);
+    return exact ? { deezer_album_id: exact.album_id, deezer_artist_id: exact.artist_id, cover_url: exact.cover_url } : null;
+  }
+
+  private matchedItem(item: Row, match: Row | null): Row {
+    const keyValue = albumKey(item.artist, item.name);
+    if (!match) return { ...item, source: 'spotify', key: keyValue };
+    const id = str(match.deezer_album_id);
+    return { name: item.name, artist: item.artist, year: item.year || '', cover_url: match.cover_url || item.cover_url || '',
+      source: 'deezer', deezer_album_id: id, deezer_artist_id: match.deezer_artist_id || '',
+      url: 'https://www.deezer.com/album/' + id, key: keyValue, reason: item.reason, because: item.because };
+  }
+
+  private async readDeezer(url: string): Promise<Row> {
+    const parsed = new URL(url);
+    if (parsed.protocol !== 'https:' || parsed.hostname !== 'api.deezer.com') throw new Error('Unexpected Deezer URL');
+    const response = await this.fetcher(url, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(15_000) });
+    if (!response.ok) throw new Error('Deezer returned HTTP ' + response.status);
+    const payload = obj(await response.json());
+    if (payload.error) throw new Error(str(obj(payload.error).message) || 'Deezer request failed');
+    return payload;
+  }
+
   private async search(query: string): Promise<SearchResults> {
     const token = await this.anonymousToken();
     const response = await this.fetcher(PARTNER_API + '?' + new URLSearchParams({

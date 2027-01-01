@@ -154,6 +154,20 @@ export const YIMZO_MIGRATIONS: readonly NativeMigration[] = [
         ON discover_deezer_collection_cache (fetched_at);
     `,
   },
+  {
+    id: '0006_discover_spotify_album_matches',
+    sql: `
+      CREATE TABLE IF NOT EXISTS discover_spotify_album_matches (
+        spotify_id text PRIMARY KEY,
+        deezer_album_id text,
+        deezer_artist_id text,
+        cover_url text,
+        fetched_at timestamptz NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS discover_spotify_album_matches_fetched_idx
+        ON discover_spotify_album_matches (fetched_at);
+    `,
+  },
 
 ];
 
