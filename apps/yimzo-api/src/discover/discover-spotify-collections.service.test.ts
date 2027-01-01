@@ -44,7 +44,7 @@ function setup(options: { deezer?: unknown; cachedMatch?: Record<string, unknown
     query: vi.fn(async (sql: string, params?: unknown[]) => {
       calls.push(sql);
       if (sql.includes('SELECT payload, fetched_at')) return { rows: [] };
-      if (sql.includes('SELECT deezer_album_id')) return { rows: options.cachedMatch && params?.[0] === 'similar-deluxe' ? [options.cachedMatch] : [] };
+      if (sql.includes('SELECT deezer_album_id')) return { rows: options.cachedMatch ? [options.cachedMatch] : [] };
       return { rows: [] };
     }),
   };
