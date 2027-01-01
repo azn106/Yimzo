@@ -1,7 +1,8 @@
-import { Body, Controller, Get, HttpCode, Post, Req, Res } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpException, Post, Req, Res, UnauthorizedException } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { Public } from './public.decorator.js';
 import { YimzoAuthService } from './auth.service.js';
+import { LoginRateLimiter } from './rate-limiter.js';
 
 function cookieValue(request: Request, name: string): string {
   const header = request.headers.cookie ?? '';
@@ -20,6 +21,8 @@ function secureRequest(request: Request): boolean {
 @Public()
 @Controller('auth')
 export class AuthController {
+  private readonly limiter = new LoginRateLimiter();
+
   constructor(private readonly auth: YimzoAuthService) {}
 
   @Get('status')
@@ -44,7 +47,22 @@ export class AuthController {
     const username = typeof body?.username === 'string' ? body.username : '';
     const password = typeof body?.password === 'string' ? body.password : '';
     const userAgent = typeof request.headers['user-agent'] === 'string' ? request.headers['user-agent'] : '';
-    const result = await this.auth.login(username, password, userAgent);
+    const ip = request.ip || request.socket.remoteAddress || 'unknown';
+    const retryAfter = this.limiter.retryAfter(ip);
+    if (retryAfter) {
+      response.setHeader('Retry-After', String(retryAfter));
+      throw new HttpException('Too many attempts. Try again later.', 429);
+    }
+
+    let result: Awaited<ReturnType<YimzoAuthService['login']>>;
+    try {
+      result = await this.auth.login(username, password, userAgent);
+      this.limiter.reset(ip);
+    } catch (error) {
+      if (error instanceof UnauthorizedException) this.limiter.fail(ip);
+      throw error;
+    }
+
     response.cookie(YimzoAuthService.cookieName(), result.token, {
       maxAge: 30 * 24 * 60 * 60 * 1000, httpOnly: true, sameSite: 'lax',
       secure: secureRequest(request), path: '/',

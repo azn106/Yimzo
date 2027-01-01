@@ -5,6 +5,7 @@ import { YimzoAppModule } from './app.module.js';
 async function bootstrap(): Promise<void> {
   const app = await NestFactory.create(YimzoAppModule, { bufferLogs: true });
   app.setGlobalPrefix('api');
+  app.getHttpAdapter().getInstance().set('trust proxy', process.env.TRUST_PROXY === 'true');
   app.enableShutdownHooks();
 
   const port = Number.parseInt(process.env.PORT ?? '3101', 10);
