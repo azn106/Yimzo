@@ -8,15 +8,16 @@ describe('DiscoverDeezerCollectionsService', () => {
         : sql.includes('SELECT payload') ? { rows: [{ payload: { deezer_id: '2', related: [] } }] } : { rows: [] }) };
     const recommendations = { recommend: vi.fn().mockResolvedValue({ seeds: [],
       artists: [{ name: 'Similar Artist', deezer_id: '2', because: ['Library Artist'] }], partial: false }) };
-    const fetcher = vi.fn<typeof fetch>()
-      .mockResolvedValueOnce(response([
+    const fetcher = vi.fn<typeof fetch>(async input => {
+      if (String(input).includes('/albums?')) return response([
         { id: 10, title: 'Owned Release', record_type: 'album', fans: 100, release_date: '2020-01-01', cover_xl: 'https://img.test/a.jpg' },
         { id: 11, title: 'New Release', record_type: 'album', fans: 80, release_date: '2021-01-01', cover_xl: 'https://img.test/b.jpg' },
-      ]))
-      .mockResolvedValueOnce(response([
+      ]);
+      return response([
         { id: 20, title: '100% Similar Artist', link: 'https://deezer.test/playlist/20',
           user: { name: 'Deezer Artist Editor' }, picture_xl: 'https://img.test/p.jpg' },
-      ]));
+      ]);
+    });
     const service = new DiscoverDeezerCollectionsService(db as never, recommendations as never, fetcher);
     const result = await service.collections('user-1', [{ name: 'Library Artist' }],
       [{ artist: 'Similar Artist', title: 'Owned Release' }], []);
