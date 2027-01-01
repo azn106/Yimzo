@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
 import { HealthController } from './health.controller.js';
 import { FinderController } from './finder/finder.controller.js';
 import { FinderService } from './finder/finder.service.js';
@@ -7,6 +8,9 @@ import { YouTubeMusicSearchService } from './search/youtube-music-search.service
 import { DiscoverController } from './discover/discover.controller.js';
 import { DiscoverService } from './discover/discover.service.js';
 import { YimzoDatabaseModule } from './database/database.module.js';
+import { AuthController } from './auth/auth.controller.js';
+import { YimzoAuthService } from './auth/auth.service.js';
+import { YimzoAuthGuard } from './auth/auth.guard.js';
 
 /**
  * Yimzo's native Downtify API module graph.
@@ -17,7 +21,7 @@ import { YimzoDatabaseModule } from './database/database.module.js';
  */
 @Module({
   imports: [YimzoDatabaseModule],
-  controllers: [HealthController, FinderController, SearchController, DiscoverController],
-  providers: [FinderService, YouTubeMusicSearchService, DiscoverService],
+  controllers: [HealthController, AuthController, FinderController, SearchController, DiscoverController],
+  providers: [FinderService, YouTubeMusicSearchService, DiscoverService, YimzoAuthService, { provide: APP_GUARD, useClass: YimzoAuthGuard }],
 })
 export class YimzoAppModule {}
