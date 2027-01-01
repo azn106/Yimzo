@@ -60,7 +60,7 @@ export class FinderService {
     return {
       songs: (songsPage?.data ?? []).map(row => this.song(row)).filter((row): row is FinderSong => row !== null),
       albums: (albumsPage?.data ?? []).map(row => this.album(row)).filter((row): row is FinderRelease => row !== null),
-      artists: (artistsPage?.data ?? []).map(row => this.artist(row)).filter((row): row is FinderRelease => row !== null),
+      artists: (artistsPage?.data ?? []).map(row => this.artistRow(row)).filter((row): row is FinderRelease => row !== null),
     };
   }
 
@@ -125,7 +125,7 @@ export class FinderService {
     };
   }
 
-  private artist(row: DeezerRow): FinderRelease | null {
+  private artistRow(row: DeezerRow): FinderRelease | null {
     if (row.id === undefined || !String(row.name ?? '').trim()) return null;
     return {
       artist_id: String(row.id),
