@@ -21,6 +21,7 @@
     "test:e2e": "playwright test",
     "test:e2e:yimzo-native": "playwright test --config playwright.yimzo-native.config.ts",
     "db:migrate": "corepack pnpm --filter @yimsta/db migrate",
+    "db:migrate:yimzo": "corepack pnpm --filter @yimzo/downtify-api db:migrate",
     "db:import-sqlite": "corepack pnpm --filter @yimsta/db import-sqlite",
     "validate:foundation": "node scripts/validate-foundation.mjs",
     "test:fixtures": "node scripts/create-test-media-fixtures.mjs",

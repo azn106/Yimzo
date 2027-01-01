@@ -14,8 +14,12 @@ share application data.
 ## Current verified state
 
 - `apps/yimzo-api` is an independent NestJS application on port 3101.
-- It currently has no PostgreSQL client, migration runner, auth module or
-  durable user identity.
+- It now has an independent PostgreSQL client dependency and an explicit
+  `YIMZO_DATABASE_URL` configuration boundary. The migration runner and first
+  additive schema migration are implemented, but they are not yet wired into
+  API startup or a production deployment.
+- Authentication/session services and durable user-facing Discover operations
+  are not yet implemented; schema tables alone do not satisfy those features.
 - `docker-compose.yml` currently defines the legacy `api:3001` service;
   it does not yet define a deployable `yimzo-api:3101` service.
 - The legacy `packages/db` package is named `@yimsta/db` and contains
