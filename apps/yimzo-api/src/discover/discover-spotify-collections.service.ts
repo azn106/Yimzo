@@ -62,7 +62,8 @@ export class DiscoverSpotifyCollectionsService {
     const suggested = ranked.artists.slice(0, 12);
     const seeds = ranked.seeds.slice(0, 6);
     const names = [...new Set([...seeds, ...suggested.map(a => str(a.name))])];
-    let searchFailed = false;\n    const fetched = await Promise.all(names.map(async name => {
+    let searchFailed = false;
+    const fetched = await Promise.all(names.map(async name => {
       const cached = await this.db.query<{ payload: SearchResults; fetched_at: Date }>(
         `SELECT payload, fetched_at FROM ${this.db.table('discover_spotify_collection_cache')} WHERE artist_key = $1`, [key(name)]);
       const prior = cached.rows[0];
