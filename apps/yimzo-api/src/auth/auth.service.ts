@@ -7,7 +7,7 @@ const SESSION_DAYS = 30;
 const SESSION_COOKIE = 'downtify_session';
 const DUMMY_PASSWORD_HASH = 'scrypt$32768$8$1$AAECAwQFBgcICQoLDA0ODw$1PCdQIbKymqq-TuldbJ2FGttUEH4NJZt2y0nl3xHqku0rveXCbiQLuqmH0mU3x4vPMv5y1Np_1LuVedLpcgp6Q';
 
-interface UserRow {
+export interface UserRow {
   id: string;
   username: string;
   role: 'admin' | 'user';

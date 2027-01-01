@@ -1,6 +1,7 @@
 import { Inject, Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { Pool, type PoolClient, type QueryResult, type QueryResultRow } from 'pg';
 import { YIMZO_DATABASE_POOL } from './database.tokens.js';
+import { YIMZO_MIGRATIONS } from './migrations.js';
 
 interface DatabaseHandle {
   pool: Pool;
@@ -10,7 +11,7 @@ interface DatabaseHandle {
 const TABLES = new Set([
   'users', 'sessions', 'discover_listens', 'discover_blocked_artists',
   'discover_deezer_artist_cache', 'discover_spotify_collection_cache',
-  'auth_config', 'auth_oidc_identities', 'schema_migrations',
+  'auth_config', 'auth_oidc_identities', 'discover_artist_listens', 'discover_play_ids', 'schema_migrations',
 ]);
 
 @Injectable()
@@ -51,9 +52,16 @@ export class YimzoDatabase implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  async ping(): Promise<boolean> {
-    await this.pool.query('SELECT 1');
-    return true;
+  async onModuleInit(): Promise<void> {
+    const latest = YIMZO_MIGRATIONS.at(-1);
+    if (!latest) throw new Error('Yimzo has no database migrations.');
+    const result = await this.pool.query<{ id: string }>(
+      `SELECT id FROM "${this.schema}"."schema_migrations" WHERE id = $1`,
+      [latest.id],
+    );
+    if (result.rowCount !== 1) {
+      throw new Error(`Yimzo database schema is not ready; run the dedicated Yimzo migration command first (missing ${latest.id}).`);
+    }
   }
 
   async onModuleDestroy(): Promise<void> {

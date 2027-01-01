@@ -11,6 +11,8 @@ import { YimzoDatabaseModule } from './database/database.module.js';
 import { AuthController } from './auth/auth.controller.js';
 import { YimzoAuthService } from './auth/auth.service.js';
 import { YimzoAuthGuard } from './auth/auth.guard.js';
+import { DiscoverStateController } from './discover/discover-state.controller.js';
+import { DiscoverStateService } from './discover/discover-state.service.js';
 
 /**
  * Yimzo's native Downtify API module graph.
@@ -21,7 +23,7 @@ import { YimzoAuthGuard } from './auth/auth.guard.js';
  */
 @Module({
   imports: [YimzoDatabaseModule],
-  controllers: [HealthController, AuthController, FinderController, SearchController, DiscoverController],
-  providers: [FinderService, YouTubeMusicSearchService, DiscoverService, YimzoAuthService, { provide: APP_GUARD, useClass: YimzoAuthGuard }],
+  controllers: [HealthController, AuthController, FinderController, SearchController, DiscoverController, DiscoverStateController],
+  providers: [FinderService, YouTubeMusicSearchService, DiscoverService, YimzoAuthService, DiscoverStateService, { provide: APP_GUARD, useClass: YimzoAuthGuard }],
 })
 export class YimzoAppModule {}

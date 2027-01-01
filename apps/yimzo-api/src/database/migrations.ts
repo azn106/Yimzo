@@ -108,6 +108,39 @@ export const YIMZO_MIGRATIONS: readonly NativeMigration[] = [
     `,
   },
 
+
+  {
+    id: '0003_discover_user_state',
+    sql: `
+      CREATE TABLE IF NOT EXISTS discover_artist_listens (
+        user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        artist_key text NOT NULL,
+        name text NOT NULL,
+        plays integer NOT NULL DEFAULT 0 CHECK (plays >= 0),
+        last_played timestamptz NOT NULL,
+        PRIMARY KEY (user_id, artist_key)
+      );
+      CREATE INDEX IF NOT EXISTS discover_artist_listens_user_recent_idx
+        ON discover_artist_listens (user_id, last_played DESC);
+
+      CREATE TABLE IF NOT EXISTS discover_play_ids (
+        user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        play_id text NOT NULL,
+        recorded_at timestamptz NOT NULL DEFAULT now(),
+        PRIMARY KEY (user_id, play_id)
+      );
+    `,
+  },
+  {
+    id: '0004_discover_listen_event_duplicates',
+    sql: `
+      ALTER TABLE discover_listens
+        DROP CONSTRAINT IF EXISTS discover_listens_user_id_provider_track_id_listened_at_key;
+      CREATE INDEX IF NOT EXISTS discover_listens_user_time_idx
+        ON discover_listens (user_id, listened_at DESC);
+    `,
+  },
+
 ];
 
 export function migrationChecksum(sql: string): string {
