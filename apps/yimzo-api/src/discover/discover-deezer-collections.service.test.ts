@@ -4,8 +4,8 @@ function response(data: unknown): Response { return { ok: true, status: 200, jso
 describe('DiscoverDeezerCollectionsService', () => {
   it('builds Deezer album and editorial playlist shelves and excludes owned albums', async () => {
     const db = { table: (name: string) => `"yimzo_native"."${name}"`,
-      query: vi.fn(async (sql: string) => sql.includes('SELECT payload')
-        ? { rows: [{ payload: { deezer_id: '2', related: [], deezerCollections: {} } }] } : { rows: [] }) };
+      query: vi.fn(async (sql: string) => sql.includes('discover_deezer_collection_cache') ? { rows: [] }
+        : sql.includes('SELECT payload') ? { rows: [{ payload: { deezer_id: '2', related: [] } }] } : { rows: [] }) };
     const recommendations = { recommend: vi.fn().mockResolvedValue({ seeds: [],
       artists: [{ name: 'Similar Artist', deezer_id: '2', because: ['Library Artist'] }], partial: false }) };
     const fetcher = vi.fn<typeof fetch>()
@@ -27,7 +27,8 @@ describe('DiscoverDeezerCollectionsService', () => {
   });
   it('rejects similarly named playlists from non-editorial owners', async () => {
     const db = { table: (name: string) => name,
-      query: vi.fn(async (sql: string) => sql.includes('SELECT payload') ? { rows: [{ payload: {} }] } : { rows: [] }) };
+      query: vi.fn(async (sql: string) => sql.includes('discover_deezer_collection_cache') ? { rows: [] }
+        : sql.includes('SELECT payload') ? { rows: [{ payload: {} }] } : { rows: [] }) };
     const recommendations = { recommend: vi.fn().mockResolvedValue({ seeds: [],
       artists: [{ name: 'Similar Artist', deezer_id: '2', because: [] }], partial: false }) };
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(response([

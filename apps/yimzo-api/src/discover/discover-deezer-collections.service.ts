@@ -88,21 +88,19 @@ export class DiscoverDeezerCollectionsService {
     return result.rows[0]?.payload ?? null;
   }
   private async cachedPart<T>(key: string, part: string, load: () => Promise<T>): Promise<{ value: T | null; failed: boolean }> {
-    const payload = await this.readArtistCache(key);
-    const current = obj(obj(payload?.deezerCollections)[part]) as unknown as CachePart<T>;
+    const cached = await this.db.query<{ payload: T; fetched_at: Date }>(
+      `SELECT payload, fetched_at FROM ${this.db.table('discover_deezer_collection_cache')} WHERE artist_key = $1 AND part = $2`, [key, part],
+    );
+    const current = cached.rows[0] ? { value: cached.rows[0].payload, fetched_at: cached.rows[0].fetched_at.toISOString() } as CachePart<T> : {} as CachePart<T>;
     const stamp = Date.parse(current.fetched_at ?? '');
     if (current.value !== undefined && Number.isFinite(stamp) && Date.now() - stamp < TTL) return { value: current.value, failed: false };
     try {
       const value = await load();
-      const patch = JSON.stringify({ [part]: { value, fetched_at: new Date().toISOString() } });
       await this.db.query(
-        `INSERT INTO ${this.db.table('discover_deezer_artist_cache')} AS existing (artist_key, payload, fetched_at, expires_at)
-         VALUES ($1, jsonb_build_object('deezerCollections', $2::jsonb), now(), now() + interval '7 days')
-         ON CONFLICT (artist_key) DO UPDATE SET
-           payload = jsonb_set(COALESCE(existing.payload, '{}'::jsonb), '{deezerCollections}',
-             COALESCE(existing.payload->'deezerCollections', '{}'::jsonb) || $2::jsonb, true),
-           fetched_at = now(), expires_at = now() + interval '7 days'`,
-        [key, patch],
+        `INSERT INTO ${this.db.table('discover_deezer_collection_cache')} (artist_key, part, payload, fetched_at)
+         VALUES ($1, $2, $3::jsonb, now())
+         ON CONFLICT (artist_key, part) DO UPDATE SET payload = EXCLUDED.payload, fetched_at = EXCLUDED.fetched_at`,
+        [key, part, JSON.stringify(value)],
       );
       return { value, failed: false };
     } catch {

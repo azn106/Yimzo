@@ -140,6 +140,20 @@ export const YIMZO_MIGRATIONS: readonly NativeMigration[] = [
         ON discover_listens (user_id, listened_at DESC);
     `,
   },
+  {
+    id: '0005_discover_deezer_collection_cache',
+    sql: `
+      CREATE TABLE IF NOT EXISTS discover_deezer_collection_cache (
+        artist_key text NOT NULL,
+        part text NOT NULL CHECK (part IN ('albums', 'playlist')),
+        payload jsonb NOT NULL,
+        fetched_at timestamptz NOT NULL,
+        PRIMARY KEY (artist_key, part)
+      );
+      CREATE INDEX IF NOT EXISTS discover_deezer_collection_cache_fetched_idx
+        ON discover_deezer_collection_cache (fetched_at);
+    `,
+  },
 
 ];
 
