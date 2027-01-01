@@ -9,6 +9,19 @@ const SEARCH_HASH = 'b50ebd72524415b132ddaca04158fd7aca529da28be322c9924643c0633
 const PARTNER_API = 'https://api-partner.spotify.com/pathfinder/v1/query';
 const TTL = 7 * 24 * 60 * 60 * 1000;
 const EMPTY: SearchResults = { artists: [], albums: [], playlists: [] };
+async function mapLimit<T, R>(items: T[], limit: number, work: (item: T) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (true) {
+      const index = next++;
+      if (index >= items.length) return;
+      results[index] = await work(items[index]!);
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
 const obj = (v: unknown): Row => v && typeof v === 'object' && !Array.isArray(v) ? v as Row : {};
 const str = (v: unknown): string => v == null ? '' : String(v).trim();
 const arr = (v: unknown): unknown[] => Array.isArray(v) ? v : [];
@@ -66,7 +79,7 @@ export class DiscoverSpotifyCollectionsService {
     const seeds = ranked.seeds.slice(0, 6);
     const names = [...new Set([...seeds, ...suggested.map(a => str(a.name))])];
     let searchFailed = false;
-    const fetched = await Promise.all(names.map(async name => {
+    const fetched = await mapLimit(names, 4, async name => {
       const cached = await this.db.query<{ payload: SearchResults; fetched_at: Date }>(
         `SELECT payload, fetched_at FROM ${this.db.table('discover_spotify_collection_cache')} WHERE artist_key = $1`, [key(name)]);
       const prior = cached.rows[0];
@@ -80,7 +93,7 @@ export class DiscoverSpotifyCollectionsService {
           [key(name), JSON.stringify(value)]);
         return [key(name), value] as const;
       } catch { searchFailed = true; return [key(name), prior?.payload ?? EMPTY] as const; }
-    }));
+    });
     const searches = new Map(fetched);
     const owned = new Set(ownedAlbums.map(raw => { const row = obj(raw); return albumKey(row.artist, row.title ?? row.name); }));
     const ownedLists = new Set(ownedPlaylists.map(str).filter(Boolean));
@@ -128,10 +141,10 @@ export class DiscoverSpotifyCollectionsService {
     const jobs = (['albums', 'more_albums'] as const).flatMap(shelf =>
       (picked[shelf] as Row[]).filter(item => !skip.has(albumKey(item.artist, item.name))).map(item => ({ shelf, item })));
     let matchFailed = false;
-    const results = await Promise.all(jobs.map(async ({ shelf, item }) => {
+    const results = await mapLimit(jobs, 8, async ({ shelf, item }) => {
       try { return { shelf, item: this.matchedItem(item, await this.matchAlbum(item)) }; }
       catch { matchFailed = true; return { shelf, item: this.matchedItem(item, null) }; }
-    }));
+    });
     return {
       albums: results.filter(row => row.shelf === 'albums').map(row => row.item),
       more_albums: results.filter(row => row.shelf === 'more_albums').map(row => row.item),
@@ -146,7 +159,7 @@ export class DiscoverSpotifyCollectionsService {
       'SELECT deezer_album_id, deezer_artist_id, cover_url, fetched_at FROM ' + this.db.table('discover_spotify_album_matches') + ' WHERE spotify_id = $1', [spotifyId]);
     const prior = cached.rows[0];
     const age = prior ? Date.now() - new Date(prior.fetched_at).getTime() : Number.POSITIVE_INFINITY;
-    if (prior && age < (prior.deezer_album_id ? 30 : 1) * 24 * 60 * 60 * 1000) {
+    if (prior && age < (prior.deezer_album_id ? 30 : 7) * 24 * 60 * 60 * 1000) {
       return prior.deezer_album_id ? { deezer_album_id: prior.deezer_album_id, deezer_artist_id: prior.deezer_artist_id ?? '', cover_url: prior.cover_url ?? '' } : null;
     }
     const artist = str(item.artist); const title = str(item.name);
