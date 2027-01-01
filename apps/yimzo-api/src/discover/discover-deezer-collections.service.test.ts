@@ -1,0 +1,41 @@
+import { describe, expect, it, vi } from 'vitest';
+import { DiscoverDeezerCollectionsService } from './discover-deezer-collections.service.js';
+function response(data: unknown): Response { return { ok: true, status: 200, json: async () => ({ data }) } as Response; }
+describe('DiscoverDeezerCollectionsService', () => {
+  it('builds Deezer album and editorial playlist shelves and excludes owned albums', async () => {
+    const db = { table: (name: string) => `"yimzo_native"."${name}"`,
+      query: vi.fn(async (sql: string) => sql.includes('SELECT payload')
+        ? { rows: [{ payload: { deezer_id: '2', related: [], deezerCollections: {} } }] } : { rows: [] }) };
+    const recommendations = { recommend: vi.fn().mockResolvedValue({ seeds: [],
+      artists: [{ name: 'Similar Artist', deezer_id: '2', because: ['Library Artist'] }], partial: false }) };
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(response([
+        { id: 10, title: 'Owned Release', record_type: 'album', fans: 100, release_date: '2020-01-01', cover_xl: 'https://img.test/a.jpg' },
+        { id: 11, title: 'New Release', record_type: 'album', fans: 80, release_date: '2021-01-01', cover_xl: 'https://img.test/b.jpg' },
+      ]))
+      .mockResolvedValueOnce(response([
+        { id: 20, title: '100% Similar Artist', link: 'https://deezer.test/playlist/20',
+          user: { name: 'Deezer Artist Editor' }, picture_xl: 'https://img.test/p.jpg' },
+      ]));
+    const service = new DiscoverDeezerCollectionsService(db as never, recommendations as never, fetcher);
+    const result = await service.collections('user-1', [{ name: 'Library Artist' }],
+      [{ artist: 'Similar Artist', title: 'Owned Release' }], []);
+    expect(result.albums).toEqual([expect.objectContaining({ name: 'New Release', source: 'deezer', reason: 'similar' })]);
+    expect(result.playlists).toEqual([expect.objectContaining({ name: '100% Similar Artist', reason: 'essentials', deezer_playlist_id: '20' })]);
+    expect(result.more_albums).toEqual([]);
+    expect(result.partial).toBe(false);
+  });
+  it('rejects similarly named playlists from non-editorial owners', async () => {
+    const db = { table: (name: string) => name,
+      query: vi.fn(async (sql: string) => sql.includes('SELECT payload') ? { rows: [{ payload: {} }] } : { rows: [] }) };
+    const recommendations = { recommend: vi.fn().mockResolvedValue({ seeds: [],
+      artists: [{ name: 'Similar Artist', deezer_id: '2', because: [] }], partial: false }) };
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(response([
+      { id: 1, title: '100% Similar Artist', user: { name: 'Fan' } },
+    ]));
+    const result = await new DiscoverDeezerCollectionsService(db as never, recommendations as never, fetcher)
+      .collections('u', [], [], []);
+    expect(result.playlists).toEqual([]);
+    expect(result.partial).toBe(false);
+  });
+});

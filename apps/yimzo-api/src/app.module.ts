@@ -15,6 +15,8 @@ import { DiscoverStateController } from './discover/discover-state.controller.js
 import { DiscoverStateService } from './discover/discover-state.service.js';
 import { DiscoverRecommendationsController } from './discover/discover-recommendations.controller.js';
 import { DiscoverRecommendationsService } from './discover/discover-recommendations.service.js';
+import { DiscoverDeezerCollectionsController } from './discover/discover-deezer-collections.controller.js';
+import { DiscoverDeezerCollectionsService } from './discover/discover-deezer-collections.service.js';
 
 /**
  * Yimzo's native Downtify API module graph.
@@ -25,7 +27,7 @@ import { DiscoverRecommendationsService } from './discover/discover-recommendati
  */
 @Module({
   imports: [YimzoDatabaseModule],
-  controllers: [HealthController, AuthController, FinderController, SearchController, DiscoverController, DiscoverStateController, DiscoverRecommendationsController],
-  providers: [FinderService, YouTubeMusicSearchService, DiscoverService, YimzoAuthService, DiscoverStateService, DiscoverRecommendationsService, { provide: APP_GUARD, useClass: YimzoAuthGuard }],
+  controllers: [HealthController, AuthController, FinderController, SearchController, DiscoverController, DiscoverStateController, DiscoverRecommendationsController, DiscoverDeezerCollectionsController],
+  providers: [FinderService, YouTubeMusicSearchService, DiscoverService, YimzoAuthService, DiscoverStateService, DiscoverRecommendationsService, DiscoverDeezerCollectionsService, { provide: APP_GUARD, useClass: YimzoAuthGuard }],
 })
 export class YimzoAppModule {}
