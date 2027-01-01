@@ -205,7 +205,9 @@ export class DiscoverSpotifyCollectionsService {
     if (!response.ok) throw new Error(`Spotify search returned HTTP ${response.status}`);
     const body = obj(await response.json());
     if (arr(body.errors).length) throw new Error('Spotify search GraphQL error');
-    const items = arr(obj(obj(body.data).searchV2).topResultsV2 && obj(obj(body.data).searchV2).topResultsV2 && obj(obj(body.data).searchV2).topResultsV2.itemsV2);
+    const searchV2 = obj(obj(body.data).searchV2);
+    const topResults = obj(searchV2.topResultsV2);
+    const items = arr(topResults.itemsV2);
     return parseResults(items);
   }
 
@@ -220,7 +222,7 @@ export class DiscoverSpotifyCollectionsService {
     const match = html.match(/<script[^>]*id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
     if (!match) throw new Error('Spotify anonymous token payload was not found');
     const payload = obj(JSON.parse(match[1]!));
-    const session = obj(obj(obj(obj(payload.props).pageProps).state).settings).session;
+    const session = obj(obj(obj(obj(obj(payload.props).pageProps).state).settings).session);
     const token = str(session.accessToken);
     if (!token) throw new Error('Spotify anonymous token was missing');
     const expiry = Number(session.accessTokenExpirationTimestampMs);
