@@ -34,7 +34,7 @@ describe('DiscoverRecommendationsService', () => {
   });
 
   it('returns an empty non-partial answer when the library has no usable seeds', async () => {
-    const db = { table: (name: string) => name, query: vi.fn() };
+    const db = { table: (name: string) => name, query: vi.fn().mockResolvedValue({ rows: [] }) };
     const result = await new DiscoverRecommendationsService(db as never, vi.fn()).recommend('user-1', []);
     expect(result).toEqual({ artists: [], seeds: [], partial: false });
   });
