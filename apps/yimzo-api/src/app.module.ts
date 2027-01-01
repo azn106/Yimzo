@@ -4,6 +4,8 @@ import { FinderController } from './finder/finder.controller.js';
 import { FinderService } from './finder/finder.service.js';
 import { SearchController } from './search/search.controller.js';
 import { YouTubeMusicSearchService } from './search/youtube-music-search.service.js';
+import { DiscoverController } from './discover/discover.controller.js';
+import { DiscoverService } from './discover/discover.service.js';
 
 /**
  * Yimzo's native Downtify API module graph.
@@ -13,7 +15,7 @@ import { YouTubeMusicSearchService } from './search/youtube-music-search.service
  * implementations and contracts are ready.
  */
 @Module({
-  controllers: [HealthController, FinderController, SearchController],
-  providers: [FinderService, YouTubeMusicSearchService],
+  controllers: [HealthController, FinderController, SearchController, DiscoverController],
+  providers: [FinderService, YouTubeMusicSearchService, DiscoverService],
 })
 export class YimzoAppModule {}
