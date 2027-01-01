@@ -45,7 +45,10 @@ function parseResults(items: unknown[]): SearchResults {
   return out;
 }
 function albumTitleKey(value: unknown): string {
-  return str(value).toLowerCase().replace(/\s*[([](?:deluxe|expanded|remastered|anniversary|bonus|special|explicit|clean)[^\])]*[)]]\s*/gi, ' ').replace(/[^a-z0-9]+/g, ' ').trim().replace(/\s+/g, ' ');
+  return str(value).toLowerCase()
+    .replace(/\s*\((?:deluxe|expanded|remastered|anniversary|bonus|special|explicit|clean)[^)]*\)/gi, ' ')
+    .replace(/\s*\[(?:deluxe|expanded|remastered|anniversary|bonus|special|explicit|clean)[^\]]*\]/gi, ' ')
+    .replace(/[^a-z0-9]+/g, ' ').trim().replace(/\s+/g, ' ');
 }
 function albumKey(artist: unknown, title: unknown): string { return key(artist) + '|' + albumTitleKey(title); }
 
@@ -59,7 +62,7 @@ export class DiscoverSpotifyCollectionsService {
     const suggested = ranked.artists.slice(0, 12);
     const seeds = ranked.seeds.slice(0, 6);
     const names = [...new Set([...seeds, ...suggested.map(a => str(a.name))])];
-    const fetched = await Promise.all(names.map(async name => {
+    let searchFailed = false;\n    const fetched = await Promise.all(names.map(async name => {
       const cached = await this.db.query<{ payload: SearchResults; fetched_at: Date }>(
         `SELECT payload, fetched_at FROM ${this.db.table('discover_spotify_collection_cache')} WHERE artist_key = $1`, [key(name)]);
       const prior = cached.rows[0];
@@ -72,7 +75,7 @@ export class DiscoverSpotifyCollectionsService {
            ON CONFLICT (artist_key) DO UPDATE SET payload = EXCLUDED.payload, fetched_at = EXCLUDED.fetched_at, expires_at = EXCLUDED.expires_at`,
           [key(name), JSON.stringify(value)]);
         return [key(name), value] as const;
-      } catch { return [key(name), prior?.payload ?? EMPTY] as const; }
+      } catch { searchFailed = true; return [key(name), prior?.payload ?? EMPTY] as const; }
     }));
     const searches = new Map(fetched);
     const owned = new Set(ownedAlbums.map(raw => { const row = obj(raw); return albumKey(row.artist, row.title ?? row.name); }));
@@ -111,7 +114,7 @@ export class DiscoverSpotifyCollectionsService {
       for (const album of ownAlbums(name)) if (takeAlbum(album, name, 'similar', arr(artist.because).map(str), albums)) break;
       takePlaylist(editorial(name, false), name, 'this_is', thisIs);
     }
-    return { albums, more_albums: moreAlbums, playlists: [...radios, ...thisIs], artist_urls: artistUrls, partial: ranked.partial };
+    return { albums, more_albums: moreAlbums, playlists: [...radios, ...thisIs], artist_urls: artistUrls, partial: ranked.partial || searchFailed };
   }
 
   private async search(query: string): Promise<SearchResults> {
