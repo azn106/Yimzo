@@ -5,13 +5,14 @@ export interface YimzoDatabaseConfig {
 
 const IDENTIFIER = /^[a-z][a-z0-9_]{0,62}$/;
 
-export function readYimzoDatabaseConfig(
-  env: NodeJS.ProcessEnv = process.env,
-): YimzoDatabaseConfig {
-  const connectionString = env.YIMZO_DATABASE_URL?.trim();
+function readUrl(
+  variable: 'YIMZO_DATABASE_URL' | 'YIMZO_MIGRATION_DATABASE_URL',
+  env: NodeJS.ProcessEnv,
+): string {
+  const connectionString = env[variable]?.trim();
   if (!connectionString) {
     throw new Error(
-      'YIMZO_DATABASE_URL is required; the native Yimzo API never falls back to DATABASE_URL.',
+      variable + ' is required; native Yimzo never falls back to legacy DATABASE_URL.',
     );
   }
 
@@ -25,9 +26,22 @@ export function readYimzoDatabaseConfig(
     throw new Error('YIMZO_DATABASE_URL must use postgres:// or postgresql://.');
   }
 
+  return connectionString;
+}
+
+function readSchema(env: NodeJS.ProcessEnv): string {
   const schema = env.YIMZO_DATABASE_SCHEMA?.trim() || 'yimzo_native';
   if (!IDENTIFIER.test(schema)) {
     throw new Error('YIMZO_DATABASE_SCHEMA must be a safe lowercase PostgreSQL identifier.');
   }
-  return { connectionString, schema };
+  return schema;
 }
+
+export function readYimzoDatabaseConfig(env: NodeJS.ProcessEnv = process.env): YimzoDatabaseConfig {
+  return { connectionString: readUrl('YIMZO_DATABASE_URL', env), schema: readSchema(env) };
+}
+
+export function readYimzoMigrationDatabaseConfig(env: NodeJS.ProcessEnv = process.env): YimzoDatabaseConfig {
+  return { connectionString: readUrl('YIMZO_MIGRATION_DATABASE_URL', env), schema: readSchema(env) };
+}
+

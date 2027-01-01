@@ -1,0 +1,1 @@
+export const YIMZO_DATABASE_POOL = Symbol('YIMZO_DATABASE_POOL');

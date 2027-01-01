@@ -66,6 +66,48 @@ export const YIMZO_MIGRATIONS: readonly NativeMigration[] = [
       );
     `,
   },
+
+  {
+    id: '0002_native_auth_and_play_history',
+    sql: `
+      ALTER TABLE users
+        ADD COLUMN IF NOT EXISTS default_password boolean NOT NULL DEFAULT false,
+        ADD COLUMN IF NOT EXISTS preferences jsonb NOT NULL DEFAULT '{}'::jsonb,
+        ADD COLUMN IF NOT EXISTS last_login_at timestamptz,
+        ADD COLUMN IF NOT EXISTS last_login_ip text NOT NULL DEFAULT '';
+
+      ALTER TABLE sessions
+        ADD COLUMN IF NOT EXISTS client_name text NOT NULL DEFAULT '',
+        ADD COLUMN IF NOT EXISTS client_ip inet;
+
+      ALTER TABLE discover_listens
+        ADD COLUMN IF NOT EXISTS play_id text,
+        ADD COLUMN IF NOT EXISTS title text NOT NULL DEFAULT '',
+        ADD COLUMN IF NOT EXISTS album text NOT NULL DEFAULT '',
+        ADD COLUMN IF NOT EXISTS duration_seconds integer,
+        ADD COLUMN IF NOT EXISTS genre text NOT NULL DEFAULT '',
+        ADD COLUMN IF NOT EXISTS library_file text NOT NULL DEFAULT '';
+
+      CREATE UNIQUE INDEX IF NOT EXISTS discover_listens_user_play_id_idx
+        ON discover_listens (user_id, play_id) WHERE play_id IS NOT NULL;
+
+      CREATE TABLE IF NOT EXISTS auth_config (
+        key text PRIMARY KEY,
+        value jsonb NOT NULL,
+        updated_at timestamptz NOT NULL DEFAULT now()
+      );
+
+      CREATE TABLE IF NOT EXISTS auth_oidc_identities (
+        issuer text NOT NULL,
+        subject text NOT NULL,
+        user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        created_at timestamptz NOT NULL DEFAULT now(),
+        PRIMARY KEY (issuer, subject),
+        UNIQUE (user_id, issuer)
+      );
+    `,
+  },
+
 ];
 
 export function migrationChecksum(sql: string): string {
