@@ -38,4 +38,31 @@ describe('DiscoverRecommendationsService', () => {
     const result = await new DiscoverRecommendationsService(db as never, vi.fn()).recommend('user-1', []);
     expect(result).toEqual({ artists: [], seeds: [], partial: false });
   });
+
+  it('resolves only an exact Deezer artist name and chooses the most popular namesake', async () => {
+    const db = { table: (name: string) => name, query: vi.fn(async () => ({ rows: [] })) };
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(response([
+        { id: 10, name: 'Seed Artist', nb_fan: 12 },
+        { id: 11, name: 'Seed Artist', nb_fan: 900 },
+        { id: 12, name: 'Seed Artist Tribute', nb_fan: 5000 },
+      ]))
+      .mockResolvedValueOnce(response([{ id: 20, name: 'Suggested Artist', nb_fan: 50 }]));
+    const result = await new DiscoverRecommendationsService(db as never, fetcher)
+      .recommend('user-1', [{ name: 'Seed Artist', tracks: 1 }]);
+    expect(String(fetcher.mock.calls[1]?.[0])).toContain('/artist/11/related');
+    expect(result.artists).toEqual([expect.objectContaining({ name: 'Suggested Artist' })]);
+    expect(result.partial).toBe(false);
+  });
+
+  it('marks recommendations partial when Deezer refuses an artist lookup', async () => {
+    const db = { table: (name: string) => name, query: vi.fn(async () => ({ rows: [] })) };
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue({
+      ok: true, status: 200, json: async () => ({ error: { code: 4, message: 'Quota limit exceeded' } }),
+    } as Response);
+    const result = await new DiscoverRecommendationsService(db as never, fetcher)
+      .recommend('user-1', [{ name: 'Seed Artist', tracks: 1 }]);
+    expect(result.artists).toEqual([]);
+    expect(result.partial).toBe(true);
+  });
 });

@@ -13,7 +13,7 @@ const RESULT_LIMIT = 48;
 function text(value: unknown): string { return value == null ? '' : String(value).trim(); }
 function object(value: unknown): Row { return value && typeof value === 'object' && !Array.isArray(value) ? value as Row : {}; }
 function artistKey(value: unknown): string {
-  return text(value).replace(/[\\/:*?"<>|\u0000-\u001f]/g, '').replace(/\.+$/g, '').replace(/\s+/g, ' ').toLowerCase();
+  return text(value).replace(/[\\/:*?\"<>|\u0000-\u001f]/g, '').trim().replace(/^\\.+|\\.+$/g, '').replace(/\\s+/g, ' ').toLowerCase();
 }
 function count(value: unknown): number {
   const n = Number(value ?? 0);
