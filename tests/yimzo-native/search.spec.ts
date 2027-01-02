@@ -65,3 +65,31 @@ test('native Search preserves literal percent characters in the query', async ({
   await page.goto('/search/50%25');
   await expect(page.getByRole('heading', { name: '50%', exact: true })).toBeVisible();
 });
+
+test('native Home loads real chart shelves and keeps the global search workflow', async ({ page }) => {
+  let chartRequests = 0;
+  await page.route('**/api/discover/chart?limit=12', async route => {
+    chartRequests += 1;
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      tracks: [{ song_id: 'deezer-1', name: 'Midnight City', artists: ['M83'], album_name: 'Hurry Up, We’re Dreaming', duration: 244, cover_url: '' }],
+      albums: [{ album_id: 'a1', name: 'Hurry Up, We’re Dreaming', artist: 'M83', cover_url: '' }],
+      artists: [{ artist_id: 'm83', name: 'M83', cover_url: '' }],
+      playlists: [{ playlist_id: 'p1', name: 'Global Hits', owner: 'Deezer', cover_url: '' }],
+    }) });
+  });
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Trending tracks' })).toBeVisible();
+  await expect(page.getByText('Midnight City', { exact: true })).toBeVisible();
+  await expect(page.getByText('Hurry Up, We’re Dreaming', { exact: true })).toBeVisible();
+  await expect(page.getByText('Global Hits', { exact: true })).toBeVisible();
+  expect(chartRequests).toBe(1);
+});
+
+test('native Home shows a provider error instead of inventing empty library data', async ({ page }) => {
+  await page.route('**/api/discover/chart?limit=12', route => route.fulfill({
+    status: 503, contentType: 'application/json', body: JSON.stringify({ message: 'Chart provider unavailable' }),
+  }));
+  await page.goto('/');
+  await expect(page.getByRole('alert').getByText(/Trending chart unavailable: Chart provider unavailable/)).toBeVisible();
+});

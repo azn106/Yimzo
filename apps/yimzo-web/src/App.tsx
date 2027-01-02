@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { SearchPage } from './SearchPage.js';
+import { HomePage } from './HomePage.js';
 import type { FormEvent } from 'react';
 import { NavLink, Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom';
 
@@ -64,33 +65,6 @@ function GlobalSearch() {
   );
 }
 
-function HomePage() {
-  const [value, setValue] = useState('');
-  const navigate = useNavigate();
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const query = value.trim();
-    if (!query) return;
-    if (/^(https?:\/\/)/i.test(query)) navigate(`/link?url=${encodeURIComponent(query)}`);
-    else navigate(`/search/${encodeURIComponent(query)}`);
-  }
-  return (
-    <section className="page home-page">
-      <p className="eyebrow">YOUR MUSIC</p>
-      <h1>Welcome back</h1>
-      <p className="muted">Search for music or paste a supported provider link.</p>
-      <form className="home-search" onSubmit={submit}>
-        <input aria-label="Search or paste a link" value={value} onChange={event => setValue(event.target.value)} placeholder="What do you want to listen to?" />
-        <button type="submit" disabled={!value.trim()}>Search</button>
-      </form>
-      <div className="home-shortcuts">
-        <a href="/library">Open library</a>
-        <a href="/queue">View queue</a>
-        <a href="/discover">Discover music</a>
-      </div>
-    </section>
-  );
-}
 
 function RoutePage({ page }: { page: PageDefinition }) {
   const params = useParams();
