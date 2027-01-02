@@ -52,9 +52,23 @@ export class DiscoverDeezerCollectionsService {
       ...albumJobs.map(([key, id]) => ({ key, part: 'albums' as const, run: () => this.cachedPart<Album[]>(key, 'albums', () => this.discography(id)) })),
       ...playlistJobs.map(([key, name]) => ({ key, part: 'playlist' as const, run: () => this.cachedPart<Playlist | null>(key, 'playlist', () => this.editorialPlaylist(name)) })),
     ];
-    const fetched = await this.mapLimit(jobs, THROTTLED_WORKERS, async job => ({ ...job, result: await job.run() }));
-    const discographies = fetched.filter(job => job.part === 'albums').map(job => [job.key, job.result] as const);
-    const playlists = fetched.filter(job => job.part === 'playlist').map(job => [job.key, job.result] as const);
+    type AlbumJob = { key: string; part: 'albums'; run: () => Promise<{ value: Album[] | null; failed: boolean }> };
+    type PlaylistJob = { key: string; part: 'playlist'; run: () => Promise<{ value: Playlist | null; failed: boolean }> };
+    type CollectionJob = AlbumJob | PlaylistJob;
+    type CompletedJob =
+      | { key: string; part: 'albums'; result: { value: Album[] | null; failed: boolean } }
+      | { key: string; part: 'playlist'; result: { value: Playlist | null; failed: boolean } };
+    const typedJobs: CollectionJob[] = jobs;
+    const fetched = await this.mapLimit<CollectionJob, CompletedJob>(
+      typedJobs,
+      THROTTLED_WORKERS,
+      async job => {
+        if (job.part === 'albums') return { key: job.key, part: 'albums', result: await job.run() };
+        return { key: job.key, part: 'playlist', result: await job.run() };
+      },
+    );
+    const discographies = fetched.filter((job): job is Extract<CompletedJob, { part: 'albums' }> => job.part === 'albums').map(job => [job.key, job.result] as const);
+    const playlists = fetched.filter((job): job is Extract<CompletedJob, { part: 'playlist' }> => job.part === 'playlist').map(job => [job.key, job.result] as const);
     const albumMap = new Map(discographies.map(([key, result]) => [key, result.value ?? []]));
     const playlistMap = new Map(playlists.map(([key, result]) => [key, result.value ?? null]));
     const partial = ranked.partial || discographies.some(([, result]) => result.failed) || playlists.some(([, result]) => result.failed);
