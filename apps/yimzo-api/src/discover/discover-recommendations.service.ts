@@ -9,11 +9,24 @@ const TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_SEEDS = 15;
 const RELATED_PER_SEED = 20;
 const RESULT_LIMIT = 48;
+const DEEZER_WORKERS = 4;
 
 function text(value: unknown): string { return value == null ? '' : String(value).trim(); }
 function object(value: unknown): Row { return value && typeof value === 'object' && !Array.isArray(value) ? value as Row : {}; }
 function artistKey(value: unknown): string {
-  return text(value).replace(/[\\/:*?\"<>|\u0000-\u001f]/g, '').trim().replace(/^\\.+|\\.+$/g, '').replace(/\\s+/g, ' ').toLowerCase();
+  return text(value).replace(/[\\/:*?"<>|\u0000-\u001f]/g, '').trim().replace(/^\.+|\.+$/g, '').replace(/\s+/g, ' ').toLowerCase();
+}
+async function mapLimit<T, R>(items: T[], limit: number, task: (item: T, index: number) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (true) {
+      const index = next++;
+      if (index >= items.length) return;
+      results[index] = await task(items[index]!, index);
+    }
+  }));
+  return results;
 }
 function count(value: unknown): number {
   const n = Number(value ?? 0);
@@ -66,7 +79,7 @@ export class DiscoverRecommendationsService {
     const exclude = new Set([...library.map(item => artistKey(item.name)), ...blocked.rows.map(row => row.artist_key), ...seeds.map(seed => seed.key)]);
     exclude.delete('');
 
-    const results = await Promise.all(seeds.map(seed => this.relatedFor(seed)));
+    const results = await mapLimit(seeds, DEEZER_WORKERS, seed => this.relatedFor(seed));
     const found = new Map<string, Row & { score: number; _by: Record<string, number> }>();
     let partial = false;
     for (let i = 0; i < seeds.length; i += 1) {
@@ -114,9 +127,14 @@ export class DiscoverRecommendationsService {
       return { related: Array.isArray(prior.payload.related) ? prior.payload.related : [], failed: false };
     }
     try {
-      const search = await this.read(`https://api.deezer.com/search/artist?q=${encodeURIComponent(seed.name)}&limit=1`);
-      const artist = Array.isArray(search.data) ? object(search.data[0]) : {};
-      if (artist.id == null) {
+      const search = await this.read(`https://api.deezer.com/search/artist?q=${encodeURIComponent(seed.name)}&limit=25`);
+      const wanted = artistKey(seed.name);
+      const exact = (Array.isArray(search.data) ? search.data : [])
+        .map(raw => object(raw))
+        .filter(row => artistKey(row.name) === wanted && row.id != null)
+        .sort((a, b) => count(b.nb_fan) - count(a.nb_fan));
+      const artist = exact[0];
+      if (!artist || artist.id == null) {
         await this.saveCache(seed.key, { deezer_id: '', related: [] });
         return { related: [], failed: false };
       }
