@@ -10,6 +10,7 @@ const MAX_SEEDS = 15;
 const RELATED_PER_SEED = 20;
 const RESULT_LIMIT = 48;
 const DEEZER_WORKERS = 4;
+const DEEZER_NO_PICTURE_HASH = 'd41d8cd98f00b204e9800998ecf8427e';
 
 function text(value: unknown): string { return value == null ? '' : String(value).trim(); }
 function object(value: unknown): Row { return value && typeof value === 'object' && !Array.isArray(value) ? value as Row : {}; }
@@ -145,7 +146,7 @@ export class DiscoverRecommendationsService {
         .filter(row => row.id != null && text(row.name))
         .map(row => ({
           name: text(row.name), deezer_id: String(row.id),
-          picture_url: text(row.picture_xl || row.picture_big || row.picture_medium || row.picture_small),
+          picture_url: [row.picture_big, row.picture_xl, row.picture_medium, row.picture_small].map(text).find(url => url && !url.includes(DEEZER_NO_PICTURE_HASH)) ?? '',
           fans: count(row.nb_fan),
         }));
       await this.saveCache(seed.key, { deezer_id: id, related });
