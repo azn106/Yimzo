@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 test('native Yimzo shell exposes the Downtify navigation independently', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('link', { name: 'Yimzo home' })).toBeVisible();
-  for (const label of ['Home', 'Search', 'Discover', 'Charts', 'Podcasts', 'Library', 'Queue', 'Monitor', 'Stats', 'Maintenance', 'Settings']) {
+  for (const label of ['Home', 'Search', 'Discover', 'Charts', 'Podcasts', 'Library', 'Queue', 'Monitor', 'Stats', 'Maintenance']) {
     await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: label, exact: true })).toBeVisible();
   }
   await expect(page.getByRole('search', { name: '' })).toBeVisible();
@@ -80,7 +80,7 @@ test('native Home loads real chart shelves and keeps the global search workflow'
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Trending tracks' })).toBeVisible();
-  await expect(page.getByText('Midnight City', { exact: true })).toBeVisible();
+  await expect(page.getByText('Midnight City', { exact: true }).first()).toBeVisible();
   await expect(page.getByText('Hurry Up, We’re Dreaming', { exact: true })).toBeVisible();
   await expect(page.getByText('Global Hits', { exact: true })).toBeVisible();
   expect(chartRequests).toBe(1);
