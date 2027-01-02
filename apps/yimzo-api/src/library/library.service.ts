@@ -33,13 +33,13 @@ export class LibraryService {
     `);
     const row = result.rows[0] ?? { track_count: 0, album_count: 0, artist_count: 0, size: 0 };
     const recent = await this.database.query<RecentAlbumRow>(`
-      SELECT artist, album AS title, MAX(year) AS year,
+      SELECT MIN(artist) AS artist, MIN(album) AS title, MAX(year) AS year,
              MAX(added_at) AS added, COUNT(*)::bigint AS track_count,
              (ARRAY_AGG(cover_url ORDER BY added_at DESC)
                FILTER (WHERE cover_url <> ''))[1] AS cover_url
       FROM library_tracks
       WHERE btrim(artist) <> '' AND btrim(album) <> ''
-      GROUP BY lower(btrim(artist)), lower(btrim(album)), artist, album
+      GROUP BY lower(btrim(artist)), lower(btrim(album))
       ORDER BY MAX(added_at) DESC, lower(album), lower(artist)
       LIMIT 12
     `);
