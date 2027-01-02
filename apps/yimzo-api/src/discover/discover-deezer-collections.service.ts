@@ -151,11 +151,13 @@ export class DiscoverDeezerCollectionsService {
   private async discography(artistId: string): Promise<Album[]> {
     let url: string | null = `https://api.deezer.com/artist/${encodeURIComponent(artistId)}/albums?limit=100`;
     const rows: Album[] = [];
-    let pages = 0;
-    while (url && pages < 30) {
+    const visited = new Set<string>();
+    while (url) {
       const parsed = new URL(url);
       if (parsed.protocol !== 'https:' || parsed.hostname !== 'api.deezer.com') throw new Error('Unexpected Deezer pagination URL');
-      const page = await this.read(url);
+      if (visited.has(parsed.href)) throw new Error('Deezer pagination cycle detected');
+      visited.add(parsed.href);
+      const page = await this.read(parsed.href);
       for (const raw of Array.isArray(page.data) ? page.data : []) {
         const row = obj(raw);
         if (row.id == null || !str(row.title)) continue;
@@ -165,7 +167,6 @@ export class DiscoverDeezerCollectionsService {
           fans: num(row.fans), url: str(row.link) || `https://www.deezer.com/album/${row.id}` });
       }
       url = str(page.next) || null;
-      pages += 1;
     }
     return rows;
   }

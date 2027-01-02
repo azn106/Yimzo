@@ -26,6 +26,25 @@ describe('DiscoverDeezerCollectionsService', () => {
     expect(result.more_albums).toEqual([]);
     expect(result.partial).toBe(false);
   });
+  it('follows the complete Deezer discography pagination without an arbitrary page cap', async () => {
+    const db = { table: (name: string) => name,
+      query: vi.fn(async (sql: string) => sql.includes('discover_deezer_collection_cache') ? { rows: [] }
+        : sql.includes('SELECT payload') ? { rows: [{ payload: { deezer_id: '2' } }] } : { rows: [] }) };
+    const recommendations = { recommend: vi.fn().mockResolvedValue({ seeds: ['Seed Artist'],
+      artists: [], partial: false }) };
+    const fetcher = vi.fn<typeof fetch>(async input => {
+      const url = new URL(String(input));
+      const offset = Number(url.searchParams.get('index') ?? 0);
+      const page = Math.floor(offset / 100);
+      const next = page < 30 ? `https://api.deezer.com/artist/2/albums?limit=100&index=${offset + 100}` : undefined;
+      return { ok: true, status: 200, json: async () => ({ data: [{ id: 1000 + page, title: `Release ${page}`, record_type: 'album' }], ...(next ? { next } : {}) }) } as Response;
+    });
+    const service = new DiscoverDeezerCollectionsService(db as never, recommendations as never, fetcher);
+    const result = await service.collections('u', [{ name: 'Seed Artist' }], [], []);
+    expect(fetcher).toHaveBeenCalledTimes(31);
+    expect(result.more_albums).toHaveLength(2);
+    expect(result.partial).toBe(false);
+  });
   it('rejects similarly named playlists from non-editorial owners', async () => {
     const db = { table: (name: string) => name,
       query: vi.fn(async (sql: string) => sql.includes('discover_deezer_collection_cache') ? { rows: [] }
