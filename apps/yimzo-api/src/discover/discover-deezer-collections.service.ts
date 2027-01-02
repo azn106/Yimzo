@@ -181,7 +181,26 @@ export class DiscoverDeezerCollectionsService {
     }
     return null;
   }
+  private readonly requestTimes: number[] = [];
+
+  // Match Downtify's shared Deezer REST budget: at most 40 requests in 5 seconds.
+  // This is applied at the transport boundary so pagination and every collection
+  // lookup share one process-wide (Nest singleton) budget.
+  private async throttle(): Promise<void> {
+    while (true) {
+      const now = Date.now();
+      while (this.requestTimes.length && now - this.requestTimes[0]! >= 5_000) this.requestTimes.shift();
+      if (this.requestTimes.length < 40) {
+        this.requestTimes.push(now);
+        return;
+      }
+      const wait = Math.max(50, 5_000 - (now - this.requestTimes[0]!));
+      await new Promise<void>(resolve => setTimeout(resolve, wait));
+    }
+  }
+
   private async read(url: string): Promise<Row> {
+    await this.throttle();
     const response = await this.fetcher(url, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(15_000) });
     if (!response.ok) throw new Error(`Deezer returned HTTP ${response.status}`);
     const payload = obj(await response.json());

@@ -45,6 +45,25 @@ describe('DiscoverDeezerCollectionsService', () => {
     expect(result.more_albums).toHaveLength(2);
     expect(result.partial).toBe(false);
   });
+  it('keeps Deezer requests within the 40-per-5-second provider budget', async () => {
+    vi.useFakeTimers();
+    try {
+      const db = { table: (name: string) => name, query: vi.fn(async () => ({ rows: [] })) };
+      const recommendations = { recommend: vi.fn().mockResolvedValue({ seeds: [], artists: [], partial: false }) };
+      const fetcher = vi.fn<typeof fetch>(async () => response([]));
+      const service = new DiscoverDeezerCollectionsService(db as never, recommendations as never, fetcher);
+      const requests = Array.from({ length: 41 }, (_, index) =>
+        (service as unknown as { read(url: string): Promise<unknown> }).read(`https://api.deezer.com/test/${index}`));
+      await Promise.resolve();
+      expect(fetcher).toHaveBeenCalledTimes(40);
+      await vi.advanceTimersByTimeAsync(5_000);
+      await Promise.all(requests);
+      expect(fetcher).toHaveBeenCalledTimes(41);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('rejects similarly named playlists from non-editorial owners', async () => {
     const db = { table: (name: string) => name,
       query: vi.fn(async (sql: string) => sql.includes('discover_deezer_collection_cache') ? { rows: [] }
