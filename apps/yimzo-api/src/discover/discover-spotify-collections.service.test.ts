@@ -77,7 +77,9 @@ describe('DiscoverSpotifyCollectionsService', () => {
     expect(result.albums).toEqual([expect.objectContaining({
       name: 'New Record (Deluxe Edition)', source: 'deezer', deezer_album_id: '901',
     })]);
-    expect(result.more_albums).toEqual([expect.objectContaining({ name: 'Seed Album', source: 'spotify' })]);
+    expect(result.more_albums).toHaveLength(2);
+    expect(result.more_albums[0]).toEqual(expect.objectContaining({ name: 'Seed Album', source: 'spotify' }));
+    expect(result.more_albums[1]).toEqual(expect.objectContaining({ name: 'Seed Single', source: 'spotify' }));
     expect(result.playlists).toEqual([expect.objectContaining({
       name: 'This Is Similar Artist', reason: 'this_is', source: 'spotify',
     })]);

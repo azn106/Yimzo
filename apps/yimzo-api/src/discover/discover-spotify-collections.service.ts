@@ -142,8 +142,14 @@ export class DiscoverSpotifyCollectionsService {
       (picked[shelf] as Row[]).filter(item => !skip.has(albumKey(item.artist, item.name))).map(item => ({ shelf, item })));
     let matchFailed = false;
     const results = await mapLimit(jobs, 8, async ({ shelf, item }) => {
-      try { return { shelf, item: this.matchedItem(item, await this.matchAlbum(item)) }; }
-      catch { matchFailed = true; return { shelf, item: this.matchedItem(item, null) }; }
+      try {
+        const match = await this.matchAlbum(item);
+        if (match?.stale) matchFailed = true;
+        return { shelf, item: this.matchedItem(item, match) };
+      } catch {
+        matchFailed = true;
+        return { shelf, item: this.matchedItem(item, null) };
+      }
     });
     return {
       albums: results.filter(row => row.shelf === 'albums').map(row => row.item),
@@ -177,7 +183,7 @@ export class DiscoverSpotifyCollectionsService {
       }
     } catch (error) {
       if (prior?.deezer_album_id) {
-        return { deezer_album_id: prior.deezer_album_id, deezer_artist_id: prior.deezer_artist_id ?? '', cover_url: prior.cover_url ?? '' };
+        return { deezer_album_id: prior.deezer_album_id, deezer_artist_id: prior.deezer_artist_id ?? '', cover_url: prior.cover_url ?? '', stale: true };
       }
       throw error;
     }
