@@ -19,6 +19,8 @@ import { DiscoverDeezerCollectionsController } from './discover/discover-deezer-
 import { DiscoverDeezerCollectionsService } from './discover/discover-deezer-collections.service.js';
 import { DiscoverSpotifyCollectionsController } from './discover/discover-spotify-collections.controller.js';
 import { DiscoverSpotifyCollectionsService } from './discover/discover-spotify-collections.service.js';
+import { LibraryController } from './library/library.controller.js';
+import { LibraryService } from './library/library.service.js';
 
 /**
  * Yimzo's native Downtify API module graph.
@@ -29,7 +31,7 @@ import { DiscoverSpotifyCollectionsService } from './discover/discover-spotify-c
  */
 @Module({
   imports: [YimzoDatabaseModule],
-  controllers: [HealthController, AuthController, FinderController, SearchController, DiscoverController, DiscoverStateController, DiscoverRecommendationsController, DiscoverDeezerCollectionsController, DiscoverSpotifyCollectionsController],
-  providers: [FinderService, YouTubeMusicSearchService, DiscoverService, YimzoAuthService, DiscoverStateService, DiscoverRecommendationsService, DiscoverDeezerCollectionsService, DiscoverSpotifyCollectionsService, { provide: APP_GUARD, useClass: YimzoAuthGuard }],
+  controllers: [HealthController, AuthController, FinderController, SearchController, DiscoverController, DiscoverStateController, DiscoverRecommendationsController, DiscoverDeezerCollectionsController, DiscoverSpotifyCollectionsController, LibraryController],
+  providers: [FinderService, YouTubeMusicSearchService, DiscoverService, YimzoAuthService, DiscoverStateService, DiscoverRecommendationsService, DiscoverDeezerCollectionsService, DiscoverSpotifyCollectionsService, LibraryService, { provide: APP_GUARD, useClass: YimzoAuthGuard }],
 })
 export class YimzoAppModule {}

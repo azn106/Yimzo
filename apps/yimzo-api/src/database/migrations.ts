@@ -168,6 +168,28 @@ export const YIMZO_MIGRATIONS: readonly NativeMigration[] = [
         ON discover_spotify_album_matches (fetched_at);
     `,
   },
+  {
+    id: '0007_native_library_catalogue',
+    sql: `
+      CREATE TABLE IF NOT EXISTS library_tracks (
+        id uuid PRIMARY KEY,
+        file_path text NOT NULL UNIQUE,
+        title text NOT NULL,
+        artist text NOT NULL DEFAULT '',
+        album text NOT NULL DEFAULT '',
+        year text NOT NULL DEFAULT '',
+        duration_seconds integer NOT NULL DEFAULT 0 CHECK (duration_seconds >= 0),
+        file_size_bytes bigint NOT NULL DEFAULT 0 CHECK (file_size_bytes >= 0),
+        cover_url text NOT NULL DEFAULT '',
+        added_at timestamptz NOT NULL DEFAULT now(),
+        updated_at timestamptz NOT NULL DEFAULT now()
+      );
+      CREATE INDEX IF NOT EXISTS library_tracks_artist_album_idx
+        ON library_tracks (lower(btrim(artist)), lower(btrim(album)));
+      CREATE INDEX IF NOT EXISTS library_tracks_added_idx
+        ON library_tracks (added_at DESC);
+    `,
+  },
 
 ];
 
