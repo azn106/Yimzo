@@ -32,17 +32,17 @@ const pages: Record<string, PageDefinition> = {
 };
 
 const navigation = [
-  { to: '/', label: 'Home', end: true },
-  { to: '/search', label: 'Search' },
-  { to: '/discover', label: 'Discover' },
-  { to: '/charts', label: 'Charts' },
-  { to: '/podcasts', label: 'Podcasts' },
-  { to: '/library', label: 'Library' },
-  { to: '/queue', label: 'Queue' },
-  { to: '/monitor', label: 'Monitor' },
-  { to: '/stats', label: 'Statistics' },
-  { to: '/maintenance', label: 'Maintenance' },
-  { to: '/settings', label: 'Settings' },
+  { to: '/', label: 'Home', end: true, icon: '⌂' },
+  { to: '/search', label: 'Search', icon: '⌕' },
+  { to: '/library', label: 'Library', icon: '▤' },
+  { to: '/queue', label: 'Queue', icon: '⇩' },
+  { to: '/maintenance', label: 'Maintenance', icon: '◷' },
+  { to: '/discover', label: 'Discover', icon: '✧' },
+  { to: '/stats', label: 'Stats', icon: '▥' },
+  { to: '/monitor', label: 'Monitor', icon: '◎' },
+  { to: '/podcasts', label: 'Podcasts', icon: '♫' },
+  { to: '/charts', label: 'Charts', icon: '↗' },
+  { to: '/similar', label: 'Similar', icon: '◇' },
 ];
 
 function GlobalSearch() {
@@ -121,7 +121,7 @@ export function App() {
         <NavLink className="brand" to="/" aria-label="Yimzo home"><span className="brand-mark">Y</span><span>Yimzo</span></NavLink>
         <nav aria-label="Main navigation">
           {navigation.map(item => (
-            <NavLink key={item.to} to={item.to} end={item.end}>{item.label}</NavLink>
+            <NavLink key={item.to} to={item.to} end={item.end}><span className="nav-icon" aria-hidden="true">{item.icon}</span><span>{item.label}</span></NavLink>
           ))}
         </nav>
         <div className="sidebar-footer">Yimzo</div>
