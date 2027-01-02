@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 test('native Yimzo shell exposes the Downtify navigation independently', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('link', { name: 'Yimzo home' })).toBeVisible();
-  for (const label of ['Home', 'Search', 'Discover', 'Charts', 'Podcasts', 'Library', 'Queue', 'Monitor', 'Statistics', 'Maintenance', 'Settings']) {
+  for (const label of ['Home', 'Search', 'Discover', 'Charts', 'Podcasts', 'Library', 'Queue', 'Monitor', 'Stats', 'Maintenance', 'Settings']) {
     await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: label, exact: true })).toBeVisible();
   }
   await expect(page.getByRole('search', { name: '' })).toBeVisible();
