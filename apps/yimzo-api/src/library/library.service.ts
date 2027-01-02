@@ -52,7 +52,7 @@ export class LibraryService {
         artist: album.artist,
         title: album.title,
         year: album.year || '',
-        added: new Date(album.added).getTime() / 1000,
+        added: (album.added instanceof Date ? album.added.getTime() : new Date(album.added).getTime()) / 1000,
         track_count: Number(album.track_count) || 0,
         cover_url: album.cover_url || '',
       })),
