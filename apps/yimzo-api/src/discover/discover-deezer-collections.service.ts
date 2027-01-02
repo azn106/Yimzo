@@ -10,11 +10,22 @@ const TTL = 7 * 24 * 60 * 60 * 1000;
 const SUGGESTED = 12;
 const SEEDS = 6;
 const MORE_PER_SEED = 2;
+const THROTTLED_WORKERS = 8;
 function obj(value: unknown): Row { return value && typeof value === 'object' && !Array.isArray(value) ? value as Row : {}; }
 function str(value: unknown): string { return value == null ? '' : String(value).trim(); }
 function num(value: unknown): number { const n = Number(value ?? 0); return Number.isFinite(n) ? Math.max(0, Math.trunc(n)) : 0; }
-function artistKey(value: unknown): string { return str(value).replace(/[\\/:*?"<>|\u0000-\u001f]/g, '').replace(/\.+$/g, '').replace(/\s+/g, ' ').toLowerCase(); }
-function titleKey(value: unknown): string { return str(value).toLowerCase().replace(/\s*\((?:deluxe|expanded|remastered|anniversary|bonus|special|explicit|clean)[^)]*\)\s*/gi, ' ').replace(/\s*\[(?:deluxe|expanded|remastered|anniversary|bonus|special|explicit|clean)[^\]]*\]\s*/gi, ' ').replace(/[^a-z0-9]+/g, ' ').trim().replace(/\s+/g, ' '); }
+function artistKey(value: unknown): string {
+  return str(value).replace(/[\\/:*?"<>|\u0000-\u001f]/g, '').trim().replace(/^\.+|\.+$/g, '').replace(/\s+/g, ' ').toLowerCase();
+}
+function titleKey(value: unknown): string {
+  let title = str(value);
+  while (true) {
+    const trimmed = title.replace(/\s*(?:[(\[].*?[)\]]|\s-\s.*)$/g, '').trim();
+    if (!trimmed || trimmed === title) break;
+    title = trimmed;
+  }
+  return artistKey(title);
+}
 function albumKey(artist: unknown, title: unknown): string { return artistKey(artist) + '|' + titleKey(title); }
 
 @Injectable()
@@ -37,10 +48,13 @@ export class DiscoverDeezerCollectionsService {
     }
     const albumJobs = [...ids.entries()].filter(([, id]) => Boolean(id));
     const playlistJobs = suggested.map(artist => [artistKey(artist.name), str(artist.name)] as const);
-    const [discographies, playlists] = await Promise.all([
-      Promise.all(albumJobs.map(async ([key, id]) => [key, await this.cachedPart<Album[]>(key, 'albums', () => this.discography(id))] as const)),
-      Promise.all(playlistJobs.map(async ([key, name]) => [key, await this.cachedPart<Playlist | null>(key, 'playlist', () => this.editorialPlaylist(name))] as const)),
-    ]);
+    const jobs = [
+      ...albumJobs.map(([key, id]) => ({ key, part: 'albums' as const, run: () => this.cachedPart<Album[]>(key, 'albums', () => this.discography(id)) })),
+      ...playlistJobs.map(([key, name]) => ({ key, part: 'playlist' as const, run: () => this.cachedPart<Playlist | null>(key, 'playlist', () => this.editorialPlaylist(name)) })),
+    ];
+    const fetched = await this.mapLimit(jobs, THROTTLED_WORKERS, async job => ({ ...job, result: await job.run() }));
+    const discographies = fetched.filter(job => job.part === 'albums').map(job => [job.key, job.result] as const);
+    const playlists = fetched.filter(job => job.part === 'playlist').map(job => [job.key, job.result] as const);
     const albumMap = new Map(discographies.map(([key, result]) => [key, result.value ?? []]));
     const playlistMap = new Map(playlists.map(([key, result]) => [key, result.value ?? null]));
     const partial = ranked.partial || discographies.some(([, result]) => result.failed) || playlists.some(([, result]) => result.failed);
@@ -78,6 +92,19 @@ export class DiscoverDeezerCollectionsService {
       }
     }
     return { albums, more_albums: moreAlbums, playlists: outPlaylists, partial };
+  }
+
+  private async mapLimit<T, R>(items: T[], limit: number, task: (item: T) => Promise<R>): Promise<R[]> {
+    const results = new Array<R>(items.length);
+    let next = 0;
+    await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
+      while (true) {
+        const index = next++;
+        if (index >= items.length) return;
+        results[index] = await task(items[index]!);
+      }
+    }));
+    return results;
   }
 
   private releaseRank(a: Album, b: Album): number {
